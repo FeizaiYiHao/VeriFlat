@@ -25,6 +25,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_4k_page_scoped_eof_transition_fram
     &&& post.pt_lower.view() == pre.pt_lower.view().insert(pagetable, post.pt_lower.view().spec_index(pagetable))
     &&& forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), r)]
         pre.pt_mp.dom().contains(r) && r != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), r) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), r)
+    &&& forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), r).higher.pci.view()]
+        pre.pt_mp.dom().contains(r) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), r).higher.pci.view() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), r).higher.pci.view()
     &&& new_table.locking_thread() == old_table.locking_thread()
     &&& new_table.being_killed() == old_table.being_killed()
     &&& new_c.higher == old_c.higher
@@ -99,6 +101,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_2m_page_scoped_eof_transition_fram
     &&& post.pt_lower.view() == pre.pt_lower.view().insert(pagetable, post.pt_lower.view().spec_index(pagetable))
     &&& forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), r)]
         pre.pt_mp.dom().contains(r) && r != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), r) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), r)
+    &&& forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), r).higher.pci.view()]
+        pre.pt_mp.dom().contains(r) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), r).higher.pci.view() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), r).higher.pci.view()
     &&& new_table.locking_thread() == old_table.locking_thread()
     &&& new_table.being_killed() == old_table.being_killed()
     &&& new_c.higher == old_c.higher

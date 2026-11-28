@@ -26,6 +26,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
             == (PageTableHigher { l3_tables: post.pt_mp.spec_index(r).view().higher.l3_tables, mapping_1g: post.pt_mp.spec_index(r).view().higher.mapping_1g, ..pre.pt_mp.spec_index(r).view().higher })
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
+    &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p).higher.pci.view()]
+        pre.pt_mp.dom().contains(p) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p).higher.pci.view() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).higher.pci.view()
     &&& post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread()
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == pre.pt_mp.spec_index(pagetable).view().lower_backup.view()
