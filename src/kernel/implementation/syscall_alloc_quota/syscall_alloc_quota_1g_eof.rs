@@ -20,6 +20,7 @@ pub(super) open spec fn commit_alloc_quota_1g_eof_transition_framing(pre: &Kerne
     &&& new_process.view() == (Process { quota_1g: new_process.view().quota_1g, ..old_process.view() })
     &&& new_process.view().quota_1g == old_process.view().quota_1g + alloc_amount
     &&& post.allc_1g_mp.unchanged_except(&pre.allc_1g_mp, alloc_ptr_1g)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches] pre.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).cpu_caches == pre.allc_1g_mp.spec_index(a).cpu_caches
     &&& new_alloc.quota.is_init() == old_alloc.quota.is_init()
     &&& new_alloc.quota.view_rodata() == old_alloc.quota.view_rodata()
     &&& new_alloc.quota.view_ghost() == old_alloc.quota.view_ghost()

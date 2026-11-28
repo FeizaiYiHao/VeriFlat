@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 57] = [
+const SYSCALLS: [(usize, &str); 58] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -48,16 +48,16 @@ const SYSCALLS: [(usize, &str); 57] = [
     (NR_CPU_ONLINE_CHILD, "cpu_online_child"), (NR_CPU_OFFLINE_REQUEST_CHILD, "cpu_offline_request_child"),
     (NR_SEND_CPU, "send_cpu"), (NR_RECEIVE_CPU, "receive_cpu"), (NR_KILL_CONTAINER, "kill_container"),
     (NR_MAP_PCI_BAR_4K, "map_pci_bar_4k"), (NR_UNMAP_PCI_BAR_4K, "unmap_pci_bar_4k"), (NR_MAP_PCI_BAR_2M, "map_pci_bar_2m"),
-    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"),
+    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_FAULT_ENDPOINT, "set_fault_endpoint"),
 ];
 /// The 1G syscalls, left untested when the boot found no free 1G block (no CPUID pdpe1gb).
 const SYSCALLS_1G: [usize; 4] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
 /// The 2M BAR syscalls, left untested when no BAR holds a whole 2M chunk (the default boot; the high-BAR boot has one).
 const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
-/// Bit `nr` is set once syscall `nr` succeeded; dom0's child processes and containers share dom0's
+/// Bit `nr % 64` of word `nr / 64` is set once syscall `nr` succeeded; dom0's child processes and containers share dom0's
 /// image, so its statics too.
-static PASSED: AtomicU64 = AtomicU64::new(0);
+static PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// Bit `n` is set once a dom0 thread ran on CPU `n`.
 static SEEN_CPUS: AtomicUsize = AtomicUsize::new(0);
 /// TSC cycles a wait may take before the test fails.
@@ -92,6 +92,18 @@ const ROOT_ENDPOINT: usize = 0;
 const NEW_ENDPOINT: usize = 1;
 /// dom0's descriptor for the endpoint of `test_reply`.
 const REPLY_ENDPOINT: usize = 2;
+/// dom0's descriptor for the endpoint of `test_page_fault`: the workers' fault endpoint, on which dom0 calls them and the pagers wait.
+const FAULT_ENDPOINT: usize = 3;
+/// The pages the workers of `test_page_fault` read, one per case; unmapped in dom0's user half (L4 index 1).
+const VA_FAULT: usize = 0xc9_0000_0000;
+/// The cases of `test_page_fault`, in order.
+const FAULT_RESUME_HANDOFF: usize = 0;
+const FAULT_RESUME_QUEUED: usize = 1;
+const FAULT_NO_ENDPOINT: usize = 2;
+const FAULT_REPLY_USIZE: usize = 3;
+const FAULT_REPLY_AND_RECEIVE_USIZE: usize = 4;
+const FAULT_PAGER_EXITS: usize = 5;
+const FAULT_CASES: usize = 6;
 /// The 4K funding of each child container, of which its root process gets `CONTAINER_PROCESS_QUOTA`.
 const CONTAINER_FUNDING: usize = 8;
 const CONTAINER_PROCESS_QUOTA: usize = 4;
@@ -114,6 +126,8 @@ static mut CONTAINER_YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut TICK_PROBE_STACK: [u8; 16384] = [0; 16384];
 static mut REPLY_SERVER_STACK: [u8; 16384] = [0; 16384];
 static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
+static mut FAULT_WORKER_STACK: [u8; 16384] = [0; 16384];
+static mut FAULT_PAGER_STACK: [u8; 16384] = [0; 16384];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -129,6 +143,11 @@ static CONTAINER_CPU_ONLINED: AtomicBool = AtomicBool::new(false);
 static REPLY_SERVER_HOLDS_CALL: AtomicBool = AtomicBool::new(false);
 static REPLY_SERVER_DONE: AtomicBool = AtomicBool::new(false);
 static REPLY_CLIENT_DONE: AtomicBool = AtomicBool::new(false);
+/// The case the current worker and pager of `test_page_fault` run.
+static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
+/// Set by a worker that came back from its page fault, with the value it read.
+static FAULT_RESUMED: AtomicBool = AtomicBool::new(false);
+static FAULT_VALUE: AtomicU64 = AtomicU64::new(0);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -154,7 +173,7 @@ fn name(nr: usize) -> &'static str {
 
 /// Records that syscall `nr` passed, logging it the first time.
 fn pass(nr: usize) {
-    if PASSED.fetch_or(1 << nr, Ordering::SeqCst) & (1 << nr) == 0 {
+    if PASSED[nr / 64].fetch_or(1 << (nr % 64), Ordering::SeqCst) & (1 << (nr % 64)) == 0 {
         log::info!("self-test: {} ok", name(nr));
     }
 }
@@ -344,6 +363,71 @@ extern "C" fn reply_client() -> ! {
     wait_yield("the reply server to hold dom0's call", || REPLY_SERVER_HOLDS_CALL.load(Ordering::SeqCst));
     ok_eq(NR_CALL, unsafe { sys_call(0) }, 0);
     REPLY_CLIENT_DONE.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// A worker of `test_page_fault`, holding the fault endpoint in descriptor 0: takes dom0's call; outside the no-endpoint case starts the
+/// case's pager and names the endpoint as its fault endpoint, and when the case wants the fault handed off waits until the pager waits;
+/// then reads its unmapped page. Coming back means the pager resumed it: it records the value and exits while still serving dom0's call,
+/// which dom0 sees as ErrorIpcCalleeExited, as when its page fault ends it.
+extern "C" fn fault_worker() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    if case == FAULT_NO_ENDPOINT {
+        ok(NR_SET_FAULT_ENDPOINT, unsafe { sys_set_fault_endpoint(NO_FAULT_ENDPOINT) });
+    } else {
+        fund(1);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(fault_pager), stack_top(&raw const FAULT_PAGER_STACK)) });
+        ok(NR_SET_FAULT_ENDPOINT, unsafe { sys_set_fault_endpoint(0) });
+        if case != FAULT_RESUME_QUEUED {
+            let ret = retry("the pager to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
+            expect_error("receive_empty_no_block on a waiting pager", ret, "ErrorIpcSameDirection");
+        }
+    }
+    let value = unsafe { ((VA_FAULT + case * 4096) as *const u64).read_volatile() };
+    FAULT_VALUE.store(value, Ordering::SeqCst);
+    FAULT_RESUMED.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The pager of a `test_page_fault` case, holding the fault endpoint in descriptor 0. In the queued case it first waits until the
+/// worker's fault call is queued, so it accepts the call instead of being handed it. It checks the message (a user read of a page that
+/// is not present, at the worker's page, from a lower-half instruction), then by case: maps the page, writes a value and resumes the
+/// worker with a bare reply or with reply_and_receive; ends it with a usize reply of either kind; or exits holding the fault. A pager
+/// that still waits afterwards exits when dom0's cleanup call reaches it.
+extern "C" fn fault_pager() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    let va = VA_FAULT + case * 4096;
+    if case == FAULT_RESUME_QUEUED {
+        let ret = retry("the worker's page-fault call to queue", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(0) });
+        expect_error("send_empty_no_block on a queued page-fault call", ret, "ErrorIpcSameDirection");
+    }
+    let fault = unsafe { syscall1(NR_RECEIVE_CALL, 0) };
+    let error_code = ok(NR_RECEIVE_CALL, fault.rax);
+    if error_code & 0b101 != 0b100 || fault.rdx != va || fault.rsi >> 47 != 0 {
+        log::error!("self-test: page fault message: error code {:#x}, address {:#x}, rip {:#x}; expected a user read of {:#x}", error_code, fault.rdx, fault.rsi, va);
+        unsafe { sys_debug_exit(1) };
+    }
+    if case == FAULT_RESUME_HANDOFF || case == FAULT_RESUME_QUEUED {
+        fund(4);
+        ok(NR_MMAP_4K, unsafe { sys_mmap_4k(va, 1) });
+        unsafe { (va as *mut u64).write_volatile(MAGIC ^ case as u64) };
+    }
+    match case {
+        FAULT_RESUME_HANDOFF => {
+            ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+            ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+        }
+        FAULT_RESUME_QUEUED => ok_eq(NR_REPLY_AND_RECEIVE, unsafe { sys_reply_and_receive(0) }, 0),
+        FAULT_REPLY_USIZE => {
+            ok_eq(NR_REPLY_USIZE, unsafe { sys_reply_usize(1) }, 0);
+            ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+        }
+        FAULT_REPLY_AND_RECEIVE_USIZE => ok_eq(NR_REPLY_AND_RECEIVE_USIZE, unsafe { sys_reply_and_receive_usize(0, 1) }, 0),
+        _ => {}
+    }
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
 }
@@ -599,6 +683,32 @@ fn test_reply() {
     wait_yield("the reply server and the second client to finish", || REPLY_SERVER_DONE.load(Ordering::SeqCst) && REPLY_CLIENT_DONE.load(Ordering::SeqCst));
 }
 
+/// Page faults forwarded to a pager thread (a thread of dom0 standing in for a pager process): resumed after the pager maps the page,
+/// through a bare reply and through reply_and_receive, with the fault handed to a waiting pager or queued until it accepts; ended
+/// without a fault endpoint, by a usize reply of either kind, and when the pager exits holding the fault. Each worker serves a call of
+/// dom0 while it faults, so its end reaches dom0 as ErrorIpcCalleeExited.
+fn test_page_fault() {
+    expect_error("set_fault_endpoint past the descriptors", unsafe { sys_set_fault_endpoint(1 << 20) }, "InvalidArgument");
+    fund(1);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FAULT_ENDPOINT) });
+    for case in 0..FAULT_CASES {
+        let resumed = case == FAULT_RESUME_HANDOFF || case == FAULT_RESUME_QUEUED;
+        FAULT_CASE.store(case, Ordering::SeqCst);
+        FAULT_RESUMED.store(false, Ordering::SeqCst);
+        fund(1);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK)) });
+        expect_error("call to a faulting worker", unsafe { sys_call(FAULT_ENDPOINT) }, "ErrorIpcCalleeExited");
+        if FAULT_RESUMED.load(Ordering::SeqCst) != resumed || (resumed && FAULT_VALUE.load(Ordering::SeqCst) != MAGIC ^ case as u64) {
+            log::error!("self-test: page fault case {}: resumed {}, read {:#x}", case, FAULT_RESUMED.load(Ordering::SeqCst), FAULT_VALUE.load(Ordering::SeqCst));
+            unsafe { sys_debug_exit(1) };
+        }
+        if case != FAULT_NO_ENDPOINT && case != FAULT_PAGER_EXITS {
+            expect_error("call to the pager of the page fault", unsafe { sys_call(FAULT_ENDPOINT) }, "ErrorIpcCalleeExited");
+        }
+        log::info!("self-test: page_fault case {} ok", case);
+    }
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -740,6 +850,7 @@ pub extern "C" fn _start() -> ! {
     let has_bar_2m = test_high_bar();
     test_ipc();
     test_reply();
+    test_page_fault();
     test_processes();
     test_cpus();
     test_containers();
@@ -747,10 +858,9 @@ pub extern "C" fn _start() -> ! {
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     expect_error("kill_process without children", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
 
-    let passed = PASSED.load(Ordering::SeqCst);
     let mut missing = false;
     for (nr, name) in SYSCALLS {
-        if passed & (1 << nr) == 0 && (has_1g || !SYSCALLS_1G.contains(&nr)) && (has_bar_2m || !SYSCALLS_BAR_2M.contains(&nr)) {
+        if PASSED[nr / 64].load(Ordering::SeqCst) & (1 << (nr % 64)) == 0 && (has_1g || !SYSCALLS_1G.contains(&nr)) && (has_bar_2m || !SYSCALLS_BAR_2M.contains(&nr)) {
             log::error!("self-test: {} was not exercised", name);
             missing = true;
         }

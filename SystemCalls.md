@@ -1160,7 +1160,8 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
 
 ## 11a. IPC call: call, call_usize, receive_call, reply_and_receive, reply_and_receive_usize, reply, reply_usize — one step
 
-Status: conforms (focused runs #28796–#28804; handoff: workspace #28805, monolith #28806, noninterference #28807, all 0 errors).
+Status: conforms (focused runs #28796–#28804; handoff: workspace #28805, monolith #28806, noninterference #28807, all 0 errors; page-fault
+results: focused runs #41100–#41109, workspace #41110, monolith #41129).
 
 Synchronous call/reply over an endpoint between threads of one container,
 with the CPU handed directly between caller and callee. `call` enters `E(i)`
@@ -1311,7 +1312,8 @@ Stutters (`set_fault_endpoint_result`): CpuIdle (cpu not Running or killed), Thr
 
 ## 11c. page fault — the call of a faulting thread
 
-Status: conforms (focused runs #41111–#41114; workspace #41115, 0 errors).
+Status: conforms (focused runs #41111–#41114, #41116–#41118; workspace #41115, #41119, #41130; monolith #41129, all 0 errors;
+dom0's page-fault cases pass under KVM at SMP 4, SMP 16 and without the timer).
 
 A page fault in ring 3 is forwarded by the trap layer to `syscall_page_fault`
 (trap-layer entry, no syscall number) with the CPU's error code, the fault

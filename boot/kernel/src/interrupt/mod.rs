@@ -241,6 +241,19 @@ macro_rules! wrap_interrupt {
     };
 }
 
+/// Wraps the page-fault handler. As `wrap_interrupt_with_error_code`, but interrupts stay off in the handler for every frame: a
+/// ring-3 page fault moves its frame into the running thread's slot first (`syscalls::forward_page_fault`), which turns them on
+/// once on the kernel stack, as `sys_entry` does. So the frame enters the slot (the trap entry) before any interrupt, and CR2 is
+/// read before any other fault.
+macro_rules! wrap_page_fault {
+    ($handler:path) => {
+        // Here rsp is at [error_code][rip][cs][rflags][rsp][ss]
+        trampoline!($handler, ["cld", "test byte ptr [rsp + 16], 3", "jz 1f", "swapgs", "1:"], [],
+            ["test byte ptr [rsp + {frame_cs}], 3", "jnz {restore}"],
+            frame_cs = const offset_of!(Registers, cs), restore = sym crate::syscalls::restore_frame)
+    };
+}
+
 /// Wraps the NMI handler. An NMI can land between a `swapgs` and the ring crossing it belongs to,
 /// where the frame's `cs` says nothing about which GS base is loaded, so the NMI path never touches
 /// `gs` at all and the handler uses `cpu_id_without_gs`. It returns with `iretq` to the interrupted
@@ -322,12 +335,18 @@ unsafe extern "C" fn breakpoint(regs: &mut Registers) {
     log::warn!("CPU {}: Breakpoint: {:#x?}", crate::cpu::get_cpu_id(), regs);
 }
 
-/// Page fault: a fault of the user-memory copy resumes at the copy's exit; a fault in ring 3 ends
-/// the faulting thread; any other is fatal.
+/// Page fault: a fault in ring 3 is forwarded to the verified kernel with its error code, address and instruction
+/// (`syscalls::forward_page_fault`); a fault of the user-memory copy resumes at the copy's exit; any other is fatal. Interrupts are
+/// off (`wrap_page_fault`), so CR2 still holds this fault's address.
 unsafe extern "C" fn page_fault(regs: &mut Registers) {
+    let cr2: u64;
+    unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags)) };
+    if regs.cs & 3 == 3 {
+        crate::syscalls::forward_page_fault(cr2, regs)
+    }
     match crate::syscalls::user_copy_fixup(regs) {
         Some(rip) => regs.rip = rip,
-        None => user_or_fatal_exception("Page Fault", regs),
+        None => fatal_exception("Page Fault", regs),
     }
 }
 
@@ -414,7 +433,7 @@ pub unsafe fn init() {
     idt.segment_not_present.set_handler_fn(wrap_interrupt_with_error_code!(segment_not_present));
     idt.stack_segment_fault.set_handler_fn(wrap_interrupt_with_error_code!(stack_segment_fault));
     idt.general_protection_fault.set_handler_fn(wrap_interrupt_with_error_code!(general_protection_fault));
-    idt.page_fault.set_handler_fn(wrap_interrupt_with_error_code!(page_fault));
+    idt.page_fault.set_handler_fn(wrap_page_fault!(page_fault));
     idt.x87_floating_point.set_handler_fn(wrap_interrupt!(x87_floating_point));
     idt.alignment_check.set_handler_fn(wrap_interrupt_with_error_code!(alignment_check));
     idt.machine_check.set_handler_fn(wrap_interrupt!(machine_check));
