@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_ipc_dispatch::{ipc_lock_entry_endpoint, IpcEntryLocked};
 use super::syscall_ipc_transition::ipc_block_current;
@@ -74,7 +75,7 @@ verus! {
             }
             release_cpu_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
             proof {
-                assert(krnl.cpu_op.view().view() =~= old(steps).snapshot_k().cpu_op.view().view());
+                assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                 assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
                 page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorThreadKilled));
                 page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
@@ -94,7 +95,7 @@ verus! {
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
-                    assert(krnl.cpu_op.view().view() =~= old(steps).snapshot_k().cpu_op.view().view());
+                    assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                     assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
                     page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorNoFaultEndpoint));
                     page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
@@ -108,7 +109,7 @@ verus! {
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
-                    assert(krnl.cpu_op.view().view() =~= old(steps).snapshot_k().cpu_op.view().view());
+                    assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                     assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
                     ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, ThreadState::CALLING { in_interrupt: true }, true, Some(RetValueType::ErrorInvalidEndpoint));
                     page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorInvalidEndpoint));
