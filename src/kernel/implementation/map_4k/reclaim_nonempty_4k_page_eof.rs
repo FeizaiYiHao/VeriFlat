@@ -470,6 +470,27 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_page_relations(
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
 }
 
+/// `pagetable_pci_mappings_wf`: the removed leaf at `va` was the RAM leaf the page lists, so no BAR mapping record names it, and every
+/// other leaf and record is unchanged.
+proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_pagetable_pci_mappings_wf(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
+    cpu_id: CpuId, old_counter: usize, new_counter: usize, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        remove_last_nonempty_4k_mapping_to_allocator_eof_transition_framing(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr),
+        page_ptr_valid(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Mapped4k,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().contains((pagetable, va)),
+    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
+{
+    reveal(remove_last_nonempty_4k_mapping_to_allocator_eof_transition_framing);
+    page_ptr_valid_implies_page_index_valid();
+    mapped_4k_page_pagetable_wf_page_at(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr, page_ptr2page_index(pg_ptr), pagetable, va);
+    reveal(pagetable_pci_mappings_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip;
+}
+
 /// The 4K allocator relations close after `pg_ptr` enters shard `cpu_id` of the owner allocator's CPU cache.
 proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_free_4k_pages(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
@@ -682,11 +703,7 @@ pub(super) proof fn remove_last_nonempty_4k_mapping_to_allocator_eof(
 {
     reveal(remove_last_nonempty_4k_mapping_to_allocator_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-        page_ptr_valid_implies_page_index_valid();
-        mapped_4k_page_pagetable_wf_page_at(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr, page_ptr2page_index(pg_ptr), pagetable, va);
-        reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
-    };
+    remove_last_nonempty_4k_mapping_to_allocator_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
     assert(post.subsystems_inv()) by {
         reveal(page_array_wf); reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
         reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_perms_wf); reveal(thread_ipc_transit_wf); reveal(KernelK::default_pagetable_wf);
