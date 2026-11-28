@@ -117,10 +117,11 @@ pub(super) proof fn ipc_reply_wake_dangling_caller_step_pre_from_k(krnl: &Kernel
         }),
 { reveal(ipc_reply_wake_dangling_caller_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); }
 
-/// Locking the cpu and the running thread, waking the live caller with the call result of `payload`, and releasing the cpu and the
-/// running thread is the step of a reply that wakes the caller.
+/// Locking the cpu and the running thread, waking the live caller in state `caller_state` with the reply result of `payload` for it,
+/// and releasing the cpu and the running thread is the step of a reply that wakes the caller.
 pub(super) proof fn ipc_reply_wake_step_from_u(
-    pre_u: KernelU, held_u: KernelU, woken_u: KernelU, post_u: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, payload: IPCPayLoad,
+    pre_u: KernelU, held_u: KernelU, woken_u: KernelU, post_u: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+    caller_state: ThreadState, payload: IPCPayLoad,
 )
     requires
         callee_ptr != caller_ptr,
@@ -130,7 +131,8 @@ pub(super) proof fn ipc_reply_wake_step_from_u(
         pre_u.thread_map.dom().contains(callee_ptr),
         pre_u.thread_map[callee_ptr].lock_state is Unlocked,
         pre_u.thread_map[callee_ptr].caller == Some(caller_ptr),
-        pre_u.thread_map[caller_ptr].state is WAITING_REPLY,
+        pre_u.thread_map[caller_ptr].state == caller_state,
+        caller_state is WAITING_REPLY,
         held_u == (KernelU {
             cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre_u.cpu_array[cpu_id as int] }),
             thread_map: pre_u.thread_map.insert(callee_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thread_map.spec_index(callee_ptr) }),
@@ -144,7 +146,7 @@ pub(super) proof fn ipc_reply_wake_step_from_u(
                     ..held_u.container_map[container]
                 }),
                 thread_map: held_u.thread_map.insert(callee_ptr, ThreadU { caller: None, ..held_u.thread_map[callee_ptr] }).insert(caller_ptr, ThreadU {
-                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_call_result(payload)), ..held_u.thread_map[caller_ptr]
+                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_reply_result(caller_state, payload)), ..held_u.thread_map[caller_ptr]
                 }),
                 ..held_u
             })
@@ -161,7 +163,7 @@ pub(super) proof fn ipc_reply_wake_step_from_u(
     reveal(ipc_reply_wake_step);
     assert_seqs_equal!(post_u.cpu_array, pre_u.cpu_array);
     assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(callee_ptr, ThreadU { caller: None, ..pre_u.thread_map[callee_ptr] }).insert(caller_ptr, ThreadU {
-        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_call_result(payload)), ..pre_u.thread_map[caller_ptr]
+        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_reply_result(caller_state, payload)), ..pre_u.thread_map[caller_ptr]
     }));
 }
 

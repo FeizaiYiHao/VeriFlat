@@ -39,7 +39,7 @@ pub open spec fn ipc_reply_wake_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 }
 
 /// User-visible reply that wakes the caller: the running thread drops its recorded caller and keeps the cpu, and the caller is
-/// scheduled on shard `cpu_id` of its container's scheduler with the call result of `payload`.
+/// scheduled on shard `cpu_id` of its container's scheduler with the reply result of `payload` for it (`ipc_reply_result`).
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IPCPayLoad) -> bool {
     let callee_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
@@ -52,7 +52,7 @@ pub open spec fn ipc_reply_wake_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
             scheduler: container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(caller_ptr)), ..container
         }),
         thread_map: old_u.thread_map.insert(callee_ptr, ThreadU { caller: None, ..callee }).insert(caller_ptr, ThreadU {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_call_result(payload)), ..caller
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_reply_result(caller.state, payload)), ..caller
         }),
         ..old_u
     })

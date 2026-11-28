@@ -9,7 +9,8 @@ use super::syscall_thread_exit_entry::{thread_exit_lock_entry, ThreadExitEntered
 
 verus! {
 /// Exit the running thread. Success records an entering step that write-locks the cpu, container, process, and thread
-/// and wakes the caller the thread serves with `ErrorIpcCalleeExited` or takes over the dangling thread of a killed caller; steps
+/// and wakes the caller the thread serves with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault
+/// entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a killed caller; steps
 /// reclaiming that dangling thread and the killed callers it takes over; one step per descriptor holding an endpoint; for the
 /// process's last thread, the reclaiming steps that unmap every user 4K page of the process, flush its PCID once, and
 /// return the thread's and the process's quota to their container; and a finishing step that removes the thread,

@@ -1172,11 +1172,20 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   for the `_usize` entries); K-internal label `flushed_pcid`, as §4.
 - Payloads are not type-checked between a call and its acceptance: a
   `call` and a `call_usize` are both accepted by `receive_call`. A delivered
-  `Empty` returns Success and `Usize { value }` returns
-  `SuccessUsize { value }` (`ipc_call_result`). A `reply_and_receive` value
-  is written into the caller's frame by the trap layer when the CPU is handed
-  back; a `reply` value is recorded in the caller's `error_code` and reaches
-  its frame when the scheduler resumes it.
+  `Empty` returns Success, `Usize { value }` returns
+  `SuccessUsize { value }`, and the `PageFault { error_code, addr, rip }`
+  payload of a page-fault call returns
+  `SuccessThreeUsize { error_code, addr, rip }` (`ipc_call_result`). A
+  `reply_and_receive` value is written into the caller's frame by the trap
+  layer when the CPU is handed back; a `reply` value is recorded in the
+  caller's `error_code` and reaches its frame when the scheduler resumes it.
+- CALLING and WAITING_REPLY carry `in_interrupt`, true for a call the
+  page-fault entry made. A reply delivers `ipc_reply_result` of the
+  caller's state and the payload: to a caller blocked by the page-fault entry
+  ResumeUnchanged for `Empty` (the trap layer writes nothing into its frame,
+  so it re-executes the faulting instruction) and EndThread for `Usize` (the
+  trap layer ends it with `thread_exit`), to any other caller
+  `ipc_call_result` of the payload.
 - Entry (`ipc_entry_result` with the call directions, and
   `ipc_reply_entry_result` for `reply_and_receive`): ThreadKilled;
   ReplyOutOfPhase when a RECEIVING_CALL entry already records a caller, or a
@@ -1215,7 +1224,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 - Effect: `kernel_u_ipc_call_handoff_changed`: `S` is dequeued, becomes
   `RUNNING { cpu_id }` with `caller = Some(T)`, `last_cpu = cpu_id`, and no
   blocking endpoint; `T` becomes
-  WAITING_REPLY with `callee = Some(S)`; the CPU's current process and
+  WAITING_REPLY with `callee = Some(S)` and the `in_interrupt` of its call; the CPU's current process and
   thread become `S`'s; the `(cpu_id, pcid)` TLB entry is flushed when
   `flushed_pcid` is `Some(pcid)`. The syscall returns `ipc_call_result` of
   the call payload, delivered to `S`.
@@ -1228,8 +1237,8 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `T.state is CALLING`, `T.callee is None`, `T` blocks on `E(i)`, and `T` is
   of `S`'s container.
 - Effect: `kernel_u_ipc_accept_call_changed`: `T` is dequeued, becomes
-  WAITING_REPLY with `callee = Some(S)` and no blocking endpoint, and is not
-  scheduled; `S` records `caller = Some(T)` and keeps running. The syscall
+  WAITING_REPLY with `callee = Some(S)`, the `in_interrupt` of its CALLING
+  state, and no blocking endpoint, and is not scheduled; `S` records `caller = Some(T)` and keeps running. The syscall
   returns `ipc_accept_call_result`: `ipc_call_result` of `T`'s payload.
 
 **IpcReplyHandoff** (`reply_and_receive`)
@@ -1246,7 +1255,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `E(i)`, whose direction becomes RECEIVE when it was empty; the CPU's
   current process and thread become `T`'s; the `(cpu_id, pcid)` TLB entry
   is flushed when `flushed_pcid` is `Some(pcid)`. The syscall returns
-  `ipc_call_result` of the reply payload, delivered to `T`.
+  `ipc_reply_result(T.state, payload)`, delivered to `T`.
 
 **IpcReplyWake** (`reply`)
 
@@ -1256,7 +1265,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `!T.killed`, `T.state is WAITING_REPLY`, `T.callee == Some(S)`, and `T` is
   of `S`'s container.
 - Effect (`ipc_reply_wake_step`): `T` becomes `SCHEDULED { cpu_id }` with
-  `callee = None` and `error_code = Some(ipc_call_result(payload))` and is
+  `callee = None` and `error_code = Some(ipc_reply_result(T.state, payload))` and is
   pushed on shard `cpu_id` of its container's scheduler; `S` drops `caller`
   and keeps the CPU. The syscall returns Success to `S`.
 - A DANGLING recorded caller (`ipc_reply_wake_dangling_caller_step_pre`) is
@@ -2083,8 +2092,9 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   state them. `C.zombie` is not checked.
 - Effect: write-locks `cpu`, `C`, `P`, and `T`. When `R` exists, `R` becomes
   `SCHEDULED { cpu_id }` with `callee = None` and
-  `error_code = Some(ErrorIpcCalleeExited)` (its call returns it when `R`
-  next runs) and joins the tail of `scheduler[cpu_id]` of its container `C`,
+  `error_code = Some(callee_exited_result(R.state))` (its call returns it when `R`
+  next runs: EndThread for a caller blocked by the page-fault entry, which the
+  trap layer ends, else ErrorIpcCalleeExited) and joins the tail of `scheduler[cpu_id]` of its container `C`,
   and `thr.caller = None`. `prog = ThreadExit { next: 0 }`.
 
 **Drop** (`thread_exit_drop_step_pre`, `thread_exit_drop_step`)
@@ -2351,8 +2361,9 @@ present, `W(V)`, `V.killed`)
     unlocked endpoint drops `(V, index)` (`kernel_u_killed_descriptor_dropped`;
     the endpoint, 10001, is locked inside the step);
   - when `V` serves a call from `X`: a waiting `X` becomes
-    `SCHEDULED { cpu_id }` with `ErrorIpcCalleeExited` on shard `cpu_id` of
-    its container (`kernel_u_killed_caller_woken`), or a `DANGLING` `X` is
+    `SCHEDULED { cpu_id }` with `callee_exited_result(X.state)` (EndThread for a
+    caller blocked by the page-fault entry, else ErrorIpcCalleeExited) on shard
+    `cpu_id` of its container (`kernel_u_killed_caller_woken`), or a `DANGLING` `X` is
     taken over as a write-locked `KILLED` thread without callee
     (`kernel_u_killed_caller_taken_over`); in K, `X` is locked at the blocked
     major (10003) and a taken-over `X` moves to the killed-thread major (108);

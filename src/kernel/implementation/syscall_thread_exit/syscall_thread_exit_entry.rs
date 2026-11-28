@@ -12,7 +12,8 @@ pub(super) struct ThreadExitEntered {
 
 /// Write-locks cpu `cpu_id`, its container, process, and running thread, and the caller the thread serves, rejecting an
 /// idle or killed cpu and a killed container, process, thread, or caller with every lock released and no step; otherwise
-/// wakes the caller with `ErrorIpcCalleeExited` or takes over and reclaims the dangling thread of a killed caller,
+/// wakes the caller with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
+/// ErrorIpcCalleeExited) or takes over and reclaims the dangling thread of a killed caller,
 /// records the entering and reclaiming steps, and returns the cpu, container, process, and thread locks held.
 pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId)
     -> (ret: Result<ThreadExitEntered, RetValueType>)

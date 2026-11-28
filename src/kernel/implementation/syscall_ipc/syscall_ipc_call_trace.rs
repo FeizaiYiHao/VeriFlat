@@ -457,23 +457,36 @@ pub(super) proof fn ipc_receive_call_trace_accept_step(steps: &KernelSteps, befo
         ipc_receive_call_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, flushed_default_pcid, ret),
 { reveal(ipc_receive_call_syscall_trace); }
 
-/// The one reply handoff step pushed since `before` is the successful reply_and_receive trace.
-pub(super) proof fn ipc_reply_and_receive_trace_handoff_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad, flushed_pcid: Option<Pcid>, ret: RetValueType)
+/// The one reply handoff step pushed since `before` is the successful reply_and_receive trace; `ret` is the reply result for the
+/// recorded caller `caller_ptr` of the running thread on `pre_k`.
+pub(super) proof fn ipc_reply_and_receive_trace_handoff_step(
+    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad, flushed_pcid: Option<Pcid>,
+    ret: RetValueType, pre_k: KernelK, caller_ptr: RwLockThreadPtr,
+)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        ret == ipc_call_result(payload),
+        pre == kernel_k_to_kernel_u(pre_k),
+        payload is Empty || payload is Usize,
+        index_valid(NUM_CPUS, cpu_id),
+        pre_k.thrd_mp.dom().contains(pre_k.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0),
+        ipc_recorded_caller(pre_k, cpu_id) == caller_ptr,
+        pre_k.thrd_mp.dom().contains(caller_ptr),
+        ret == ipc_reply_result(pre_k.thrd_mp.spec_index(caller_ptr).view().state, payload),
         ipc_reply_handoff_step_pre(pre, cpu_id, ep_idx),
         ipc_reply_handoff_step(pre, post, cpu_id, ep_idx, flushed_pcid),
     ensures
         ipc_reply_and_receive_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, payload, flushed_pcid, ret),
-{ reveal(ipc_reply_and_receive_syscall_trace); }
+{
+    reveal(ipc_reply_and_receive_syscall_trace); kernel_cpu_projection_at(&pre_k, cpu_id);
+    kernel_thread_projection_at(&pre_k, pre_k.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0); kernel_thread_projection_at(&pre_k, caller_ptr);
+}
 
 /// A call rejected before any visible change records no step.
 pub(super) proof fn ipc_call_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, in_interrupt: bool, payload: IPCPayLoad, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is CpuIdle) || ipc_entry_result(pre, cpu_id, ep_idx, ThreadState::CALLING { in_interrupt }, false) == Some(RetValueType::CpuIdle),
-        !(ret is Success) && !(ret is SuccessUsize) && !(ret is ErrorIpcTypeMismatch) && !(ret is ErrorCallAcrossContainers),
+        !(ret is Success) && !(ret is SuccessUsize) && !(ret is SuccessThreeUsize) && !(ret is ErrorIpcTypeMismatch) && !(ret is ErrorCallAcrossContainers),
     ensures
         ipc_call_syscall_trace(trace, pre, pre, cpu_id, ep_idx, in_interrupt, payload, flushed_default_pcid, flushed_pcid, ret),
 { reveal(ipc_call_syscall_trace); reveal(ipc_ordinary_syscall_trace); reveal(ipc_entry_result); }
@@ -483,7 +496,7 @@ pub(super) proof fn ipc_receive_call_trace_stutter(trace: Seq<KernelStep>, pre: 
     requires
         trace.len() == 0,
         !(ret is CpuIdle) || ipc_entry_result(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, false) == Some(RetValueType::CpuIdle),
-        !(ret is Success) && !(ret is SuccessUsize) && !(ret is ErrorIpcTypeMismatch) && !(ret is ErrorCallAcrossContainers),
+        !(ret is Success) && !(ret is SuccessUsize) && !(ret is SuccessThreeUsize) && !(ret is ErrorIpcTypeMismatch) && !(ret is ErrorCallAcrossContainers),
     ensures
         ipc_receive_call_syscall_trace(trace, pre, pre, cpu_id, ep_idx, flushed_default_pcid, ret),
 { reveal(ipc_receive_call_syscall_trace); reveal(ipc_ordinary_syscall_trace); reveal(ipc_entry_result); }
@@ -492,7 +505,7 @@ pub(super) proof fn ipc_receive_call_trace_stutter(trace: Seq<KernelStep>, pre: 
 pub(super) proof fn ipc_reply_and_receive_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad, flushed_pcid: Option<Pcid>, ret: RetValueType)
     requires
         trace.len() == 0,
-        !(ret is Success) && !(ret is SuccessUsize) && !(ret is ErrorIpcCallerKilled),
+        !(ret is Success) && !(ret is SuccessUsize) && !(ret is ResumeUnchanged) && !(ret is EndThread) && !(ret is ErrorIpcCallerKilled),
     ensures
         ipc_reply_and_receive_syscall_trace(trace, pre, pre, cpu_id, ep_idx, payload, flushed_pcid, ret),
 { reveal(ipc_reply_and_receive_syscall_trace); }

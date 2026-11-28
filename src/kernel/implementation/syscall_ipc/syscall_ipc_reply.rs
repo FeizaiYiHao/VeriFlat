@@ -168,7 +168,7 @@ verus! {
 
     /// Under the reply's cpu and running-thread locks, held since the entry snapshot `entry_lctx` was aligned with, with the recorded
     /// caller `caller_ptr`: reject a killed caller, reclaim the dangling thread of a killed caller and fail with `ErrorIpcCallerKilled`,
-    /// or schedule the live caller on shard `cpu_id` of its container's scheduler with the call result of `payload` and keep running.
+    /// or schedule the live caller on shard `cpu_id` of its container's scheduler with the reply result of `payload` for it and keep running.
     fn ipc_reply_wake_entry_locked(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, payload: IPCPayLoad,
         prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, Ghost(entry_lctx): Ghost<LocalContext>,
@@ -282,9 +282,10 @@ verus! {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         let caller_ref = krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm));
-        let caller_dangling = match caller_ref.state {
-            ThreadState::DANGLING => true,
-            _ => false,
+        let (caller_dangling, caller_in_interrupt) = match caller_ref.state {
+            ThreadState::DANGLING => (true, false),
+            ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
+            _ => (false, false),
         };
         let ctn_ptr = caller_ref.owning_container;
         if caller_dangling {
@@ -293,7 +294,11 @@ verus! {
             proof { ipc_reply_wake_trace_from_dangling(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, payload); }
             return RetValueType::ErrorIpcCallerKilled;
         }
-        let result = match payload { IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, };
+        let result = if caller_in_interrupt {
+            match payload { IPCPayLoad::Usize { .. } => RetValueType::EndThread, _ => RetValueType::ResumeUnchanged, }
+        } else {
+            match payload { IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, }
+        };
         wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, result, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
         let ghost woken_k = *krnl;
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
@@ -307,7 +312,7 @@ verus! {
             kernel_cpu_and_thread_unlocked_implies_u_step(&woken_k, &*krnl, cpu_id, thrd_ptr);
             ipc_reply_wake_step_pre_from_k(&old(steps).snapshot_k(), cpu_id, prc_ptr, thrd_ptr, caller_ptr);
             ipc_reply_wake_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(held_k), kernel_k_to_kernel_u(woken_k), kernel_k_to_kernel_u(*krnl), cpu_id,
-                thrd_ptr, caller_ptr, payload);
+                thrd_ptr, caller_ptr, old(steps).snapshot_k().thrd_mp.spec_index(caller_ptr).view().state, payload);
             ipc_reply_wake_trace_wake_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, payload);
         }
         RetValueType::Success

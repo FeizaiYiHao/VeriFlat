@@ -43,7 +43,7 @@ pub open spec fn ipc_entry_result(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointI
 /// The entry rejection that `ret` reports, or None when `ret` comes from a rendezvous.
 pub open spec fn ipc_rejection(ret: RetValueType) -> Option<RetValueType> {
     if ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcNoPeer
-        || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorReplyOutOfPhase { Some(ret) } else { None }
+        || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorReplyOutOfPhase || ret is ErrorNoFaultEndpoint { Some(ret) } else { None }
 }
 
 /// A Pages call with an empty, overflowing, or invalid user range fails with Error before entering IPC.

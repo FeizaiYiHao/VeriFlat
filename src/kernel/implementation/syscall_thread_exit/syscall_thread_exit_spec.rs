@@ -47,7 +47,8 @@ pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 }
 
 /// Entering write-locks the cpu, the container, the process, and the thread, wakes the caller the thread serves on
-/// shard `cpu_id` of the caller's container with `ErrorIpcCalleeExited` or takes over the dangling thread of a killed caller as a
+/// shard `cpu_id` of the caller's container with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault
+/// entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a killed caller as a
 /// write-locked killed thread without a callee, drops the thread's caller, and records an exit that has released no
 /// descriptor.
 #[verifier::opaque]
@@ -81,7 +82,7 @@ pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
                     scheduler: scheduler.update(cpu_id as int, scheduler[cpu_id as int].push(caller_ptr)), ..locked.container_map[caller_container]
                 }),
                 thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..locked.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..locked.thread_map[caller_ptr]
+                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(locked.thread_map[caller_ptr].state)), ..locked.thread_map[caller_ptr]
                 }),
                 ..locked
             }

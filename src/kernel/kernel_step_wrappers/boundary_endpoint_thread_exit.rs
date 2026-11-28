@@ -574,7 +574,7 @@ pub proof fn kernel_thread_exit_quota_returned_implies_u_step(pre: &KernelK, pos
 }
 
 /// Waking the caller of a replying, exiting or killed thread schedules the caller on `cpu_id` with `result` and drops the
-/// thread's caller link, with every lock mode unchanged.
+/// thread's caller link, with every lock mode unchanged; the caller's state before the wake projects unchanged.
 pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, result: RetValueType)
     requires
         after.inv(),
@@ -614,6 +614,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
                 ..pre
             })
         }),
+        kernel_k_to_kernel_u(*before).thread_map[caller_ptr].state == before.thrd_mp.spec_index(caller_ptr).view().state,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
@@ -621,6 +622,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     kernel_caller_woken_implies_u_container_map(before, after, cpu_id, caller_ptr);
     kernel_caller_woken_implies_u_thread_map(before, after, cpu_id, thrd_ptr, caller_ptr, result);
+    kernel_thread_projection_at(before, caller_ptr);
 }
 
 /// Waking the caller projects to the container map with the caller pushed on shard `cpu_id` of its container's scheduler.

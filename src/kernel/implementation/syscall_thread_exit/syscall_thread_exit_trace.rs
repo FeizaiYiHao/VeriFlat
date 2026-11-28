@@ -142,7 +142,7 @@ pub(super) proof fn thread_exit_enter_step_from_u(
                         ..locked.container_map[container]
                     }),
                     thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..locked.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-                        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..locked.thread_map[caller_ptr]
+                        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(locked.thread_map[caller_ptr].state)), ..locked.thread_map[caller_ptr]
                     }),
                     ..locked
                 }

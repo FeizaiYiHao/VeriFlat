@@ -74,7 +74,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(before.thrd_mp.spec_index(caller_ptr).view().state)),
             scheduler_linkedlist_node: after.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..before.thrd_mp.spec_index(caller_ptr).view()
         }),
         after.thrd_mp.spec_index(caller_ptr).locking_thread() == before.thrd_mp.spec_index(caller_ptr).locking_thread(),
@@ -94,7 +94,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr, RetValueType::ErrorIpcCalleeExited);
+    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr, callee_exited_result(before.thrd_mp.spec_index(caller_ptr).view().state));
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(before, caller_ptr); kernel_thread_projection_at(after, caller_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);

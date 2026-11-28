@@ -1199,7 +1199,8 @@ pub open spec fn kernel_u_killed_endpoint_released(old_u: KernelU, new_u: Kernel
 }
 
 /// The unlocked caller of one killed thread write-locked by `cpu_id`, waiting for its reply, is scheduled on shard
-/// `cpu_id` of its container with `ErrorIpcCalleeExited`, and the killed thread drops its caller; the kernel chooses
+/// `cpu_id` of its container with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
+/// ErrorIpcCalleeExited), and the killed thread drops its caller; the kernel chooses
 /// the killed thread (R1).
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_caller_woken(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -1221,7 +1222,7 @@ pub open spec fn kernel_u_killed_caller_woken(old_u: KernelU, new_u: KernelU, cp
                 scheduler: container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(caller_ptr)), ..container
             }),
             thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..caller
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
             }),
             ..old_u
         })

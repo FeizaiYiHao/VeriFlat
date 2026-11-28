@@ -210,7 +210,8 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
 
 /// Enter step of thread exit with cpu `cpu_id`, its container, process, and running thread write-locked since `pre`:
 /// write-locks the caller the thread serves, returning `None` with nothing else changed when it is killed; otherwise
-/// wakes the caller with `ErrorIpcCalleeExited` or takes over the dangling thread of a killed caller, records the
+/// wakes the caller with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
+/// ErrorIpcCalleeExited) or takes over the dangling thread of a killed caller, records the
 /// thread's progress and the enter step on `pre`, and returns the dangling thread with its lock perm.
 pub(super) fn thread_exit_enter_with_caller(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
@@ -387,16 +388,18 @@ pub(super) fn thread_exit_enter_with_caller(
         }
         let Tracked(caller_lock_perm) = caller_res.unwrap();
         proof { thread_perms_wf_at(krnl.thrd_mp, caller_ptr); }
-        let caller_dangling = match krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).state {
-            ThreadState::DANGLING => true,
-            _ => false,
+        let (caller_dangling, caller_in_interrupt) = match krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).state {
+            ThreadState::DANGLING => (true, false),
+            ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
+            _ => (false, false),
         };
         if caller_dangling {
             take_over_dangling_caller(krnl, Tracked(&mut *lctx), thrd_ptr, caller_ptr, Tracked(&thread_lock_perm), Tracked(&caller_lock_perm));
             dangling = Some(caller_ptr);
             proof { dangling_lock_perm = Some(caller_lock_perm); }
         } else {
-            wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, RetValueType::ErrorIpcCalleeExited, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
+            let result = if caller_in_interrupt { RetValueType::EndThread } else { RetValueType::ErrorIpcCalleeExited };
+            wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, result, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
         }
     } else {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }

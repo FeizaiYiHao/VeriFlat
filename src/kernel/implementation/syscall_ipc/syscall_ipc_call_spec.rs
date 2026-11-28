@@ -14,12 +14,22 @@ pub open spec fn ipc_recorded_caller(pre: KernelK, cpu_id: CpuId) -> RwLockThrea
     pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().caller->Some_0
 }
 
-/// The value a call-family syscall returns for the `payload` it delivers: the carried usize, or Success.
+/// The value a call-family syscall returns for the `payload` it delivers: the carried usize, the error code, address and instruction
+/// of a page fault, or Success.
 pub open spec fn ipc_call_result(payload: IPCPayLoad) -> RetValueType {
     match payload {
         IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value },
+        IPCPayLoad::PageFault { error_code, addr, rip } => RetValueType::SuccessThreeUsize { value1: error_code as usize, value2: addr, value3: rip },
         _ => RetValueType::Success,
     }
+}
+
+/// The value a reply of `payload` delivers to a caller in state `caller_state`: a caller blocked by the page-fault entry resumes with
+/// its registers unchanged for an empty reply and ends for a usize reply; any other caller receives the call result of `payload`.
+pub open spec fn ipc_reply_result(caller_state: ThreadState, payload: IPCPayLoad) -> RetValueType {
+    if caller_state == (ThreadState::WAITING_REPLY { in_interrupt: true }) {
+        if payload is Usize { RetValueType::EndThread } else { RetValueType::ResumeUnchanged }
+    } else { ipc_call_result(payload) }
 }
 
 /// The value the running receive-call thread returns when it accepts the queue head's call.
@@ -154,7 +164,7 @@ pub open spec fn ipc_call_syscall_trace(
         &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, ThreadState::CALLING { in_interrupt }, payload)
         &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, ThreadState::CALLING { in_interrupt }, payload)
         &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, ThreadState::CALLING { in_interrupt }, payload)
-    } else if ret is Success || ret is SuccessUsize {
+    } else if ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
@@ -180,7 +190,7 @@ pub open spec fn ipc_receive_call_syscall_trace(trace: Seq<KernelStep>, pre: Ker
         &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
         &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
         &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
-    } else if ret is Success || ret is SuccessUsize {
+    } else if ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
@@ -257,19 +267,20 @@ pub open spec fn ipc_reply_dangling_caller_released_step(old_u: KernelU, new_u: 
     })
 }
 
-/// A reply_and_receive is one reply handoff step; a reply to the dangling thread of a killed caller takes the dangling thread over, reclaims
-/// it and the killed callers it takes over one step per change within the running thread's container, and releases the cpu and the
-/// running thread; a rejection stutters.
+/// A reply_and_receive is one reply handoff step, which returns the reply result for the recorded caller; a reply to the dangling thread of
+/// a killed caller takes the dangling thread over, reclaims it and the killed callers it takes over one step per change within the running
+/// thread's container, and releases the cpu and the running thread; a rejection stutters.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad,
     flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
-    if ret is Success || ret is SuccessUsize {
+    if ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread {
+        let callee = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0];
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
-        &&& ret == ipc_call_result(payload)
+        &&& ret == ipc_reply_result(pre.thread_map[callee.caller->Some_0].state, payload)
         &&& ipc_reply_handoff_step_pre(pre, cpu_id, ep_idx)
         &&& ipc_reply_handoff_step(pre, post, cpu_id, ep_idx, flushed_pcid)
     } else if ret is ErrorIpcCallerKilled {

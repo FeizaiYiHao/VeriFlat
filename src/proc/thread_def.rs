@@ -1114,7 +1114,9 @@ pub enum IPCPayLoad {
     ReceiveCpu,
     Pci { bus: u8, dev: u8, fun: u8 },
     Usize { value: usize },
-    // TODO @Xiangdong add a `PageFault { vaddr: VAddr }` payload when adding demand paging
+    /// A page fault of a thread in ring 3, given by the trap glue as untrusted values: the CPU's `error_code`, the fault address
+    /// `addr` (CR2) and the faulting instruction `rip`.
+    PageFault { error_code: u32, addr: VAddr, rip: VAddr },
     Empty,
 }
 
@@ -1128,6 +1130,18 @@ impl IPCPayLoad {
             _ => true,
         }
     }
+}
+
+/// The value a caller in state `caller_state` receives when its callee exits or is killed before replying: a caller blocked by the
+/// page-fault entry ends; any other caller fails with ErrorIpcCalleeExited.
+pub open spec fn callee_exited_result(caller_state: ThreadState) -> RetValueType {
+    if caller_state == (ThreadState::WAITING_REPLY { in_interrupt: true }) { RetValueType::EndThread } else { RetValueType::ErrorIpcCalleeExited }
+}
+
+/// The value a waiter in state `waiter_state` receives when a rendezvous dequeues and schedules it with `result`: a caller blocked by
+/// the page-fault entry ends; any other waiter receives `result`.
+pub open spec fn ipc_rendezvous_waiter_result(waiter_state: ThreadState, result: RetValueType) -> RetValueType {
+    if waiter_state == (ThreadState::CALLING { in_interrupt: true }) { RetValueType::EndThread } else { result }
 }
 impl LockMajorTrait for Thread {
     open spec fn lock_major_1(&self) -> LockMajorId { THREAD_LOCK_MAJOR }

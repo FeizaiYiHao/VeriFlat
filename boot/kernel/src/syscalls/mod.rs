@@ -406,6 +406,16 @@ extern "C" fn fault_exit() {
     running_frame();
 }
 
+/// Ends the thread this CPU runs, as its own `thread_exit` syscall would. A result other than CpuIdle means a killer or a container
+/// lock holder on another CPU is working on this thread, its process or container, or the caller it serves; the call is repeated
+/// without returning to ring 3 until the thread is gone or this CPU is marked (both CpuIdle).
+fn exit_current_thread() {
+    let cpu_id = cpu::get_cpu_id();
+    while !matches!(syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id), RetValueType::CpuIdle) {
+        core::hint::spin_loop();
+    }
+}
+
 /// Abandons the current thread for the idle loop: restarts at the top of this CPU's kernel stack,
 /// which holds nothing on the way out to ring 3. Entered from [`restore_frame`] with the kernel GS
 /// base and interrupts off, and turns them on once on the new stack: the idle loop runs with
@@ -533,6 +543,23 @@ fn encode(regs: *mut Registers, ret: RetValueType) {
     }
 }
 
+/// Delivers the verified result `ret` to the thread this CPU runs, whose frame is `frame`: ResumeUnchanged writes nothing (the thread
+/// re-executes its faulting instruction), EndThread ends the thread ([`exit_current_thread`]) and returns false, any other result is
+/// written into the frame ([`encode`]). Returns whether the thread still runs.
+fn deliver(frame: *mut Registers, ret: RetValueType) -> bool {
+    match ret {
+        RetValueType::ResumeUnchanged => true,
+        RetValueType::EndThread => {
+            exit_current_thread();
+            false
+        }
+        other => {
+            encode(frame, other);
+            true
+        }
+    }
+}
+
 /// The position of an error variant in `RetValueType`; `vsys::error_name` mirrors it.
 fn error_index(ret: RetValueType) -> usize {
     use RetValueType::*;
@@ -595,6 +622,9 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorPciFunctionArrayFull => 55,
         ErrorPciBarSlotInvalid => 56,
         ErrorPciBarNotMapped => 57,
+        ErrorNoFaultEndpoint => 58,
+        ResumeUnchanged => 59,
+        EndThread => 60,
     }
 }
 
@@ -890,8 +920,9 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
     if let RetValueType::CpuIdle = ret {
         // The caller blocked (its frame stays in its thread) or exited (its thread is gone). Pick the next thread.
         run_idle();
-    } else {
-        encode(running_frame(), ret);
+    } else if !deliver(running_frame(), ret) {
+        // A reply handed the CPU to a caller blocked by a page fault and ended it: it is gone. Pick the next thread.
+        run_idle();
     }
 }
 
@@ -977,7 +1008,9 @@ fn schedule_from_running() {
         ScheduleResult::Switched { syscall_return, .. } => {
             let frame = running_frame();
             if let Some(ret) = syscall_return {
-                encode(frame, ret);
+                if !deliver(frame, ret) {
+                    run_idle();
+                }
             }
         }
         ScheduleResult::Continue => {
@@ -1016,7 +1049,10 @@ fn run_idle() {
                 // No acknowledgement can have happened since the step, so the thread it chose is still current.
                 let frame = sync_current_frame().expect("switched to no thread");
                 if let Some(ret) = syscall_return {
-                    encode(frame, ret);
+                    if !deliver(frame, ret) {
+                        // The thread was a caller blocked by a page fault that its pager or the pager's end ended; it is gone. Look again.
+                        continue;
+                    }
                 }
                 return;
             }
