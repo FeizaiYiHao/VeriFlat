@@ -1272,6 +1272,29 @@ nothing). `reply` takes no endpoint lock: `cpu`, the current thread, the
 recorded caller, then shard `cpu_id` of the caller's scheduler. No process
 lock.
 
+## 11b. set_fault_endpoint — one step
+
+Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolith #41099, all 0 errors).
+
+- Arguments: `fault_endpoint`, a descriptor slot or none (syscall 64; the trap
+  layer passes `NO_FAULT_ENDPOINT` as none and rejects any other value that is
+  not a valid descriptor index). The slot need not hold an endpoint.
+- U locks acquired and released in the step: `cpu`, thread `cpu.current_thread`.
+  No endpoint, process, or container lock.
+- Every new thread starts without a fault endpoint (`fault_endpoint_index` is
+  None); only the thread itself names its own.
+
+**Step**
+
+- Pre (`set_fault_endpoint_step_pre`): `cpu_runs_live_thread_at_entry`, and
+  the CPU and the running thread unlocked.
+- Effect (`set_fault_endpoint_step`): the running thread's
+  `fault_endpoint_index` becomes `fault_endpoint`; nothing else changes.
+  Naming the slot the thread already names records no step
+  (`set_fault_endpoint_syscall_trace`).
+
+Stutters (`set_fault_endpoint_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
+
 ## 12. IPC endpoint — transit, finish
 
 Status: conforms (workspace run #27613, monolith run #27612).
@@ -1579,6 +1602,7 @@ function that share a 4K page are mapped together.
 | `syscall_send_pages`, `syscall_receive_pages` | §11, §13 |
 | `syscall_send_pci`, `syscall_receive_pci` | §11 |
 | `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
+| `syscall_set_fault_endpoint` (syscall 64) | §11b |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |
 | `syscall_map_pci_bar_4k` (syscall 58), `syscall_map_pci_bar_2m` (59), `syscall_unmap_pci_bar_4k` (60), `syscall_unmap_pci_bar_2m` (61) | §13a |

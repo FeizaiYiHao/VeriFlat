@@ -633,6 +633,27 @@ impl KernelSteps {
         self.end_kernel_step_raw(krnl, lctx);
     }
 
+    /// Records the step of `set_fault_endpoint`: the running thread `thrd_ptr` now names `fault_endpoint` as its fault endpoint, which
+    /// changes the user view unless it named it already.
+    pub proof fn end_kernel_step_thread_fault_endpoint_set(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, fault_endpoint: Option<EndpointIdx>)
+        requires
+            krnl.inv(),
+            lctx.kernel_view_locking_state() is Release,
+            old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
+            krnl.thrd_mp.dom().contains(thrd_ptr),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index == fault_endpoint,
+        ensures
+            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
+            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
+            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
+            final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
+            final(self).snapshot_k() == *krnl,
+    {
+        use_type_invariant(&*self);
+        self.end_kernel_step_raw(krnl, lctx);
+    }
+
     pub proof fn end_kernel_step_context_switch(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, next_thread: RwLockThreadPtr, flushed_pcid: Option<Pcid>)
         requires
             krnl.inv(),

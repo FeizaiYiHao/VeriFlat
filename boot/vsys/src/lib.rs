@@ -27,7 +27,8 @@ use core::arch::asm;
 
 pub use logger::init_logging;
 
-pub const MAX_SYSCALLS: usize = 64;
+/// Syscall numbers lie below this bound.
+pub const MAX_SYSCALLS: usize = 128;
 
 // ---- trap-layer only (not part of the verified model) ----
 pub const NR_DEBUG_PRINT: usize = 0;
@@ -100,6 +101,9 @@ pub const NR_UNMAP_PCI_BAR_4K: usize = 60;
 pub const NR_UNMAP_PCI_BAR_2M: usize = 61;
 pub const NR_REPLY: usize = 62;
 pub const NR_REPLY_USIZE: usize = 63;
+pub const NR_SET_FAULT_ENDPOINT: usize = 64;
+/// The `set_fault_endpoint` argument that removes the fault endpoint.
+pub const NO_FAULT_ENDPOINT: usize = usize::MAX;
 
 /// Trap-layer error codes, returned in `rax`.
 pub const ERR_INVALID_SYSCALL: isize = -1;
@@ -420,6 +424,11 @@ pub unsafe fn sys_reply() -> isize {
 /// `sys_reply` replying `value` to the caller.
 pub unsafe fn sys_reply_usize(value: usize) -> isize {
     syscall1(NR_REPLY_USIZE, value).rax
+}
+
+/// Names descriptor `ep_idx` as the endpoint this thread's page faults are forwarded to as calls, or none with `NO_FAULT_ENDPOINT`.
+pub unsafe fn sys_set_fault_endpoint(ep_idx: usize) -> isize {
+    syscall1(NR_SET_FAULT_ENDPOINT, ep_idx).rax
 }
 
 pub unsafe fn sys_send_cpu(ep_idx: usize, transfer_cpu_id: usize) -> isize {

@@ -832,6 +832,10 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         }
         vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Empty),
         vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Usize { value: a1 }),
+        vsys::NR_SET_FAULT_ENDPOINT => {
+            require!(a1 == vsys::NO_FAULT_ENDPOINT || endpoint_ok(a1));
+            syscall_set_fault_endpoint(k, t!(), t!(), cpu_id, if a1 == vsys::NO_FAULT_ENDPOINT { None } else { Some(a1) })
+        }
         vsys::NR_SEND_CPU => {
             require!(endpoint_ok(a1) && a2 < NUM_CPUS);
             syscall_send_cpu(k, t!(), t!(), cpu_id, a1, a2)
