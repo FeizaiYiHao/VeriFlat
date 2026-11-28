@@ -396,7 +396,7 @@ pub(super) fn thread_exit_enter_with_caller(
             dangling = Some(caller_ptr);
             proof { dangling_lock_perm = Some(caller_lock_perm); }
         } else {
-            wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
+            wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, RetValueType::ErrorIpcCalleeExited, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
         }
     } else {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }

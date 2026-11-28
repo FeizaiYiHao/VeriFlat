@@ -573,9 +573,9 @@ pub proof fn kernel_thread_exit_quota_returned_implies_u_step(pre: &KernelK, pos
     kernel_thread_exit_quota_returned_implies_u_cpu_array_and_endpoint_map(pre, post, thrd_ptr, size);
 }
 
-/// Waking the caller of an exiting thread schedules the caller on `cpu_id` with `ErrorIpcCalleeExited` and drops the
-/// exiting thread's caller link, with every lock mode unchanged.
-pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+/// Waking the caller of a replying, exiting or killed thread schedules the caller on `cpu_id` with `result` and drops the
+/// thread's caller link, with every lock mode unchanged.
+pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, result: RetValueType)
     requires
         after.inv(),
         before.thrd_mp.dom().contains(thrd_ptr),
@@ -589,7 +589,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result),
             scheduler_linkedlist_node: after.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..before.thrd_mp.spec_index(caller_ptr).view()
         }),
         after.thrd_mp.spec_index(caller_ptr).locking_thread() == before.thrd_mp.spec_index(caller_ptr).locking_thread(),
@@ -609,7 +609,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
                     ..pre.container_map[container]
                 }),
                 thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..pre.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..pre.thread_map[caller_ptr]
+                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result), ..pre.thread_map[caller_ptr]
                 }),
                 ..pre
             })
@@ -620,7 +620,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
     kernel_process_maps_unchanged_implies_u_process_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     kernel_caller_woken_implies_u_container_map(before, after, cpu_id, caller_ptr);
-    kernel_caller_woken_implies_u_thread_map(before, after, cpu_id, thrd_ptr, caller_ptr);
+    kernel_caller_woken_implies_u_thread_map(before, after, cpu_id, thrd_ptr, caller_ptr, result);
 }
 
 /// Waking the caller projects to the container map with the caller pushed on shard `cpu_id` of its container's scheduler.
@@ -659,9 +659,9 @@ proof fn kernel_caller_woken_implies_u_container_map(before: &KernelK, after: &K
     });
 }
 
-/// Waking the caller projects to the thread map with the exiting thread's caller link dropped and the caller scheduled on
-/// `cpu_id` with `ErrorIpcCalleeExited`.
-proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+/// Waking the caller projects to the thread map with the thread's caller link dropped and the caller scheduled on `cpu_id` with
+/// `result`.
+proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, result: RetValueType)
     requires
         after.cpu_regs.view().view() == before.cpu_regs.view().view(),
         after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view(),
@@ -676,7 +676,7 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result),
             scheduler_linkedlist_node: after.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..before.thrd_mp.spec_index(caller_ptr).view()
         }),
         after.thrd_mp.spec_index(caller_ptr).locking_thread() == before.thrd_mp.spec_index(caller_ptr).locking_thread(),
@@ -685,7 +685,7 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after).thread_map == pre.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..pre.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..pre.thread_map[caller_ptr]
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result), ..pre.thread_map[caller_ptr]
             })
         }),
 {
@@ -693,7 +693,7 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..pre.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..pre.thread_map[caller_ptr]
+        state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result), ..pre.thread_map[caller_ptr]
     }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
 }
 

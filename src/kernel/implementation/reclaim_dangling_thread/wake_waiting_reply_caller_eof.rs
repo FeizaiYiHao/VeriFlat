@@ -5,11 +5,11 @@ use super::wake_waiting_reply_caller_spec::wake_waiting_reply_caller_eof_transit
 
 verus! {
 proof fn wake_waiting_reply_caller_eof_memory_management_inv(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
 {
@@ -40,7 +40,7 @@ proof fn wake_waiting_reply_caller_eof_memory_management_inv(
 }
 
 proof fn wake_waiting_reply_caller_eof_dangling_chain_end_wf(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
@@ -53,7 +53,7 @@ proof fn wake_waiting_reply_caller_eof_dangling_chain_end_wf(
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
         thread_caller_callee_wf(post.thrd_mp),
     ensures
@@ -65,7 +65,7 @@ proof fn wake_waiting_reply_caller_eof_dangling_chain_end_wf(
 
 /// The cleared caller link and the woken caller keep every call link.
 proof fn wake_waiting_reply_caller_eof_call_chain_wf(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
@@ -78,7 +78,7 @@ proof fn wake_waiting_reply_caller_eof_call_chain_wf(
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures
         thread_caller_callee_wf(post.thrd_mp),
@@ -89,7 +89,7 @@ proof fn wake_waiting_reply_caller_eof_call_chain_wf(
 
 /// The woken caller keeps its container and process thread sets.
 proof fn wake_waiting_reply_caller_eof_thread_owner_wf(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
@@ -102,7 +102,7 @@ proof fn wake_waiting_reply_caller_eof_thread_owner_wf(
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures
         container_thread_wf(post.ctn_mp, post.thrd_mp),
@@ -118,7 +118,7 @@ proof fn wake_waiting_reply_caller_eof_thread_owner_wf(
 }
 
 proof fn wake_waiting_reply_caller_eof_process_management_inv(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
@@ -131,13 +131,13 @@ proof fn wake_waiting_reply_caller_eof_process_management_inv(
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
-    wake_waiting_reply_caller_eof_call_chain_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
-    wake_waiting_reply_caller_eof_dangling_chain_end_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
-    wake_waiting_reply_caller_eof_thread_owner_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
+    wake_waiting_reply_caller_eof_call_chain_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
+    wake_waiting_reply_caller_eof_dangling_chain_end_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
+    wake_waiting_reply_caller_eof_thread_owner_wf(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     reveal(wake_waiting_reply_caller_eof_transition_framing);
     assert(post.process_management_inv()) by {
         assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
@@ -154,7 +154,7 @@ proof fn wake_waiting_reply_caller_eof_process_management_inv(
 
 /// The woken caller and the cleared caller link keep the kernel invariant.
 pub(super) proof fn wake_waiting_reply_caller_eof(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 )
     requires
         pre.inv(),
@@ -167,7 +167,7 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
-        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id),
+        wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.thrd_mp.perms_wf(),
         scheduler_perms_wf(post.sched_mp),
     ensures post.inv(),
@@ -180,7 +180,7 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
         };
         reveal(KernelK::default_pagetable_wf);
     };
-    wake_waiting_reply_caller_eof_memory_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
-    wake_waiting_reply_caller_eof_process_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
+    wake_waiting_reply_caller_eof_memory_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
+    wake_waiting_reply_caller_eof_process_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
 }
 } // verus!

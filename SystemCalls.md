@@ -1155,7 +1155,7 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   releases the function and a free entry of the receiver claims it
   (`update_pci_entry`). Every lock is released in the step.
 
-## 11a. IPC call: call, call_usize, receive_call, reply_and_receive, reply_and_receive_usize — one step
+## 11a. IPC call: call, call_usize, receive_call, reply_and_receive, reply_and_receive_usize, reply, reply_usize — one step
 
 Status: conforms (focused runs #28796–#28804; handoff: workspace #28805, monolith #28806, noninterference #28807, all 0 errors).
 
@@ -1164,27 +1164,32 @@ with the CPU handed directly between caller and callee. `call` enters `E(i)`
 in the CALLING direction, `receive_call` and `reply_and_receive` in the
 RECEIVING_CALL direction (`is_endpoint_send_waiting`: CALLING sends,
 RECEIVING_CALL receives; the queue direction is SEND for queued senders and
-callers, RECEIVE for queued receivers and receive-callers).
+callers, RECEIVE for queued receivers and receive-callers). `reply` takes no
+endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 
-- Arguments: `endpoint_index`, the payload (`Empty` for `call`,
-  `receive_call`, and `reply_and_receive`; `Usize { value }` for the
-  `_usize` entries); K-internal label `flushed_pcid`, as §4.
+- Arguments: `endpoint_index` (none for `reply`), the payload (`Empty` for
+  `call`, `receive_call`, `reply_and_receive`, and `reply`; `Usize { value }`
+  for the `_usize` entries); K-internal label `flushed_pcid`, as §4.
 - Payloads are not type-checked between a call and its acceptance: a
   `call` and a `call_usize` are both accepted by `receive_call`. A delivered
   `Empty` returns Success and `Usize { value }` returns
-  `SuccessUsize { value }` (`ipc_call_result`). A reply value is never
-  queued: it is written into the caller's frame by the trap layer when the
-  CPU is handed back.
+  `SuccessUsize { value }` (`ipc_call_result`). A `reply_and_receive` value
+  is written into the caller's frame by the trap layer when the CPU is handed
+  back; a `reply` value is recorded in the caller's `error_code` and reaches
+  its frame when the scheduler resumes it.
 - Entry (`ipc_entry_result` with the call directions, and
   `ipc_reply_entry_result` for `reply_and_receive`): ThreadKilled;
   ReplyOutOfPhase when a RECEIVING_CALL entry already records a caller, or a
   `reply_and_receive` records none; InvalidEndpoint; then block for `call`
   and `receive_call`, and SameDirection for `reply_and_receive` when
   `E(i).queue` holds senders or callers; PeerKilled (the killed head, or the
-  killed recorded caller, stays where it is).
-- Five user entries share three exec functions: `syscall_call` (`call`,
-  `call_usize`), `syscall_receive_call`, and `syscall_reply_and_receive`
-  (`reply_and_receive`, `reply_and_receive_usize`).
+  killed recorded caller, stays where it is). `reply`
+  (`ipc_reply_wake_entry_result`): CpuIdle, ThreadKilled, ReplyOutOfPhase
+  when no caller is recorded, PeerKilled for a killed recorded caller.
+- Seven user entries share four exec functions: `syscall_call` (`call`,
+  `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive`
+  (`reply_and_receive`, `reply_and_receive_usize`), and `syscall_reply`
+  (`reply`, `reply_usize`; syscalls 62 and 63).
 
 **Block** (`call`, `receive_call`)
 
@@ -1243,11 +1248,29 @@ callers, RECEIVE for queued receivers and receive-callers).
   is flushed when `flushed_pcid` is `Some(pcid)`. The syscall returns
   `ipc_call_result` of the reply payload, delivered to `T`.
 
+**IpcReplyWake** (`reply`)
+
+- Pre (`ipc_reply_wake_step_pre`): `cpu_runs_live_thread_at_entry`, the CPU
+  and `S` unlocked, `S`'s container present, `S.caller == Some(T)`,
+  `S.callee is None`, `T` differs from `S`, is present and unlocked,
+  `!T.killed`, `T.state is WAITING_REPLY`, `T.callee == Some(S)`, and `T` is
+  of `S`'s container.
+- Effect (`ipc_reply_wake_step`): `T` becomes `SCHEDULED { cpu_id }` with
+  `callee = None` and `error_code = Some(ipc_call_result(payload))` and is
+  pushed on shard `cpu_id` of its container's scheduler; `S` drops `caller`
+  and keeps the CPU. The syscall returns Success to `S`.
+- A DANGLING recorded caller (`ipc_reply_wake_dangling_caller_step_pre`) is
+  taken over, reclaimed, and released with the dangling-caller steps of
+  `reply_and_receive`, without an endpoint; the syscall returns
+  ErrorIpcCallerKilled.
+
 Locks: `cpu`, then the current thread, then `E(i)`, then the peer (the head
 or the recorded caller; a WAITING_REPLY caller is locked under its callee's
 thread lock), then `pcid_needflush` for a handoff to another process (a
 handoff within the cpu's current process takes no needflush lock and flushes
-nothing). No process lock.
+nothing). `reply` takes no endpoint lock: `cpu`, the current thread, the
+recorded caller, then shard `cpu_id` of the caller's scheduler. No process
+lock.
 
 ## 12. IPC endpoint — transit, finish
 
@@ -1555,7 +1578,7 @@ function that share a 4K page are mapped together.
 | `syscall_send_endpoint`, `syscall_receive_endpoint` | §11, §12 |
 | `syscall_send_pages`, `syscall_receive_pages` | §11, §13 |
 | `syscall_send_pci`, `syscall_receive_pci` | §11 |
-| `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`) | §11a |
+| `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |
 | `syscall_map_pci_bar_4k` (syscall 58), `syscall_map_pci_bar_2m` (59), `syscall_unmap_pci_bar_4k` (60), `syscall_unmap_pci_bar_2m` (61) | §13a |
@@ -1927,13 +1950,16 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
    `reply_and_receive` hand the CPU directly between a caller and a callee of
    one container (§11a); a cross-container call meets a rendezvous error
    (CallAcrossContainers) rather than a handoff. Payloads are `Empty` or one
-   usize, not type-checked between call and acceptance; the reply value goes
-   straight into the caller's frame. `reply_and_receive` with no recorded
-   caller stutters with ReplyOutOfPhase, with queued senders or callers with
-   SameDirection (keeping its caller), and with a killed caller with
-   PeerKilled. There is no plain reply: a server leaves its receive-call wait
-   only by being called or by a rendezvous error. The call entries hold no
-   process lock; a WAITING_REPLY caller is locked under its callee's lock.
+   usize, not type-checked between call and acceptance; the
+   `reply_and_receive` value goes straight into the caller's frame.
+   `reply_and_receive` with no recorded caller stutters with ReplyOutOfPhase,
+   with queued senders or callers with SameDirection (keeping its caller), and
+   with a killed caller with PeerKilled. The plain `reply` (2026-11-28) answers
+   the recorded caller without receiving: it schedules the caller on shard
+   `cpu_id` with the reply value in its `error_code` and keeps the CPU (§11a).
+   A server leaves its receive-call wait only by being called or by a
+   rendezvous error. The call entries hold no process lock; a WAITING_REPLY
+   caller is locked under its callee's lock.
 10. Thread exit and zombie semantics (2026-10-12): `syscall_thread_exit`
     removes the running thread (§17). When a process's last thread exits,
     the same call first reclaims the process's user memory: it hides every

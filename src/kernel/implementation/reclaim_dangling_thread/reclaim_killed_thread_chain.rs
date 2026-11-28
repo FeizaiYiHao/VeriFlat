@@ -262,7 +262,7 @@ pub fn release_killed_thread_caller(
         (Some(caller_ptr), Tracked(Some(caller_lock_perm)))
     } else {
         let ctn_ptr = krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).owning_container;
-        wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, Tracked(thread_lock_perm), Tracked(caller_lock_perm));
+        wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, RetValueType::ErrorIpcCalleeExited, Tracked(thread_lock_perm), Tracked(caller_lock_perm));
         proof {
             kernel_killed_caller_woken_implies_u_step(&section_pre, &*krnl, cpu_id, thrd_ptr, caller_ptr);
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map());

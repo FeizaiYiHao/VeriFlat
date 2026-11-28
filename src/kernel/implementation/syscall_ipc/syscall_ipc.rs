@@ -2,6 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_dispatch::syscall_ipc_ordinary;
 pub use super::syscall_ipc_call::{syscall_call, syscall_receive_call, syscall_reply_and_receive};
+pub use super::syscall_ipc_reply::syscall_reply;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 verus! {

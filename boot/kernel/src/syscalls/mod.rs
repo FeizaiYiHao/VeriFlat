@@ -830,6 +830,8 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(endpoint_ok(a1));
             syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Usize { value: a2 })
         }
+        vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Empty),
+        vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Usize { value: a1 }),
         vsys::NR_SEND_CPU => {
             require!(endpoint_ok(a1) && a2 < NUM_CPUS);
             syscall_send_cpu(k, t!(), t!(), cpu_id, a1, a2)

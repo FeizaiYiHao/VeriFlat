@@ -94,7 +94,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr);
+    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr, RetValueType::ErrorIpcCalleeExited);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(before, caller_ptr); kernel_thread_projection_at(after, caller_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);

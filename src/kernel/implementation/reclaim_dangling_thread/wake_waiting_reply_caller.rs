@@ -6,11 +6,11 @@ use super::wake_waiting_reply_caller_spec::wake_waiting_reply_caller_eof_transit
 use super::wake_waiting_reply_caller_eof::wake_waiting_reply_caller_eof;
 
 verus! {
-/// Schedule the waiting caller that the exiting or killed thread `thrd_ptr` serves on shard `cpu_id` of its
-/// container's scheduler with `ErrorIpcCalleeExited`, drop the callee's caller link, and release the caller.
+/// Schedule the waiting caller that the replying, exiting or killed thread `thrd_ptr` serves on shard `cpu_id` of its
+/// container's scheduler with `result`, drop the callee's caller link, and release the caller.
 pub fn wake_waiting_reply_caller(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
-    caller_ptr: RwLockThreadPtr, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_lock_perm): Tracked<LockPerm>,
+    caller_ptr: RwLockThreadPtr, result: RetValueType, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_lock_perm): Tracked<LockPerm>,
 )
     requires
         old(krnl).inv(),
@@ -66,7 +66,7 @@ pub fn wake_waiting_reply_caller(
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
         final(krnl).thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result),
             scheduler_linkedlist_node: final(krnl).thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..old(krnl).thrd_mp.spec_index(caller_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(caller_ptr).locking_thread() is None,
@@ -96,14 +96,14 @@ pub fn wake_waiting_reply_caller(
     let ghost old_caller_lock_id = krnl.thrd_mp.lock_id_by_key(caller_ptr);
     let (node_addr, node_perm) = {
         let caller_mut = krnl.thrd_mp.borrow_mut_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm));
-        caller_mut.waiting_reply_to_scheduled(caller_ptr, cpu_id, RetValueType::ErrorIpcCalleeExited)
+        caller_mut.waiting_reply_to_scheduled(caller_ptr, cpu_id, result)
     };
     scheduler_map_enqueue_scheduled_thread(&mut krnl.sched_mp, sched_ptr, cpu_id, caller_ptr, node_addr, node_perm, Tracked(&*lctx), Tracked(&scheduler_lock_perm));
     proof {
         lctx.enter_kernel_view_release();
         lctx.update_lock_id(KernelObjId::Thread(caller_ptr), old_caller_lock_id, krnl.thrd_mp.lock_id_by_key(caller_ptr));
-        assert(wake_waiting_reply_caller_eof_transition_framing(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); };
-        wake_waiting_reply_caller_eof(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id);
+        assert(wake_waiting_reply_caller_eof_transition_framing(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); };
+        wake_waiting_reply_caller_eof(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     }
     krnl.wunlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx), Tracked(scheduler_lock_perm));
     proof {

@@ -2,11 +2,11 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Schedules the caller `thrd_ptr` serves on shard `cpu_id` of the caller's scheduler with `ErrorIpcCalleeExited` and
-/// drops the callee's caller link. Shared by exit and kill.
+/// Schedules the caller `thrd_ptr` serves on shard `cpu_id` of the caller's scheduler with `result` and drops the callee's caller
+/// link. Shared by reply, exit and kill.
 #[verifier::opaque]
 pub open spec fn wake_waiting_reply_caller_eof_transition_framing(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
 ) -> bool {
     &&& post == (KernelK { thrd_mp: post.thrd_mp, sched_mp: post.sched_mp, ..pre })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -41,7 +41,7 @@ pub open spec fn wake_waiting_reply_caller_eof_transition_framing(
         &&& after.killer_info() == before.killer_info()
         &&& after.locking_thread() == before.locking_thread()
         &&& after.view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result),
             scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view()
         })
         &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()

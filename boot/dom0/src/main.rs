@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 55] = [
+const SYSCALLS: [(usize, &str); 57] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -38,7 +38,7 @@ const SYSCALLS: [(usize, &str); 55] = [
     (NR_RECEIVE_EMPTY, "receive_empty"), (NR_SEND_EMPTY_NO_BLOCK, "send_empty_no_block"),
     (NR_RECEIVE_EMPTY_NO_BLOCK, "receive_empty_no_block"), (NR_CALL, "call"), (NR_CALL_USIZE, "call_usize"),
     (NR_RECEIVE_CALL, "receive_call"), (NR_REPLY_AND_RECEIVE, "reply_and_receive"),
-    (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_THREAD_EXIT, "thread_exit"),
+    (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_REPLY, "reply"), (NR_REPLY_USIZE, "reply_usize"), (NR_THREAD_EXIT, "thread_exit"),
     (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
     (NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, "new_process_with_iommu_and_endpoint"),
     (NR_SEND_ENDPOINT, "send_endpoint"), (NR_RECEIVE_ENDPOINT, "receive_endpoint"), (NR_SEND_PAGES, "send_pages"),
@@ -90,6 +90,8 @@ const IVSHMEM_VENDOR_DEVICE: usize = 0x1af4_1110;
 /// Descriptor 0 holds dom0's root endpoint; dom0 creates a second endpoint at descriptor 1.
 const ROOT_ENDPOINT: usize = 0;
 const NEW_ENDPOINT: usize = 1;
+/// dom0's descriptor for the endpoint of `test_reply`.
+const REPLY_ENDPOINT: usize = 2;
 /// The 4K funding of each child container, of which its root process gets `CONTAINER_PROCESS_QUOTA`.
 const CONTAINER_FUNDING: usize = 8;
 const CONTAINER_PROCESS_QUOTA: usize = 4;
@@ -110,6 +112,8 @@ static mut PLAIN_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut TICK_PROBE_STACK: [u8; 16384] = [0; 16384];
+static mut REPLY_SERVER_STACK: [u8; 16384] = [0; 16384];
+static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -121,6 +125,10 @@ static CHILD_SAW_BAR_MAPPED: AtomicBool = AtomicBool::new(false);
 static IOMMU_CHILD_ATTACHED: AtomicBool = AtomicBool::new(false);
 static PEER_DONE: AtomicBool = AtomicBool::new(false);
 static CONTAINER_CPU_ONLINED: AtomicBool = AtomicBool::new(false);
+/// Set once the reply server holds dom0's call; then once the server and the second client are done.
+static REPLY_SERVER_HOLDS_CALL: AtomicBool = AtomicBool::new(false);
+static REPLY_SERVER_DONE: AtomicBool = AtomicBool::new(false);
+static REPLY_CLIENT_DONE: AtomicBool = AtomicBool::new(false);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -310,6 +318,32 @@ extern "C" fn ipc_thread() -> ! {
     let value = ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     ok_eq(NR_REPLY_AND_RECEIVE_USIZE, unsafe { sys_reply_and_receive_usize(0, value + 1) }, 0);
     ok_eq(NR_REPLY_AND_RECEIVE, unsafe { sys_reply_and_receive(0) }, 0);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The reply server, holding the endpoint of `test_reply` in descriptor 0: takes dom0's call, waits until the second client's call
+/// queues behind it, which `reply_and_receive` refuses, replies to dom0 and keeps running to take and answer the queued call, then exits.
+extern "C" fn reply_server() -> ! {
+    let value = ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    REPLY_SERVER_HOLDS_CALL.store(true, Ordering::SeqCst);
+    let ret = retry("the second reply client to queue its call", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(0) });
+    expect_error("send_empty_no_block on a queued call", ret, "ErrorIpcSameDirection");
+    expect_error("reply_and_receive with a queued call", unsafe { sys_reply_and_receive_usize(0, value + 1) }, "ErrorIpcSameDirection");
+    ok_eq(NR_REPLY_USIZE, unsafe { sys_reply_usize(value + 1) }, 0);
+    ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+    ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+    REPLY_SERVER_DONE.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The second reply client, holding the endpoint of `test_reply` in descriptor 0: calls once the server holds dom0's call, so its call
+/// queues behind it, then exits.
+extern "C" fn reply_client() -> ! {
+    wait_yield("the reply server to hold dom0's call", || REPLY_SERVER_HOLDS_CALL.load(Ordering::SeqCst));
+    ok_eq(NR_CALL, unsafe { sys_call(0) }, 0);
+    REPLY_CLIENT_DONE.store(true, Ordering::SeqCst);
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
 }
@@ -553,6 +587,18 @@ fn test_ipc() {
     pass(NR_THREAD_EXIT);
 }
 
+/// Plain replies on dom0's CPU: a reply without a recorded caller fails; a server thread takes dom0's call, replies with a value and
+/// keeps running, and serves a second client, whose call queued meanwhile, with `receive_call` and `reply`.
+fn test_reply() {
+    expect_error("reply without a recorded caller", unsafe { sys_reply() }, "ErrorReplyOutOfPhase");
+    fund(3);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REPLY_ENDPOINT) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_server), stack_top(&raw const REPLY_SERVER_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_client), stack_top(&raw const REPLY_CLIENT_STACK)) });
+    ok_eq(NR_CALL_USIZE, unsafe { sys_call_usize(REPLY_ENDPOINT, 41) }, 42);
+    wait_yield("the reply server and the second client to finish", || REPLY_SERVER_DONE.load(Ordering::SeqCst) && REPLY_CLIENT_DONE.load(Ordering::SeqCst));
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -693,6 +739,7 @@ pub extern "C" fn _start() -> ! {
     test_io();
     let has_bar_2m = test_high_bar();
     test_ipc();
+    test_reply();
     test_processes();
     test_cpus();
     test_containers();
