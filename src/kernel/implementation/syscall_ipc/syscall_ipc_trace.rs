@@ -58,7 +58,7 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
             let sent = if sends { payload } else { peer.ipc_payload };
             let received = if sends { peer.ipc_payload } else { payload };
             if waiting_state is CALLING || waiting_state is RECEIVING_CALL {
-                ret == if peer.state == (if sends { ThreadState::RECEIVING_CALL } else { ThreadState::CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
+                ret == if (if sends { peer.state is RECEIVING_CALL } else { peer.state is CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
             } else if peer.state != (if sends { ThreadState::RECEIVING } else { ThreadState::SENDING }) { ret is ErrorIpcTypeMismatch }
             else {
                 match (sent, received) {

@@ -106,7 +106,7 @@ pub(super) fn ipc_enqueue_endpoint_waiter(
         final(endpoint_map).spec_index(ep_ptr).view().queue.map() == old(endpoint_map).spec_index(ep_ptr).view().queue.map().insert(node_addr, thrd_ptr),
         !old(endpoint_map).spec_index(ep_ptr).view().queue.map().dom().contains(node_addr),
         final(endpoint_map).spec_index(ep_ptr).view().queue_state == if old(endpoint_map).spec_index(ep_ptr).view().queue.length == 0 {
-            match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+            match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
         } else {
             old(endpoint_map).spec_index(ep_ptr).view().queue_state
         },

@@ -58,7 +58,7 @@ pub(crate) fn kill_leave_process(
     }
     let (node_addr, quota_4k, quota_2m, quota_1g, waiting_reply) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(victim_lock_perm));
-        (victim.proc_linkedlist_node.addr(), victim.quota_4k, victim.quota_2m, victim.quota_1g, match victim.state { ThreadState::WAITING_REPLY => true, _ => false })
+        (victim.proc_linkedlist_node.addr(), victim.quota_4k, victim.quota_2m, victim.quota_1g, match victim.state { ThreadState::WAITING_REPLY { .. } => true, _ => false })
     };
     let node_perm = {
         let process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(process_lock_perm));

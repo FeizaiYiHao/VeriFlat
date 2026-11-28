@@ -59,9 +59,11 @@ pub enum ThreadState {
     IPC_TRANSIT { partner: RwLockThreadPtr, wait: IpcWait },
     SENDING,
     RECEIVING,
-    CALLING,
+    /// Queued on an endpoint as a caller; `in_interrupt` marks a call the page-fault entry made for the thread.
+    CALLING { in_interrupt: bool },
     RECEIVING_CALL,
-    WAITING_REPLY,
+    /// Waiting for its callee's reply; `in_interrupt` marks a call the page-fault entry made for the thread, which a reply resumes or ends.
+    WAITING_REPLY { in_interrupt: bool },
     RUNNING { cpu_id: CpuId },
     /// Write-held by a killer, or by the callee reclaiming a killed caller's dangling thread, until the thread is destroyed or left dangling.
     KILLED,
@@ -72,14 +74,14 @@ pub enum ThreadState {
 impl ThreadState {
     pub open spec fn is_endpoint_waiting(&self) -> bool {
         match self {
-            ThreadState::SENDING | ThreadState::RECEIVING | ThreadState::CALLING | ThreadState::RECEIVING_CALL => true,
+            ThreadState::SENDING | ThreadState::RECEIVING | ThreadState::CALLING { .. } | ThreadState::RECEIVING_CALL => true,
             _ => false,
         }
     }
 
     pub open spec fn is_endpoint_send_waiting(&self) -> bool {
         match self {
-            ThreadState::SENDING | ThreadState::CALLING => true,
+            ThreadState::SENDING | ThreadState::CALLING { .. } => true,
             _ => false,
         }
     }
@@ -94,7 +96,7 @@ impl ThreadState {
     /// The thread has a callee that still owes it a reply (a live caller or a killed caller's dangling thread).
     pub open spec fn is_reply_waiting(&self) -> bool {
         match self {
-            ThreadState::WAITING_REPLY | ThreadState::DANGLING => true,
+            ThreadState::WAITING_REPLY { .. } | ThreadState::DANGLING => true,
             _ => false,
         }
     }

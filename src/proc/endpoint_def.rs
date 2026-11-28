@@ -154,7 +154,7 @@ impl Endpoint {
             final(self).queue.container_depth == old(self).queue.container_depth,
             final(self).queue.lock_minor() == old(self).queue.lock_minor(),
             final(self).queue_state == if old(self).queue.length == 0 {
-                match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+                match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { old(self).queue_state },
             final(self).rf_counter == old(self).rf_counter,
             final(self).owning_threads == old(self).owning_threads,
@@ -163,7 +163,7 @@ impl Endpoint {
         let queue_len = self.queue.length;
         if queue_len == 0 {
             self.queue_state = match waiting_state {
-                ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND,
+                ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND,
                 _ => EndpointState::RECEIVE,
             };
         }

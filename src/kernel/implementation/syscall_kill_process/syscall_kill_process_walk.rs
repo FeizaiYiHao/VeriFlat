@@ -219,7 +219,7 @@ pub(crate) fn kill_first_thread(
         };
     }
     let waiting_reply = match krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&victim_perm)).state {
-        ThreadState::WAITING_REPLY => true,
+        ThreadState::WAITING_REPLY { .. } => true,
         _ => false,
     };
     proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }

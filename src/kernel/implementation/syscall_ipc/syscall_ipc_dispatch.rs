@@ -269,7 +269,7 @@ verus! {
         let endpoint_ref = krnl.ep_mp.borrow_typed(ep_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
         let queue_len = endpoint_ref.queue.len();
         let queue_is_send = endpoint_ref.queue_state.is_send();
-        let waiting_is_send = match waiting_state { ThreadState::SENDING | ThreadState::CALLING => true, _ => false };
+        let waiting_is_send = match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => true, _ => false };
         proof {
             running_thread_not_in_endpoint_queue(krnl, ep_ptr, current_thrd_ptr);
             assert({

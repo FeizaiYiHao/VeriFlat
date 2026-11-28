@@ -384,7 +384,7 @@ pub open spec fn kernel_ipc_block_fields(
             let b = post.ep_mp.spec_index(e);
             &&& b.view().queue.view() == if e == ep_ptr { a.view().queue.view().push(thrd_ptr) } else { a.view().queue.view() }
             &&& b.view().queue_state == if e == ep_ptr && a.view().queue.view().len() == 0 {
-                match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+                match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { a.view().queue_state }
             &&& b.view().owning_threads.view() == a.view().owning_threads.view()
             &&& b.view().owning_container == a.view().owning_container
@@ -399,7 +399,7 @@ pub open spec fn kernel_ipc_block_fields(
 /// callee's process PCID entry `flushed_pcid` is flushed.
 pub open spec fn kernel_ipc_call_handoff_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
 ) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.thrd_mp.spec_index(caller_ptr);
@@ -493,7 +493,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
         pre.thrd_mp.dom().contains(t) ==> {
             let a = pre.thrd_mp.spec_index(t).view();
             let b = post.thrd_mp.spec_index(t).view();
-            &&& b.state == if t == callee_ptr { ThreadState::RUNNING { cpu_id } } else if t == caller_ptr { ThreadState::WAITING_REPLY } else { a.state }
+            &&& b.state == if t == callee_ptr { ThreadState::RUNNING { cpu_id } } else if t == caller_ptr { ThreadState::WAITING_REPLY { in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_ptr { Some(caller_ptr) } else { a.caller }
             &&& b.callee == if t == caller_ptr { Some(callee_ptr) } else { a.callee }
             &&& b.owning_container == a.owning_container
@@ -590,7 +590,7 @@ pub open spec fn kernel_ipc_accept_call_fields(
         pre.thrd_mp.dom().contains(t) ==> {
             let a = pre.thrd_mp.spec_index(t).view();
             let b = post.thrd_mp.spec_index(t).view();
-            &&& b.state == if t == caller_ptr { ThreadState::WAITING_REPLY } else { a.state }
+            &&& b.state == if t == caller_ptr { ThreadState::WAITING_REPLY { in_interrupt: caller.view().state->CALLING_in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_ptr { Some(caller_ptr) } else { a.caller }
             &&& b.callee == if t == caller_ptr { Some(callee_ptr) } else { a.callee }
             &&& b.owning_container == a.owning_container

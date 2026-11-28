@@ -57,7 +57,7 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     &&& endpoint_after.view().queue.map() == endpoint_before.view().queue.map().insert(node, current_thrd_ptr)
     &&& !endpoint_before.view().queue.map().dom().contains(node)
     &&& endpoint_after.view().queue_state == if endpoint_before.view().queue.length == 0 {
-        match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+        match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
     } else {
         endpoint_before.view().queue_state
     }

@@ -705,8 +705,8 @@ impl Thread {
         (node_addr, node_perm)
     }
 
-    /// A queued caller has met a receive-call thread. It leaves the endpoint
-    /// but stays blocked until its callee replies.
+    /// A queued caller has met a receive-call thread. It leaves the endpoint but stays blocked until its callee replies, keeping
+    /// the page-fault mark of its call.
     pub fn endpoint_caller_to_waiting_reply(&mut self, thrd_ptr: RwLockThreadPtr, callee_ptr: RwLockThreadPtr, endpoint_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
         requires
             old(self).inv(),
@@ -719,17 +719,18 @@ impl Thread {
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
-                state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), blocking_endpoint_ptr: None, blocking_endpoint_index: None,
-                endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
+                state: ThreadState::WAITING_REPLY { in_interrupt: old(self).state->CALLING_in_interrupt }, callee: Some(callee_ptr), blocking_endpoint_ptr: None,
+                blocking_endpoint_index: None, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
             }),
             final(self).endpoint_linkedlist_node.is_init(),
             final(self).endpoint_linkedlist_node.addr() == old(self).endpoint_linkedlist_node.addr(),
     {
+        let in_interrupt = match self.state { ThreadState::CALLING { in_interrupt } => in_interrupt, _ => false };
         self.endpoint_linkedlist_node.put(endpoint_node_perm);
         self.blocking_endpoint_ptr = None;
         self.blocking_endpoint_index = None;
         self.callee = Some(callee_ptr);
-        self.state = ThreadState::WAITING_REPLY;
+        self.state = ThreadState::WAITING_REPLY { in_interrupt };
     }
 
     /// The currently running receive-call thread accepts a queued caller.
@@ -748,9 +749,9 @@ impl Thread {
         self.call_depth = Ghost(caller_depth.view() + 1);
     }
 
-    /// The running caller waits for a reply while a previously blocked
-    /// receive-call thread takes over its CPU.
-    pub fn running_caller_to_waiting_reply(&mut self, callee_ptr: RwLockThreadPtr, self_ptr: RwLockThreadPtr, frame: Tracked<TrapFramePerm>)
+    /// The running caller waits for a reply, marked `in_interrupt` when the page-fault entry made the call, while a previously
+    /// blocked receive-call thread takes over its CPU.
+    pub fn running_caller_to_waiting_reply(&mut self, callee_ptr: RwLockThreadPtr, self_ptr: RwLockThreadPtr, in_interrupt: bool, frame: Tracked<TrapFramePerm>)
         requires
             old(self).inv(),
             old(self).state is RUNNING,
@@ -759,13 +760,13 @@ impl Thread {
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), trap_frame: final(self).trap_frame, ..*old(self) }),
+            *final(self) == (Thread { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
     {
         self.trap_frame.put(frame);
         self.callee = Some(callee_ptr);
-        self.state = ThreadState::WAITING_REPLY;
+        self.state = ThreadState::WAITING_REPLY { in_interrupt };
     }
 
     /// A blocked receive-call thread becomes the running callee and restores

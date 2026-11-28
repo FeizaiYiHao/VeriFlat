@@ -300,7 +300,7 @@ verus! {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             assert(kernel_thread_state_changed(&steps.snapshot_k(), &*krnl, caller_ptr)) by { reveal(kernel_thread_state_changed); };
-            steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, caller_ptr, ThreadState::WAITING_REPLY, ThreadState::SCHEDULED { cpu_id });
+            steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, caller_ptr, old(steps).snapshot_k().thrd_mp.spec_index(caller_ptr).view().state, ThreadState::SCHEDULED { cpu_id });
             kernel_cpu_thread_lock_states_changed_implies_u_step(&old(steps).snapshot_k(), &held_k, &entry_lctx, cpu_id, thrd_ptr, None);
             kernel_caller_woken_implies_u_step(&held_k, &woken_k, cpu_id, thrd_ptr, caller_ptr, result);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&woken_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
