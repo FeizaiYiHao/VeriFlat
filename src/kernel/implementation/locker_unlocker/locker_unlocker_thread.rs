@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use super::locker_unlocker_thread_eof::{wlock_thread_eof, mark_thread_kill_eof, wunlock_thread_eof, set_thread_syscall_progress_eof};
+use super::locker_unlocker_thread_eof::{wlock_thread_eof, mark_thread_kill_eof, wunlock_thread_eof, set_thread_syscall_progress_eof, set_thread_fault_endpoint_index_eof};
 use vstd::prelude::*;
 use crate::*;
 
@@ -683,6 +683,36 @@ impl KernelK {
             assert(typed_lock_maps_aligned(self, lctx) && self.thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr)) by { lock_id_fields_eq_implies_eq(); };
             set_thread_syscall_progress_eof(*old(self), *self, *lctx, thrd_ptr, progress);
         }
+    }
+
+    /// Names descriptor slot `fault_endpoint_index` (or none) as the fault endpoint of the write-held thread `thrd_ptr`.
+    pub fn set_thread_fault_endpoint_index(&mut self, thrd_ptr: RwLockThreadPtr, fault_endpoint_index: Option<EndpointIdx>, Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>)
+        requires
+            old(self).inv(),
+            old(self).thrd_mp.dom().contains(thrd_ptr),
+            typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+            lock_perm.view().state() is WriteLock,
+            lock_perm.view().thread_id() == lctx.thread_id(),
+            lock_perm.view().lock_id() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            typed_lock_maps_aligned(old(self), lctx),
+            fault_endpoint_index matches Some(i) ==> edp_idx_valid(i),
+        ensures
+            final(self).inv(),
+            typed_lock_maps_aligned(final(self), lctx),
+            *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
+            final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
+            final(self).thrd_mp.spec_index(thrd_ptr).view() == (Thread { fault_endpoint_index, ..old(self).thrd_mp.spec_index(thrd_ptr).view() }),
+            final(self).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(self).thrd_mp.spec_index(thrd_ptr).view_ghost(),
+            final(self).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread(),
+            final(self).thrd_mp.spec_index(thrd_ptr).being_killed() == old(self).thrd_mp.spec_index(thrd_ptr).being_killed(),
+            final(self).thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr),
+    {
+        assert(self.thrd_mp.perms_wf() && self.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(self.thrd_mp); thread_perms_wf_at(self.thrd_mp, thrd_ptr); };
+        {
+            let thread = self.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), lock_perm);
+            thread.fault_endpoint_index = fault_endpoint_index;
+        }
+        proof { set_thread_fault_endpoint_index_eof(*old(self), *self, *lctx, thrd_ptr, fault_endpoint_index); }
     }
 }
 } // verus!

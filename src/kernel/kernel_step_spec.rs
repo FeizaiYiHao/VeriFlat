@@ -106,6 +106,7 @@ pub open spec fn kernel_thread_nonlock_fields_unchanged(pre: ThreadLockedMap, po
             &&& post.spec_index(t).view().endpoint_descriptors.view() == pre.spec_index(t).view().endpoint_descriptors.view()
             &&& post.spec_index(t).view().blocking_endpoint_ptr == pre.spec_index(t).view().blocking_endpoint_ptr
             &&& post.spec_index(t).view().ipc_payload == pre.spec_index(t).view().ipc_payload
+            &&& post.spec_index(t).view().fault_endpoint_index == pre.spec_index(t).view().fault_endpoint_index
             &&& post.spec_index(t).view().error_code == pre.spec_index(t).view().error_code
             &&& post.spec_index(t).view().trap_frame == pre.spec_index(t).view().trap_frame
             &&& post.spec_index(t).view().syscall_progress == pre.spec_index(t).view().syscall_progress
@@ -333,6 +334,7 @@ pub open spec fn kernel_new_thread_fields(
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress.view() == if t == staging_thrd_ptr { staging_progress } else { pre.thrd_mp.spec_index(t).view().syscall_progress.view() }
@@ -350,6 +352,7 @@ pub open spec fn kernel_new_thread_fields(
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { initial_endpoint } else { None })
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().blocking_endpoint_ptr == None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().ipc_payload == IPCPayLoad::Empty
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().fault_endpoint_index is None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().error_code == None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().syscall_progress.view() is None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().trap_frame.view() == Some(initial_regs)
@@ -379,6 +382,7 @@ pub open spec fn kernel_thread_quota_4k_changed(pre: &KernelK, post: &KernelK, t
     &&& post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()
     &&& post.thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr
     &&& post.thrd_mp.spec_index(thrd_ptr).view().ipc_payload == pre.thrd_mp.spec_index(thrd_ptr).view().ipc_payload
+    &&& post.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index == pre.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index
     &&& post.thrd_mp.spec_index(thrd_ptr).view().error_code == pre.thrd_mp.spec_index(thrd_ptr).view().error_code
     &&& post.thrd_mp.spec_index(thrd_ptr).view().trap_frame == pre.thrd_mp.spec_index(thrd_ptr).view().trap_frame
     &&& post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed()
@@ -525,6 +529,7 @@ pub open spec fn kernel_process_quota_4k_changed(pre: &KernelK, post: &KernelK, 
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -675,6 +680,7 @@ pub open spec fn kernel_process_quota_2m_changed(pre: &KernelK, post: &KernelK, 
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -824,6 +830,7 @@ pub open spec fn kernel_process_quota_1g_changed(pre: &KernelK, post: &KernelK, 
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -899,6 +906,7 @@ pub open spec fn kernel_process2thread_quota_4k_changed(pre: &KernelK, post: &Ke
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -974,6 +982,7 @@ pub open spec fn kernel_process2thread_quota_2m_changed(pre: &KernelK, post: &Ke
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -1048,6 +1057,7 @@ pub open spec fn kernel_process2thread_quota_1g_changed(pre: &KernelK, post: &Ke
             &&& post.thrd_mp.spec_index(t).view().endpoint_descriptors.view() == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == pre.thrd_mp.spec_index(t).view().blocking_endpoint_ptr
             &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().fault_endpoint_index == pre.thrd_mp.spec_index(t).view().fault_endpoint_index
             &&& post.thrd_mp.spec_index(t).view().error_code == pre.thrd_mp.spec_index(t).view().error_code
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
@@ -1358,6 +1368,7 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == a.blocking_endpoint_ptr
             &&& b.ipc_payload == a.ipc_payload
+            &&& b.fault_endpoint_index == a.fault_endpoint_index
             &&& b.error_code == if previous == Some(t) { None } else { a.error_code }
             &&& (previous == Some(t) ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value()))
             &&& (previous != Some(t) ==> b.trap_frame == a.trap_frame)
@@ -1446,6 +1457,7 @@ pub open spec fn kernel_new_endpoint_fields(
                 } else { a.endpoint_descriptors.view() }
             &&& b.blocking_endpoint_ptr == a.blocking_endpoint_ptr
             &&& b.ipc_payload == a.ipc_payload
+            &&& b.fault_endpoint_index == a.fault_endpoint_index
             &&& b.error_code == a.error_code
             &&& b.trap_frame == a.trap_frame
             &&& b.syscall_progress.view() == if t == staging_thrd_ptr { staging_progress } else { a.syscall_progress.view() }

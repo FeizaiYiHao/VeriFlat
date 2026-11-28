@@ -93,6 +93,7 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& thread.blocking_endpoint_index is None
     &&& thread.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None::<RwLockEndpointPtr>)
     &&& thread.ipc_payload is Empty
+    &&& thread.fault_endpoint_index is None
     &&& thread.error_code is None
     &&& thread.free_quota_pending_clean()
     &&& thread.syscall_progress.view() is None
