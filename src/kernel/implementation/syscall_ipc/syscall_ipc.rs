@@ -4,6 +4,7 @@ use super::syscall_ipc_dispatch::syscall_ipc_ordinary;
 pub use super::syscall_ipc_call::{syscall_call, syscall_receive_call, syscall_reply_and_receive};
 pub use super::syscall_ipc_reply::syscall_reply;
 pub use super::syscall_ipc_fault_endpoint::syscall_set_fault_endpoint;
+pub use super::syscall_ipc_page_fault::syscall_page_fault;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 verus! {

@@ -42,7 +42,7 @@ verus! {
     /// Locks the endpoint `ep_ptr` of the locked current thread and reads its queue length and direction,
     /// rejecting a non-blocking call with no opposite waiter with every lock released. Results are stated against the
     /// syscall-entry state `steps.snapshot_k()`, from which only the cpu and current-thread locks were taken.
-    fn ipc_lock_entry_endpoint(
+    pub(super) fn ipc_lock_entry_endpoint(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool, expect_caller: bool,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,

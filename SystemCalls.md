@@ -1180,7 +1180,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   layer when the CPU is handed back; a `reply` value is recorded in the
   caller's `error_code` and reaches its frame when the scheduler resumes it.
 - CALLING and WAITING_REPLY carry `in_interrupt`, true for a call the
-  page-fault entry made. A reply delivers `ipc_reply_result` of the
+  page-fault entry made (§11c). A reply delivers `ipc_reply_result` of the
   caller's state and the payload: to a caller blocked by the page-fault entry
   ResumeUnchanged for `Empty` (the trap layer writes nothing into its frame,
   so it re-executes the faulting instruction) and EndThread for `Usize` (the
@@ -1303,6 +1303,48 @@ Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolit
   (`set_fault_endpoint_syscall_trace`).
 
 Stutters (`set_fault_endpoint_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
+
+## 11c. page fault — the call of a faulting thread
+
+Status: conforms (focused runs #41111–#41114; workspace #41115, 0 errors).
+
+A page fault in ring 3 is forwarded by the trap layer to `syscall_page_fault`
+(trap-layer entry, no syscall number) with the CPU's error code, the fault
+address (CR2) and the faulting instruction, three untrusted values. It is a
+`call` of the running thread `T` on its fault endpoint slot
+`i = T.fault_endpoint_index` (§11b) with the payload
+`PageFault { error_code, addr, rip }` in the state
+`CALLING { in_interrupt: true }`; the pager receives the three values as
+`SuccessThreeUsize` (rax, rdx, rsi), by handoff or when its `receive_call`
+accepts the queued call.
+
+- Entry (`page_fault_entry_result`): CpuIdle (cpu not Running or killed),
+  ThreadKilled, NoFaultEndpoint when `T.fault_endpoint_index` is None, then
+  `ipc_entry_result` of a blocking call on slot `i` (InvalidEndpoint, block,
+  PeerKilled). A rejection stutters.
+- Steps (`page_fault_syscall_trace`): the steps of `call` on slot `i`
+  (`ipc_call_syscall_trace` with `in_interrupt` true): Block, the rendezvous
+  error against a plain receiver or another container's receive-call waiter
+  (TypeMismatch, CallAcrossContainers), or IpcCallHandoff, which leaves `T`
+  `WAITING_REPLY { in_interrupt: true }`. No new step spec.
+- Delivery to `T`: a reply delivers ResumeUnchanged for `Empty` and EndThread
+  for `Usize` (`ipc_reply_result`, §11a); the exit or kill of the pager while
+  it serves the call delivers EndThread (`callee_exited_result`, §17, §18).
+  The trap layer writes nothing into `T`'s frame for ResumeUnchanged, so `T`
+  re-executes the faulting instruction, and ends `T` with repeated
+  `thread_exit` calls for EndThread.
+- Trap-layer handling of the results: CpuIdle runs the idle loop;
+  SuccessThreeUsize is written into the pager's frame; ThreadKilled and
+  PeerKilled are retried in the kernel without returning to ring 3 (a killer
+  on another CPU finishes); NoFaultEndpoint, InvalidEndpoint, TypeMismatch and
+  CallAcrossContainers end `T` as an unhandled page fault. The page-fault gate
+  keeps interrupts off until the frame is in `T`'s slot and `rsp` is on the
+  kernel stack (the trap entry), so no running-to-idle IPI is taken before the
+  trap entry.
+
+Locks: those of `call`: `cpu`, the current thread, `E(i)`, the queue head,
+then the head's scheduler shard (rendezvous error) or `pcid_needflush`
+(handoff to another process).
 
 ## 12. IPC endpoint — transit, finish
 
@@ -1612,6 +1654,7 @@ function that share a 4K page are mapped together.
 | `syscall_send_pci`, `syscall_receive_pci` | §11 |
 | `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
 | `syscall_set_fault_endpoint` (syscall 64) | §11b |
+| `syscall_page_fault` (trap-layer entry of a page fault in ring 3) | §11c |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |
 | `syscall_map_pci_bar_4k` (syscall 58), `syscall_map_pci_bar_2m` (59), `syscall_unmap_pci_bar_4k` (60), `syscall_unmap_pci_bar_2m` (61) | §13a |
