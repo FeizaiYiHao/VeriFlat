@@ -1130,7 +1130,10 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   takes no step here and enters §12 or §13; otherwise the syscall returns
   this result.
 - Effect: `kernel_u_ipc_rendezvous_changed`: `peer` is dequeued and scheduled
-  with `ipc_peer_result` on the wake shard `w`: `cpu_id` when `peer` is in
+  with `ipc_peer_result` (for TypeMismatch and CallAcrossContainers, the only
+  errors that dequeue a caller, the waiter result
+  `ipc_rendezvous_waiter_result`: EndThread for a caller blocked by the
+  page-fault entry, else the error) on the wake shard `w`: `cpu_id` when `peer` is in
   `T`'s container, otherwise `peer.last_cpu`; it becomes `SCHEDULED { w }` at
   the tail of `scheduler[w]` of its container. The same wake shard rule
   applies to the §12 and §13 finish steps. For a CPU payload whose checks pass, the Off CPU
@@ -1211,7 +1214,9 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 - Result (`ipc_rendezvous_result`): a `call` meeting a RECEIVING_CALL head,
   or a `receive_call` meeting a CALLING head, returns CallAcrossContainers
   (the handoff below applies when the head is of the caller's container);
-  any other head returns TypeMismatch. Both sides get the result.
+  any other head returns TypeMismatch. Both sides get the result, except that
+  a queued caller blocked by the page-fault entry gets EndThread
+  (`ipc_peer_result`, §11).
 - Effect: `kernel_u_ipc_rendezvous_changed`, as §11.
 
 **IpcCallHandoff** (`call`)

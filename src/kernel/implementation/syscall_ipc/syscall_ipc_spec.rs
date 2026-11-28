@@ -51,11 +51,14 @@ pub open spec fn ipc_pages_args_invalid(va: VAddr, range: usize) -> bool {
     range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range)
 }
 
-/// The result written into the scheduled peer for the caller's `payload` and return value `ret`.
-pub open spec fn ipc_peer_result(payload: IPCPayLoad, ret: RetValueType) -> RetValueType {
+/// The result written into the scheduled peer in state `peer_state` for the caller's `payload` and return value `ret`; a type mismatch
+/// or a call across containers, the only errors that dequeue a caller, gives the waiter result of the error.
+pub open spec fn ipc_peer_result(payload: IPCPayLoad, ret: RetValueType, peer_state: ThreadState) -> RetValueType {
     if ret is Success {
         if payload is Cpu { RetValueType::SuccessUsize { value: payload->Cpu_cpu_id } } else { RetValueType::Success }
-    } else if ret is SuccessUsize { RetValueType::Success } else { ret }
+    } else if ret is SuccessUsize { RetValueType::Success }
+    else if ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers { ipc_rendezvous_waiter_result(peer_state, ret) }
+    else { ret }
 }
 
 /// The Off CPU handed over by a successful CPU rendezvous and the receiving thread whose container takes it.
@@ -160,7 +163,8 @@ pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
     let result = ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, payload);
-    kernel_u_ipc_rendezvous_changed(old_u, new_u, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, old_u.endpoint_map.spec_index(ep_ptr).queue[0], ipc_peer_result(payload, result),
+    let peer_ptr = old_u.endpoint_map.spec_index(ep_ptr).queue[0];
+    kernel_u_ipc_rendezvous_changed(old_u, new_u, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_ptr, ipc_peer_result(payload, result, old_u.thread_map.spec_index(peer_ptr).state),
         ipc_cpu_transfer(old_u, cpu_id, ep_idx, payload, result), ipc_pci_transfer(old_u, cpu_id, ep_idx, waiting_state, payload, result))
 }
 

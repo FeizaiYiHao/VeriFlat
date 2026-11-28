@@ -639,21 +639,22 @@ verus! {
             return ret;
         }
         let rendezvous_result = if call_meets_receive_call || receive_call_meets_call { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch };
+        let peer_result = match peer_state { ThreadState::CALLING { in_interrupt: true } => RetValueType::EndThread, _ => rendezvous_result };
         proof { ipc_rendezvous_result_from_k(&old(steps).snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, rendezvous_result); }
-        let step_result = ipc_schedule_waiting_peer_and_finish(
+        ipc_schedule_waiting_peer_and_finish(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx), Ghost(waiting_state), Ghost(payload),
-            peer_thrd_ptr, rendezvous_result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm),
+            peer_thrd_ptr, Ghost(rendezvous_result), peer_result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm),
         );
         proof {
             if waiting_state is CALLING {
                 ipc_call_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state->CALLING_in_interrupt, payload,
-                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, peer_thrd_ptr), step_result);
+                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, peer_thrd_ptr), rendezvous_result);
             } else {
                 ipc_receive_call_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
-                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), step_result);
+                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), rendezvous_result);
             }
         }
-        step_result
+        rendezvous_result
     }
 
     /// `call(ep)` / `call_usize(ep, v)`: enter the endpoint in the CALLING direction with `payload`; block, hand

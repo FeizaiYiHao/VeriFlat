@@ -169,7 +169,7 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
         kernel_u_ipc_rendezvous_changed(pre, post, cpu_id, caller_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
         {
             let result = ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload);
-            &&& peer_result == ipc_peer_result(payload, result)
+            &&& peer_result == ipc_peer_result(payload, result, pre_k.thrd_mp.spec_index(peer_thrd_ptr).view().state)
             &&& cpu_transfer == ipc_cpu_transfer(pre, cpu_id, ep_idx, payload, result)
             &&& pci_transfer == ipc_pci_transfer(pre, cpu_id, ep_idx, waiting_state, payload, result)
             &&& (payload is Cpu || payload is ReceiveCpu) && !(result is ErrorIpcTypeMismatch) && !(result is ErrorIpcSameContainer) ==> cpu_sets_locked
@@ -217,7 +217,10 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
     ensures
         ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload),
         ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, payload),
-{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); }
+{
+    kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&pre_k); kernel_thread_projection_at(&pre_k, peer_thrd_ptr);
+}
 
 /// The unlocked rendezvous context on `krnl` whose queue head carries an Endpoint payload gives the transit pre and the user-view context of the
 /// transit step.

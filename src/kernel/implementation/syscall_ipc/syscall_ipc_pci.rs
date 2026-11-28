@@ -199,7 +199,7 @@ verus! {
             proof { ipc_rendezvous_result_from_k(&steps.snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, RetValueType::ErrorIpcSameProcess); }
             return ipc_schedule_waiting_peer_and_finish(
                 krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr,
-                Ghost(ep_idx), Ghost(waiting_state), Ghost(payload), peer_thrd_ptr, RetValueType::ErrorIpcSameProcess, Tracked(cpu_lock_perm),
+                Ghost(ep_idx), Ghost(waiting_state), Ghost(payload), peer_thrd_ptr, Ghost(RetValueType::ErrorIpcSameProcess), RetValueType::ErrorIpcSameProcess, Tracked(cpu_lock_perm),
                 Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm),
             );
         }
