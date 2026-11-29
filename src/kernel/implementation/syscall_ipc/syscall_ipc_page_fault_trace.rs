@@ -78,4 +78,35 @@ pub(super) proof fn ipc_call_trace_implies_page_fault_trace(
     reveal(page_fault_syscall_trace); kernel_cpu_projection_at(&pre_k, cpu_id);
     kernel_thread_projection_at(&pre_k, pre_k.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0);
 }
+
+/// The rejection of an operation of the running thread on its recorded caller on the user projection of `krnl` is `ret` when `ret`
+/// follows the same checks on `krnl`.
+pub(super) proof fn page_fault_caller_entry_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: Option<RetValueType>)
+    requires
+        krnl.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        ({
+            let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
+            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let thread = krnl.thrd_mp.spec_index(thrd_ptr);
+            let caller = krnl.thrd_mp.spec_index(thread.view().caller->Some_0);
+            if !(cpu.view().view().state is Running) || cpu.being_killed() { ret == Some(RetValueType::CpuIdle) }
+            else if !krnl.thrd_mp.dom().contains(thrd_ptr) { false }
+            else if thread.being_killed() { ret == Some(RetValueType::ErrorThreadKilled) }
+            else if thread.view().caller is None { ret == Some(RetValueType::ErrorNoPageFaultCaller) }
+            else if caller.being_killed() { ret == Some(RetValueType::ErrorIpcPeerKilled) }
+            else if caller.view().state is DANGLING { ret == Some(RetValueType::ErrorIpcCallerKilled) }
+            else if caller.view().state != (ThreadState::WAITING_REPLY { in_interrupt: true }) { ret == Some(RetValueType::ErrorNoPageFaultCaller) }
+            else if caller.view().owning_proc == thread.view().owning_proc { ret == Some(RetValueType::ErrorIpcSameProcess) }
+            else { ret is None }
+        }),
+    ensures page_fault_caller_entry_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
+{
+    reveal(page_fault_caller_entry_result); kernel_cpu_projection_at(krnl, cpu_id);
+    let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0;
+    if krnl.thrd_mp.dom().contains(thrd_ptr) {
+        kernel_thread_projection_at(krnl, thrd_ptr); thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr);
+        if krnl.thrd_mp.spec_index(thrd_ptr).view().caller is Some { kernel_thread_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().caller->Some_0); }
+    }
+}
 } // verus!
