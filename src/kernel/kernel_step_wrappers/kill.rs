@@ -437,14 +437,12 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, thrd_ptr);
+    kernel_thread_projection_at(before, thrd_ptr);
     assert_seqs_equal!(post.cpu_array == pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }), t => {
-        let c = before.thrd_mp.spec_index(t).view().state->RUNNING_cpu_id;
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t); }
-        if c != cpu_id { vstd::map::axiom_map_remove_different(before.cpu_trap_frame.view().view(), c, cpu_id); }
     });
     assert_maps_equal!(post.container_map, pre.container_map, c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }

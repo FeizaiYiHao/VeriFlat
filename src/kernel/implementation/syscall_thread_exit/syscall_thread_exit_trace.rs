@@ -102,10 +102,7 @@ pub(super) proof fn thread_exit_trace_zombie_step(steps: &KernelSteps, before: S
         thread_exit_zombie_step(pre, post, cpu_id),
     ensures
         thread_exit_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, bound),
-{
-    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(thread_exit_syscall_trace);
-    assert(steps.view().subrange(before.len() as int, steps.view().len() as int) =~= seq![KernelStep { old_u: pre, new_u: post }]);
-}
+{ reveal(thread_exit_zombie_step_pre); reveal(thread_exit_syscall_trace); }
 
 /// The entry state's K facts give the enter step precondition for the running `thrd_ptr` of `prc_ptr` in
 /// `ctn_ptr`, whose caller `caller` is a dangling thread exactly when `dangling`.
