@@ -1,8 +1,10 @@
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_page_fault_trace::page_fault_caller_entry_result_from_k;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_page_fault_spec::*;
 
 verus! {

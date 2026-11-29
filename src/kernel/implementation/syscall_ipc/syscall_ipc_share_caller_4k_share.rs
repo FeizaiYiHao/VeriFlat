@@ -1,7 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_pages_check::ipc_pages_target_free;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_spec::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_trace::*;
 use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
 
@@ -87,7 +89,7 @@ pub(super) fn share_caller_4k_check(
 /// the read-held page table of the caller's process under the held windows, then releases the windows, both page tables, the caller,
 /// the running thread, and the cpu in one exit step, which clears the running thread's progress.
 pub(super) fn share_caller_4k_share_and_exit(
-    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, cpu_id: CpuId, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
     caller_process: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(thread_lock_perm): Tracked<LockPerm>,
     Tracked(caller_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<LockPerm>, Tracked(target_pagetable_lock_perm): Tracked<LockPerm>,

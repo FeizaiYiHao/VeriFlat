@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_spec::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_page_fault_spec::*;
 
 verus! {

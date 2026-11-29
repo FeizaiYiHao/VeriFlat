@@ -1,6 +1,8 @@
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_spec::*;
 
 verus! {
