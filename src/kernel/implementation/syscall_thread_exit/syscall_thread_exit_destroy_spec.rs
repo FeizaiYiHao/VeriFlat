@@ -78,6 +78,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
             &&& after.locking_thread() == before.locking_thread()
             &&& after.being_killed() == before.being_killed()
             &&& after.killer_info() == before.killer_info()
+            &&& after.control() == before.control()
             &&& after.view_ghost() == (ContainerGhost {
                 owned_threads: if c == ctn_ptr { Ghost(before.view_ghost().owned_threads.view().remove(thrd_ptr)) } else { before.view_ghost().owned_threads },
                 owned_indirect_threads: if uppers.to_set().contains(c) { Ghost(before.view_ghost().owned_indirect_threads.view().remove(thrd_ptr)) }

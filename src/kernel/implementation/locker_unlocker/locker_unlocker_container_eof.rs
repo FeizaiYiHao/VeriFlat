@@ -10,6 +10,7 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
         post.ctn_mp.perms_wf(),
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
         !acquired ==> post.ctn_mp.spec_index(ctn_ptr) == pre.ctn_mp.spec_index(ctn_ptr),
+        acquired ==> requested != LockOwnerId::High,
         acquired ==> {
             &&& !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& !pre.ctn_mp.spec_index(ctn_ptr).locked()

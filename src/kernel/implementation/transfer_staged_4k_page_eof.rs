@@ -42,6 +42,7 @@ pub open spec fn transfer_staged_4k_page_to_child_container_eof_transition_frami
                 &&& new_container.locking_thread() == old_container.locking_thread()
                 &&& new_container.being_killed() == old_container.being_killed()
                 &&& new_container.killer_info() == old_container.killer_info()
+                &&& new_container.control() == old_container.control()
                 &&& new_container.view() == (Container {
                     owned_pages: Ghost(if c == parent { old_container.view().owned_pages.view().remove(pg_ptr) } else { old_container.view().owned_pages.view().insert(pg_ptr) }),
                     ..old_container.view()

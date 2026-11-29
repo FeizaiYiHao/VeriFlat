@@ -42,6 +42,7 @@ pub(super) open spec fn kill_container_move_free_page_4k_eof_transition_framing(
                 &&& new_container.locking_thread() == old_container.locking_thread()
                 &&& new_container.being_killed() == old_container.being_killed()
                 &&& new_container.killer_info() == old_container.killer_info()
+                &&& new_container.control() == old_container.control()
                 &&& new_container.view() == (Container {
                     owned_pages: Ghost(if c == src { old_container.view().owned_pages.view().remove(pg_ptr) } else { old_container.view().owned_pages.view().insert(pg_ptr) }),
                     ..old_container.view()

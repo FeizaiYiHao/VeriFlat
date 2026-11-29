@@ -352,6 +352,7 @@ pub(super) proof fn container_map_unlink_child_eof_container_perms_wf(pre: Conta
                 &&& post.spec_index(c).view().uppertree_seq == pre.spec_index(c).view().uppertree_seq
                 &&& post.spec_index(c).locking_thread() == pre.spec_index(c).locking_thread()
                 &&& post.spec_index(c).killer_info() == pre.spec_index(c).killer_info()
+                &&& post.spec_index(c).control() == pre.spec_index(c).control()
                 &&& post.spec_index(c).view().root_process_removed == pre.spec_index(c).view().root_process_removed
                 &&& post.spec_index(c).view_ghost().owned_processes == pre.spec_index(c).view_ghost().owned_processes
                 &&& c != parent_ptr ==> post.spec_index(c).view() == pre.spec_index(c).view()
