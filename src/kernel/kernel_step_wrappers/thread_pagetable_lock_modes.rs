@@ -46,8 +46,8 @@ pub proof fn kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies
                 thread_map: a.thread_map.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thread_map[thread] })
                     .insert(locked, ThreadU { lock_state: post.thrd_mp.spec_index(locked).lock_state_u(), ..a.thread_map[locked] }),
                 process_map: a.process_map.insert(prc_ptr, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: post.pt_mp.spec_index(table).lock_state_u(),
-                        pagetable_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), table).lower.pagetable_window_locks, ..t }), ..a.process_map[prc_ptr]
+                    pagetable: Some(PageTableU { lock_state: post.pt_mp.spec_index(table).lock_state_u(), pagetable_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), table).lower.pagetable_window_locks, ..t }),
+                    ..a.process_map[prc_ptr]
                 }),
                 ..a
             })

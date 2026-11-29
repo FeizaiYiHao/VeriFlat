@@ -6,9 +6,9 @@ use super::syscall_thread_exit_finish_helpers::{thread_exit_finish_lock_page_and
 
 verus! {
 /// Finish the exit of the running thread whose descriptors are all released, holding its container only for the container's root
-/// process (`root`): for its process's last thread `last`, take the container's PCID allocator; then take the thread's page, the 4K allocator cache on `cpu_id` of the page's owner
-/// (draining it first when full), that allocator's quota, and the default-pcid needflush cell of `cpu_id`, then remove
-/// the thread, release every lock, and record the finish step.
+/// process (`root`): for its process's last thread `last`, take the container's PCID allocator; then take the thread's page, the 4K
+/// allocator cache on `cpu_id` of the page's owner (draining it first when full), that allocator's quota, and the default-pcid
+/// needflush cell of `cpu_id`, then remove the thread, release every lock, and record the finish step.
 pub(super) fn thread_exit_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, last: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(container_lock_perm): Tracked<Option<LockPerm>>,

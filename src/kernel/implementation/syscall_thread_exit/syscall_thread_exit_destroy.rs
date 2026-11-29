@@ -7,8 +7,7 @@ use super::syscall_thread_exit_destroy_helpers::thread_exit_destroy_remove_threa
 verus! {
 /// Remove the running exiting thread and release every lock of the finish step, the container's only for its root process (`root`):
 /// `cpu_id` goes idle on the default page table, the process drops the thread and absorbs its quotas, a zombie root process makes the
-/// container a zombie, the
-/// containers drop the thread, and the thread's page returns to shard `cpu_id` of the 4K allocator of its owner
+/// container a zombie, the containers drop the thread, and the thread's page returns to shard `cpu_id` of the 4K allocator of its owner
 /// `owner`, whose quota grows by one; a zombie releases its PCID to the write-held PCID allocator `pcid_allc_ptr`
 /// of the container. `start` is the state at the start of the step, before the PCID allocator, page, allocator, and
 /// needflush locks were taken.

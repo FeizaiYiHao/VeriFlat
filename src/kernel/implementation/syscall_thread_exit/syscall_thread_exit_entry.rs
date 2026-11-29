@@ -11,7 +11,8 @@ pub(super) struct ThreadExitEntered {
 }
 
 /// Write-locks cpu `cpu_id`, for its container's root process (`root`, of depth 0) the container, the process, the running thread,
-/// and the caller the thread serves, rejecting an idle or killed cpu and a refused exit with every lock released and no step; otherwise
+/// and the caller the thread serves, rejecting an idle or killed cpu with no step and a refused exit with the zombie step of
+/// `thread_exit_running_to_zombie` (none for a thread its killer marked), with every lock released; otherwise
 /// wakes the caller with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
 /// ErrorIpcCalleeExited) or takes over and reclaims the dangling thread of a killed caller, records the entering and reclaiming steps,
 /// and returns the locks held.

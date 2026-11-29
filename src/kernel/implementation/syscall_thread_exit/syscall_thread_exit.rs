@@ -8,15 +8,15 @@ use super::syscall_thread_exit_finish::thread_exit_finish;
 use super::syscall_thread_exit_entry::{thread_exit_lock_entry, ThreadExitEntered};
 
 verus! {
-/// Exit the running thread. Success records an entering step that write-locks the cpu, for its container's root process (of depth 0)
-/// the container, the process, and the thread, and wakes the caller the thread serves with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault
-/// entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a killed caller; steps
-/// reclaiming that dangling thread and the killed callers it takes over; one step per descriptor holding an endpoint; for the
-/// process's last thread, the reclaiming steps that unmap every user 4K page of the process, flush its PCID once, and
-/// return the thread's and the process's quota to their container; and a finishing step that removes the thread,
-/// returns its page and quotas, makes an emptied process a zombie that releases its PCID, leaves the cpu idle, and
-/// unlocks the cpu, process, and container. A refused exit records no step. The result is `thread_exit_syscall_result` of the
-/// state at entry.
+/// Exit the running thread. Success records an entering step that write-locks the cpu, the process, the thread, and, for its
+/// container's root process (of depth 0), the container, and wakes the caller the thread serves with `callee_exited_result` of its
+/// state (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a
+/// killed caller; steps reclaiming that dangling thread and the killed callers it takes over; one step per descriptor holding an
+/// endpoint; for the process's last thread, the reclaiming steps that unmap every user 4K page of the process, flush its PCID once,
+/// and return the thread's and the process's quota to their container; and a finishing step that removes the thread, returns its page
+/// and quotas, makes an emptied process a zombie that releases its PCID, leaves the cpu idle, and unlocks the cpu, the process, and the
+/// container it holds. A refused exit makes the thread a zombie in one step, or records no step when its killer has already marked
+/// it; an idle or killed cpu records no step. The result is `thread_exit_syscall_result` of the state at entry.
 pub fn syscall_thread_exit(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

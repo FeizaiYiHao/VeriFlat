@@ -1174,6 +1174,7 @@ pub open spec fn callee_exited_result(caller_state: ThreadState) -> RetValueType
 pub open spec fn ipc_rendezvous_waiter_result(waiter_state: ThreadState, result: RetValueType) -> RetValueType {
     if waiter_state == (ThreadState::CALLING { in_interrupt: true }) { RetValueType::EndThread } else { result }
 }
+
 impl LockMajorTrait for Thread {
     open spec fn lock_major_1(&self) -> LockMajorId { THREAD_LOCK_MAJOR }
     open spec fn lock_major_2(&self) -> LockMajorId { THREAD_BLOCKED_LOCK_MAJOR }

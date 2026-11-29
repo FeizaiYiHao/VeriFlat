@@ -126,8 +126,8 @@ pub(crate) fn kill_mark_child(
 }
 
 /// Work on the first thread of the childless target. A thread waiting for a reply leaves the target as an unlocked
-/// dangling thread. Any other thread is marked, taken off the scheduler shard, endpoint queue, or remote cpu it occupies, releases
-/// its caller, is unlinked from the target, and is reclaimed.
+/// dangling thread. Any other thread is marked, taken off the scheduler shard, endpoint queue, or remote cpu it occupies (a zombie
+/// is killed in place), releases its caller, is unlinked from the target, and is reclaimed.
 pub(crate) fn kill_first_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>,

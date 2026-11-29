@@ -5,8 +5,8 @@ use super::syscall_thread_exit_trace::*;
 
 verus! {
 /// Progress step of the thread-exit entry: `held_k`/`held_lctx` hold cpu `cpu_id`, for its container's root process (`root`) the
-/// container, the process, and the running thread write-locked since `pre`, and the current state has woken the thread's caller `caller` or, when `dangling`,
-/// taken over its dangling thread. Records `ThreadExit { next: 0 }` on the thread and the enter step on `pre`.
+/// container, the process, and the running thread write-locked since `pre`, and the current state has woken the thread's caller
+/// `caller` or, when `dangling`, taken over its dangling thread. Records `ThreadExit { next: 0 }` on the thread and the enter step on `pre`.
 pub(super) fn thread_exit_enter_record_progress(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thrd_ptr: RwLockThreadPtr, Ghost(cpu_id): Ghost<CpuId>,
     Ghost(ctn_ptr): Ghost<RwLockContainerPtr>, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Ghost(pre): Ghost<KernelK>,

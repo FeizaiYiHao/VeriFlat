@@ -107,7 +107,6 @@ pub(super) fn thread_exit_running_to_zombie(
         return RetValueType::ErrorThreadKilled;
     }
     let Tracked(thread_lock_perm) = thread_res.unwrap();
-    let ghost thread_k = *krnl;
     let Tracked(needflush_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     let ghost locked_k = *krnl;
     let ghost old_thread_lock_id = krnl.thrd_mp.lock_id_by_key(thrd_ptr);
