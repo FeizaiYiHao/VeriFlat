@@ -357,7 +357,7 @@ pub open spec fn thread_exit_unlock_table_step(old_u: KernelU, new_u: KernelU, c
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitZombie), ..thread }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
             pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pagetable->Some_0 }),
             iommu_table: match process.iommu_table { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None },
@@ -447,7 +447,7 @@ pub open spec fn thread_exit_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     &&& thread.caller is None
     &&& forall|j: int| #![trigger thread.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> thread.endpoint_descriptors[j] is None
     &&& if process.owned_threads.len() == 1 {
-        &&& thread.syscall_progress->Some_0 == SyscallProgress::ThreadExitZombie
+        &&& thread.syscall_progress->Some_0 == SyscallProgress::ThreadExitTablesEmptied
         &&& old_u.container_map.spec_index(ctn_ptr).pcid_allocator_lock is Unlocked
             || old_u.container_map.spec_index(ctn_ptr).pcid_allocator_lock == (LockStateU::WriteLocked { writer: cpu_id })
         &&& process.quota_4k == 0

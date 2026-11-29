@@ -2124,7 +2124,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   descriptor below `next` is empty. Enter records `next = 0`. For `P`'s last
   thread, reclaim records `ThreadExitReclaim { flushed }`, then
   `ThreadExitQuota { returned }` after each size of quota, then
-  `ThreadExitZombie` once `PT(P)` and `IT(P)` are unlocked.
+  `ThreadExitTablesEmptied` once `PT(P)` and `IT(P)` are unlocked.
 - Derivation: every step reads `C` as `cpu.owning_container`, `P` as
   `cpu.current_process->Some_0`, and `T` as `cpu.current_thread->Some_0`;
   `W(cpu)` keeps them stable until finish. `R = thr.caller->Some_0` and
@@ -2226,7 +2226,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   `thread_exit_unlock_table_step`): pre `reclaim(ThreadExitQuota { returned:
   1G })`, `PT(P)` with no 4K, 2M, or 1G mapping, no window lock, and no PCI
   function; effect: unlocks `PT(P)` and `IT(P)` and sets
-  `prog = ThreadExitZombie`.
+  `prog = ThreadExitTablesEmptied`.
 
 **Lock PCID allocator** (`thread_exit_lock_pcid_allocator_step_pre`,
 `thread_exit_lock_pcid_allocator_step`)
@@ -2243,7 +2243,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 - Pre: `W` for `cpu`, `C`, `P`, and `T`; `thr.caller is None`; every
   descriptor is `None`. A thread with siblings finishes with
   `prog is ThreadExit`; `P`'s last thread finishes with
-  `prog == ThreadExitZombie`, no quota of any size left in `T` or `P`, and
+  `prog == ThreadExitTablesEmptied`, no quota of any size left in `T` or `P`, and
   `PA(C)` either unlocked or write-held by `cpu_id`.
 - Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `C`, and
   `P` unlocked, and `PA(C)` unlocked when `T` was `P`'s last thread: `cpu` becomes Idle with no current process or thread; `T`

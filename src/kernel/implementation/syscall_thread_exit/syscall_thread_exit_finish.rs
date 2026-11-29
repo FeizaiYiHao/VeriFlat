@@ -82,7 +82,7 @@ pub(super) fn thread_exit_finish(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
         if last {
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::ThreadExitZombie)
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::ThreadExitTablesEmptied)
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == 0
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g == 0

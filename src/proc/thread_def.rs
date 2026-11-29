@@ -131,7 +131,7 @@ pub ghost enum SyscallProgress {
     ThreadExitQuota { returned: PageSize },
 
     /// Exit of a process's last thread after its page table is empty and unlocked, before the thread is destroyed.
-    ThreadExitZombie,
+    ThreadExitTablesEmptied,
     /// Kill of a child's subtree while the killer works on the marked process `process`.
     KillProcess { process: RwLockProcessPtr, stage: KillStage },
     /// Kill of a child container's subtree while the killer works on the marked container `container`.

@@ -263,7 +263,7 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
             &&& thread.syscall_progress.view() is Some
             &&& forall|j: int| #![trigger thread.endpoint_descriptors.view()[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> thread.endpoint_descriptors.view()[j] is None
             &&& if process.owned_threads.view().len() == 1 {
-                &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExitZombie)
+                &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExitTablesEmptied)
                 &&& process.quota_4k == 0
                 &&& process.quota_2m == 0
                 &&& process.quota_1g == 0
@@ -333,7 +333,7 @@ pub(super) proof fn thread_exit_lock_pcid_allocator_step_pre_from_k(
             &&& thread.owning_container == ctn_ptr
             &&& thread.caller is None
             &&& forall|j: int| #![trigger thread.endpoint_descriptors.view()[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> thread.endpoint_descriptors.view()[j] is None
-            &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExitZombie)
+            &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExitTablesEmptied)
             &&& process.quota_4k == 0
             &&& process.quota_2m == 0
             &&& process.quota_1g == 0
@@ -1010,7 +1010,7 @@ pub(super) proof fn thread_exit_unlock_table_step_from_u(pre: KernelU, post: Ker
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitZombie), ..pre.thread_map[thrd_ptr] }),
+            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..pre.thread_map[thrd_ptr] }),
             process_map: pre.process_map.insert(pre.thread_map[thrd_ptr].owning_proc, ProcessU {
                 pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..pre.process_map[pre.thread_map[thrd_ptr].owning_proc].pagetable->Some_0 }),
                 iommu_table: match pre.process_map[pre.thread_map[thrd_ptr].owning_proc].iommu_table {

@@ -61,7 +61,7 @@ metadata:
   hide and no flush, and refund them, return all
   4K/2M/1G quota of the thread and process to the container
   (`ThreadExitReclaim`/`ThreadExitQuota`), unlock `IT(P)` and `PT(P)`
-  (`ThreadExitZombie`). Finish of the last thread locks the container's PCID
+  (`ThreadExitTablesEmptied`). Finish of the last thread locks the container's PCID
   allocator (107) and releases `P`'s PCID, so a zombie's pcid+cr3 never
   enters any cpu's dirty bitmap. Table structure pages stay with the zombie.
 - The thread's page goes back to the 4K allocator cache of the page's owning
