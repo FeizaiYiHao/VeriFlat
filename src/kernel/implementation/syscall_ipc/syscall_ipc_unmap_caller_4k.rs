@@ -12,8 +12,9 @@ use super::syscall_ipc_unmap_caller_4k_exit::unmap_caller_4k_release_and_exit;
 verus! {
 /// `unmap_caller_4k(va, range)`: unmap the `range` 4K pages mapped at `va` in the process of the running thread's recorded caller, a
 /// thread of another process of its container blocked by the page-fault entry; the caller stays blocked. Success records an entering
-/// step that write-locks the cpu, the thread and the caller and read-locks the caller's page table; one step per cleared leaf, flushed
-/// cpu TLB, recorded flush, or quota refund to the running thread or its container chain; and an exiting step that releases all four.
+/// step that write-locks the cpu, the thread and the caller, read-locks the caller's page table and write-locks the range's existing 2M
+/// windows; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund to the running thread or its container chain;
+/// and an exiting step that releases them all.
 /// Failure records no step. The result is `unmap_caller_4k_syscall_result` of the state at entry.
 pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize)
     -> (ret: RetValueType)
@@ -56,7 +57,6 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         Err(r) => return r,
     };
     let ghost held_k = locked.held_k.view();
-    let ghost locked_k = *krnl;
     let ghost thrd_prc = locked.process_ptr;
     let thrd_ptr = locked.thread_ptr;
     let caller_ptr = locked.caller_ptr;
@@ -245,8 +245,8 @@ fn unmap_caller_4k_unlock_all_rejected(
 fn unmap_caller_4k_unmap_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>,
     va_range: &VaRange4K, Ghost(thrd_prc): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, Ghost(prc_ptr): Ghost<RwLockProcessPtr>,
-    pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(held): Ghost<KernelK>, Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>,
-    Tracked(caller_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
+    pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(held): Ghost<KernelK>, Tracked(cpu_perm): Tracked<LockPerm>,
+    Tracked(thread_perm): Tracked<LockPerm>, Tracked(caller_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -296,12 +296,10 @@ fn unmap_caller_4k_unmap_and_finish(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable).mapping_4k(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_2m() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable).mapping_2m(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable).mapping_1g(),
-        forall|w: WindowVa|
-            #![trigger va_range_2m_windows(*va_range).contains(w)]
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*va_range).contains(w)]
             va_range_2m_windows(*va_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
             ==> window_perms.dom().contains(w),
-        forall|w: WindowVa|
-            #![trigger window_perms.dom().contains(w)]
+        forall|w: WindowVa| #![trigger window_perms.dom().contains(w)]
             window_perms.dom().contains(w) ==> {
                 &&& va_range_2m_windows(*va_range).contains(w)
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
@@ -411,7 +409,7 @@ fn unmap_caller_4k_unmap_and_finish(
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::UnmapCaller4k { range: *va_range, unmapped: 0, flushed: false })), Tracked(&*lctx), Tracked(&thread_perm));
     proof {
-        let ghost entered_k = *krnl;
+        let entered_k = *krnl;
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_caller_4k_trace_after_enter(steps.view(), cpu_id, *va_range)) by {

@@ -75,8 +75,7 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
         entered.len() + target.len <= steps.view().len() <= entered.len() + 4 * target.len + 1,
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
         forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
-        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k
-            >= 3 * target.len,
+        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * target.len,
         phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id),
     ensures share_caller_4k_trace_after_range(steps.view(), cpu_id, source, target, phase),
@@ -85,9 +84,8 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
     if phase is Fill && !filled {
         let step = steps.view()[entered.len() as int];
         assert(!share_4k_range_step(step, cpu_id)) by {
-            reveal(share_4k_range_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step);
-            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at);
-            reveal(share_4k_leaf_at);
+            reveal(share_4k_range_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
+            reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at); reveal(share_4k_leaf_at);
         };
     }
 }
@@ -348,6 +346,7 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
     assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..a.thread_map[thrd_ptr] })
         .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
 }
+
 /// The checks of a caller share decided on `krnl` with result `tables` are those of `pre`, whose running thread, its recorded caller,
 /// both processes, and the mappings and user bound of both page tables `krnl` keeps; with the arguments well formed and the entry checks
 /// passed on `pre`, a rejection `ret` by the checks, or in the fill phase by less than three 4K quota of the caller per page after
@@ -401,9 +400,8 @@ pub(super) proof fn share_caller_4k_result_from_k(
     kernel_thread_projection_at(pre, caller_ptr); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(pre, source_process); kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(pre, target_process);
     kernel_process_projection_at(krnl, target_process); kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
-    let a = kernel_k_to_kernel_u(*pre);
-    let b = kernel_k_to_kernel_u(*krnl);
 }
+
 /// The cpu running a live thread whose recorded caller, a live thread of another process of its container, is blocked by the
 /// page-fault entry, with the cpu, the thread and the caller unlocked and two valid non-empty user ranges of one length, gives the hold
 /// pre on `pre`.
@@ -587,8 +585,6 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(krnl, target_process);
     kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
-    let a = kernel_k_to_kernel_u(*pre);
-    let b = kernel_k_to_kernel_u(*krnl);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
     if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
@@ -685,8 +681,7 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
 {
     reveal(share_caller_4k_enter_step);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
-    kernel_process_projection_at(held, source_process);
-    kernel_process_projection_at(held, target_process);
+    kernel_process_projection_at(held, source_process); kernel_process_projection_at(held, target_process);
     let a = kernel_k_to_kernel_u(*pre);
     let h = kernel_k_to_kernel_u(*held);
     let l = kernel_k_to_kernel_u(*locked);
@@ -757,6 +752,7 @@ pub(super) proof fn share_caller_4k_fill_enter_step_from_u(
         syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] })
         .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[caller_ptr] }));
 }
+
 /// The cpu, its running thread that starts a caller share at its first page, and the thread's recorded caller, all write-held, the running
 /// thread's page table read-held and the caller's write-held on `krnl`, with every target page resolving to an L1 page, give the downgrade
 /// pre, whose target is the caller's process.

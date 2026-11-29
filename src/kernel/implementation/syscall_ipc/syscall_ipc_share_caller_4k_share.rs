@@ -96,7 +96,7 @@ pub(super) fn share_caller_4k_check(
     (RetValueType::Success, Ghost(None))
 }
 
-/// After entering a caller share in `phase` (and, to fill, after the target directories and the downgrade): shares every source page into
+/// After entering a caller share in `phase` (and, to fill, after building any missing target directories and the downgrade): shares every source page into
 /// the read-held page table of the caller's process under the held windows, then releases the windows, both page tables, the caller,
 /// the running thread, and the cpu in one exit step, which clears the running thread's progress.
 pub(super) fn share_caller_4k_share_and_exit(
@@ -124,8 +124,7 @@ pub(super) fn share_caller_4k_share_and_exit(
         entered.len() <= old(steps).view().len() <= entered.len() + 3 * range + 1,
         forall|j: int| #![trigger old(steps).view()[j]] 0 <= j < entered.len() ==> old(steps).view()[j] == entered[j],
         forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_range_step(old(steps).view()[j], cpu_id),
-        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k
-            >= 3 * range,
+        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * range,
         phase is Fill && !filled ==> entered.len() < old(steps).view().len() && share_caller_4k_downgrade_step_pre(old(steps).view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(old(steps).view()[entered.len() as int].old_u, old(steps).view()[entered.len() as int].new_u, cpu_id),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -306,8 +305,6 @@ pub(super) fn share_caller_4k_share_and_exit(
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&caller_unlocked_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
-    }
-    proof {
         unlocked_k.thrd_mp.typed_lock_map_aligned_write_at(unlocked_lctx.thread_lock_map(), unlocked_lctx.thread_id(), caller_ptr);
         kernel_pagetable_pair_runlocked_and_progress_changed_implies_u_step(&exit_k, &unlocked_k, cpu_id, prc_ptr, caller_process, source_pagetable, target_pagetable, thrd_ptr);
         kernel_cpu_thread_lock_states_changed_implies_u_step(&caller_unlocked_k, &unlocked_k, &caller_unlocked_lctx, cpu_id, caller_ptr, None);

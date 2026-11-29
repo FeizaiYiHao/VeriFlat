@@ -503,8 +503,7 @@ fn share_caller_4k_fill_target(
         ipc_pages_fill_target_page(
             krnl, target_range, i, start_indices, end_indices, target_allocator, target_thread, target_process, target_container, cpu_id, target_pagetable,
             current_thrd_ptr, Ghost(old(steps).view().len() as int), Tracked(&mut *lctx), Tracked(&mut *steps),
-            Tracked(caller_thread_lock_perm), Tracked(current_thread_lock_perm), Tracked(&target_pagetable_lock_perm),
-            Tracked(&mut window_perms),
+            Tracked(caller_thread_lock_perm), Tracked(current_thread_lock_perm), Tracked(&target_pagetable_lock_perm), Tracked(&mut window_perms),
         );
         i = i + 1;
     }
@@ -522,7 +521,6 @@ fn share_caller_4k_fill_target(
     );
     (Tracked(read_perm), Tracked(window_perms))
 }
-
 
 /// Downgrades the filled target page table of a caller share from write to read and records the downgrade step.
 fn share_caller_4k_downgrade_target(
@@ -878,7 +876,6 @@ fn share_caller_4k_downgrade_target(
     Tracked(read_perm)
 }
 
-
 /// The fill attempt of a caller share after the hold step, with the cpu, the running thread and its recorded caller write-held since the
 /// entry: write-locks the caller's page table, read-locks the running thread's, locks the existing windows of both ranges, and checks
 /// both tables; looks again whether a target page lacks a page-table page and only then checks the caller's quota. A rejection releases
@@ -1001,8 +998,8 @@ pub(super) fn share_caller_4k_fill_attempt(
     let missing = passed && !ipc_pages_target_l2_present(&*krnl, target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_perm));
     let short = missing && krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_perm)).quota_4k < 3usize * target_range.len;
     proof {
-        share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range, *target_range, tables,
-            found);
+        share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range, *target_range,
+            tables, found);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_perms_wf_at(krnl.prc_mp, caller_process);
         process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
     }
@@ -1091,8 +1088,8 @@ pub(super) fn share_caller_4k_fill_attempt(
     } else {
         let Tracked(read_perm) = share_caller_4k_downgrade_target(krnl, Ghost(*source_range), Ghost(*target_range), Ghost(thrd_ptr), Ghost(caller_ptr), cpu_id, Ghost(prc_ptr),
             Ghost(thrd_ptr), Ghost(caller_ptr), Ghost(prc_ptr), Ghost(ctn_ptr), Ghost(source_pagetable), Ghost(caller_process), Ghost(ctn_ptr), target_pagetable,
-            Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&caller_perm),
-            Tracked(&source_perm), Tracked(target_perm), Ghost(source_windows), Ghost(target_windows), Ghost(entered.len() as int));
+            Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&caller_perm), Tracked(&source_perm), Tracked(target_perm),
+            Ghost(source_windows), Ghost(target_windows), Ghost(entered.len() as int));
         (Tracked(read_perm), Tracked(target_windows))
     };
     proof {

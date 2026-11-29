@@ -64,12 +64,10 @@ pub(super) fn unmap_caller_4k_release_and_exit(
         old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), pagetable_perm.lock_id()),
         pagetable_perm.state() is ReadLock,
         pagetable_perm.thread_id() == old(lctx).thread_id(),
-        forall|w: WindowVa|
-            #![trigger va_range_2m_windows(*va_range).contains(w)]
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*va_range).contains(w)]
             va_range_2m_windows(*va_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
             ==> window_perms.dom().contains(w),
-        forall|w: WindowVa|
-            #![trigger window_perms.dom().contains(w)]
+        forall|w: WindowVa| #![trigger window_perms.dom().contains(w)]
             window_perms.dom().contains(w) ==> {
                 &&& va_range_2m_windows(*va_range).contains(w)
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
@@ -128,7 +126,7 @@ pub(super) fn unmap_caller_4k_release_and_exit(
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {
-        let ghost exit_k = *krnl;
+        let exit_k = *krnl;
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         assert(unmap_caller_4k_syscall_trace(steps.view(), cpu_id, va, range)) by {
             process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr);

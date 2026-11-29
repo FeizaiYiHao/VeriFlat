@@ -376,7 +376,7 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
 }
 
 /// Whether `range` starts above the kernel L4 entries of `pagetable`, which this thread holds.
-pub(super) fn ipc_pages_range_user(krnl: &KernelK, range: &VaRange4K, pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: bool)
+fn ipc_pages_range_user(krnl: &KernelK, range: &VaRange4K, pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: bool)
     requires
         krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
