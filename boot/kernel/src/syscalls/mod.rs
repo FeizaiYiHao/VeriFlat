@@ -685,8 +685,9 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorPciBarSlotInvalid => 56,
         ErrorPciBarNotMapped => 57,
         ErrorNoPager => 58,
-        ResumeUnchanged => 59,
-        EndThread => 60,
+        ErrorNoPageFaultCaller => 59,
+        ResumeUnchanged => 60,
+        EndThread => 61,
     }
 }
 

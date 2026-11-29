@@ -113,7 +113,7 @@ pub const ERR_INVALID_ARGUMENT: isize = -2;
 pub const MODEL_ERROR_BASE: isize = 100;
 
 /// `RetValueType` variants in declaration order; the kernel's `error_index` mirrors it.
-const RET_VALUE_NAMES: [&str; 61] = [
+const RET_VALUE_NAMES: [&str; 62] = [
     "SuccessUsize", "SuccessSeqUsize", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
     "ErrorVaInUse", "CpuIdle", "Error", "Else", "NoQuota", "VaInUse", "ErrorContainerKilled",
     "ErrorContainerQuotaInsufficient", "ErrorProcessKilled", "ErrorThreadKilled", "ErrorNoPcid",
@@ -127,7 +127,7 @@ const RET_VALUE_NAMES: [&str; 61] = [
     "ErrorIpcCalleeExited", "ErrorIpcCallerKilled", "ErrorInvalidChild", "ErrorIommuIovaAlreadyMapped",
     "ErrorIommuIovaNotMapped", "ErrorIommuVaNotMapped", "ErrorContainerLockOrderConflict", "ErrorIpcRangeNotUser",
     "ErrorIpcPciBarMapped", "ErrorIpcPciReceiverFull", "ErrorPciNotRootProcess", "ErrorPciAlreadyOwned", "ErrorPciFunctionArrayFull",
-    "ErrorPciBarSlotInvalid", "ErrorPciBarNotMapped", "ErrorNoPager", "ResumeUnchanged", "EndThread",
+    "ErrorPciBarSlotInvalid", "ErrorPciBarNotMapped", "ErrorNoPager", "ErrorNoPageFaultCaller", "ResumeUnchanged", "EndThread",
 ];
 
 /// Names the result in `rax`.

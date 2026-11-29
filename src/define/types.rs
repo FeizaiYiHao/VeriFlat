@@ -298,6 +298,8 @@ pub enum RetValueType {
     ErrorPciBarNotMapped,
     /// A page fault of a thread without a pager endpoint (`pager_endpoint_index` None); the trap glue ends the thread.
     ErrorNoPager,
+    /// The running thread has no recorded caller blocked by the page-fault entry.
+    ErrorNoPageFaultCaller,
     /// The thread resumes at its faulting instruction with all registers unchanged: the trap glue writes nothing into its frame.
     ResumeUnchanged,
     /// The trap glue ends the thread before it returns to ring 3, as its own `thread_exit` would.
