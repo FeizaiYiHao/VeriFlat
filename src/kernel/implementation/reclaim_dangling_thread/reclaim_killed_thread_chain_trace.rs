@@ -16,11 +16,13 @@ pub open spec fn killed_thread_reclaim_step(
     &&& u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
     &&& u.thread_map.dom().contains(current_thread)
     &&& u.thread_map[current_thread] == entry.thread_map[current_thread]
+    &&& u.container_map.dom().contains(entry.thread_map[current_thread].owning_container)
     &&& forall|p: RwLockProcessPtr| #![trigger processes.contains(p)] #![trigger u.process_map[p]] processes.contains(p) ==> {
         &&& u.process_map.dom().contains(p)
         &&& u.process_map[p].lock_state == entry.process_map[p].lock_state
         &&& u.process_map[p].killed == entry.process_map[p].killed
         &&& u.process_map[p].owning_container == entry.process_map[p].owning_container
+        &&& u.process_map[p].depth == entry.process_map[p].depth
     }
     &&& forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] #![trigger u.container_map[c]] containers.contains(c) ==> {
         &&& u.container_map.dom().contains(c)
@@ -42,6 +44,7 @@ pub open spec fn killed_thread_reclaim_partial_trace(
 /// `entry` that a killed thread reclaim step from it needs.
 pub(super) proof fn killed_thread_reclaim_step_pre_from_k(krnl: &KernelK, entry: &KernelK, cpu_id: CpuId, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>)
     requires
+        krnl.ctn_mp.dom().contains(entry.thrd_mp.spec_index(entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container),
         index_valid(NUM_CPUS, cpu_id),
         krnl.cpu_arr.spec_index(cpu_id).view().view() == entry.cpu_arr.spec_index(cpu_id).view().view(),
         krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == entry.cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -64,6 +67,7 @@ pub(super) proof fn killed_thread_reclaim_step_pre_from_k(krnl: &KernelK, entry:
             &&& krnl.prc_mp.spec_index(p).locking_thread() == entry.prc_mp.spec_index(p).locking_thread()
             &&& krnl.prc_mp.spec_index(p).being_killed() == entry.prc_mp.spec_index(p).being_killed()
             &&& krnl.prc_mp.spec_index(p).view_rodata().view().owning_container == entry.prc_mp.spec_index(p).view_rodata().view().owning_container
+            &&& krnl.prc_mp.spec_index(p).view_rodata().view().depth == entry.prc_mp.spec_index(p).view_rodata().view().depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
             &&& krnl.ctn_mp.dom().contains(c)
@@ -79,11 +83,13 @@ pub(super) proof fn killed_thread_reclaim_step_pre_from_k(krnl: &KernelK, entry:
             &&& u.cpu_array[cpu_id as int] == e.cpu_array[cpu_id as int]
             &&& u.thread_map.dom().contains(current_thread)
             &&& u.thread_map[current_thread] == e.thread_map[current_thread]
+            &&& u.container_map.dom().contains(e.thread_map[current_thread].owning_container)
             &&& forall|p: RwLockProcessPtr| #![trigger processes.contains(p)] processes.contains(p) ==> {
                 &&& u.process_map.dom().contains(p)
                 &&& u.process_map[p].lock_state == e.process_map[p].lock_state
                 &&& u.process_map[p].killed == e.process_map[p].killed
                 &&& u.process_map[p].owning_container == e.process_map[p].owning_container
+                &&& u.process_map[p].depth == e.process_map[p].depth
             }
             &&& forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
                 &&& u.container_map.dom().contains(c)
@@ -96,6 +102,7 @@ pub(super) proof fn killed_thread_reclaim_step_pre_from_k(krnl: &KernelK, entry:
     kernel_process_container_lock_states_equal_implies_projected_lock_states_equal(krnl, entry, processes, containers);
     kernel_cpu_projection_at(krnl, cpu_id); kernel_cpu_projection_at(entry, cpu_id);
     kernel_thread_projection_at(krnl, current_thread); kernel_thread_projection_at(entry, current_thread);
+    kernel_container_projection_at(krnl, entry.thrd_mp.spec_index(current_thread).view().owning_container);
 }
 
 /// One link of a killed thread reclaim chain of `container` recorded in `trace` extends the partial trace of `before`
@@ -121,6 +128,7 @@ pub(super) proof fn killed_thread_reclaim_chain_trace(
             &&& desc_entry.process_map[p].lock_state == entry.process_map[p].lock_state
             &&& desc_entry.process_map[p].killed == entry.process_map[p].killed
             &&& desc_entry.process_map[p].owning_container == entry.process_map[p].owning_container
+            &&& desc_entry.process_map[p].depth == entry.process_map[p].depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)]
             containers.contains(c) ==> desc_entry.container_map[c].lock_state == entry.container_map[c].lock_state && desc_entry.container_map[c].uppertree_seq == entry.container_map[c].uppertree_seq,
@@ -130,6 +138,7 @@ pub(super) proof fn killed_thread_reclaim_chain_trace(
             &&& caller_entry.process_map[p].lock_state == entry.process_map[p].lock_state
             &&& caller_entry.process_map[p].killed == entry.process_map[p].killed
             &&& caller_entry.process_map[p].owning_container == entry.process_map[p].owning_container
+            &&& caller_entry.process_map[p].depth == entry.process_map[p].depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)]
             containers.contains(c) ==> caller_entry.container_map[c].lock_state == entry.container_map[c].lock_state && caller_entry.container_map[c].uppertree_seq == entry.container_map[c].uppertree_seq,
@@ -157,6 +166,7 @@ pub(super) proof fn killed_thread_reclaim_link_trace(
             &&& link_entry.process_map[p].lock_state == entry.process_map[p].lock_state
             &&& link_entry.process_map[p].killed == entry.process_map[p].killed
             &&& link_entry.process_map[p].owning_container == entry.process_map[p].owning_container
+            &&& link_entry.process_map[p].depth == entry.process_map[p].depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)]
             containers.contains(c) ==> link_entry.container_map[c].lock_state == entry.container_map[c].lock_state && link_entry.container_map[c].uppertree_seq == entry.container_map[c].uppertree_seq,

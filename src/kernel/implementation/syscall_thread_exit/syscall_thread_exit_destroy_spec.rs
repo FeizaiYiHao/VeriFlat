@@ -4,13 +4,13 @@ use crate::*;
 verus! {
 /// The exiting thread `thrd_ptr` leaves the kernel from `cpu_id`, which goes idle on the default page table and empties
 /// its trap-frame slot: its process drops it through the process-list node at `proc_node_addr`, absorbs its quotas, and
-/// becomes a zombie without threads; a zombie root process makes the container a zombie; the container and its upper containers drop the thread;
+/// becomes a zombie without threads; a zombie root process (`root`) makes the container a zombie; the container and its upper containers drop the thread;
 /// and the thread's page returns through its free-list node at `cache_node_addr` to shard `cpu_id` of the 4K allocator
 /// of its owner `owner`, whose quota grows by one; a zombie releases its PCID to its container's PCID allocator.
 #[verifier::opaque]
 pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 ) -> bool {
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
@@ -73,7 +73,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
             let before = pre.ctn_mp.spec_index(c);
             let after = post.ctn_mp.spec_index(c);
             &&& after.is_init() == before.is_init()
-            &&& after.view() == if c == ctn_ptr { Container { zombie: before.view().zombie || (zombie && before.view().root_process == prc_ptr), ..before.view() } } else { before.view() }
+            &&& after.view() == if c == ctn_ptr { Container { zombie: before.view().zombie || (zombie && root), ..before.view() } } else { before.view() }
             &&& after.view_rodata() == before.view_rodata()
             &&& after.locking_thread() == before.locking_thread()
             &&& after.being_killed() == before.being_killed()

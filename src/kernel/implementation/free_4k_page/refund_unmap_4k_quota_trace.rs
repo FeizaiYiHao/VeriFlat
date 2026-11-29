@@ -46,6 +46,7 @@ pub proof fn refund_unmap_4k_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
                 &&& u.process_map[thread.owning_proc].pagetable is Some
                 &&& u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is ReadLocked
             }
+            &&& u.container_map.dom().contains(thread.owning_container)
             &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_container, TypedLockMode::Write) ==> {
                 &&& u.container_map.dom().contains(thread.owning_container)
                 &&& u.container_map[thread.owning_container].lock_state is WriteLocked
@@ -56,6 +57,7 @@ pub proof fn refund_unmap_4k_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
                 &&& u.process_map[p].lock_state == entry_u.process_map[p].lock_state
                 &&& u.process_map[p].killed == entry_u.process_map[p].killed
                 &&& u.process_map[p].owning_container == entry_u.process_map[p].owning_container
+                &&& u.process_map[p].depth == entry_u.process_map[p].depth
             }
         }),
 {
@@ -63,6 +65,7 @@ pub proof fn refund_unmap_4k_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
         process_thread_wf_thread_at(entry.prc_mp, entry.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
     }
     write_held_context_implies_projected_context_write_locked(krnl, lctx, held.cpu_id(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, thrd_ptr, None);
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
     kernel_cpu_projection_at(krnl, held.cpu_id()); kernel_cpu_projection_at(entry, held.cpu_id());
     entry.prc_mp.typed_lock_map_aligned_held_in_dom(held.process_lock_map(), held.thread_id()); broadcast use kernel_process_lock_state_projection_at;
     let owner_table = entry.prc_mp.spec_index(entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc).view().pagetable;
@@ -120,6 +123,7 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
                 &&& old_u.process_map[thread.owning_proc].pagetable is Some
                 &&& old_u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is ReadLocked
             }
+            &&& old_u.container_map.dom().contains(thread.owning_container)
             &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_container, TypedLockMode::Write) ==> {
                 &&& old_u.container_map.dom().contains(thread.owning_container)
                 &&& old_u.container_map[thread.owning_container].lock_state is WriteLocked
@@ -130,6 +134,7 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
                 &&& old_u.process_map[p].lock_state == kernel_k_to_kernel_u(*entry).process_map[p].lock_state
                 &&& old_u.process_map[p].killed == kernel_k_to_kernel_u(*entry).process_map[p].killed
                 &&& old_u.process_map[p].owning_container == kernel_k_to_kernel_u(*entry).process_map[p].owning_container
+                &&& old_u.process_map[p].depth == kernel_k_to_kernel_u(*entry).process_map[p].depth
             }
         },
     decreases count,

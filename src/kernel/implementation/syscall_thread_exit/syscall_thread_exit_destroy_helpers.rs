@@ -9,16 +9,17 @@ verus! {
 /// Destroy the running exiting thread while every lock of the finish step is held: `cpu_id` goes idle on the default
 /// page table, the thread's frame moves from the cpu's trap-frame slot back into the thread page, the process drops the
 /// thread and absorbs its quotas, a zombie releases its PCID to the container's PCID allocator `pcid_allc_ptr`, a zombie
-/// root process makes the container a zombie, the containers drop the thread, and the thread's page returns to shard `cpu_id` of the 4K allocator `allc_ptr` of its owner `owner`, whose quota
+/// root process (`root`) makes the container a zombie, the containers drop the thread, and the thread's page returns to shard `cpu_id` of the 4K allocator `allc_ptr` of its owner `owner`, whose quota
 /// grows by one. Returns whether the process became a zombie.
 pub(super) fn thread_exit_destroy_remove_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
-    Tracked(cpu_lock_perm): Tracked<&LockPerm>, Tracked(container_lock_perm): Tracked<&LockPerm>, Tracked(process_lock_perm): Tracked<&LockPerm>,
+    Tracked(cpu_lock_perm): Tracked<&LockPerm>, Tracked(container_lock_perm): Tracked<&Option<LockPerm>>, Tracked(process_lock_perm): Tracked<&LockPerm>,
     Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(cache_lock_perm): Tracked<&LockPerm>,
-    Tracked(quota_lock_perm): Tracked<&LockPerm>, Tracked(needflush_lock_perm): Tracked<&LockPerm>, Tracked(pcid_allocator_lock_perm): Tracked<&Option<LockPerm>>,
+    Tracked(quota_lock_perm): Tracked<&LockPerm>, Tracked(needflush_lock_perm): Tracked<&LockPerm>, Tracked(pcid_allocator_lock_perm): Tracked<&Option<LockPerm>>, root: bool,
 ) -> (zombie: bool)
     requires
+        root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
@@ -29,7 +30,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
-        old(lctx).container_lock_map().dom() =~= set![ctn_ptr],
+        old(lctx).container_lock_map().dom() =~= if root { set![ctn_ptr] } else { Set::empty() },
         old(lctx).process_lock_map().dom() =~= set![prc_ptr],
         old(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
         old(lctx).page_lock_map().dom() =~= set![page_ptr2page_index(thrd_ptr)],
@@ -54,10 +55,11 @@ pub(super) fn thread_exit_destroy_remove_thread(
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
-        container_lock_perm.state() is WriteLock,
-        container_lock_perm.thread_id() == old(lctx).thread_id(),
-        container_lock_perm.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        root ==> {
+            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write)
+            &&& container_lock_perm is Some && container_lock_perm->Some_0.state() is WriteLock && container_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& container_lock_perm->Some_0.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id
+        },
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -83,7 +85,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         needflush_lock_perm.state() is WriteLock,
         needflush_lock_perm.thread_id() == old(lctx).thread_id(),
         needflush_lock_perm.lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
-        pcid_allc_ptr == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> pcid_allc_ptr == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == 0
@@ -101,7 +103,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         },
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
+        root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -124,11 +126,11 @@ pub(super) fn thread_exit_destroy_remove_thread(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(krnl).cpu_op == old(krnl).cpu_op,
-        thread_exit_destroy_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr,
+        thread_exit_destroy_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr(), old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().free_list_node_storage.addr()),
         zombie == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
         final(lctx).cpu_lock_map().dom() =~= set![cpu_id],
-        final(lctx).container_lock_map().dom() =~= set![ctn_ptr],
+        final(lctx).container_lock_map().dom() =~= if root { set![ctn_ptr] } else { Set::empty() },
         final(lctx).process_lock_map().dom() =~= set![prc_ptr],
         final(lctx).thread_lock_map().dom().is_empty(),
         final(lctx).page_lock_map().dom() =~= set![page_ptr2page_index(thrd_ptr)],
@@ -148,7 +150,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         final(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(final(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        root ==> typed_lock_map_contains_mode(final(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(thrd_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (allc_ptr, cpu_id), TypedLockMode::Write),
@@ -163,7 +165,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         final(krnl).ctn_mp.dom() == old(krnl).ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(c)] old(krnl).ctn_mp.dom().contains(c)
             ==> final(krnl).ctn_mp.spec_index(c).locking_thread() == old(krnl).ctn_mp.spec_index(c).locking_thread() && final(krnl).ctn_mp.spec_index(c).lock_process_owner_u() == old(krnl).ctn_mp.spec_index(c).lock_process_owner_u(),
-        !final(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
+        root ==> !final(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
@@ -185,7 +187,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.map().dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr()),
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.map().spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr()) == thrd_ptr,
         !old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().free_list_node_storage.addr()),
-        old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
 {
     hide(Set::is_empty);
     let pg_idx = page_ptr2page_index(thrd_ptr);
@@ -216,16 +218,16 @@ pub(super) fn thread_exit_destroy_remove_thread(
         assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(cpu_id).view().is_init() && krnl.cpu_arr.spec_index(cpu_id).view().view().wf()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); };
         assert(krnl.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id) by { cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); };
         assert(krnl.pcid_needflush.inv() && krnl.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).inv()) by { pcid_needflush_wf_implies_array_inv(krnl.pcid_needflush); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID); };
-        assert(krnl.pcid_allc_mp.dom().contains(pcid_allc_ptr)) by { container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); };
+        assert(krnl.pcid_allc_mp.dom().contains(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator)) by { container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); };
         assert({
+            let pcid_allocator = krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator);
             &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == krnl.prc_mp.spec_index(prc_ptr).view().pcid
             &&& pcid_valid(krnl.prc_mp.spec_index(prc_ptr).view().pcid)
             &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
-            &&& krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view().id_to_proc.view().spec_index(krnl.prc_mp.spec_index(prc_ptr).view().pcid as int).contains(prc_ptr)
+            &&& pcid_allocator.view().id_to_proc.view().spec_index(krnl.prc_mp.spec_index(prc_ptr).view().pcid as int).contains(prc_ptr)
         }) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); };
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
-    let root_process = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(container_lock_perm)).root_process;
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
     let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(cpu_id);
@@ -250,7 +252,8 @@ pub(super) fn thread_exit_destroy_remove_thread(
         let tracked pcid_allocator_lock_perm = pcid_allocator_lock_perm.tracked_borrow();
         pcid_allocator_map_release(&mut krnl.pcid_allc_mp, pcid_allc_ptr, prc_ptr, pcid, Tracked(&*lctx), Tracked(pcid_allocator_lock_perm));
     }
-    if zombie && root_process == prc_ptr {
+    if zombie && root {
+        let tracked container_lock_perm = container_lock_perm.tracked_borrow();
         let container = krnl.ctn_mp.borrow_mut_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(container_lock_perm));
         container.zombie = true;
     }
@@ -268,10 +271,10 @@ pub(super) fn thread_exit_destroy_remove_thread(
         quota.value = quota.value + 1;
     }
     proof {
-        assert(thread_exit_destroy_eof_transition_framing(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr)) by { reveal(thread_exit_destroy_eof_transition_framing); };
+        assert(thread_exit_destroy_eof_transition_framing(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr)) by { reveal(thread_exit_destroy_eof_transition_framing); };
         assert(krnl.inv()) by {
             reveal(LockedMap::typed_lock_map_aligned);
-            thread_exit_destroy_eof(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
+            thread_exit_destroy_eof(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
         };
     }
     zombie

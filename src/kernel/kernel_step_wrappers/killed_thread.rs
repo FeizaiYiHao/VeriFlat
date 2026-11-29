@@ -285,6 +285,7 @@ pub broadcast proof fn kernel_process_lock_state_projection_at(krnl: &KernelK, p
         (#[trigger] kernel_k_to_kernel_u(*krnl).process_map[ptr]).lock_state == krnl.prc_mp.spec_index(ptr).lock_state_u(),
         kernel_k_to_kernel_u(*krnl).process_map[ptr].killed == krnl.prc_mp.spec_index(ptr).being_killed(),
         kernel_k_to_kernel_u(*krnl).process_map[ptr].owning_container == krnl.prc_mp.spec_index(ptr).view_rodata().view().owning_container,
+        kernel_k_to_kernel_u(*krnl).process_map[ptr].depth == krnl.prc_mp.spec_index(ptr).view_rodata().view().depth,
 { kernel_process_projection_at(krnl, ptr); }
 
 /// The lock mode and upper tree of container `ptr` in the user projection, without unfolding the rest of its entry.
@@ -306,6 +307,7 @@ pub proof fn kernel_process_container_lock_states_equal_implies_projected_lock_s
             &&& a.prc_mp.spec_index(p).locking_thread() == b.prc_mp.spec_index(p).locking_thread()
             &&& a.prc_mp.spec_index(p).being_killed() == b.prc_mp.spec_index(p).being_killed()
             &&& a.prc_mp.spec_index(p).view_rodata().view().owning_container == b.prc_mp.spec_index(p).view_rodata().view().owning_container
+            &&& a.prc_mp.spec_index(p).view_rodata().view().depth == b.prc_mp.spec_index(p).view_rodata().view().depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
             &&& a.ctn_mp.dom().contains(c)
@@ -319,6 +321,7 @@ pub proof fn kernel_process_container_lock_states_equal_implies_projected_lock_s
             &&& kernel_k_to_kernel_u(*a).process_map[p].lock_state == kernel_k_to_kernel_u(*b).process_map[p].lock_state
             &&& kernel_k_to_kernel_u(*a).process_map[p].killed == kernel_k_to_kernel_u(*b).process_map[p].killed
             &&& kernel_k_to_kernel_u(*a).process_map[p].owning_container == kernel_k_to_kernel_u(*b).process_map[p].owning_container
+            &&& kernel_k_to_kernel_u(*a).process_map[p].depth == kernel_k_to_kernel_u(*b).process_map[p].depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
             &&& kernel_k_to_kernel_u(*a).container_map.dom().contains(c)

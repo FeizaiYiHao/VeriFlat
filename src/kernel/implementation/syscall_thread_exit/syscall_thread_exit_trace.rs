@@ -20,21 +20,14 @@ pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: Cp
             let c = cpu.view().view();
             let container = krnl.ctn_mp.spec_index(c.owning_container);
             let process = krnl.prc_mp.spec_index(c.current_process->Some_0);
-            let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0);
-            let caller = thread.view().caller;
             let live = c.state is Running && !cpu.being_killed();
-            let peer_killed = caller is Some && krnl.thrd_mp.spec_index(caller->Some_0).being_killed();
-            let owner = container.lock_process_owner_u();
-            let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
-            &&& live ==> krnl.ctn_mp.dom().contains(c.owning_container) && krnl.prc_mp.dom().contains(c.current_process->Some_0) && krnl.thrd_mp.dom().contains(c.current_thread->Some_0)
-            &&& live && caller is Some && (ret is CpuIdle || ret is ErrorIpcPeerKilled) ==> krnl.thrd_mp.dom().contains(caller->Some_0)
-            &&& ret is CpuIdle ==> !live || (!container.being_killed() && !conflict && !process.being_killed() && !thread.being_killed() && !peer_killed)
-            &&& ret is ErrorContainerKilled ==> live && container.being_killed()
-            &&& ret is ErrorContainerLockOrderConflict ==> live && !container.being_killed() && conflict
-            &&& ret is ErrorProcessKilled ==> live && !container.being_killed() && !conflict && process.being_killed()
-            &&& ret is ErrorThreadKilled ==> live && !container.being_killed() && !conflict && !process.being_killed() && thread.being_killed()
-            &&& ret is ErrorIpcPeerKilled ==> live && !container.being_killed() && !conflict && !process.being_killed() && !thread.being_killed() && peer_killed
-            &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorIpcPeerKilled
+            let root = process.view_rodata().view().depth == 0;
+            let refused = if root { container.being_killed() } else { process.being_killed() };
+            &&& live ==> krnl.ctn_mp.dom().contains(c.owning_container) && krnl.prc_mp.dom().contains(c.current_process->Some_0)
+            &&& ret is CpuIdle ==> !live || !refused
+            &&& ret is ErrorContainerKilled ==> live && root && container.being_killed()
+            &&& ret is ErrorProcessKilled ==> live && !root && process.being_killed()
+            &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorProcessKilled
         },
     ensures
         thread_exit_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
@@ -43,11 +36,6 @@ pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: Cp
     kernel_cpu_projection_at(krnl, cpu_id);
     if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
     if krnl.prc_mp.dom().contains(c.current_process->Some_0) { kernel_process_projection_at(krnl, c.current_process->Some_0); }
-    if krnl.thrd_mp.dom().contains(c.current_thread->Some_0) {
-        let caller = krnl.thrd_mp.spec_index(c.current_thread->Some_0).view().caller;
-        kernel_thread_projection_at(krnl, c.current_thread->Some_0);
-        if caller is Some && krnl.thrd_mp.dom().contains(caller->Some_0) { kernel_thread_projection_at(krnl, caller->Some_0); }
-    }
 }
 
 /// The entry state's K facts give the enter step precondition for the running `thrd_ptr` of `prc_ptr` in
@@ -68,8 +56,8 @@ pub(super) proof fn thread_exit_enter_step_pre_from_k(
             &&& c.current_thread == Some(thrd_ptr)
             &&& c.owning_container == ctn_ptr
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
-            &&& krnl.ctn_mp.spec_index(ctn_ptr).locking_thread() is None
-            &&& !krnl.ctn_mp.spec_index(ctn_ptr).being_killed()
+            &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> krnl.ctn_mp.spec_index(ctn_ptr).locking_thread() is None
+            &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> !krnl.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& krnl.prc_mp.dom().contains(prc_ptr)
             &&& krnl.prc_mp.spec_index(prc_ptr).locking_thread() is None
             &&& !krnl.prc_mp.spec_index(prc_ptr).being_killed()
@@ -119,9 +107,11 @@ pub(super) proof fn thread_exit_enter_step_from_u(
         caller matches Some(caller_ptr) ==> (pre.thread_map[caller_ptr].state is DANGLING) == dangling,
         locked == (KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
-            container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: Some(LockOwnerId::Some(pre.process_map[prc_ptr].depth)), ..pre.container_map[ctn_ptr]
-            }),
+            container_map: if pre.process_map[prc_ptr].depth == 0 {
+                pre.container_map.insert(ctn_ptr, ContainerU {
+                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: Some(LockOwnerId::Some(pre.process_map[prc_ptr].depth)), ..pre.container_map[ctn_ptr]
+                })
+            } else { pre.container_map },
             process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.process_map[prc_ptr] }),
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map.spec_index(thrd_ptr) }),
             ..pre
@@ -160,10 +150,11 @@ pub(super) proof fn thread_exit_drop_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, next: EndpointIdx,
 )
     requires
+        krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -179,7 +170,11 @@ pub(super) proof fn thread_exit_drop_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container == ctn_ptr,
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == ctn_ptr,
-{ write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); reveal(thread_exit_drop_step_pre); }
+{
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
+    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None);
+    kernel_process_projection_at(krnl, prc_ptr); reveal(thread_exit_drop_step_pre);
+}
 
 /// Releasing descriptor `index`, the first one at or after the recorded position `next`, is the drop step on
 /// `pre`/`post`.
@@ -242,7 +237,7 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -277,28 +272,38 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container == ctn_ptr,
+        kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth,
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     reveal(thread_exit_finish_step_pre);
 }
 
-/// Removing the exiting thread while releasing its cpu, container, and process is the finish step on `pre`/`post`.
+/// Removing the exiting thread while releasing its cpu, its process, and, when `container_held`, its container is the finish step on
+/// `pre`/`post`.
 pub(super) proof fn thread_exit_finish_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    flushed_default_pcid: bool,
+    flushed_default_pcid: bool, container_held: bool,
 )
     requires
         thread_exit_finish_step_pre(pre, cpu_id),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].owning_container == ctn_ptr,
+        container_held == (pre.process_map[prc_ptr].depth == 0),
         kernel_u_thread_exit_changed(KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_array[cpu_id as int] }),
-            container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                lock_state: LockStateU::Unlocked, lock_process_owner: None,
-                pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
-                ..pre.container_map[ctn_ptr]
+            container_map: pre.container_map.insert(ctn_ptr, if container_held {
+                ContainerU {
+                    lock_state: LockStateU::Unlocked, lock_process_owner: None,
+                    pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
+                    ..pre.container_map[ctn_ptr]
+                }
+            } else {
+                ContainerU {
+                    pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
+                    ..pre.container_map[ctn_ptr]
+                }
             }),
             process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..pre.process_map[prc_ptr] }),
             ..pre
@@ -316,7 +321,7 @@ pub(super) proof fn thread_exit_lock_pcid_allocator_step_pre_from_k(
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -369,10 +374,11 @@ pub(super) proof fn thread_exit_lock_table_step_pre_from_k(
     pagetable: RwLockPageTableRoot,
 )
     requires
+        krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
@@ -397,6 +403,7 @@ pub(super) proof fn thread_exit_lock_table_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_proc == prc_ptr,
 {
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     kernel_pagetable_mappings_projection_at(krnl, prc_ptr);
@@ -457,6 +464,7 @@ pub(super) proof fn thread_exit_unown_step_from_k(
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>, detached: IommuRootTable,
 )
     requires
+        pre.thrd_mp.dom().contains(thrd_ptr),
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
         lctx.cpu_id() == cpu_id,
@@ -464,7 +472,7 @@ pub(super) proof fn thread_exit_unown_step_from_k(
         typed_lock_maps_aligned(pre, lctx),
         typed_lock_maps_aligned(post, post_lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -505,6 +513,7 @@ pub(super) proof fn thread_exit_unown_step_from_k(
         thread_exit_unown_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
         iommu_table is Some || pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() != Set::<PciBdf>::empty() ==> kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
+    container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); kernel_container_projection_at(pre, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     kernel_process_projection_at(pre, prc_ptr);
     let table = kernel_k_to_kernel_u(*pre).process_map[prc_ptr].pagetable->Some_0;
@@ -520,10 +529,12 @@ pub(super) proof fn thread_exit_table_hidden_step_pre_from_k(
     pagetable: RwLockPageTableRoot,
 )
     requires
+        krnl.thrd_mp.dom().contains(thrd_ptr),
+        krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -540,7 +551,8 @@ pub(super) proof fn thread_exit_table_hidden_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_proc == prc_ptr,
         kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable is Some,
 {
-    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
+    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     reveal(thread_exit_reclaim_step_pre);
 }
 
@@ -603,7 +615,7 @@ pub(super) proof fn thread_exit_table_hidden_steps_implies_partial_trace(
         thread_exit_partial_trace(steps.subrange(start, before_len), pre, cpu_id),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        entry.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -651,10 +663,12 @@ pub(super) proof fn thread_exit_iommu_leaf_step_pre_from_k(
     pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot,
 )
     requires
+        krnl.thrd_mp.dom().contains(thrd_ptr),
+        krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -674,7 +688,8 @@ pub(super) proof fn thread_exit_iommu_leaf_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].iommu_table is Some,
         kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].iommu_table->Some_0.lock_state is WriteLocked,
 {
-    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
+    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     reveal(thread_exit_reclaim_step_pre);
 }
 
@@ -715,10 +730,11 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
     pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot, iova: VAddr, indices: (L4Index, L3Index, L2Index, L1Index),
 )
     requires
+        post.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(post, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        post.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -773,11 +789,12 @@ pub(super) proof fn thread_exit_flush_step_pre_from_k(
     pagetable: RwLockPageTableRoot, pcid: Pcid,
 )
     requires
+        krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -801,6 +818,7 @@ pub(super) proof fn thread_exit_flush_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == ctn_ptr,
         kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pcid == pcid,
 {
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     let table = kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0;
     assert(table.mapping_4k =~= Map::empty() && table.mapping_2m =~= Map::empty() && table.mapping_1g =~= Map::empty() && table.pagetable_window_locks =~= Map::empty());
@@ -836,7 +854,7 @@ pub(super) proof fn thread_exit_flush_recorded_implies_flushed_step(
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(pre, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -891,11 +909,12 @@ pub(super) proof fn thread_exit_quota_step_pre_from_k(
     pagetable: RwLockPageTableRoot, size: PageSize,
 )
     requires
+        krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -917,6 +936,7 @@ pub(super) proof fn thread_exit_quota_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
 {
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     assert(kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0.pci_functions =~= Map::empty());
     if krnl.prc_mp.spec_index(prc_ptr).view().iommu_table is Some { kernel_iommu_table_4k_unmapped_projection_at(krnl, prc_ptr); }
@@ -966,11 +986,12 @@ pub(super) proof fn thread_exit_unlock_table_step_pre_from_k(
     pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>,
 )
     requires
+        krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
+        krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -996,6 +1017,7 @@ pub(super) proof fn thread_exit_unlock_table_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_proc == prc_ptr,
 {
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     let table = kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0;
     assert(table.mapping_4k =~= Map::empty() && table.mapping_2m =~= Map::empty() && table.mapping_1g =~= Map::empty() && table.pagetable_window_locks =~= Map::empty());
@@ -1064,13 +1086,16 @@ pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<Kern
 /// their projection at `entry`, extend it without adding a reclaim step.
 pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
-    prc_ptr: RwLockProcessPtr,
+    prc_ptr: RwLockProcessPtr, entry_k: &KernelK, root: bool,
 )
     requires
         0 <= start <= before.len(),
         thread_exit_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id),
         kernel_steps_prefix_unchanged(before, steps.view()),
         thread_exit_drop_step_pre(entry, cpu_id),
+        entry == kernel_k_to_kernel_u(*entry_k),
+        entry_k.prc_mp.dom().contains(prc_ptr),
+        root == (entry_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         entry.cpu_array[cpu_id as int].owning_container == ctn_ptr,
         entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         entry.thread_map[entry.cpu_array[cpu_id as int].current_thread->Some_0].owning_container == ctn_ptr,
@@ -1086,14 +1111,15 @@ pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
             &&& old_u.thread_map[thrd_ptr] == entry.thread_map[thrd_ptr]
             &&& old_u.process_map.dom().contains(prc_ptr)
             &&& old_u.process_map[prc_ptr].lock_state == entry.process_map[prc_ptr].lock_state
+            &&& old_u.process_map[prc_ptr].depth == entry.process_map[prc_ptr].depth
             &&& old_u.container_map.dom().contains(ctn_ptr)
-            &&& old_u.container_map[ctn_ptr].lock_state == entry.container_map[ctn_ptr].lock_state
+            &&& root ==> old_u.container_map[ctn_ptr].lock_state == entry.container_map[ctn_ptr].lock_state
         },
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
         thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == thread_exit_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_drop_step_pre); reveal(kernel_steps_prefix_unchanged);
+    reveal(thread_exit_partial_trace); reveal(thread_exit_drop_step_pre); reveal(kernel_steps_prefix_unchanged); kernel_process_projection_at(entry_k, prc_ptr);
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_outside_reclaim_phase_implies_thread_exit_reclaim_count_unchanged(before, steps.view(), start, cpu_id);
 }
@@ -1102,9 +1128,12 @@ pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
 /// `start` while the thread's held objects keep their projection at `entry`, extend it.
 pub(super) proof fn thread_exit_trace_from_tlb_flush(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
-    ctn_ptr: RwLockContainerPtr, pcid: Pcid,
+    ctn_ptr: RwLockContainerPtr, pcid: Pcid, entry_k: &KernelK, root: bool,
 )
     requires
+        entry == kernel_k_to_kernel_u(*entry_k),
+        entry_k.prc_mp.dom().contains(prc_ptr),
+        root == (entry_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         0 <= start <= before.len() <= steps.view().len(),
         thread_exit_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
@@ -1125,15 +1154,16 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
             &&& old_u.process_map[prc_ptr].lock_state == entry.process_map[prc_ptr].lock_state
             &&& old_u.process_map[prc_ptr].pagetable == entry.process_map[prc_ptr].pagetable
             &&& old_u.process_map[prc_ptr].pcid == entry.process_map[prc_ptr].pcid
+            &&& old_u.process_map[prc_ptr].depth == entry.process_map[prc_ptr].depth
             &&& old_u.container_map.dom().contains(ctn_ptr)
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
-            &&& old_u.container_map[ctn_ptr].lock_state is WriteLocked
+            &&& root ==> old_u.container_map[ctn_ptr].lock_state is WriteLocked
             &&& old_u.kernel_l4_end == entry.kernel_l4_end
         },
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step);
+    reveal(thread_exit_partial_trace); reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); kernel_process_projection_at(entry_k, prc_ptr);
     let trace = steps.view().subrange(start, steps.view().len() as int);
     let old_trace = before.subrange(start, before.len() as int);
     assert forall|j: int| #![trigger trace[j]] 0 < j < trace.len()
@@ -1144,9 +1174,11 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
 /// partial trace that starts at `start`, extend it.
 pub(super) proof fn thread_exit_trace_from_refund(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
-    ctn_ptr: RwLockContainerPtr,
+    ctn_ptr: RwLockContainerPtr, entry_k: &KernelK, root: bool,
 )
     requires
+        entry_k.prc_mp.dom().contains(prc_ptr),
+        root == (entry_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),
         thread_exit_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id),
@@ -1166,13 +1198,14 @@ pub(super) proof fn thread_exit_trace_from_refund(
             &&& old_u.process_map[prc_ptr].lock_state is WriteLocked
             &&& old_u.process_map[prc_ptr].pagetable is Some
             &&& old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is WriteLocked
+            &&& old_u.process_map[prc_ptr].depth == kernel_k_to_kernel_u(*entry_k).process_map[prc_ptr].depth
             &&& old_u.container_map.dom().contains(ctn_ptr)
-            &&& old_u.container_map[ctn_ptr].lock_state is WriteLocked
+            &&& root ==> old_u.container_map[ctn_ptr].lock_state is WriteLocked
         },
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_reclaim_step_pre);
+    reveal(thread_exit_partial_trace); reveal(thread_exit_reclaim_step_pre); kernel_process_projection_at(entry_k, prc_ptr);
     assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
         implies thread_exit_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { thread_exit_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
     let trace = steps.view().subrange(start, steps.view().len() as int);
@@ -1202,20 +1235,23 @@ pub(super) proof fn thread_exit_trace_finish_step(steps: &KernelSteps, before: S
         thread_exit_finish_step_pre(finish_pre, cpu_id),
         thread_exit_finish_step(finish_pre, post, cpu_id),
     ensures
-        thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, true, bound),
+        thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, bound),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_syscall_trace);
+    reveal(thread_exit_partial_trace); reveal(thread_exit_syscall_trace); reveal(thread_exit_enter_step_pre);
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
     assert(steps.view().subrange(start, steps.view().len() as int).drop_last() =~= before.subrange(start, before.len() as int));
 }
 
-/// A rejected call records no step.
-pub(super) proof fn thread_exit_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, bound: nat)
+/// A call rejected on a cpu of `krnl` no longer Running or marked, or a refused exit, records no step.
+pub(super) proof fn thread_exit_trace_stutter(trace: Seq<KernelStep>, krnl: &KernelK, cpu_id: CpuId, bound: nat)
     requires
+        index_valid(NUM_CPUS, cpu_id),
         trace.len() == 0,
+        !(krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running) || krnl.cpu_arr.spec_index(cpu_id).view().being_killed()
+            || !(thread_exit_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) is CpuIdle),
     ensures
-        thread_exit_syscall_trace(trace, pre, pre, cpu_id, false, bound),
-{ reveal(thread_exit_syscall_trace); }
+        thread_exit_syscall_trace(trace, kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, bound),
+{ kernel_cpu_projection_at(krnl, cpu_id); reveal(thread_exit_syscall_trace); }
 
 /// A step pushed onto a nonempty trace adds one reclaim step exactly when it starts while the thread reclaims or returns quota.
 pub(super) proof fn trace_push_implies_thread_exit_reclaim_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)

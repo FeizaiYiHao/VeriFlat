@@ -206,10 +206,11 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_endpoint_map(
     }), p => { if pre.ep_mp.dom().contains(p) { kernel_endpoint_projection_at(pre, p); } if post.ep_mp.dom().contains(p) { kernel_endpoint_projection_at(post, p); } });
 }
 
-/// A thread exit with the exiting cpu, container, and process released projects to `kernel_u_thread_exit_changed`
-/// from the snapshot with those three objects unlocked and the cpu on its trap path.
+/// A thread exit with the exiting cpu, process, and, when `container_held`, container released projects to `kernel_u_thread_exit_changed`
+/// from the snapshot with those objects unlocked and the cpu on its trap path.
 pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
+    container_held: bool,
 )
     requires
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
@@ -218,7 +219,7 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
-            pre.ctn_mp.dom().contains(p) ==> if p == ctn_ptr { post.ctn_mp.spec_index(p).locking_thread() is None } else {
+            pre.ctn_mp.dom().contains(p) ==> if p == ctn_ptr && container_held { post.ctn_mp.spec_index(p).locking_thread() is None } else {
                 &&& post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread()
                 &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
             },
@@ -229,8 +230,18 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
             let mode = LockStateU::Unlocked;
             kernel_u_thread_exit_changed(KernelU {
                 cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: mode, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),
-                container_map: old_u.container_map.insert(ctn_ptr, ContainerU { lock_state: mode, lock_process_owner: None,
-                    pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] }),
+                container_map: old_u.container_map.insert(ctn_ptr, if container_held {
+                    ContainerU {
+                        lock_state: mode, lock_process_owner: None,
+                        pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
+                        ..old_u.container_map[ctn_ptr]
+                    }
+                } else {
+                    ContainerU {
+                        pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
+                        ..old_u.container_map[ctn_ptr]
+                    }
+                }),
                 process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
                 ..old_u
             }, kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, flushed_default_pcid)
@@ -241,8 +252,18 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     let mode = LockStateU::Unlocked;
     let pre_u = KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: mode, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU { lock_state: mode, lock_process_owner: None,
-            pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] }),
+        container_map: old_u.container_map.insert(ctn_ptr, if container_held {
+            ContainerU {
+                lock_state: mode, lock_process_owner: None,
+                pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
+                ..old_u.container_map[ctn_ptr]
+            }
+        } else {
+            ContainerU {
+                pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
+                ..old_u.container_map[ctn_ptr]
+            }
+        }),
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
         ..old_u
     };
@@ -252,7 +273,7 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_thread_exit_fields); reveal(IommuRootTable::user_view); };
     assert(kernel_u_thread_exit_changed(pre_u, post_u, cpu_id, thrd_ptr, flushed_default_pcid)) by {
         kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
-        kernel_thread_exit_fields_and_unlocks_implies_u_container_map(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed_default_pcid);
+        kernel_thread_exit_fields_and_unlocks_implies_u_container_map(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed_default_pcid, container_held);
         kernel_thread_exit_fields_and_unlocks_implies_u_process_map(pre, post, cpu_id, prc_ptr, thrd_ptr, flushed_default_pcid);
         kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
         kernel_thread_exit_fields_and_unlocks_implies_u_endpoint_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
@@ -283,17 +304,18 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre: &KernelK
     });
 }
 
-/// A thread exit with the exiting container released projects to that container, unlocked, without the thread, and a
-/// zombie once its root process becomes one, and to one more 4K quota for the container owning the thread's page.
+/// A thread exit with the exiting container released when `container_held` projects to that container, unlocked then, without the
+/// thread, and a zombie once its root process becomes one, and to one more 4K quota for the container owning the thread's page.
 proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
+    container_held: bool,
 )
     requires
         kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
-            pre.ctn_mp.dom().contains(p) ==> if p == ctn_ptr { post.ctn_mp.spec_index(p).locking_thread() is None } else {
+            pre.ctn_mp.dom().contains(p) ==> if p == ctn_ptr && container_held { post.ctn_mp.spec_index(p).locking_thread() is None } else {
                 &&& post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread()
                 &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
             },
@@ -301,8 +323,12 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
         ({
             let old_u = kernel_k_to_kernel_u(*pre);
             let zombie = old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0;
-            let containers = old_u.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None,
-                pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] });
+            let containers = old_u.container_map.insert(ctn_ptr, if container_held {
+                ContainerU {
+                    lock_state: LockStateU::Unlocked, lock_process_owner: None,
+                    pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr]
+                }
+            } else { ContainerU { pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] } });
             let pcid = old_u.process_map.spec_index(prc_ptr).pcid;
             kernel_k_to_kernel_u(*post).container_map == Map::new(containers.dom(), |c: RwLockContainerPtr| {
                 let container = containers.spec_index(c);
@@ -320,8 +346,12 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     reveal(kernel_thread_exit_fields);
     let old_u = kernel_k_to_kernel_u(*pre);
     let zombie = old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0;
-    let containers = old_u.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None,
-        pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] });
+    let containers = old_u.container_map.insert(ctn_ptr, if container_held {
+        ContainerU {
+            lock_state: LockStateU::Unlocked, lock_process_owner: None,
+            pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr]
+        }
+    } else { ContainerU { pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr] } });
     let pcid = old_u.process_map.spec_index(prc_ptr).pcid;
     kernel_process_projection_at(pre, prc_ptr);
     assert_maps_equal!(kernel_k_to_kernel_u(*post).container_map, Map::new(containers.dom(), |c: RwLockContainerPtr| {
