@@ -58,6 +58,7 @@
 
 use core::arch::naked_asm;
 use core::mem::{offset_of, size_of};
+use core::sync::atomic::Ordering;
 
 use veriflat_monolith::kernel::implementation::rebalance_pull::rebalance_pull::{rebalance_pull, RebalanceResult};
 use veriflat_monolith::kernel::implementation::rebalance_pull::rebalance_pull_orphan::rebalance_orphan_pull;
@@ -469,7 +470,14 @@ extern "C" fn page_fault_call(error_code: usize, addr: usize, rip: usize) {
 /// no thread of its own. A thread still runs only when its killer has already marked it (ErrorThreadKilled): it goes back to ring 3, and
 /// the killer's running-to-idle IPI takes this CPU there or at the thread's next kernel entry.
 fn exit_current_thread() -> bool {
-    matches!(syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id()), RetValueType::ErrorThreadKilled)
+    match syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id()) {
+        RetValueType::ErrorThreadKilled => true,
+        RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => {
+            platform::ZOMBIE_THREADS.fetch_add(1, Ordering::Relaxed);
+            false
+        }
+        _ => false,
+    }
 }
 
 /// Abandons the current thread for the idle loop: restarts at the top of this CPU's kernel stack,
@@ -840,7 +848,10 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         }
         vsys::NR_THREAD_EXIT => match syscall_thread_exit(k, t!(), t!(), cpu_id) {
             // The thread became a zombie: it never returns, and the CPU runs no thread of its own, as after an exit.
-            RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => RetValueType::CpuIdle,
+            RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => {
+                platform::ZOMBIE_THREADS.fetch_add(1, Ordering::Relaxed);
+                RetValueType::CpuIdle
+            }
             // CpuIdle: the thread is gone. ErrorThreadKilled: its killer marked it; the common tail returns the error to ring 3.
             ret => ret,
         },

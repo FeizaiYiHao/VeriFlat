@@ -69,6 +69,8 @@ static NMI_FLUSHES: [LineWord; MAX_CPUS] = [const { LineWord::new() }; MAX_CPUS]
 
 pub static REMOTE_RUNNING_TO_IDLE_IPIS: LineWord = LineWord::new();
 pub static WAKE_IPIS: LineWord = LineWord::new();
+/// Counts the threads that became zombies: exits the kernel refused because a killer was reclaiming the thread's process or container.
+pub static ZOMBIE_THREADS: LineWord = LineWord::new();
 
 /// Whether this CPU implements `INVPCID` (CPUID.07H:EBX[10]).
 pub fn has_invpcid() -> bool {

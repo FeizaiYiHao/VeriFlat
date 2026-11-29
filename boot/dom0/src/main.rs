@@ -110,6 +110,9 @@ const CONTAINER_PROCESS_QUOTA: usize = 4;
 /// A CPU id with no processor behind it under QEMU (`NUM_CPUS` is 28): it stays Off, so the container
 /// it is given to never runs.
 const ABSENT_CPU: usize = 27;
+/// The CPU that the containers of `test_exit_container` and `test_zombie_stress` run on: back with dom0, normally Off, once
+/// `test_containers` killed the container it took Off.
+const EXIT_CPU: usize = 3;
 
 /// One page of dom0's image that the peer child sends back to dom0.
 #[repr(C, align(4096))]
@@ -129,6 +132,10 @@ static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_WORKER_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_PAGER_STACK: [u8; 16384] = [0; 16384];
 static mut UD2_WORKER_STACK: [u8; 16384] = [0; 16384];
+static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
+static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
+static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
+static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -149,6 +156,10 @@ static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
 /// Set by a worker that came back from its page fault, with the value it read.
 static FAULT_RESUMED: AtomicBool = AtomicBool::new(false);
 static FAULT_VALUE: AtomicU64 = AtomicU64::new(0);
+/// Set by the root thread of `test_exit_container` right before it asks for its CPU to go Off and exits.
+static EXIT_ROOT_EXITING: AtomicBool = AtomicBool::new(false);
+/// Set by the root thread of `test_zombie_stress` once its child process runs its threads and it starts polling.
+static STRESS_READY: AtomicBool = AtomicBool::new(false);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -242,6 +253,11 @@ fn retry(what: &str, retry_on: &str, syscall: impl Fn() -> isize) -> isize {
             fail(what, ret);
         }
     }
+}
+
+/// Asks for dom0's CPU `cpu` to go Off and yields until it is.
+fn wait_off(cpu: usize) {
+    wait_yield("a CPU of dom0 to go Off", || error_name(unsafe { sys_cpu_offline_request(cpu) }) == "ErrorCpuAlreadyOff");
 }
 
 /// Moves `amount` 4K quota from the container through the calling process to the calling thread.
@@ -399,6 +415,61 @@ extern "C" fn ud2_worker() -> ! {
     ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     unsafe { core::arch::asm!("ud2") };
     fail("ud2 returned", 0)
+}
+
+/// The first thread of `test_exit_process`'s child process, holding the pager endpoint in descriptor 0: starts the second thread,
+/// then serves one of dom0's calls and exits while serving it.
+extern "C" fn exit_child_first() -> ! {
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(exit_child_serve), stack_top(&raw const EXIT_CHILD_STACKS[1])) });
+    exit_child_serve()
+}
+
+/// Takes one of dom0's calls on descriptor 0 and exits while serving it.
+extern "C" fn exit_child_serve() -> ! {
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The only thread of `test_exit_container`'s child container: asks for its CPU to go Off, which it does at the offline check of
+/// the idle loop after the exit, and exits.
+extern "C" fn exit_container_root() -> ! {
+    EXIT_ROOT_EXITING.store(true, Ordering::SeqCst);
+    ok(NR_CPU_OFFLINE_REQUEST, unsafe { sys_cpu_offline_request(EXIT_CPU) });
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The root thread of `test_zombie_stress`'s child container, holding the pager endpoint in descriptor 0: starts a child process with
+/// three yielding threads, then polls `new_endpoint` into its occupied descriptor until the kill makes it return ErrorContainerKilled,
+/// and exits, which the kernel refuses. A thread the killer marked first is taken by the killer's running-to-idle IPI while it polls.
+extern "C" fn stress_root() -> ! {
+    let (image, pages) = image_range();
+    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(6 + 3 * pages + CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
+    ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages + CONTAINER_FUNDING) });
+    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0])) });
+    STRESS_READY.store(true, Ordering::SeqCst);
+    loop {
+        let ret = unsafe { sys_new_endpoint(0) };
+        if error_name(ret) == "ErrorContainerKilled" {
+            break;
+        }
+        if error_name(ret) != "ErrorIpcEndpointTargetInUse" && error_name(ret) != "ErrorThreadKilled" {
+            fail("new_endpoint into an occupied descriptor", ret);
+        }
+        unsafe { sys_schedule() };
+    }
+    unsafe { syscall0(NR_THREAD_EXIT) };
+    yield_forever()
+}
+
+/// The first thread of `test_zombie_stress`'s child process: starts two more threads, and all three yield until the kill.
+extern "C" fn stress_process() -> ! {
+    fund(2);
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1])) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2])) });
+    yield_forever()
 }
 
 /// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
@@ -727,6 +798,56 @@ fn test_exception() {
     log::info!("self-test: ring-3 exception ok");
 }
 
+/// A child process whose two threads both exit, each while serving a call of dom0: the first takes the non-root, non-last exit, the
+/// second the last, which leaves the process a zombie without its container's lock; dom0 then kills the zombie.
+fn test_exit_process() {
+    let (image, pages) = image_range();
+    fund(6 + 3 * pages);
+    let ret = unsafe { sys_new_process_with_endpoint(image, pages, PAGER_ENDPOINT, entry(exit_child_first), stack_top(&raw const EXIT_CHILD_STACKS[0])) };
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
+    expect_error("call to the first exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    expect_error("call to the last exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
+    log::info!("self-test: exit_process ok (both threads exited, the zombie process killed)");
+}
+
+/// A child container whose only thread exits: the root exit, which leaves the container a zombie. The thread asks for its CPU to go
+/// Off first, so the CPU is Off only once the exit is done; dom0 waits for that and kills the zombie container.
+fn test_exit_container() {
+    let (image, pages) = image_range();
+    fund(9 + CONTAINER_FUNDING + 3 * pages);
+    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
+    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
+    wait_off(EXIT_CPU);
+    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, EXIT_CPU, entry(exit_container_root), stack_top(&raw const EXIT_ROOT_STACK)) };
+    ok(NR_NEW_CONTAINER, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
+    wait_yield("the exiting container thread to start", || EXIT_ROOT_EXITING.load(Ordering::SeqCst));
+    wait_yield("the exited container's CPU to go Off", || error_name(unsafe { sys_cpu_offline_request_child(0, EXIT_CPU) }) == "ErrorCpuAlreadyOff");
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    log::info!("self-test: exit_container ok (the root thread exited, the zombie container killed)");
+}
+
+/// Almost always a zombie: a child container's root thread polls a container-locking syscall until the kill of its container makes
+/// it fail, then exits while the killer still reclaims the container's child process, whose threads the walk kills before the root's.
+/// The kill must succeed whether or not the root thread became a zombie first; the kernel's exit log counts zombie threads.
+fn test_zombie_stress() {
+    let (image, pages) = image_range();
+    let funding = 6 + 3 * pages + CONTAINER_FUNDING + 2;
+    fund(9 + funding + 3 * pages);
+    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
+    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
+    wait_off(EXIT_CPU);
+    let ret = unsafe {
+        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK))
+    };
+    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
+    wait_yield("the stress container to start its child process", || STRESS_READY.load(Ordering::SeqCst));
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    log::info!("self-test: zombie_stress ok (the container killed while its root thread exits)");
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -870,9 +991,12 @@ pub extern "C" fn _start() -> ! {
     test_reply();
     test_page_fault();
     test_exception();
+    test_exit_process();
     test_processes();
     test_cpus();
     test_containers();
+    test_exit_container();
+    test_zombie_stress();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     expect_error("kill_process without children", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
