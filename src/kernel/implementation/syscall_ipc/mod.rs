@@ -15,6 +15,8 @@ mod syscall_ipc_page_fault;
 pub mod syscall_ipc_page_fault_spec;
 mod syscall_ipc_page_fault_trace;
 mod syscall_ipc_page_fault_caller;
+pub mod syscall_ipc_share_caller_4k_spec;
+mod syscall_ipc_share_caller_4k_trace;
 mod syscall_ipc_dispatch;
 mod syscall_ipc_cpu;
 mod syscall_ipc_cpu_spec;
