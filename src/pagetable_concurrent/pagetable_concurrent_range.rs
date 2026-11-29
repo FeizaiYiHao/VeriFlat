@@ -200,7 +200,7 @@ impl WholePageTable {
     }
 
     /// A range each of whose pages resolves to an L1 page has every 2M window linked.
-    pub proof fn range_l2_resolved_implies_range_windows_linked(&self, range: VaRange4K)
+    pub proof fn range_pages_resolve_l1_implies_range_windows_exist(&self, range: VaRange4K)
         requires
             self.wf(),
             range.wf(),
