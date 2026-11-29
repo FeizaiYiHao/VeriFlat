@@ -251,6 +251,7 @@ pub(super) fn share_caller_4k_share_and_exit(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, phase),
+        final(steps).view().len() >= 2,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entered.len() ==> final(steps).view()[j] == entered[j],
 {
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;

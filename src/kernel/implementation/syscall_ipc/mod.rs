@@ -22,6 +22,8 @@ pub mod syscall_ipc_share_caller_4k_spec;
 mod syscall_ipc_share_caller_4k_trace;
 mod syscall_ipc_share_caller_4k_share;
 mod syscall_ipc_share_caller_4k_lock;
+mod syscall_ipc_share_caller_4k_fill;
+mod syscall_ipc_share_caller_4k;
 mod syscall_ipc_unmap_caller_4k;
 pub mod syscall_ipc_unmap_caller_4k_spec;
 mod syscall_ipc_unmap_caller_4k_trace;
