@@ -689,7 +689,7 @@ pub proof fn unmap_caller_4k_range_steps_from_flushed(steps: &KernelSteps, befor
 { reveal(unmap_caller_4k_range_step); }
 
 /// Quota refunds to the caller's container chain after range steps that start at `start` leave only range steps.
-pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>)
+pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>)
     requires
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),
@@ -702,20 +702,10 @@ pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
+            &&& caller_pagetable_op_in_progress(old_u, cpu_id)
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
             &&& old_u.thread_map[thrd_ptr].owning_container == ctn_ptr
-            &&& old_u.thread_map[thrd_ptr].caller == Some(caller_ptr)
-            &&& old_u.thread_map.dom().contains(caller_ptr)
-            &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
-            &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
-            &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.thread_map[thrd_ptr].syscall_progress == progress
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].pagetable is Some
-            &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
         },
     ensures
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_caller_4k_range_step(steps.view()[j], cpu_id),
@@ -1046,10 +1036,10 @@ pub proof fn unmap_caller_4k_flushed_range_steps_from_k(
     unmap_caller_4k_flushed_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, caller_ptr, ctn_ptr, range, range.len, post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), cpu_set_lock);
     unmap_caller_4k_range_steps_from_flushed(steps, before, start, kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id);
 }
-/// The refund steps `steps[start + k]` started at `refunds[k]`, each keeping the `entry` objects of the held threads other than the
-/// refunding running thread `thrd_ptr` under the typed lock maps of `held`, project the write-held recorded caller `caller_ptr` of
-/// container `ctn_ptr` and its process `prc_ptr`, whose page table `held` holds, as each refund step of the caller unmap requires,
-/// for the first `count` of them.
+/// The refund steps `steps[start + k]` started at `refunds[k]`, each keeping the `entry` objects of the held cpus and of the held
+/// threads other than the refunding running thread `thrd_ptr` under the typed lock maps of `held`, start a caller page-table operation
+/// of the running thread of `held`'s cpu, whose write-held recorded caller `caller_ptr` of the thread's container `ctn_ptr` has the
+/// process `prc_ptr`, whose page table `held` holds, as each refund step of the caller unmap requires, for the first `count` of them.
 pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: int, refunds: Seq<KernelK>, entry: &KernelK, held: &LocalContext, thrd_ptr: RwLockThreadPtr,
     caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, count: int)
     requires
@@ -1058,9 +1048,13 @@ pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: 
         start + refunds.len() <= steps.len(),
         index_valid(NUM_CPUS, held.cpu_id()),
         typed_lock_map_contains_mode(held.cpu_lock_map(), held.cpu_id(), TypedLockMode::Write),
+        typed_lock_map_contains_mode(held.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(held.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         held.pagetable_lock_map().dom().contains(pagetable),
         caller_ptr != thrd_ptr,
+        entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thread == Some(thrd_ptr),
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         entry.thrd_mp.dom().contains(caller_ptr),
         !thread_is_dangling(entry.thrd_mp.spec_index(caller_ptr)),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
@@ -1075,19 +1069,10 @@ pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: 
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)
             &&& held_threads_unchanged_except(entry.thrd_mp, refunds[k].thrd_mp, held, set![thrd_ptr])
+            &&& held_cpus_unchanged(entry.cpu_arr, refunds[k].cpu_arr, held)
         },
     ensures
-        forall|j: int| #![trigger steps[j]] start <= j < start + count ==> {
-            let old_u = steps[j].old_u;
-            &&& old_u.thread_map[thrd_ptr].caller == Some(caller_ptr)
-            &&& old_u.thread_map.dom().contains(caller_ptr)
-            &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
-            &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
-            &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].pagetable is Some
-            &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
-        },
+        forall|j: int| #![trigger steps[j]] start <= j < start + count ==> caller_pagetable_op_in_progress(steps[j].old_u, held.cpu_id()),
     decreases count,
 {
     if count > 0 {
@@ -1095,12 +1080,13 @@ pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: 
         let s = refunds[count - 1];
         process_thread_wf_thread_at(s.prc_mp, s.thrd_mp, caller_ptr); process_pagetable_wf_process_at(s.prc_mp, s.pt_mp, prc_ptr);
         write_held_context_implies_projected_context_write_locked(&s, held, held.cpu_id(), prc_ptr, caller_ptr, None);
+        write_held_context_implies_projected_context_write_locked(&s, held, held.cpu_id(), prc_ptr, thrd_ptr, None);
         if typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
             s.pt_mp.typed_lock_map_aligned_write_at(held.pagetable_lock_map(), held.thread_id(), pagetable);
         } else {
             s.pt_mp.typed_lock_map_aligned_read_at(held.pagetable_lock_map(), held.thread_id(), pagetable);
         }
-        kernel_process_projection_at(&s, prc_ptr); kernel_pagetable_mappings_projection_at(&s, prc_ptr); kernel_thread_projection_at(&s, thrd_ptr);
+        kernel_process_projection_at(&s, prc_ptr); kernel_thread_projection_at(&s, thrd_ptr);
     }
 }
 } // verus!
