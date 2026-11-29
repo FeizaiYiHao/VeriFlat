@@ -62,6 +62,7 @@ fn refund_unmap_4k_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_pages_unchanged(old(krnl).pg_arr, final(krnl).pg_arr, old(lctx)),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
+        held_threads_unchanged_except(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx), set![thrd_ptr]),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
@@ -87,6 +88,7 @@ fn refund_unmap_4k_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
     }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
     return_free_quota_4k(krnl, thrd_ptr, owner, depth, allc_ptr, &mut counter, Tracked(&mut *lctx), thread_perm, Tracked(&quota_perm));
+    proof { held_threads_unchanged_except_for_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), thrd_ptr); }
     assert(krnl.allc_4k_mp.spec_index(allc_ptr).wf()) by { allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr); };
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
     proof {
@@ -167,6 +169,7 @@ fn refund_unmap_4k_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_pages_unchanged(old(krnl).pg_arr, final(krnl).pg_arr, old(lctx)),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
+        held_threads_unchanged_except(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx), set![thrd_ptr]),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
@@ -195,7 +198,7 @@ fn refund_unmap_4k_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
     if counter != 0 {
         refund_unmap_4k_quota_level(krnl, thrd_ptr, owner, depth, allc_ptr, counter, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     } else {
-        proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); }
+        proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); held_threads_unchanged_except_for_unchanged_except(krnl.thrd_mp, krnl.thrd_mp, lctx, thrd_ptr); }
     }
     if depth == thread_depth { *direct = 0; } else { indirect[depth] = 0; }
     if depth > 0 { parent.unwrap() } else { owner }
@@ -243,6 +246,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
             &&& refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
                 indirect_free_quota_pending_4k: refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() })
             &&& held_processes_unchanged(old(krnl).prc_mp, refunds.view()[k].prc_mp, old(lctx))
+            &&& held_threads_unchanged_except(old(krnl).thrd_mp, refunds.view()[k].thrd_mp, old(lctx), set![thrd_ptr])
             &&& held_cpus_unchanged(old(krnl).cpu_arr, refunds.view()[k].cpu_arr, old(lctx))
             &&& refunds.view()[k].cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int]
         },
@@ -263,6 +267,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_pages_unchanged(old(krnl).pg_arr, final(krnl).pg_arr, old(lctx)),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
+        held_threads_unchanged_except(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx), set![thrd_ptr]),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
@@ -286,6 +291,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
     assert(krnl.ctn_mp.dom().contains(owner) && krnl.ctn_mp.spec_index(owner).view_rodata().view().depth == thread_depth && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by {
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, owner);
     };
+    proof { held_threads_unchanged_except_for_unchanged_except(krnl.thrd_mp, krnl.thrd_mp, lctx, thrd_ptr); }
     let ghost mut refunds: Seq<KernelK> = Seq::empty();
     let mut remaining = thread_depth + 1;
     while remaining > 0
@@ -307,6 +313,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
                 &&& refunds[k].thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: refunds[k].thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
                     indirect_free_quota_pending_4k: refunds[k].thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() })
                 &&& held_processes_unchanged(old(krnl).prc_mp, refunds[k].prc_mp, old(lctx))
+                &&& held_threads_unchanged_except(old(krnl).thrd_mp, refunds[k].thrd_mp, old(lctx), set![thrd_ptr])
                 &&& held_cpus_unchanged(old(krnl).cpu_arr, refunds[k].cpu_arr, old(lctx))
                 &&& refunds[k].cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int]
             },
@@ -351,6 +358,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
             held_iommu_tables_unchanged(old(krnl).it_mp, krnl.it_mp, old(lctx)),
             held_pages_unchanged(old(krnl).pg_arr, krnl.pg_arr, old(lctx)),
             held_cpus_unchanged(old(krnl).cpu_arr, krnl.cpu_arr, old(lctx)),
+            held_threads_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), set![thrd_ptr]),
             krnl.thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
             krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
                 indirect_free_quota_pending_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
@@ -366,9 +374,12 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         decreases remaining,
     {
         let depth = remaining - 1;
-        let ghost (krnl_i, len_i) = (*krnl, steps.view().len());
+        let ghost (krnl_i, lctx_i, len_i) = (*krnl, *lctx, steps.view().len());
         owner = refund_unmap_4k_quota_at_depth(krnl, thrd_ptr, owner, depth, thread_depth, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
-        proof { if steps.view().len() > len_i { refunds = refunds.push(krnl_i); } }
+        proof {
+            held_threads_unchanged_except_transitive(old(krnl).thrd_mp, krnl_i.thrd_mp, krnl.thrd_mp, old(lctx), &lctx_i, set![thrd_ptr]);
+            if steps.view().len() > len_i { refunds = refunds.push(krnl_i); }
+        }
         remaining = depth;
     }
     Ghost(refunds)

@@ -75,6 +75,8 @@ mod unmap_caller_4k_flush_one_cpu;
 pub mod unmap_caller_4k_flush_va;
 mod unmap_caller_4k_flush_va_eol;
 mod unmap_caller_4k_flush_va_one_cpu;
+pub mod unmap_caller_4k_range;
+mod unmap_caller_4k_range_eol;
 pub mod map_iommu_4k_spec;
 pub mod map_iommu_4k;
 mod map_iommu_4k_eof;
