@@ -18,6 +18,7 @@ pub use map_4k::mmap_4k_build_structure_spec::*;
 pub use map_4k::share_mapping_4k_spec::*;
 pub use map_4k::unmap_4k_spec::*;
 pub use map_4k::unmap_caller_4k_spec::*;
+pub use map_4k::unmap_caller_4k_range::unmap_caller_4k_range;
 pub use map_4k::share_mapping_4k::{
     share_mapping_4k_build_and_share, share_mapping_4k_target_map_with_shared_prefix, share_mapping_4k_leaf_owner_compatible,
     share_mapping_4k_range_owner_compatible, share_mapping_4k_source_owner_precheck, share_mapping_4k_source_precheck, share_mapping_4k_source_range_present,

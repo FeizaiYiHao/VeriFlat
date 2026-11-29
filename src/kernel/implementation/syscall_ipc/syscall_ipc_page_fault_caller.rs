@@ -39,6 +39,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
         ret is Err ==> ({
             let r = ret->Err_0;
             &&& Some(r) == page_fault_caller_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id)
+            &&& !(r is Success)
             &&& final(lctx).kernel_view_locking_state() is Release
             &&& final(lctx).no_locks_held()
             &&& final(krnl).all_objects_unlocked(final(lctx))

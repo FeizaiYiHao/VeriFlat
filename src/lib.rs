@@ -68,6 +68,7 @@ pub use kernel::implementation::map_4k::map_iommu_4k_spec::*;
 pub use kernel::implementation::map_4k::map_iommu_4k::map_shared_page_into_iommu_4k;
 pub use kernel::implementation::map_4k::map_iommu_4k_directory::install_staged_4k_iommu_table_page;
 use kernel::implementation::map_4k::unmap_4k_range::unmap_4k_range;
+use kernel::implementation::map_4k::unmap_caller_4k_range::unmap_caller_4k_range;
 use kernel::implementation::map_4k::refund_unmap_4k_quota_to_thread::refund_unmap_4k_quota_to_thread;
 use kernel::implementation::map_4k::unmap_4k_lock_running_thread::{unmap_4k_lock_current_thread, unmap_4k_lock_running_thread, Unmap4kLocked};
 use kernel::implementation::map_4k::mmap_4k_lock_current_thread::{mmap_4k_lock_current_thread, mmap_4k_range_l2_bounds, mmap_4k_unlock_and_finish, mmap_4k_unlock_read_rejected};
@@ -85,6 +86,7 @@ use kernel::implementation::map_4k::unmap_iommu_4k_remove::remove_iommu_4k_mappi
 use kernel::implementation::map_4k::unmap_4k_tlb::{mark_pcid_needflush_and_load, flush_remote_pcid_and_clear, flush_local_pcid_and_clear};
 
 use kernel::implementation::map_4k::unmap_4k_spec::*;
+use kernel::implementation::map_4k::unmap_caller_4k_spec::*;
 pub use kernel::implementation::map_4k::share_mapping_4k_spec::*;
 pub use kernel::implementation::map_4k::share_mapping_4k::{share_mapping_4k_build_and_share, share_mapping_4k_source_owner_precheck, share_mapping_4k_source_precheck};
 #[cfg(verus_keep_ghost)]

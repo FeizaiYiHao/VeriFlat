@@ -88,6 +88,8 @@ pub mod thread_quota_exchange;
 pub mod pci_bar_mapping;
 /// K->U lemmas that an owned 4K, 2M or 1G frame is named by no translation a cpu may use right now and by no IOTLB translation.
 pub mod current_translation_frame;
+/// K->U lemma of a section that changes one thread's lock mode, one page table's lock mode and window locks, and another thread's progress.
+pub mod thread_pagetable_lock_modes;
 
 pub use projection::*;
 pub use projection_at::*;
@@ -129,6 +131,7 @@ pub use killed_owner_sets_empty::*;
 pub use thread_quota_exchange::*;
 pub use pci_bar_mapping::*;
 pub use current_translation_frame::*;
+pub use thread_pagetable_lock_modes::*;
 
 verus! {
 /// Each boundary refreshes both stored snapshots after recording its own section.
