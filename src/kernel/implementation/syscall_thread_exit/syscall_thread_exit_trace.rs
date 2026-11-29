@@ -359,17 +359,11 @@ pub(super) proof fn thread_exit_finish_step_from_u(
         container_held == (pre.process_map[prc_ptr].depth == 0),
         kernel_u_thread_exit_changed(KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_array[cpu_id as int] }),
-            container_map: pre.container_map.insert(ctn_ptr, if container_held {
-                ContainerU {
-                    lock_state: LockStateU::Unlocked, lock_process_owner: None,
-                    pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
-                    ..pre.container_map[ctn_ptr]
-                }
-            } else {
-                ContainerU {
-                    pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
-                    ..pre.container_map[ctn_ptr]
-                }
+            container_map: pre.container_map.insert(ctn_ptr, ContainerU {
+                lock_state: if container_held { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].lock_state },
+                lock_process_owner: if container_held { None } else { pre.container_map[ctn_ptr].lock_process_owner },
+                pcid_allocator_lock: if pre.process_map[prc_ptr].owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { pre.container_map[ctn_ptr].pcid_allocator_lock },
+                ..pre.container_map[ctn_ptr]
             }),
             process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..pre.process_map[prc_ptr] }),
             ..pre
