@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 58] = [
+const SYSCALLS: [(usize, &str); 61] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -48,7 +48,8 @@ const SYSCALLS: [(usize, &str); 58] = [
     (NR_CPU_ONLINE_CHILD, "cpu_online_child"), (NR_CPU_OFFLINE_REQUEST_CHILD, "cpu_offline_request_child"),
     (NR_SEND_CPU, "send_cpu"), (NR_RECEIVE_CPU, "receive_cpu"), (NR_KILL_CONTAINER, "kill_container"),
     (NR_MAP_PCI_BAR_4K, "map_pci_bar_4k"), (NR_UNMAP_PCI_BAR_4K, "unmap_pci_bar_4k"), (NR_MAP_PCI_BAR_2M, "map_pci_bar_2m"),
-    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_PAGER, "set_pager"),
+    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_PAGER, "set_pager"), (NR_SHARE_CALLER_4K, "share_caller_4k"),
+    (NR_UNMAP_CALLER_4K, "unmap_caller_4k"), (NR_CALLER_PCID, "caller_pcid"),
 ];
 /// The 1G syscalls, left untested when the boot found no free 1G block (no CPUID pdpe1gb).
 const SYSCALLS_1G: [usize; 4] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
@@ -104,6 +105,20 @@ const FAULT_REPLY_USIZE: usize = 3;
 const FAULT_REPLY_AND_RECEIVE_USIZE: usize = 4;
 const FAULT_PAGER_EXITS: usize = 5;
 const FAULT_CASES: usize = 6;
+/// dom0's descriptor for the endpoint of `test_pager`, descriptor 0 of the pager process and of both lazy processes.
+const PAGER_PROCESS_ENDPOINT: usize = 4;
+/// Indices of the lazy processes A and B in `LAZY_VERIFIED` and `LAZY_PCID`.
+const LAZY_A: usize = 0;
+const LAZY_B: usize = 1;
+/// The lazy window of `test_pager` (L4 index 1, outside dom0's image, unmapped in every child): 513 pages. Each lazy process reads
+/// the first four; A's far thread reads page 512, the first page of the next 2M region; B's escaping thread reads page 513, past the
+/// window. The pager keeps two pages of the window mapped in each process and fills them through its page at `VA_STAGING`.
+const VA_LAZY: usize = 0xca_0000_0000;
+const LAZY_WINDOW_PAGES: usize = 513;
+const LAZY_PAGES: usize = 4;
+const LAZY_FAR_PAGE: usize = 512;
+const LAZY_RESIDENT: usize = 2;
+const VA_STAGING: usize = 0xcb_0000_0000;
 /// The 4K funding of each child container, of which its root process gets `CONTAINER_PROCESS_QUOTA`.
 const CONTAINER_FUNDING: usize = 8;
 const CONTAINER_PROCESS_QUOTA: usize = 4;
@@ -132,6 +147,11 @@ static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_WORKER_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_PAGER_STACK: [u8; 16384] = [0; 16384];
 static mut UD2_WORKER_STACK: [u8; 16384] = [0; 16384];
+static mut PAGER_CHILD_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_A_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_B_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_FAR_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_ESCAPE_STACK: [u8; 16384] = [0; 16384];
 static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
 static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
 static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
@@ -156,6 +176,22 @@ static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
 /// Set by a worker that came back from its page fault, with the value it read.
 static FAULT_RESUMED: AtomicBool = AtomicBool::new(false);
 static FAULT_VALUE: AtomicU64 = AtomicU64::new(0);
+/// Per lazy process of `test_pager`: the pages it read back correctly, and the PCID it learned from its first page.
+static LAZY_VERIFIED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static LAZY_PCID: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// Per PCID the pager served, in the order of first faults, written by the pager's thread only: the PCID (0 for a free entry; user
+/// PCIDs are never 0) and the pages shared into its process.
+static PAGER_PCIDS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static PAGER_FAULTS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// The PCID whose far page the pager refused for lack of quota (0 before), whether it ended a fault past the window, and whether a
+/// thread it ended came back.
+static PAGER_NO_QUOTA_PCID: AtomicUsize = AtomicUsize::new(0);
+static PAGER_SAW_END: AtomicBool = AtomicBool::new(false);
+static LAZY_ESCAPED: AtomicBool = AtomicBool::new(false);
+/// The pager of `test_pager`.
+static PAGER_CONFIG: vsys::pager::Config = vsys::pager::Config {
+    start: VA_LAZY, pages: LAZY_WINDOW_PAGES, resident: LAZY_RESIDENT, staging: VA_STAGING, fill: fill_lazy_page, report: report_lazy,
+};
 /// Set by the root thread of `test_exit_container` right before it asks for its CPU to go Off and exits.
 static EXIT_ROOT_EXITING: AtomicBool = AtomicBool::new(false);
 /// Set by the root thread of `test_zombie_stress` once its child process runs its threads and it starts polling.
@@ -512,6 +548,122 @@ extern "C" fn fault_pager() -> ! {
     fail("thread_exit returned", ret)
 }
 
+/// The word the pager writes at the start of page `index` for the process with PCID `pcid`.
+fn lazy_word(pcid: usize, index: usize) -> u64 {
+    MAGIC ^ ((pcid as u64) << 32) ^ index as u64
+}
+
+fn fill_lazy_page(pcid: usize, index: usize, page: *mut u64) {
+    unsafe { page.write_volatile(lazy_word(pcid, index)) };
+}
+
+/// The entry of `pcid` in `PAGER_PCIDS`, taken by its first served fault; the pager's thread is the only writer.
+fn pager_entry(pcid: usize) -> usize {
+    for i in 0..2 {
+        if PAGER_PCIDS[i].load(Ordering::SeqCst) == 0 {
+            PAGER_PCIDS[i].store(pcid, Ordering::SeqCst);
+        }
+        if PAGER_PCIDS[i].load(Ordering::SeqCst) == pcid {
+            return i;
+        }
+    }
+    fail("a third process faulted on the lazy window", pcid as isize)
+}
+
+/// The pages the pager has shared into the process with PCID `pcid` so far.
+fn faults_of(pcid: usize) -> usize {
+    (0..2).find(|&i| PAGER_PCIDS[i].load(Ordering::SeqCst) == pcid).map_or(0, |i| PAGER_FAULTS[i].load(Ordering::SeqCst))
+}
+
+/// The pager's report, made before it answers: counts the pages shared per PCID, records the PCID whose far page was refused for lack
+/// of quota and the fault past the window, and fails on anything else.
+fn report_lazy(served: vsys::pager::Served) {
+    use vsys::pager::Served;
+    match served {
+        Served::Shared { pcid, evicted, .. } => {
+            pass(NR_CALLER_PCID);
+            pass(NR_SHARE_CALLER_4K);
+            if evicted.is_some() {
+                pass(NR_UNMAP_CALLER_4K);
+            }
+            PAGER_FAULTS[pager_entry(pcid)].fetch_add(1, Ordering::SeqCst);
+        }
+        Served::Refused { pcid, index, ret } if index == LAZY_FAR_PAGE && error_name(ret) == "ErrorNoQuota" => PAGER_NO_QUOTA_PCID.store(pcid, Ordering::SeqCst),
+        Served::Ended { addr, .. } if addr == VA_LAZY + LAZY_WINDOW_PAGES * 4096 => PAGER_SAW_END.store(true, Ordering::SeqCst),
+        Served::Ended { addr, .. } => fail("a lazy fault outside the window", addr as isize),
+        Served::Refused { ret, .. } => fail("share_caller_4k", ret),
+        Served::Unidentified { ret, .. } => fail("caller_pcid", ret),
+        Served::AlreadyMapped { pcid, .. } => fail("a lazy page mapped twice", pcid as isize),
+        Served::Forgotten { pcid, .. } => fail("the pager forgot a lazy process", pcid as isize),
+        Served::Failed { what, ret } => fail(what, ret),
+    }
+}
+
+/// The pager process of `test_pager`: one thread serving both lazy processes on descriptor 0, with records for two processes.
+extern "C" fn pager_child() -> ! {
+    vsys::pager::serve::<2>(0, &PAGER_CONFIG)
+}
+
+/// Lazy process `who` names descriptor 0 as its pager and learns, from the first word of its first page, the PCID by which the pager
+/// keyed it. It then reads its four pages of the window, which carry that PCID, and page 0 again, which the pager unmapped from it
+/// meanwhile and must map again. Its three 4K quota pay the L3, L2 and L1 pages of its first fault; every later fault finds them and
+/// is served while the thread has no quota left.
+fn read_lazy_pages(who: usize) -> usize {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    fund(3);
+    let pcid = (unsafe { (VA_LAZY as *const u64).read_volatile() } >> 32) as usize;
+    LAZY_PCID[who].store(pcid, Ordering::SeqCst);
+    for i in 0..LAZY_PAGES {
+        expect_word("a lazy page", VA_LAZY + i * 4096, lazy_word(pcid, i));
+        LAZY_VERIFIED[who].fetch_add(1, Ordering::SeqCst);
+    }
+    let served = faults_of(pcid);
+    expect_word("a lazy page the pager evicted", VA_LAZY, lazy_word(pcid, 0));
+    if faults_of(pcid) != served + 1 {
+        fail("the evicted lazy page did not fault again", who as isize);
+    }
+    LAZY_VERIFIED[who].fetch_add(1, Ordering::SeqCst);
+    pcid
+}
+
+/// Lazy process A: reads its pages, then starts a thread that faults on the far page, waits until the pager refused it for this
+/// process, and yields forever.
+extern "C" fn lazy_a() -> ! {
+    let pcid = read_lazy_pages(LAZY_A);
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_far), stack_top(&raw const LAZY_FAR_STACK)) });
+    wait_yield("the pager to refuse the far page", || PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) == pcid);
+    yield_forever()
+}
+
+/// Lazy process B: reads its pages, then starts a thread that faults past the window, and yields forever.
+extern "C" fn lazy_b() -> ! {
+    read_lazy_pages(LAZY_B);
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_escape), stack_top(&raw const LAZY_ESCAPE_STACK)) });
+    yield_forever()
+}
+
+/// A thread of A, with no 4K quota of its own, that faults on the far page: its 2M window exists (A's first fault built the L2 page)
+/// but its L1 page does not, so the pager's share checks this thread's quota and is refused with ErrorNoQuota, and the pager ends the
+/// thread.
+extern "C" fn lazy_far() -> ! {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    let _ = unsafe { ((VA_LAZY + LAZY_FAR_PAGE * 4096) as *const u64).read_volatile() };
+    LAZY_ESCAPED.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// A thread of B that faults past the window: the pager ends it.
+extern "C" fn lazy_escape() -> ! {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    let _ = unsafe { ((VA_LAZY + LAZY_WINDOW_PAGES * 4096) as *const u64).read_volatile() };
+    LAZY_ESCAPED.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
 /// First thread of the IOMMU child process: takes the DMA test device over the root endpoint and
 /// attaches it to its own IOMMU table. Only the root process may claim a function.
 extern "C" fn iommu_child() -> ! {
@@ -789,6 +941,44 @@ fn test_page_fault() {
     }
 }
 
+/// Demand paging by one pager thread for two lazy processes on one endpoint, told apart by caller_pcid: share_caller_4k,
+/// unmap_caller_4k and caller_pcid refused without a page-fault caller; each lazy process's four pages filled on demand under its own
+/// PCID, its first fault paying three page-table pages and the later ones served at zero quota; page 0 of each evicted by
+/// unmap_caller_4k from that process and mapped again at its next fault; a zero-quota thread of A refused with ErrorNoQuota on a page
+/// whose L1 page is missing; a fault of B past the window ending the faulting thread. The lazy processes are killed before the
+/// pager, which outlives them with their pages recorded.
+fn test_pager() {
+    expect_error("share_caller_4k without a caller", unsafe { sys_share_caller_4k(VA_4K, VA_LAZY, 1) }, "ErrorNoPageFaultCaller");
+    expect_error("unmap_caller_4k without a caller", unsafe { sys_unmap_caller_4k(VA_LAZY, 1) }, "ErrorNoPageFaultCaller");
+    expect_error("caller_pcid without a caller", unsafe { sys_caller_pcid() }, "ErrorNoPageFaultCaller");
+    let (image, pages) = image_range();
+    fund(3 * (6 + 3 * pages) + 1);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(PAGER_PROCESS_ENDPOINT) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(pager_child), stack_top(&raw const PAGER_CHILD_STACK)) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_a), stack_top(&raw const LAZY_A_STACK)) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_b), stack_top(&raw const LAZY_B_STACK)) });
+    wait_yield("both lazy processes and their pager", || {
+        LAZY_VERIFIED.iter().all(|v| v.load(Ordering::SeqCst) == LAZY_PAGES + 1)
+            && PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) != 0 && PAGER_SAW_END.load(Ordering::SeqCst)
+    });
+    if LAZY_ESCAPED.load(Ordering::SeqCst) {
+        fail("a fault the pager ended came back", 0);
+    }
+    let (a, b) = (LAZY_PCID[LAZY_A].load(Ordering::SeqCst), LAZY_PCID[LAZY_B].load(Ordering::SeqCst));
+    if a == 0 || b == 0 || a == b || PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) != a {
+        fail("the pager did not tell the lazy processes apart", a as isize);
+    }
+    if faults_of(a) != LAZY_PAGES + 1 || faults_of(b) != LAZY_PAGES + 1 {
+        fail("the pager served a lazy process's faults other than as its own", b as isize);
+    }
+    // Children are numbered in creation order: the pager process, A, B. A and B go first, so the pager outlives its clients with
+    // their pages recorded; then the pager, whose thread waits in receive_call.
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
+    log::info!("self-test: pager ok");
+}
+
 /// A ring-3 exception other than a page fault ends the faulting thread: a worker serving dom0's call executes `ud2`, so dom0's call
 /// fails with ErrorIpcCalleeExited.
 fn test_exception() {
@@ -990,6 +1180,7 @@ pub extern "C" fn _start() -> ! {
     test_ipc();
     test_reply();
     test_page_fault();
+    test_pager();
     test_exception();
     test_exit_process();
     test_processes();

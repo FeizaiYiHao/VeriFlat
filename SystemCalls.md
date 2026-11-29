@@ -1356,6 +1356,117 @@ Locks: those of `call`: `cpu`, the current thread, `E(i)`, the queue head,
 then the head's scheduler shard (rendezvous error) or `pcid_needflush`
 (handoff to another process).
 
+## 11d. share_caller_4k — enter (or hold, enter), directory/downgrade/leaf steps, exit (or hold, release)
+
+Status: conforms (focused runs #41394–#41406, #41465, #41467, #41479; ipc package runs #41407, #41464; monolith runs #41413, #41477, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+A pager thread `T` shares 4K pages of its own process into the process of
+its recorded caller `F`, a thread of another process of its container
+blocked by the page-fault entry (§11c), which stays blocked until `T`
+replies.
+
+- Arguments: `source_va`, `target_va`, `range` (syscall 65);
+  `S = spec_va_range_4k(source_va, range)` in `T`'s process,
+  `R = spec_va_range_4k(target_va, range)` in `F`'s process.
+- Entry (`page_fault_caller_entry_result`, shared with §11e and §11f),
+  decided under `cpu`, `T` and `F` in this order: CpuIdle (cpu not Running
+  or killed), ThreadKilled, ErrorNoPageFaultCaller (`T.caller` is None),
+  ErrorIpcPeerKilled (`F` marked by a killer), ErrorIpcCallerKilled (`F`
+  DANGLING; nothing is reclaimed), ErrorNoPageFaultCaller (`F` not
+  `WAITING_REPLY { in_interrupt: true }`), ErrorIpcSameProcess. Malformed
+  arguments (`ipc_pages_args_invalid` of either range) give Error first. A
+  rejection at entry records no step.
+- Table checks (`share_caller_4k_tables_result`), under both page tables in
+  this order: ErrorIpcRangeNotUser, ErrorIpcSourceUnmapped (a source page is
+  not a present 4K leaf), ErrorIpcPageOwnerMismatch (a source page maps
+  device memory), ErrorVaInUse (a target page has a 4K, 2M or 1G leaf).
+- U locks: `cpu`, `T` and `F` are write-locked once and kept from the first
+  section to exit or release, across the read-miss → fill retry; `T`'s page
+  table is read-locked; `F`'s is read-locked to read, or write-locked to fill
+  and then downgraded. Non-U: the existing 2M windows of both ranges, and in
+  directory steps the allocator of the container and the new pages.
+- Progress: `Share4k { source_range: S, target_range: R, shared, directory,
+  origin: ShareCaller4k }` on `T` from enter to exit.
+- Quota: `F` pays the missing page-table pages of its own table, one 4K
+  quota per page installed. Its quota is checked only on the fill attempt,
+  and only when that attempt still finds a page-table page missing: then
+  `F.quota_4k >= 3 * range` or ErrorNoQuota. A share whose target pages all
+  have their L3, L2 and L1 pages succeeds with zero quota, on either attempt.
+  The shared data page keeps its owner; its reference count grows by one.
+
+**Read attempt** (no step before it): with both tables read-held, a failed
+table check stutters with that result. When every target page has its L3,
+L2 and L1 pages and the checks pass: **Enter** (`share_caller_4k_enter_step`,
+phase Read), one leaf step per page (`share_4k_range_step`, §8), **Exit**
+(`share_caller_4k_exit_step`), which clears the progress and unlocks `cpu`,
+`T`, `F` and the windows and drops this cpu's read holds on both tables.
+When a target page lacks a page-table page, both tables and the windows are
+released and **Hold** (`share_caller_4k_hold_step`) records the write locks
+on `cpu`, `T` and `F`.
+
+**Fill attempt** (after Hold), `F`'s table write-locked: the table checks,
+then a second scan, then, only if a page-table page is still missing, the
+quota check. A rejection records **Release** (`share_caller_4k_release_step`),
+which unlocks `cpu`, `T` and `F`; the result is the fill-phase
+`share_caller_4k_syscall_result` of the state after Hold. Otherwise
+**Enter** (phase Fill), the directory steps when a page-table page was
+missing (none when the second scan found every page present),
+**Downgrade** (`share_caller_4k_downgrade_step`), one leaf step per page,
+and **Exit**. A first step after entering that installs a page-table page
+shows that `F` had three 4K quota per page when the fill attempt started.
+
+Traces: `share_caller_4k_syscall_trace` (success, phase Read or Fill) and
+`share_caller_4k_syscall_failure_trace` (Hold, Release). U decides the fill
+attempt's outcome except when every target 2M window exists and `F` is short
+of quota: L1 pages are not in U.
+
+## 11e. unmap_caller_4k — enter, leaf/flush/flushed/refund steps, exit
+
+Status: conforms (ipc package run #41464; monolith run #41413, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+- Arguments: `va`, `range` (syscall 66); `R = spec_va_range_4k(va, range)`
+  in the process of `T`'s recorded caller `F`.
+- Result (`unmap_caller_4k_syscall_result`), decided at entry in one
+  attempt: Error for malformed arguments (unmap_4k's clause), the
+  rejections of `page_fault_caller_entry_result` (§11d), then Error when
+  `R` lies below the user bound or has a page with no 4K leaf in `F`'s table
+  (unmapped, or covered by a 2M or 1G leaf) or mapping device memory; the
+  range is refused as a whole. A rejection records no step.
+- U locks retained from enter to exit: `cpu`, `T` and `F` write-locked,
+  `F`'s page table read-locked. Non-U: the existing 2M windows of `R`, the
+  cpu set of the container (read, during the flush steps), the PCID
+  needflush entries, the page locks and the allocator quota for reclaim and
+  refund.
+- Progress: `UnmapCaller4k { range: R, unmapped, flushed }` on `T`.
+- Quota: the quota of each freed page comes back to `T`, the unmapping
+  thread, up to 4096, else to the container chain (`unmap_4k_refund_step`).
+  A page that another mapping still references is not freed.
+
+**Steps** (`unmap_caller_4k_syscall_trace`): **Enter**
+(`unmap_caller_4k_enter_step`), one leaf step per page
+(`unmap_caller_4k_leaf_step`), at most one TLB flush step per cpu for the
+PCID of `F`'s process, or per-address flushes for a short range
+(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`), the
+flushed step, the refund steps, and **Exit** (`unmap_caller_4k_exit_step`),
+which clears the progress, unlocks `cpu`, `T`, `F` and the windows and drops
+this cpu's read hold on `F`'s table. `F` stays blocked until `T` replies.
+
+## 11f. caller_pcid — no step
+
+Status: conforms (focused runs #41363–#41365, #41368; ipc package runs #41366, #41464; monolith run #41413, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+- Arguments: none (syscall 67).
+- U locks acquired and released within the syscall: `cpu`, thread
+  `cpu.current_thread`, and its recorded caller. No process lock: the PCID
+  is read from the caller's process's read-only data.
+- Result (`caller_pcid_result`): the rejections of
+  `page_fault_caller_entry_result` (§11d), else `SuccessUsize { value: pcid }`,
+  the PCID of the caller's process.
+- No step: the user view is unchanged.
+- The PCID is unique among the live processes of the container, and a
+  process created after the caller's process ends may get it again; a pager
+  that keys records by it must not bind secret content to it.
+
 ## 12. IPC endpoint — transit, finish
 
 Status: conforms (workspace run #27613, monolith run #27612).
@@ -1665,6 +1776,9 @@ function that share a 4K page are mapped together.
 | `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
 | `syscall_set_pager` (syscall 64) | §11b |
 | `syscall_page_fault` (trap-layer entry of a page fault in ring 3) | §11c |
+| `syscall_share_caller_4k` (syscall 65) | §11d |
+| `syscall_unmap_caller_4k` (syscall 66) | §11e |
+| `syscall_caller_pcid` (syscall 67) | §11f |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |
 | `syscall_map_pci_bar_4k` (syscall 58), `syscall_map_pci_bar_2m` (59), `syscall_unmap_pci_bar_4k` (60), `syscall_unmap_pci_bar_2m` (61) | §13a |

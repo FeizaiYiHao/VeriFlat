@@ -862,6 +862,8 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         vsys::NR_MERGE_2M => syscall_merge_2m(k, t!(), t!(), cpu_id, a1).0,
         vsys::NR_SPLIT_2M => syscall_split_2m(k, t!(), t!(), cpu_id, a1),
         vsys::NR_UNMAP_4K => syscall_unmap_4k(k, t!(), t!(), cpu_id, a1, a2),
+        vsys::NR_SHARE_CALLER_4K => syscall_share_caller_4k(k, t!(), t!(), cpu_id, a1, a2, a3).0,
+        vsys::NR_UNMAP_CALLER_4K => syscall_unmap_caller_4k(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_MMAP_2M => syscall_mmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
         vsys::NR_UNMAP_2M => syscall_unmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
         vsys::NR_MMAP_1G => syscall_mmap_1g(k, t!(), t!(), cpu_id, a1, a2).0,
@@ -937,6 +939,7 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(a1 == vsys::NO_PAGER || endpoint_ok(a1));
             syscall_set_pager(k, t!(), t!(), cpu_id, if a1 == vsys::NO_PAGER { None } else { Some(a1) })
         }
+        vsys::NR_CALLER_PCID => syscall_caller_pcid(k, t!(), t!(), cpu_id),
         vsys::NR_SEND_CPU => {
             require!(endpoint_ok(a1) && a2 < NUM_CPUS);
             syscall_send_cpu(k, t!(), t!(), cpu_id, a1, a2)

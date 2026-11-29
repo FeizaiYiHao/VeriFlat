@@ -22,6 +22,7 @@
 #![no_std]
 
 pub mod logger;
+pub mod pager;
 
 use core::arch::asm;
 
@@ -102,6 +103,9 @@ pub const NR_UNMAP_PCI_BAR_2M: usize = 61;
 pub const NR_REPLY: usize = 62;
 pub const NR_REPLY_USIZE: usize = 63;
 pub const NR_SET_PAGER: usize = 64;
+pub const NR_SHARE_CALLER_4K: usize = 65;
+pub const NR_UNMAP_CALLER_4K: usize = 66;
+pub const NR_CALLER_PCID: usize = 67;
 /// The `set_pager` argument that removes the pager endpoint.
 pub const NO_PAGER: usize = usize::MAX;
 
@@ -429,6 +433,27 @@ pub unsafe fn sys_reply_usize(value: usize) -> isize {
 /// Names descriptor `ep_idx` as the endpoint this thread's page faults are forwarded to as calls, or none with `NO_PAGER`.
 pub unsafe fn sys_set_pager(ep_idx: usize) -> isize {
     syscall1(NR_SET_PAGER, ep_idx).rax
+}
+
+/// Maps the `range` 4K pages this thread's process maps at `va` also at `caller_va` in the process of the thread this thread is
+/// answering, which must be blocked in a page fault forwarded to this thread. That thread pays its missing page tables: only when one is
+/// missing must it hold three 4K quota per page. It stays blocked until this thread replies.
+pub unsafe fn sys_share_caller_4k(va: usize, caller_va: usize, range: usize) -> isize {
+    syscall3(NR_SHARE_CALLER_4K, va, caller_va, range).rax
+}
+
+/// Unmaps the `range` 4K pages mapped at `caller_va` in the process of the thread this thread is answering, which must be blocked in a
+/// page fault forwarded to this thread; the quota of pages freed comes back to this thread (up to 4096) or to the container. The
+/// answered thread stays blocked until this thread replies.
+pub unsafe fn sys_unmap_caller_4k(caller_va: usize, range: usize) -> isize {
+    syscall2(NR_UNMAP_CALLER_4K, caller_va, range).rax
+}
+
+/// The PCID of the process of the thread this thread is answering, which must be blocked in a page fault forwarded to this thread
+/// from another process. No other live process of this container has it, but a process created after that one ends may get it
+/// again. Changes nothing.
+pub unsafe fn sys_caller_pcid() -> isize {
+    syscall0(NR_CALLER_PCID).rax
 }
 
 pub unsafe fn sys_send_cpu(ep_idx: usize, transfer_cpu_id: usize) -> isize {
