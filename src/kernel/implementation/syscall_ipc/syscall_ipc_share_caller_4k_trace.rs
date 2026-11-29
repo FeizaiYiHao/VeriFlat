@@ -257,7 +257,7 @@ pub(super) proof fn share_caller_4k_exit_step_pre_from_k(
     reveal(share_4k_objects_k); reveal(share_caller_4k_exit_step_pre);
     krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable); krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
     krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), caller_ptr);
-    kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); kernel_process_projection_at(krnl, target_process);
+    kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr);
     share_4k_write_held_implies_share_4k_locked_and_objects_projected(krnl, lctx, cpu_id);
     kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
 }
@@ -340,13 +340,9 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
     let m = kernel_k_to_kernel_u(*unlocked);
     let c = kernel_k_to_kernel_u(*caller_unlocked);
     kernel_cpu_thread_projection_at(pre, cpu_id, source, thrd_ptr, None); kernel_thread_projection_at(pre, caller_ptr);
-    kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr); kernel_cpu_projection_at(unlocked, cpu_id);
+    kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr);
     kernel_process_projection_at(pre, source); kernel_process_projection_at(pre, target);
-    assert(c.cpu_array[cpu_id as int] == m.cpu_array[cpu_id as int]);
-    assert(m.thread_map[caller_ptr] == a.thread_map[caller_ptr]);
     assert(m.thread_map[caller_ptr] == ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..c.thread_map[caller_ptr] });
-    assert(c.thread_map[caller_ptr].lock_state == LockStateU::Unlocked);
-    assert(c.thread_map[caller_ptr] == ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] });
     assert_maps_equal!(c.thread_map, m.thread_map.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
     assert_seqs_equal!(c.cpu_array, a.cpu_array);
     assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..a.thread_map[thrd_ptr] })
@@ -407,10 +403,6 @@ pub(super) proof fn share_caller_4k_result_from_k(
     kernel_process_projection_at(krnl, target_process); kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*krnl);
-    assert(a.process_map[source_process].pagetable->Some_0.mapping_4k =~= b.process_map[source_process].pagetable->Some_0.mapping_4k);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_4k =~= b.process_map[target_process].pagetable->Some_0.mapping_4k);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_2m =~= b.process_map[target_process].pagetable->Some_0.mapping_2m);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_1g =~= b.process_map[target_process].pagetable->Some_0.mapping_1g);
 }
 /// The cpu running a live thread whose recorded caller, a live thread of another process of its container, is blocked by the
 /// page-fault entry, with the cpu, the thread and the caller unlocked and two valid non-empty user ranges of one length, gives the hold
@@ -597,10 +589,6 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*krnl);
-    assert(a.process_map[source_process].pagetable->Some_0.mapping_4k =~= b.process_map[source_process].pagetable->Some_0.mapping_4k);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_4k =~= b.process_map[target_process].pagetable->Some_0.mapping_4k);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_2m =~= b.process_map[target_process].pagetable->Some_0.mapping_2m);
-    assert(a.process_map[target_process].pagetable->Some_0.mapping_1g =~= b.process_map[target_process].pagetable->Some_0.mapping_1g);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
     if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
@@ -696,15 +684,13 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
     ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Mmap4kPhase::Read),
 {
     reveal(share_caller_4k_enter_step);
-    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr); kernel_process_projection_at(pre, source_process);
+    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
     kernel_process_projection_at(held, source_process);
     kernel_process_projection_at(held, target_process);
     let a = kernel_k_to_kernel_u(*pre);
     let h = kernel_k_to_kernel_u(*held);
     let l = kernel_k_to_kernel_u(*locked);
     assert_maps_equal!(l.process_map, h.process_map);
-    assert_maps_equal!(l.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[thrd_ptr] })
-        .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[caller_ptr] }));
     let e = kernel_k_to_kernel_u(*entered);
     let thread = a.thread_map[thrd_ptr];
     assert_maps_equal!(e.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
@@ -821,7 +807,7 @@ pub(super) proof fn share_caller_4k_downgrade_step_pre_from_k(
     krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), caller_ptr);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); kernel_process_projection_at(krnl, target_process);
     share_4k_write_held_implies_share_4k_locked_and_objects_projected(krnl, lctx, cpu_id);
-    kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
+    kernel_pagetable_mappings_projection_at(krnl, source_process);
     let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     table.range_pages_resolve_l1_implies_range_windows_exist(target_range);
@@ -913,9 +899,8 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
     reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step);
     let a = kernel_k_to_kernel_u(*pre);
     let c = kernel_k_to_kernel_u(*caller_unlocked);
-    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
-    kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr); kernel_cpu_projection_at(unlocked, cpu_id);
-    assert_maps_equal!(c.thread_map, a.thread_map.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
+    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr);
+    kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr);
     assert_seqs_equal!(c.cpu_array, a.cpu_array);
     assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[thrd_ptr] })
         .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));

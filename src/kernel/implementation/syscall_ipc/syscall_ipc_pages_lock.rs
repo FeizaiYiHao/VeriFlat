@@ -411,10 +411,14 @@ pub(super) fn ipc_pages_target_l2_present(
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)] va_range_2m_windows(*target_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w)),
     ensures
         ret ==> forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let va = target_range.view().spec_index(j);
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
+                &&& lctx.pagetable_window_lock_map().dom().contains((target_pagetable, window_of(va)))
+                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
             },
 {
     proof {
@@ -452,6 +456,7 @@ pub(super) fn ipc_pages_target_l2_present(
         if entry.is_none() { return false; }
         i = i + 1;
     }
+    proof { va_range_2m_windows_contains_window_of_first_n_pages(*target_range, range_len as int); }
     true
 }
 
@@ -1107,7 +1112,6 @@ fn ipc_pages_lock_tables_attempt(
             Ghost(entry_lctx));
     }
     if ipc_pages_target_l2_present(&*krnl, target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_pagetable_lock_perm)) {
-        proof { va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int); }
         return (false, true, true, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows), Ghost(entry_lctx));
     }
     ipc_pages_unlock_tables_and_windows(

@@ -33,10 +33,14 @@ pub(super) fn share_caller_4k_check(
         target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         target_pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         source_range.wf(),
+        source_range.len > 0,
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(source_range.start).0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)] va_range_2m_windows(*source_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((source_pagetable, w)),
     ensures
         ({
             let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
@@ -68,8 +72,12 @@ pub(super) fn share_caller_4k_check(
             &&& ret.0 is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
             &&& ret.0 is Success ==> share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range)
         }),
+        ret.0 is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+            &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
+            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
+            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
+        },
 {
-    proof { krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable); }
     let (present, ram) = share_mapping_4k_source_precheck(krnl, source_range, source_pagetable, Tracked(lctx), Tracked(source_pagetable_lock_perm));
     if !present {
         return (RetValueType::ErrorIpcSourceUnmapped, Ghost(None));
@@ -81,7 +89,10 @@ pub(super) fn share_caller_4k_check(
     if !free {
         return (RetValueType::ErrorVaInUse, found);
     }
-    proof { share_mapping_4k_range_owner_compatible_own_container(krnl, source_pagetable, ctn_ptr, source_range); }
+    proof {
+        share_mapping_4k_range_owner_compatible_own_container(krnl, source_pagetable, ctn_ptr, source_range);
+        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+    }
     (RetValueType::Success, Ghost(None))
 }
 
@@ -259,7 +270,7 @@ pub(super) fn share_caller_4k_share_and_exit(
     let target_allocator = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
     let ghost share_before = steps.view();
     proof {
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         assert({
@@ -279,8 +290,6 @@ pub(super) fn share_caller_4k_share_and_exit(
         share_caller_4k_range_steps_from_share(&*steps, share_before, entered.len() as int, cpu_id);
         share_caller_4k_trace_range_steps(&*steps, entered, cpu_id, *source_range, *target_range, phase, filled);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
-        krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
         share_caller_4k_exit_step_pre_from_k(&*krnl, &*lctx, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable);
     }
@@ -293,7 +302,6 @@ pub(super) fn share_caller_4k_share_and_exit(
     let ghost caller_unlocked_k = *krnl;
     let ghost caller_unlocked_lctx = *lctx;
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
-    proof { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&caller_unlocked_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };

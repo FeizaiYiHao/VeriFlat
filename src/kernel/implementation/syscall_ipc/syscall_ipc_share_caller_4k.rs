@@ -66,7 +66,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let ghost held_k = locked.held_k.view();
     let ghost locked_k = *krnl;
     let ghost locked_lctx = *lctx;
-    let prc_ptr = locked.process_ptr;
+    let ghost prc_ptr = locked.process_ptr;
     let thrd_ptr = locked.thread_ptr;
     let source_pagetable = locked.pagetable;
     let caller_ptr = locked.caller_ptr;
@@ -86,10 +86,6 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let ctn_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).owning_container;
     let source_range = VaRange4K::new(source_va, range);
     let target_range = VaRange4K::new(target_va, range);
-    proof {
-        assert(source_range == spec_va_range_4k(source_va, range)) by { source_range.wf_implies_view_index_is_start_plus_offset(); };
-        assert(target_range == spec_va_range_4k(target_va, range)) by { target_range.wf_implies_view_index_is_start_plus_offset(); };
-    }
     let (source_user, target_user, Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows)) =
         ipc_pages_lock_tables_and_windows::<false>(krnl, cpu_id, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx));
     let ghost tables_k = *krnl;
@@ -103,22 +99,6 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range, tables,
             found);
         krnl.default_pagetable_wf_at(source_pagetable); krnl.default_pagetable_wf_at(target_pagetable);
-        assert(tables is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
-            &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
-        }) by {
-            va_range_2m_windows_contains_window_of_first_n_pages(source_range, range as int);
-            if tables is Success {
-                pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k_contains_range_implies_range_windows_linked(source_range);
-            }
-        };
-        assert(present ==> forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
-            let va = target_range.view().spec_index(j);
-            &&& lctx.pagetable_window_lock_map().dom().contains((target_pagetable, window_of(va)))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
-        }) by { va_range_2m_windows_contains_window_of_first_n_pages(target_range, range as int); };
     }
     if present {
         krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None,
@@ -201,7 +181,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         }
         let ghost start_k = *krnl;
         let ret = share_caller_4k_fill_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(source_va), Ghost(target_va), Ghost(range), &source_range,
-            &target_range, prc_ptr, thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable, Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm));
+            &target_range, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable, Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm));
         return (ret, Ghost(kernel_k_to_kernel_u(start_k)));
     }
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_perm));

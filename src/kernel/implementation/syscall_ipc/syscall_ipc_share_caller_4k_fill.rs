@@ -14,11 +14,11 @@ verus! {
 /// After entering a caller share to fill: builds the missing target directories of every target page, charging the caller, and downgrades
 /// the caller's page table, leaving both tables read-held with every target page's L2 entry present.
 fn share_caller_4k_fill_target(
-    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
-    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
-    source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
-    target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
-    Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_thread_lock_perm): Tracked<&LockPerm>,
+    krnl: &mut KernelK, Ghost(source_range): Ghost<VaRange4K>, target_range: &VaRange4K, Ghost(source_thread): Ghost<RwLockThreadPtr>, target_thread: RwLockThreadPtr,
+    cpu_id: CpuId, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, current_thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>,
+    Ghost(source_process): Ghost<RwLockProcessPtr>, Ghost(source_container): Ghost<RwLockContainerPtr>, Ghost(source_pagetable): Ghost<RwLockPageTableRoot>,
+    target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>,
+    Tracked(steps): Tracked<&mut KernelSteps>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_thread_lock_perm): Tracked<&LockPerm>,
     target_allocator: RwLockPageAllocatorPtr, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Tracked(target_pagetable_lock_perm): Tracked<LockPerm>,
     Ghost(source_windows): Ghost<Map<WindowVa, LockPerm>>, Tracked(target_windows): Tracked<Map<WindowVa, LockPerm>>,
 ) -> (ret: (Tracked<LockPerm>, Tracked<Map<WindowVa, LockPerm>>))
@@ -59,7 +59,7 @@ fn share_caller_4k_fill_target(
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range: *target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k }),
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
@@ -117,12 +117,12 @@ fn share_caller_4k_fill_target(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             old(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && source_windows.dom().contains(w) || p == target_pagetable && target_windows.dom().contains(w)),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
-            va_range_2m_windows(*source_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(source_range).contains(w)]
+            va_range_2m_windows(source_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
         forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)]
             va_range_2m_windows(*target_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_windows.dom().contains(w),
         forall|w: WindowVa| #![trigger source_windows.dom().contains(w)] source_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*source_range).contains(w)
+                &&& va_range_2m_windows(source_range).contains(w)
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
@@ -149,7 +149,7 @@ fn share_caller_4k_fill_target(
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
             },
-        share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, target_container, source_range),
+        share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, target_container, &source_range),
         forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let indices = spec_va2index(target_range.view().spec_index(j));
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
@@ -225,7 +225,7 @@ fn share_caller_4k_fill_target(
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         current_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range: *target_range, shared: 0,
             directory: final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::ShareCaller4k }),
         final(krnl).thrd_mp.dom().contains(caller_ptr),
         final(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
@@ -277,12 +277,12 @@ fn share_caller_4k_fill_target(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && source_windows.dom().contains(w) || p == target_pagetable && ret.1.view().dom().contains(w)),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
-            va_range_2m_windows(*source_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(source_range).contains(w)]
+            va_range_2m_windows(source_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
         forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)]
             va_range_2m_windows(*target_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> ret.1.view().dom().contains(w),
         forall|w: WindowVa| #![trigger source_windows.dom().contains(w)] source_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*source_range).contains(w)
+                &&& va_range_2m_windows(source_range).contains(w)
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
@@ -312,7 +312,7 @@ fn share_caller_4k_fill_target(
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
             },
-        share_mapping_4k_range_owner_compatible(final(krnl), source_pagetable, target_container, source_range),
+        share_mapping_4k_range_owner_compatible(final(krnl), source_pagetable, target_container, &source_range),
         forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let indices = spec_va2index(target_range.view().spec_index(j));
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
@@ -341,7 +341,7 @@ fn share_caller_4k_fill_target(
     let range_len = target_range.len;
     let start_indices = va2index(target_range.start);
     let end_indices = va2index(target_range.index(range_len - 1));
-    proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); }
+    proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); }
     let mut i: usize = 0;
     while i < range_len
         invariant
@@ -373,7 +373,7 @@ fn share_caller_4k_fill_target(
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
             current_thread_lock_perm.state() is WriteLock,
             current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k }),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range: *target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k }),
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
             caller_thread_lock_perm.state() is WriteLock,
             caller_thread_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -416,7 +416,7 @@ fn share_caller_4k_fill_target(
             krnl.thrd_mp.dom().contains(current_thrd_ptr),
             krnl.thrd_mp.spec_index(current_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
             current_thrd_ptr != target_thread ==> krnl.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread { syscall_progress: krnl.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view() }),
-            krnl.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0,
+            krnl.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range: *target_range, shared: 0,
                 directory: krnl.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::ShareCaller4k }),
             krnl.thrd_mp.dom().contains(caller_ptr),
             krnl.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
@@ -509,17 +509,15 @@ fn share_caller_4k_fill_target(
         i = i + 1;
     }
     proof {
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, caller_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
-        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
+        va_range_2m_windows_contains_window_of_first_n_pages(source_range, source_range.len as int);
         container_thread_wf_uppertree_at(old(krnl).ctn_mp, old(krnl).thrd_mp, target_thread); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
         container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, target_container);
     }
     let Tracked(read_perm) = share_caller_4k_downgrade_target(
-        krnl, source_range, target_range, source_thread, target_thread, cpu_id, prc_ptr, current_thrd_ptr, caller_ptr, source_process,
-        source_container, source_pagetable, target_process, target_container, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm),
-        Tracked(caller_thread_lock_perm), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Ghost(source_windows), Ghost(window_perms),
+        krnl, Ghost(source_range), Ghost(*target_range), Ghost(source_thread), Ghost(target_thread), cpu_id, Ghost(prc_ptr), Ghost(current_thrd_ptr), Ghost(caller_ptr),
+        Ghost(source_process), Ghost(source_container), Ghost(source_pagetable), Ghost(target_process), Ghost(target_container), target_pagetable, Tracked(&mut *lctx),
+        Tracked(&mut *steps), Tracked(current_thread_lock_perm), Tracked(caller_thread_lock_perm), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Ghost(source_windows), Ghost(window_perms),
         Ghost(old(steps).view().len() as int),
     );
     (Tracked(read_perm), Tracked(window_perms))
@@ -528,10 +526,11 @@ fn share_caller_4k_fill_target(
 
 /// Downgrades the filled target page table of a caller share from write to read and records the downgrade step.
 fn share_caller_4k_downgrade_target(
-    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
-    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
-    source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
-    target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
+    krnl: &mut KernelK, Ghost(source_range): Ghost<VaRange4K>, Ghost(target_range): Ghost<VaRange4K>, Ghost(source_thread): Ghost<RwLockThreadPtr>,
+    Ghost(target_thread): Ghost<RwLockThreadPtr>, cpu_id: CpuId, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, Ghost(current_thrd_ptr): Ghost<RwLockThreadPtr>,
+    Ghost(caller_ptr): Ghost<RwLockThreadPtr>, Ghost(source_process): Ghost<RwLockProcessPtr>, Ghost(source_container): Ghost<RwLockContainerPtr>,
+    Ghost(source_pagetable): Ghost<RwLockPageTableRoot>, Ghost(target_process): Ghost<RwLockProcessPtr>, Ghost(target_container): Ghost<RwLockContainerPtr>,
+    target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_thread_lock_perm): Tracked<&LockPerm>,
     Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Tracked(target_pagetable_lock_perm): Tracked<LockPerm>, Ghost(source_windows): Ghost<Map<WindowVa, LockPerm>>,
     Ghost(target_windows): Ghost<Map<WindowVa, LockPerm>>, Ghost(start): Ghost<int>,
@@ -573,7 +572,7 @@ fn share_caller_4k_downgrade_target(
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0,
             directory: old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::ShareCaller4k }),
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
@@ -634,12 +633,12 @@ fn share_caller_4k_downgrade_target(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             old(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && source_windows.dom().contains(w) || p == target_pagetable && target_windows.dom().contains(w)),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
-            va_range_2m_windows(*source_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)]
-            va_range_2m_windows(*target_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(source_range).contains(w)]
+            va_range_2m_windows(source_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
+            va_range_2m_windows(target_range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_windows.dom().contains(w),
         forall|w: WindowVa| #![trigger source_windows.dom().contains(w)] source_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*source_range).contains(w)
+                &&& va_range_2m_windows(source_range).contains(w)
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
@@ -652,7 +651,7 @@ fn share_caller_4k_downgrade_target(
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
             },
         forall|w: WindowVa| #![trigger target_windows.dom().contains(w)] target_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*target_range).contains(w)
+                &&& va_range_2m_windows(target_range).contains(w)
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
@@ -666,7 +665,7 @@ fn share_caller_4k_downgrade_target(
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
             },
-        share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, target_container, source_range),
+        share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, target_container, &source_range),
         forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let indices = spec_va2index(target_range.view().spec_index(j));
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
@@ -743,7 +742,7 @@ fn share_caller_4k_downgrade_target(
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         current_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0,
             directory: final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::ShareCaller4k }),
         final(krnl).thrd_mp.dom().contains(caller_ptr),
         final(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
@@ -796,12 +795,12 @@ fn share_caller_4k_downgrade_target(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && source_windows.dom().contains(w) || p == target_pagetable && target_windows.dom().contains(w)),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
-            va_range_2m_windows(*source_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
-        forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)]
-            va_range_2m_windows(*target_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(source_range).contains(w)]
+            va_range_2m_windows(source_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> source_windows.dom().contains(w),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
+            va_range_2m_windows(target_range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_windows.dom().contains(w),
         forall|w: WindowVa| #![trigger source_windows.dom().contains(w)] source_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*source_range).contains(w)
+                &&& va_range_2m_windows(source_range).contains(w)
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
@@ -814,7 +813,7 @@ fn share_caller_4k_downgrade_target(
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_entry_hides_l1(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
             },
         forall|w: WindowVa| #![trigger target_windows.dom().contains(w)] target_windows.dom().contains(w) ==> {
-                &&& va_range_2m_windows(*target_range).contains(w)
+                &&& va_range_2m_windows(target_range).contains(w)
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
@@ -831,7 +830,7 @@ fn share_caller_4k_downgrade_target(
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
             },
-        share_mapping_4k_range_owner_compatible(final(krnl), source_pagetable, target_container, source_range),
+        share_mapping_4k_range_owner_compatible(final(krnl), source_pagetable, target_container, &source_range),
         forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let indices = spec_va2index(target_range.view().spec_index(j));
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
@@ -859,11 +858,9 @@ fn share_caller_4k_downgrade_target(
     let ghost pre_k = *krnl;
     let ghost before = steps.view();
     proof {
-        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
         share_caller_4k_downgrade_step_pre_from_k(&*krnl, &*lctx, cpu_id, current_thrd_ptr, caller_ptr, source_process, target_process, source_pagetable, target_pagetable,
-            *target_range);
+            target_range);
     }
     let Tracked(read_perm) = krnl.downgrade_pagetable(cpu_id, target_pagetable, Tracked(&mut *lctx), Tracked(target_pagetable_lock_perm));
     proof {
@@ -873,13 +870,10 @@ fn share_caller_4k_downgrade_target(
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         share_caller_4k_trace_downgrade_step(&*steps, before, start, kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(downgraded_k), cpu_id);
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, caller_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
-        container_thread_wf_uppertree_at(pre_k.ctn_mp, pre_k.thrd_mp, target_thread); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
         container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, target_container);
-        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
-        va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int);
+        va_range_2m_windows_contains_window_of_first_n_pages(source_range, source_range.len as int);
+        va_range_2m_windows_contains_window_of_first_n_pages(target_range, target_range.len as int);
     }
     Tracked(read_perm)
 }
@@ -892,8 +886,8 @@ fn share_caller_4k_downgrade_target(
 /// every page, and exits.
 pub(super) fn share_caller_4k_fill_attempt(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, Ghost(source_va): Ghost<VAddr>,
-    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, source_range: &VaRange4K, target_range: &VaRange4K, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    caller_ptr: RwLockThreadPtr, caller_process: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
+    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, source_range: &VaRange4K, target_range: &VaRange4K, Ghost(prc_ptr): Ghost<RwLockProcessPtr>,
+    thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, caller_process: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
     Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>, Tracked(caller_perm): Tracked<LockPerm>,
 ) -> (ret: RetValueType)
     requires
@@ -993,7 +987,7 @@ pub(super) fn share_caller_4k_fill_attempt(
     let ghost start_k = *krnl;
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(caller_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, caller_ptr); };
         pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), caller_ptr);
@@ -1011,22 +1005,6 @@ pub(super) fn share_caller_4k_fill_attempt(
             found);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_perms_wf_at(krnl.prc_mp, caller_process);
         process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
-        assert(tables is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
-            &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
-        }) by {
-            va_range_2m_windows_contains_window_of_first_n_pages(*source_range, range as int);
-            if tables is Success {
-                pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k_contains_range_implies_range_windows_linked(*source_range);
-            }
-        };
-        assert(passed && !missing ==> forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
-            let va = target_range.view().spec_index(j);
-            &&& lctx.pagetable_window_lock_map().dom().contains((target_pagetable, window_of(va)))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
-        }) by { va_range_2m_windows_contains_window_of_first_n_pages(*target_range, range as int); };
     }
     if !passed || short {
         let ret = if passed { RetValueType::ErrorNoQuota } else { tables };
@@ -1049,7 +1027,6 @@ pub(super) fn share_caller_4k_fill_attempt(
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&start_k, krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&start_k, krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(start_k.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks =~= whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), source_pagetable).lower.pagetable_window_locks);
             assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks =~= whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), target_pagetable).lower.pagetable_window_locks);
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&start_k, &*krnl);
@@ -1058,7 +1035,6 @@ pub(super) fn share_caller_4k_fill_attempt(
         let ghost caller_unlocked_k = *krnl;
         let ghost caller_unlocked_lctx = *lctx;
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
-        proof { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&caller_unlocked_k, &*krnl) && kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
@@ -1091,8 +1067,8 @@ pub(super) fn share_caller_4k_fill_attempt(
             Mmap4kPhase::Fill);
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
-        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, range as int); va_range_2m_windows_contains_window_of_first_n_pages(*target_range, range as int);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
+        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, range as int);
         assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, source_range)) by {
             container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
             container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
@@ -1109,18 +1085,19 @@ pub(super) fn share_caller_4k_fill_attempt(
         }) by { reveal(share_4k_objects_k); };
     }
     let (Tracked(target_read_perm), Tracked(target_windows)) = if missing {
-        share_caller_4k_fill_target(krnl, source_range, target_range, thrd_ptr, caller_ptr, cpu_id, prc_ptr, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr, source_pagetable,
-            caller_process, ctn_ptr, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&caller_perm), target_allocator,
-            Tracked(&source_perm), Tracked(target_perm), Ghost(source_windows), Tracked(target_windows))
+        share_caller_4k_fill_target(krnl, Ghost(*source_range), target_range, Ghost(thrd_ptr), caller_ptr, cpu_id, Ghost(prc_ptr), thrd_ptr, Ghost(caller_ptr), Ghost(prc_ptr),
+            Ghost(ctn_ptr), Ghost(source_pagetable), caller_process, ctn_ptr, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm),
+            Tracked(&caller_perm), target_allocator, Tracked(&source_perm), Tracked(target_perm), Ghost(source_windows), Tracked(target_windows))
     } else {
-        let Tracked(read_perm) = share_caller_4k_downgrade_target(krnl, source_range, target_range, thrd_ptr, caller_ptr, cpu_id, prc_ptr, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr,
-            source_pagetable, caller_process, ctn_ptr, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&caller_perm),
+        let Tracked(read_perm) = share_caller_4k_downgrade_target(krnl, Ghost(*source_range), Ghost(*target_range), Ghost(thrd_ptr), Ghost(caller_ptr), cpu_id, Ghost(prc_ptr),
+            Ghost(thrd_ptr), Ghost(caller_ptr), Ghost(prc_ptr), Ghost(ctn_ptr), Ghost(source_pagetable), Ghost(caller_process), Ghost(ctn_ptr), target_pagetable,
+            Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&caller_perm),
             Tracked(&source_perm), Tracked(target_perm), Ghost(source_windows), Ghost(target_windows), Ghost(entered.len() as int));
         (Tracked(read_perm), Tracked(target_windows))
     };
     proof {
         share_caller_4k_range_steps_from_share(&*steps, entered, entered.len() as int, cpu_id);
-        thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+        thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr);
     }
     share_caller_4k_share_and_exit(krnl, source_range, target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable,
         Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_read_perm),

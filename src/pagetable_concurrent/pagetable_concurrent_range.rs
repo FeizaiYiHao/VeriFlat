@@ -220,7 +220,6 @@ impl WholePageTable {
             let x = w.va;
             let idx = (spec_v2l4index(x), spec_v2l3index(x), spec_v2l2index(x), 0usize);
             spec_va_2m_valid_index_roundtrip(x);
-            spec_index2va_2m_valid(idx.0, idx.1, idx.2);
             if x <= range.start {
                 spec_index2va_le_implies_4k_indices_lex_le(idx, first);
             } else {
