@@ -128,6 +128,7 @@ static mut REPLY_SERVER_STACK: [u8; 16384] = [0; 16384];
 static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_WORKER_STACK: [u8; 16384] = [0; 16384];
 static mut FAULT_PAGER_STACK: [u8; 16384] = [0; 16384];
+static mut UD2_WORKER_STACK: [u8; 16384] = [0; 16384];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -390,6 +391,14 @@ extern "C" fn fault_worker() -> ! {
     FAULT_RESUMED.store(true, Ordering::SeqCst);
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
+}
+
+/// The worker of `test_exception`, holding the pager endpoint in descriptor 0: takes dom0's call and executes `ud2`, whose #UD in
+/// ring 3 ends it while it still serves the call.
+extern "C" fn ud2_worker() -> ! {
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    unsafe { core::arch::asm!("ud2") };
+    fail("ud2 returned", 0)
 }
 
 /// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
@@ -709,6 +718,15 @@ fn test_page_fault() {
     }
 }
 
+/// A ring-3 exception other than a page fault ends the faulting thread: a worker serving dom0's call executes `ud2`, so dom0's call
+/// fails with ErrorIpcCalleeExited.
+fn test_exception() {
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(ud2_worker), stack_top(&raw const UD2_WORKER_STACK)) });
+    expect_error("call to a worker that executes ud2", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    log::info!("self-test: ring-3 exception ok");
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -851,6 +869,7 @@ pub extern "C" fn _start() -> ! {
     test_ipc();
     test_reply();
     test_page_fault();
+    test_exception();
     test_processes();
     test_cpus();
     test_containers();

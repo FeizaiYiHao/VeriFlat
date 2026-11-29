@@ -20,16 +20,14 @@
 //! ring 3) on the way in, [`restore_frame`], the only exit to ring 3, on the way out. The NMI handler
 //! and the fatal-exception path may run with either base and use [`cpu::cpu_id_without_gs`] instead.
 //!
-//! Interrupts are off exactly while this CPU holds its own CPU lock inside a kernel step: the
-//! verified kernel's own-CPU lock executes `cli` when it is granted and `sti` after its release
-//! (`platform::veriflat_disable_interrupts`, `platform::veriflat_enable_interrupts`). Everywhere
-//! else (ring 3, the trampolines, the idle loop, an Off CPU) they are on. `syscall` and the
-//! interrupt gates clear IF in hardware; `sys_entry` and the interrupt trampolines (for frames from
-//! ring 3) execute `sti` once the frame is saved in the thread's slot and `rsp` is on the kernel
-//! stack, and [`resume_current_frame`] and [`restore_frame`] execute `cli` first (the former then
-//! enters the latter just after its `cli`), so `rsp` never
-//! points into a thread page while interrupts are on, and the last check and the return to ring 3
-//! are one step. An interrupt taken in the kernel keeps IF
+//! Interrupts are off while this CPU holds its own CPU lock inside a kernel step: the verified kernel's own-CPU lock executes `cli`
+//! when it is granted and `sti` after its release (`platform::veriflat_disable_interrupts`, `platform::veriflat_enable_interrupts`).
+//! Elsewhere (ring 3, the trampolines on the kernel stack, the idle loop, an Off CPU) they are on, except from a gate to the save of
+//! the frame: `syscall` and the interrupt gates clear IF in hardware, and `sys_entry`, the IRQ trampolines (for frames from ring 3),
+//! and the exception paths of a ring-3 frame ([`exit_faulting_thread`], [`forward_page_fault`]) execute `sti` only once the frame is
+//! in the thread's slot and `rsp` is on the kernel stack; a ring-3 breakpoint returns with them off. [`resume_current_frame`] and
+//! [`restore_frame`] execute `cli` first (the former then enters the latter just after its `cli`), so `rsp` never points into a thread
+//! page while interrupts are on, and the last check and the return to ring 3 are one step. An interrupt taken in the kernel keeps IF
 //! clear in its handler, which only acknowledges, re-arms the timer, or sets a flag.
 //!
 //! A running-to-idle IPI (`platform::veriflat_ipi_running_to_idle`) makes this CPU abandon its
@@ -179,7 +177,7 @@ pub unsafe fn init_cpu() {
 /// - Idle: the [`run_idle`] loop and its `hlt`, interrupts on.
 /// - User: ring 3, interrupts on.
 /// - Trap: the trampoline without this CPU's own lock, interrupts on. User to Trap at `sys_entry`
-///   and the interrupt gates, which clear IF until the trampoline's `sti` after the frame is saved in
+///   and the interrupt gates, which clear IF until the `sti` that follows the save of the frame in
 ///   the running thread's slot (the trap entry: the user registers become that frame);
 ///   Trap to User at the `sysretq`/`iretq` of [`restore_frame`], whose `cli` (on the path from
 ///   [`resume_current_frame`], that function's `cli`) makes its check and the return one step; Trap to Idle when [`restore_frame`] diverts on `running_to_idle_pending`,
@@ -373,11 +371,10 @@ fn running_frame() -> *mut Registers {
     }
 }
 
-/// Ends the current thread after a fault in ring 3, exactly as if it had made the `thread_exit`
-/// syscall. The exception trampoline has done what `sys_entry` does (`swapgs`, `cld`, the complete
-/// frame, interrupts on), but the frame lies on the exception IST stack, which the next exception
-/// reuses: it moves unchanged into the faulting thread's own slot, where `sys_entry` would have
-/// saved it (the trap entry), and [`fault_exit_on_kernel_stack`] continues on the kernel stack.
+/// Ends the current thread after a fault in ring 3, exactly as if it had made the `thread_exit` syscall. The exception trampoline has
+/// done what `sys_entry` does except the save (`swapgs`, `cld`, the complete frame) and left interrupts off; the frame lies on the
+/// exception IST stack, which the next exception reuses: it moves unchanged into the faulting thread's own slot, where `sys_entry` would
+/// have saved it (the trap entry), before any interrupt, and [`fault_exit_on_kernel_stack`] continues on the kernel stack.
 pub(crate) fn exit_faulting_thread(name: &str, regs: &Registers) -> ! {
     log::warn!("CPU {}: {} in ring 3 at rip {:#x}; the thread exits", cpu::get_cpu_id(), name, regs.rip);
     unsafe {
@@ -386,12 +383,13 @@ pub(crate) fn exit_faulting_thread(name: &str, regs: &Registers) -> ! {
     }
 }
 
-/// Runs [`fault_exit`] on the current CPU's kernel stack and returns to the thread the CPU then runs,
-/// like the tail of `sys_entry`.
+/// Runs [`fault_exit`] on the current CPU's kernel stack and returns to the thread the CPU then runs, like the tail of `sys_entry`.
+/// Interrupts go on only once `rsp` has left the IST stack.
 #[unsafe(naked)]
 unsafe extern "C" fn fault_exit_on_kernel_stack() -> ! {
     naked_asm!(
         "mov rsp, gs:{kernel_sp_offset}",
+        "sti",
         "call {fault_exit}",
         "jmp {resume}",
         kernel_sp_offset = const offset_of!(Cpu, kernel_sp),
