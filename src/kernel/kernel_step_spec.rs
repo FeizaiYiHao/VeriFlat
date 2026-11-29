@@ -1134,6 +1134,13 @@ pub open spec fn share_4k_objects_k(krnl: KernelK, cpu_id: CpuId) -> Share4kObje
                 target_container: krnl.thrd_mp.spec_index(receiver).view().owning_container, transfer_source: None,
             }
         },
+        Share4kOrigin::ShareCaller4k => {
+            let target_thread = thread.caller->Some_0;
+            Share4kObjects {
+                source_thread: caller, target: krnl.thrd_mp.spec_index(target_thread).view().owning_proc, quota_thread: target_thread,
+                target_container: thread.owning_container, transfer_source: None,
+            }
+        },
     }
 }
 

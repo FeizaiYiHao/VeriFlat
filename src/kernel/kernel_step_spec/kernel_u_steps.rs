@@ -840,7 +840,8 @@ pub ghost struct Share4kObjects {
 /// The objects of the share recorded by the thread running on `cpu_id`: a new process shares into
 /// its recorded child, a new container into its recorded child container's root process, and a
 /// pages rendezvous from the sender into the receiver, which is the recorded peer exactly when the
-/// peer was dequeued into transit while receiving.
+/// peer was dequeued into transit while receiving, and a caller share from the running thread into the process of its
+/// recorded caller, which pays, inside the running thread's container.
 pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
     let caller = u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = u.thread_map[caller];
@@ -857,6 +858,13 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
             Share4kObjects {
                 source_thread: if u.thread_map[peer].state->IPC_TRANSIT_wait is Receive { caller } else { peer }, target: u.thread_map[receiver].owning_proc,
                 quota_thread: receiver, target_container: u.thread_map[receiver].owning_container, transfer_source: None,
+            }
+        },
+        Share4kOrigin::ShareCaller4k => {
+            let target_thread = thread.caller->Some_0;
+            Share4kObjects {
+                source_thread: caller, target: u.thread_map[target_thread].owning_proc, quota_thread: target_thread,
+                target_container: thread.owning_container, transfer_source: None,
             }
         },
     }

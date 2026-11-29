@@ -116,6 +116,9 @@ pub(super) open spec fn remove_last_nonempty_1g_mapping_to_allocator_eof_transit
         }
     &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom()
     &&& post.allc_1g_mp.unchanged_except(&pre.allc_1g_mp, allc_ptr)
+    &&& forall|a: RwLockPageAllocatorPtr, p: PagePtr| #![trigger post.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p)]
+        pre.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p)
+            == (pre.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p) || (a == allc_ptr && p == pg_ptr))
     &&& new_allocator.quota == old_allocator.quota
     &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
     &&& new_allocator.global_pool.view().view() == old_allocator.global_pool.view().view().insert(0, pg_ptr)

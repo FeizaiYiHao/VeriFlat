@@ -39,6 +39,8 @@ pub ghost enum Share4kOrigin {
     NewProcess(NewProcessProgress),
     NewContainer(NewContainerProgress),
     IpcPages { peer: RwLockThreadPtr },
+    /// `share_caller_4k`: from the running thread's process into the process of its recorded caller, which pays for directories.
+    ShareCaller4k,
 }
 
 /// Where a kill stands at the marked process it works on.

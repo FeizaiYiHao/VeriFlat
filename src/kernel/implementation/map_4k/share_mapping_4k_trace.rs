@@ -67,8 +67,8 @@ pub proof fn share_4k_leaf_step_from_u(
         progress->Some_0->Share4k_source_range.view()[progress->Some_0->Share4k_shared as int] == source_va,
         progress->Some_0->Share4k_target_range.view()[progress->Some_0->Share4k_shared as int] == target_va,
         new_progress == share_4k_progress_after_leaf(progress),
-        progress->Some_0->Share4k_origin is IpcPages ==> pre.process_map[target].pagetable->Some_0.lock_state.read_held_by(cpu_id),
-        !(progress->Some_0->Share4k_origin is IpcPages) ==> pre.process_map[target].pagetable->Some_0.lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        progress->Some_0->Share4k_origin is IpcPages || progress->Some_0->Share4k_origin is ShareCaller4k ==> pre.process_map[target].pagetable->Some_0.lock_state.read_held_by(cpu_id),
+        !(progress->Some_0->Share4k_origin is IpcPages || progress->Some_0->Share4k_origin is ShareCaller4k) ==> pre.process_map[target].pagetable->Some_0.lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
         source != target,
         ({
             &&& pre.process_map.dom().contains(source) && pre.process_map.dom().contains(target)
@@ -139,9 +139,9 @@ pub proof fn share_4k_leaf_step_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), source_table, TypedLockMode::Read) || typed_lock_map_contains_mode(lctx.pagetable_lock_map(), source_table, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_table, TypedLockMode::Read) || typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_table, TypedLockMode::Write),
         lctx.cpu_id() == cpu_id,
-        pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages
+        pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k
             ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_table, TypedLockMode::Read),
-        !(pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages)
+        !(pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k)
             ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_table, TypedLockMode::Write),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_table).mapping_4k().dom().contains(source_va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_table).mapping_4k()[source_va].present,
@@ -165,7 +165,7 @@ pub proof fn share_4k_leaf_step_from_k(
 {
     kernel_4k_mapping_copied_implies_u_step(pre, post, lctx, source, target, source_table, target_table, source_va, target_va, progress_thread);
     share_4k_leaf_step_pre_from_k(pre, lctx, cpu_id, progress_thread, source_thread, source, target);
-    if pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages {
+    if pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k {
         pre.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_table);
     } else {
         pre.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_table);
@@ -225,6 +225,7 @@ pub proof fn share_4k_directory_step_from_k(
         pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_shared < pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_source_range.len,
         share_4k_objects_k(*pre, cpu_id).target == prc_ptr && share_4k_objects_k(*pre, cpu_id).quota_thread == quota_thrd_ptr,
         share_4k_objects_k(*pre, cpu_id).target_container == ctn_ptr && share_4k_objects_k(*pre, cpu_id).transfer_source == transfer_source,
+        transfer_source is None ==> pre.thrd_mp.spec_index(quota_thrd_ptr).view().owning_container == ctn_ptr,
         pre.thrd_mp.dom().contains(share_4k_objects_k(*pre, cpu_id).source_thread),
         typed_lock_map_contains_mode(pre_lctx.thread_lock_map(), share_4k_objects_k(*pre, cpu_id).source_thread, TypedLockMode::Write),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
@@ -235,7 +236,7 @@ pub proof fn share_4k_directory_step_from_k(
         !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
         pre_lctx.cpu_id() == cpu_id && typed_lock_map_contains_mode(pre_lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         transfer_source matches Some(source) ==> typed_lock_map_contains_mode(pre_lctx.container_lock_map(), source, TypedLockMode::Write) && typed_lock_map_contains_mode(pre_lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
-        !(pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages) ==> pre.thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k > 1,
+        !(pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k) ==> pre.thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k > 1,
         kernel_thread_quota_4k_changed(pre, mid, quota_thrd_ptr, -1),
         mid.thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress == pre.thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress,
         transfer_source is None ==> {

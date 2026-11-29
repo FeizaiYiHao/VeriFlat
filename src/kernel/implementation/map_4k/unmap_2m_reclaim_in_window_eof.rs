@@ -405,6 +405,8 @@ pub(super) open spec fn remove_last_2m_mapping_to_allocator_in_window_eof_transi
         }
     &&& post.allc_2m_mp.dom() == pre.allc_2m_mp.dom()
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allc_ptr)
+    &&& forall|a: RwLockPageAllocatorPtr, p: PagePtr| #![trigger post.allc_2m_mp.spec_index(a).global_pool.view().view().contains(p)]
+        pre.allc_2m_mp.dom().contains(a) ==> post.allc_2m_mp.spec_index(a).global_pool.view().view().contains(p) == pre.allc_2m_mp.spec_index(a).global_pool.view().view().contains(p)
     &&& new_allocator.quota == old_allocator.quota
     &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().view() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr)

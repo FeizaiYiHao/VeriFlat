@@ -21,6 +21,9 @@ pub(super) open spec fn map_owned_1g_page_eof_transition_framing(pre: KernelK, p
     let leaf = PageEntry { addr: pg_ptr, perm: PageEntryPerm { is_io: false, present: true, ps: true, write: true, execute_disable: false, user: true, kernel_present: true } };
     &&& post == (KernelK { pt_mp: post.pt_mp, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr)
+    &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
+        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher
+            == (PageTableHigher { l3_tables: post.pt_mp.spec_index(r).view().higher.l3_tables, mapping_1g: post.pt_mp.spec_index(r).view().higher.mapping_1g, ..pre.pt_mp.spec_index(r).view().higher })
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable_ptr ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
     &&& post.pt_mp.lock_id_by_key(pagetable_ptr) == pre.pt_mp.lock_id_by_key(pagetable_ptr)
