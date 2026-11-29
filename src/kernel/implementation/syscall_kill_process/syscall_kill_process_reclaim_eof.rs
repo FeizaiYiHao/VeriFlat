@@ -213,6 +213,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProc
     };
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
 
 /// Returning the target's whole `size` quota to its container's `size` allocator keeps the kernel invariant.
@@ -298,6 +299,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     kill_tables_emptied_eof_process_thread_wf(pre, post, prc_ptr);
     kill_tables_emptied_eof_process_state_lock_wf(pre, post, prc_ptr);
     kill_tables_emptied_eof_process_emptied_threads_wf(pre, post, prc_ptr);
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
 
 /// Marking the write-held reclaimed target `prc_ptr`, whose tables map nothing and which owns no thread, as having
@@ -382,6 +384,7 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
 
 /// Making the reclaimed target `prc_ptr` a zombie while its container's PCID allocator releases its PCID keeps the

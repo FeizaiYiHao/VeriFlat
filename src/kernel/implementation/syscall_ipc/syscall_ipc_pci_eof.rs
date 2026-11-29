@@ -279,6 +279,7 @@ proof fn ipc_pci_rendezvous_eof_process_management_inv(
     reveal(ipc_pci_rendezvous_eof_transition_framing);
     ipc_pci_rendezvous_eof_endpoint_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor);
     assert(post.process_management_inv()) by {
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(mid.thrd_mp, post.thrd_mp); };
         assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };

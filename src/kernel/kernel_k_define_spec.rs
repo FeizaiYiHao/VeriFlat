@@ -193,6 +193,8 @@ impl KernelK{
         &&& thread_cpu_wf(self.thrd_mp, self.cpu_arr)
         // the end of each dangling thread's call chain
         &&& thread_dangling_chain_end_wf(self.thrd_mp)
+        // a zombie thread's killer: its container's for the root process, else its process's
+        &&& thread_zombie_wf(self.ctn_mp, self.prc_mp, self.thrd_mp)
     }
 
     /// The kernel invariant: the three groups plus the IOMMU and TLB facts that span them, and the cached translations that

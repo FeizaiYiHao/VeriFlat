@@ -541,6 +541,7 @@ pub fn build_new_child_structure(
         held_kernel_objects_unchanged_reflexive(krnl, lctx); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         range.wf_implies_view_index_is_start_plus_offset();
         spec_va_4k_valid_index_roundtrip(range.start); spec_va_4k_valid_index_roundtrip(range.view()[range.len - 1]);
+        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).cr3() == krnl.pt_mp.spec_index(pagetable_ptr).view().higher.cr3);
     }
     let mut i: usize = 0;
     proof {

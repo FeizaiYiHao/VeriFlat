@@ -199,6 +199,7 @@ proof fn ipc_block_current_eof_process_management_inv(
     reveal(ipc_block_current_eof_transition_framing);
     ipc_block_current_eof_cpu_wf(pre, post, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, default_cr3);
     assert(post.process_management_inv()) by {
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
         assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
@@ -381,6 +382,7 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof_process(
     ipc_schedule_waiting_peer_eof_cpu_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, peer_result, thread_id);
     ipc_schedule_waiting_peer_eof_endpoint_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, peer_result, thread_id);
     assert(post.process_management_inv()) by {
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert({
             &&& container_scheduler_wf(post.ctn_mp, post.sched_mp)

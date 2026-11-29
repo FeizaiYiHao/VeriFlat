@@ -64,3 +64,5 @@ pub mod container_kill_retire_spec;
 pub use container_kill_retire_spec::*;
 pub mod thread_dangling_chain_end_spec;
 pub use thread_dangling_chain_end_spec::*;
+pub mod thread_zombie_spec;
+pub use thread_zombie_spec::*;
