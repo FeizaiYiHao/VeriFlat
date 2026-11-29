@@ -94,14 +94,14 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         ipc_pages_lock_tables_and_windows::<false>(krnl, cpu_id, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx));
     let ghost tables_k = *krnl;
     let user = source_user && target_user;
-    let (tables, found) = if user {
+    let (tables, Ghost(found)) = if user {
         share_caller_4k_check(&*krnl, &source_range, &target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(&*lctx), Tracked(&source_perm), Tracked(&target_perm))
     } else { (RetValueType::ErrorIpcRangeNotUser, Ghost(None)) };
     let passed = match tables { RetValueType::Success => true, _ => false };
     let present = passed && ipc_pages_target_l2_present(&*krnl, &target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_perm));
     proof {
         share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range, tables,
-            found.view());
+            found);
         krnl.default_pagetable_wf_at(source_pagetable); krnl.default_pagetable_wf_at(target_pagetable);
         assert(tables is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
             &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
@@ -139,7 +139,6 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             va_range_2m_windows_contains_window_of_first_n_pages(source_range, range as int); va_range_2m_windows_contains_window_of_first_n_pages(target_range, range as int);
             process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-            container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_pagetable_at(krnl.prc_mp, krnl.pt_mp, target_pagetable);
             assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, &source_range)) by {
                 container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
                 container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);

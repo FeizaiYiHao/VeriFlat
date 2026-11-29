@@ -183,8 +183,6 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
             let fv = spec_index2va((f.0, f.1, f.2, f.3));
             spec_va_4k_index_roundtrip_at(fv, f.0, f.1, f.2, f.3);
             if !checked.leaves_present() { va_range_2m_windows_contains_window_of_every_va_in_range(target_range); checked.wf_mapping_4k_at(f.0, f.1, f.2, f.3); }
-            assert(checked.mapping_4k().spec_index(fv).present);
-            assert(u_table.mapping_4k.dom().contains(fv));
             let start = target_range.start;
             let last = target_range.view()[target_range.len - 1];
             let (s4, s3, s2, s1) = spec_va2index(start);
@@ -917,7 +915,6 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
     let c = kernel_k_to_kernel_u(*caller_unlocked);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
     kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr); kernel_cpu_projection_at(unlocked, cpu_id);
-    assert(c.thread_map[caller_ptr] == ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] });
     assert_maps_equal!(c.thread_map, a.thread_map.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
     assert_seqs_equal!(c.cpu_array, a.cpu_array);
     assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[thrd_ptr] })
