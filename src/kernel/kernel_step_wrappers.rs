@@ -633,15 +633,15 @@ impl KernelSteps {
         self.end_kernel_step_raw(krnl, lctx);
     }
 
-    /// Records the step of `set_fault_endpoint`: the running thread `thrd_ptr` now names `fault_endpoint` as its fault endpoint, which
+    /// Records the step of `set_pager`: the running thread `thrd_ptr` now names `pager_endpoint` as its pager endpoint, which
     /// changes the user view unless it named it already.
-    pub proof fn end_kernel_step_thread_fault_endpoint_set(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, fault_endpoint: Option<EndpointIdx>)
+    pub proof fn thread_pager_endpoint_written_implies_user_view_change_recorded(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, pager_endpoint: Option<EndpointIdx>)
         requires
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.dom().contains(thrd_ptr),
-            krnl.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index == fault_endpoint,
+            krnl.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == pager_endpoint,
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),

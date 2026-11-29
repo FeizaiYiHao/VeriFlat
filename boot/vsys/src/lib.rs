@@ -101,9 +101,9 @@ pub const NR_UNMAP_PCI_BAR_4K: usize = 60;
 pub const NR_UNMAP_PCI_BAR_2M: usize = 61;
 pub const NR_REPLY: usize = 62;
 pub const NR_REPLY_USIZE: usize = 63;
-pub const NR_SET_FAULT_ENDPOINT: usize = 64;
-/// The `set_fault_endpoint` argument that removes the fault endpoint.
-pub const NO_FAULT_ENDPOINT: usize = usize::MAX;
+pub const NR_SET_PAGER: usize = 64;
+/// The `set_pager` argument that removes the pager endpoint.
+pub const NO_PAGER: usize = usize::MAX;
 
 /// Trap-layer error codes, returned in `rax`.
 pub const ERR_INVALID_SYSCALL: isize = -1;
@@ -127,7 +127,7 @@ const RET_VALUE_NAMES: [&str; 61] = [
     "ErrorIpcCalleeExited", "ErrorIpcCallerKilled", "ErrorInvalidChild", "ErrorIommuIovaAlreadyMapped",
     "ErrorIommuIovaNotMapped", "ErrorIommuVaNotMapped", "ErrorContainerLockOrderConflict", "ErrorIpcRangeNotUser",
     "ErrorIpcPciBarMapped", "ErrorIpcPciReceiverFull", "ErrorPciNotRootProcess", "ErrorPciAlreadyOwned", "ErrorPciFunctionArrayFull",
-    "ErrorPciBarSlotInvalid", "ErrorPciBarNotMapped", "ErrorNoFaultEndpoint", "ResumeUnchanged", "EndThread",
+    "ErrorPciBarSlotInvalid", "ErrorPciBarNotMapped", "ErrorNoPager", "ResumeUnchanged", "EndThread",
 ];
 
 /// Names the result in `rax`.
@@ -426,9 +426,9 @@ pub unsafe fn sys_reply_usize(value: usize) -> isize {
     syscall1(NR_REPLY_USIZE, value).rax
 }
 
-/// Names descriptor `ep_idx` as the endpoint this thread's page faults are forwarded to as calls, or none with `NO_FAULT_ENDPOINT`.
-pub unsafe fn sys_set_fault_endpoint(ep_idx: usize) -> isize {
-    syscall1(NR_SET_FAULT_ENDPOINT, ep_idx).rax
+/// Names descriptor `ep_idx` as the endpoint this thread's page faults are forwarded to as calls, or none with `NO_PAGER`.
+pub unsafe fn sys_set_pager(ep_idx: usize) -> isize {
+    syscall1(NR_SET_PAGER, ep_idx).rax
 }
 
 pub unsafe fn sys_send_cpu(ep_idx: usize, transfer_cpu_id: usize) -> isize {

@@ -172,8 +172,8 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
     };
 }
 
-/// Closes `inv()` after `set_thread_fault_endpoint_index`: only the write-held thread's fault endpoint changed, to a valid slot or none.
-pub(super) proof fn set_thread_fault_endpoint_index_eof(pre: KernelK, post: KernelK, lctx: LocalContext, thrd_ptr: RwLockThreadPtr, fault_endpoint_index: Option<EndpointIdx>)
+/// Closes `inv()` after `set_thread_pager_endpoint_index`: only the write-held thread's pager endpoint changed, to a valid slot or none.
+pub(super) proof fn set_thread_pager_endpoint_index_eof(pre: KernelK, post: KernelK, lctx: LocalContext, thrd_ptr: RwLockThreadPtr, pager_endpoint_index: Option<EndpointIdx>)
     requires
         pre.inv(),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -187,8 +187,8 @@ pub(super) proof fn set_thread_fault_endpoint_index_eof(pre: KernelK, post: Kern
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
-        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { fault_endpoint_index, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
-        fault_endpoint_index matches Some(i) ==> edp_idx_valid(i),
+        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { pager_endpoint_index, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
+        pager_endpoint_index matches Some(i) ==> edp_idx_valid(i),
     ensures
         post.inv(),
 {

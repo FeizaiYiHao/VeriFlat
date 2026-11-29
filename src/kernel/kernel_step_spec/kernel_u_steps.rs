@@ -1306,7 +1306,7 @@ pub open spec fn kernel_u_new_thread_changed(
         lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_container: ctn_ptr,
         owning_proc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
         endpoint_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep_ptr } else { None }),
-        blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, fault_endpoint_index: None, error_code: None, regs: initial_regs, syscall_progress: None,
+        blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None, regs: initial_regs, syscall_progress: None,
         killed: false,
     })
     &&& new_u.thread_map == old_u.thread_map.insert(staging_thrd_ptr, ThreadU {

@@ -43,7 +43,7 @@
 //! Until then the requester holds this CPU's lock, so every glue path reaches the idle loop without
 //! a step: through [`restore_frame`], or from a syscall or tick whose step found this CPU marked.
 //!
-//! A page fault in ring 3 is forwarded to the verified kernel as a call on the faulting thread's fault endpoint
+//! A page fault in ring 3 is forwarded to the verified kernel as a call on the faulting thread's pager endpoint
 //! ([`forward_page_fault`]); its trampoline keeps interrupts off until the frame is in the thread's slot and `rsp` is on the kernel
 //! stack, as `sys_entry` does. A pager's reply resumes the thread with its registers unchanged (ResumeUnchanged: nothing is written
 //! into the frame) or ends it (EndThread: [`exit_current_thread`], repeated until the thread is gone). Every other ring-3 exception
@@ -452,8 +452,8 @@ extern "C" fn page_fault_call(error_code: usize, addr: usize, rip: usize) {
             // A killer marked this thread (its mark of this CPU follows) or the queue head (which leaves the queue before the killer's
             // syscall returns).
             RetValueType::ErrorThreadKilled | RetValueType::ErrorIpcPeerKilled => core::hint::spin_loop(),
-            // No fault endpoint, an empty descriptor slot, or an endpoint a plain receiver or another container's server waits on.
-            RetValueType::ErrorNoFaultEndpoint | RetValueType::ErrorInvalidEndpoint | RetValueType::ErrorIpcTypeMismatch | RetValueType::ErrorCallAcrossContainers => {
+            // No pager endpoint, an empty descriptor slot, or an endpoint a plain receiver or another container's server waits on.
+            RetValueType::ErrorNoPager | RetValueType::ErrorInvalidEndpoint | RetValueType::ErrorIpcTypeMismatch | RetValueType::ErrorCallAcrossContainers => {
                 log::warn!("CPU {}: page fault (error code {:#x}) at {:#x}, rip {:#x}, unhandled; the thread exits", cpu_id, error_code, addr, rip);
                 exit_current_thread();
                 return run_idle();
@@ -679,7 +679,7 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorPciFunctionArrayFull => 55,
         ErrorPciBarSlotInvalid => 56,
         ErrorPciBarNotMapped => 57,
-        ErrorNoFaultEndpoint => 58,
+        ErrorNoPager => 58,
         ResumeUnchanged => 59,
         EndThread => 60,
     }
@@ -919,9 +919,9 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         }
         vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Empty),
         vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Usize { value: a1 }),
-        vsys::NR_SET_FAULT_ENDPOINT => {
-            require!(a1 == vsys::NO_FAULT_ENDPOINT || endpoint_ok(a1));
-            syscall_set_fault_endpoint(k, t!(), t!(), cpu_id, if a1 == vsys::NO_FAULT_ENDPOINT { None } else { Some(a1) })
+        vsys::NR_SET_PAGER => {
+            require!(a1 == vsys::NO_PAGER || endpoint_ok(a1));
+            syscall_set_pager(k, t!(), t!(), cpu_id, if a1 == vsys::NO_PAGER { None } else { Some(a1) })
         }
         vsys::NR_SEND_CPU => {
             require!(endpoint_ok(a1) && a2 < NUM_CPUS);

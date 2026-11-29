@@ -48,7 +48,7 @@ const SYSCALLS: [(usize, &str); 58] = [
     (NR_CPU_ONLINE_CHILD, "cpu_online_child"), (NR_CPU_OFFLINE_REQUEST_CHILD, "cpu_offline_request_child"),
     (NR_SEND_CPU, "send_cpu"), (NR_RECEIVE_CPU, "receive_cpu"), (NR_KILL_CONTAINER, "kill_container"),
     (NR_MAP_PCI_BAR_4K, "map_pci_bar_4k"), (NR_UNMAP_PCI_BAR_4K, "unmap_pci_bar_4k"), (NR_MAP_PCI_BAR_2M, "map_pci_bar_2m"),
-    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_FAULT_ENDPOINT, "set_fault_endpoint"),
+    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_PAGER, "set_pager"),
 ];
 /// The 1G syscalls, left untested when the boot found no free 1G block (no CPUID pdpe1gb).
 const SYSCALLS_1G: [usize; 4] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
@@ -92,8 +92,8 @@ const ROOT_ENDPOINT: usize = 0;
 const NEW_ENDPOINT: usize = 1;
 /// dom0's descriptor for the endpoint of `test_reply`.
 const REPLY_ENDPOINT: usize = 2;
-/// dom0's descriptor for the endpoint of `test_page_fault`: the workers' fault endpoint, on which dom0 calls them and the pagers wait.
-const FAULT_ENDPOINT: usize = 3;
+/// dom0's descriptor for the endpoint of `test_page_fault`: the workers' pager endpoint, on which dom0 calls them and the pagers wait.
+const PAGER_ENDPOINT: usize = 3;
 /// The pages the workers of `test_page_fault` read, one per case; unmapped in dom0's user half (L4 index 1).
 const VA_FAULT: usize = 0xc9_0000_0000;
 /// The cases of `test_page_fault`, in order.
@@ -367,19 +367,19 @@ extern "C" fn reply_client() -> ! {
     fail("thread_exit returned", ret)
 }
 
-/// A worker of `test_page_fault`, holding the fault endpoint in descriptor 0: takes dom0's call; outside the no-endpoint case starts the
-/// case's pager and names the endpoint as its fault endpoint, and when the case wants the fault handed off waits until the pager waits;
+/// A worker of `test_page_fault`, holding the pager endpoint in descriptor 0: takes dom0's call; outside the no-endpoint case starts the
+/// case's pager and names the endpoint as its pager endpoint, and when the case wants the fault handed off waits until the pager waits;
 /// then reads its unmapped page. Coming back means the pager resumed it: it records the value and exits while still serving dom0's call,
 /// which dom0 sees as ErrorIpcCalleeExited, as when its page fault ends it.
 extern "C" fn fault_worker() -> ! {
     let case = FAULT_CASE.load(Ordering::SeqCst);
     ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     if case == FAULT_NO_ENDPOINT {
-        ok(NR_SET_FAULT_ENDPOINT, unsafe { sys_set_fault_endpoint(NO_FAULT_ENDPOINT) });
+        ok(NR_SET_PAGER, unsafe { sys_set_pager(NO_PAGER) });
     } else {
         fund(1);
         ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(fault_pager), stack_top(&raw const FAULT_PAGER_STACK)) });
-        ok(NR_SET_FAULT_ENDPOINT, unsafe { sys_set_fault_endpoint(0) });
+        ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
         if case != FAULT_RESUME_QUEUED {
             let ret = retry("the pager to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
             expect_error("receive_empty_no_block on a waiting pager", ret, "ErrorIpcSameDirection");
@@ -392,7 +392,7 @@ extern "C" fn fault_worker() -> ! {
     fail("thread_exit returned", ret)
 }
 
-/// The pager of a `test_page_fault` case, holding the fault endpoint in descriptor 0. In the queued case it first waits until the
+/// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
 /// worker's fault call is queued, so it accepts the call instead of being handed it. It checks the message (a user read of a page that
 /// is not present, at the worker's page, from a lower-half instruction), then by case: maps the page, writes a value and resumes the
 /// worker with a bare reply or with reply_and_receive; ends it with a usize reply of either kind; or exits holding the fault. A pager
@@ -685,25 +685,25 @@ fn test_reply() {
 
 /// Page faults forwarded to a pager thread (a thread of dom0 standing in for a pager process): resumed after the pager maps the page,
 /// through a bare reply and through reply_and_receive, with the fault handed to a waiting pager or queued until it accepts; ended
-/// without a fault endpoint, by a usize reply of either kind, and when the pager exits holding the fault. Each worker serves a call of
+/// without a pager endpoint, by a usize reply of either kind, and when the pager exits holding the fault. Each worker serves a call of
 /// dom0 while it faults, so its end reaches dom0 as ErrorIpcCalleeExited.
 fn test_page_fault() {
-    expect_error("set_fault_endpoint past the descriptors", unsafe { sys_set_fault_endpoint(1 << 20) }, "InvalidArgument");
+    expect_error("set_pager past the descriptors", unsafe { sys_set_pager(1 << 20) }, "InvalidArgument");
     fund(1);
-    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FAULT_ENDPOINT) });
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(PAGER_ENDPOINT) });
     for case in 0..FAULT_CASES {
         let resumed = case == FAULT_RESUME_HANDOFF || case == FAULT_RESUME_QUEUED;
         FAULT_CASE.store(case, Ordering::SeqCst);
         FAULT_RESUMED.store(false, Ordering::SeqCst);
         fund(1);
-        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK)) });
-        expect_error("call to a faulting worker", unsafe { sys_call(FAULT_ENDPOINT) }, "ErrorIpcCalleeExited");
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK)) });
+        expect_error("call to a faulting worker", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
         if FAULT_RESUMED.load(Ordering::SeqCst) != resumed || (resumed && FAULT_VALUE.load(Ordering::SeqCst) != MAGIC ^ case as u64) {
             log::error!("self-test: page fault case {}: resumed {}, read {:#x}", case, FAULT_RESUMED.load(Ordering::SeqCst), FAULT_VALUE.load(Ordering::SeqCst));
             unsafe { sys_debug_exit(1) };
         }
         if case != FAULT_NO_ENDPOINT && case != FAULT_PAGER_EXITS {
-            expect_error("call to the pager of the page fault", unsafe { sys_call(FAULT_ENDPOINT) }, "ErrorIpcCalleeExited");
+            expect_error("call to the pager of the page fault", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
         }
         log::info!("self-test: page_fault case {} ok", case);
     }

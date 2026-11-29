@@ -188,8 +188,8 @@ pub struct Thread {
     pub endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>,
     pub ipc_payload: IPCPayLoad,
     /// The descriptor slot whose endpoint receives this thread's page faults as calls; None ends the thread at a page fault.
-    /// Written only by the thread itself (`set_fault_endpoint`) under its own lock.
-    pub fault_endpoint_index: Option<EndpointIdx>,
+    /// Written only by the thread itself (`set_pager`) under its own lock.
+    pub pager_endpoint_index: Option<EndpointIdx>,
 
     pub error_code: Option<RetValueType>,  //this will only be set when it comes out of endpoint and goes to scheduler.
     /// The saved user registers; the permission is parked here whenever the thread is not RUNNING.
@@ -236,7 +236,7 @@ pub ghost struct ThreadU {
     pub endpoint_descriptors: Seq<Option<RwLockEndpointPtr>>,
     pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
     pub ipc_payload: IPCPayLoad,
-    pub fault_endpoint_index: Option<EndpointIdx>,
+    pub pager_endpoint_index: Option<EndpointIdx>,
     pub error_code: Option<RetValueType>,
     pub regs: Registers,
     pub syscall_progress: Option<SyscallProgress>,
@@ -273,7 +273,7 @@ impl Thread {
             ret.endpoint_descriptors.spec_index(0) == Some(ep_ptr),
             forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) && ep_idx != 0 ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
             ret.ipc_payload is Empty,
-            ret.fault_endpoint_index is None,
+            ret.pager_endpoint_index is None,
             ret.error_code is None,
             ret.caller is None,
             ret.callee is None,
@@ -320,7 +320,7 @@ impl Thread {
         &&& self.temp_alloc_cache_2m == other.temp_alloc_cache_2m
         &&& self.temp_alloc_cache_1g == other.temp_alloc_cache_1g
         &&& self.endpoint_descriptors == other.endpoint_descriptors
-        &&& self.fault_endpoint_index == other.fault_endpoint_index
+        &&& self.pager_endpoint_index == other.pager_endpoint_index
         &&& self.endpoint_linkedlist_node.addr() == other.endpoint_linkedlist_node.addr()
         &&& self.upper_container_seq == other.upper_container_seq
         &&& self.free_quota_pending_fields_unchanged(other)
@@ -397,7 +397,7 @@ impl Thread {
             forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
             ret.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None),
             ret.ipc_payload is Empty,
-            ret.fault_endpoint_index is None,
+            ret.pager_endpoint_index is None,
             ret.error_code is None,
             ret.trap_frame.is_none(),
             ret.trap_frame.addr() == trap_frame.addr(),
@@ -416,7 +416,7 @@ impl Thread {
             scheduler_linkedlist_node, last_cpu: 0, owning_proc, process_depth, proc_pagetable_ptr,
             proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_alloc_cache_4k: Ghost(Set::empty()),
             temp_alloc_cache_2m: Ghost(Set::empty()), temp_alloc_cache_1g: Ghost(Set::empty()), endpoint_descriptors, blocking_endpoint_ptr: None,
-            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IPCPayLoad::Empty, fault_endpoint_index: None, error_code: None,
+            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None,
             trap_frame, upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
@@ -1054,8 +1054,8 @@ impl LockInvTrait for Thread {
         &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.proc_linkedlist_node.is_init()
         // A thread waiting for a call serves no caller.
         &&& self.state is RECEIVING_CALL ==> self.caller is None
-        // The fault endpoint names a valid descriptor slot, which may be empty.
-        &&& self.fault_endpoint_index matches Some(i) ==> edp_idx_valid(i)
+        // The pager endpoint names a valid descriptor slot, which may be empty.
+        &&& self.pager_endpoint_index matches Some(i) ==> edp_idx_valid(i)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
         &&& self.upper_container_seq.view().len() == self.container_depth
         &&& self.upper_container_seq.view().len() == self.indirect_free_quota_pending_4k.view().len()

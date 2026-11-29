@@ -1287,28 +1287,28 @@ nothing). `reply` takes no endpoint lock: `cpu`, the current thread, the
 recorded caller, then shard `cpu_id` of the caller's scheduler. No process
 lock.
 
-## 11b. set_fault_endpoint — one step
+## 11b. set_pager — one step
 
 Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolith #41099, all 0 errors).
 
-- Arguments: `fault_endpoint`, a descriptor slot or none (syscall 64; the trap
-  layer passes `NO_FAULT_ENDPOINT` as none and rejects any other value that is
+- Arguments: `pager_endpoint`, a descriptor slot or none (syscall 64; the trap
+  layer passes `NO_PAGER` as none and rejects any other value that is
   not a valid descriptor index). The slot need not hold an endpoint.
 - U locks acquired and released in the step: `cpu`, thread `cpu.current_thread`.
   No endpoint, process, or container lock.
-- Every new thread starts without a fault endpoint (`fault_endpoint_index` is
+- Every new thread starts without a pager endpoint (`pager_endpoint_index` is
   None); only the thread itself names its own.
 
 **Step**
 
-- Pre (`set_fault_endpoint_step_pre`): `cpu_runs_live_thread_at_entry`, and
+- Pre (`set_pager_step_pre`): `cpu_runs_live_thread_at_entry`, and
   the CPU and the running thread unlocked.
-- Effect (`set_fault_endpoint_step`): the running thread's
-  `fault_endpoint_index` becomes `fault_endpoint`; nothing else changes.
+- Effect (`set_pager_step`): the running thread's
+  `pager_endpoint_index` becomes `pager_endpoint`; nothing else changes.
   Naming the slot the thread already names records no step
-  (`set_fault_endpoint_syscall_trace`).
+  (`set_pager_syscall_trace`).
 
-Stutters (`set_fault_endpoint_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
+Stutters (`set_pager_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
 
 ## 11c. page fault — the call of a faulting thread
 
@@ -1318,15 +1318,15 @@ dom0's page-fault cases pass under KVM at SMP 4, SMP 16 and without the timer).
 A page fault in ring 3 is forwarded by the trap layer to `syscall_page_fault`
 (trap-layer entry, no syscall number) with the CPU's error code, the fault
 address (CR2) and the faulting instruction, three untrusted values. It is a
-`call` of the running thread `T` on its fault endpoint slot
-`i = T.fault_endpoint_index` (§11b) with the payload
+`call` of the running thread `T` on its pager endpoint slot
+`i = T.pager_endpoint_index` (§11b) with the payload
 `PageFault { error_code, addr, rip }` in the state
 `CALLING { in_interrupt: true }`; the pager receives the three values as
 `SuccessThreeUsize` (rax, rdx, rsi), by handoff or when its `receive_call`
 accepts the queued call.
 
 - Entry (`page_fault_entry_result`): CpuIdle (cpu not Running or killed),
-  ThreadKilled, NoFaultEndpoint when `T.fault_endpoint_index` is None, then
+  ThreadKilled, NoPager when `T.pager_endpoint_index` is None, then
   `ipc_entry_result` of a blocking call on slot `i` (InvalidEndpoint, block,
   PeerKilled). A rejection stutters.
 - Steps (`page_fault_syscall_trace`): the steps of `call` on slot `i`
@@ -1343,7 +1343,7 @@ accepts the queued call.
 - Trap-layer handling of the results: CpuIdle runs the idle loop;
   SuccessThreeUsize is written into the pager's frame; ThreadKilled and
   PeerKilled are retried in the kernel without returning to ring 3 (a killer
-  on another CPU finishes); NoFaultEndpoint, InvalidEndpoint, TypeMismatch and
+  on another CPU finishes); NoPager, InvalidEndpoint, TypeMismatch and
   CallAcrossContainers end `T` as an unhandled page fault. The page-fault gate
   keeps interrupts off until the frame is in `T`'s slot and `rsp` is on the
   kernel stack (the trap entry), so no running-to-idle IPI is taken before the
@@ -1660,7 +1660,7 @@ function that share a 4K page are mapped together.
 | `syscall_send_pages`, `syscall_receive_pages` | §11, §13 |
 | `syscall_send_pci`, `syscall_receive_pci` | §11 |
 | `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
-| `syscall_set_fault_endpoint` (syscall 64) | §11b |
+| `syscall_set_pager` (syscall 64) | §11b |
 | `syscall_page_fault` (trap-layer entry of a page fault in ring 3) | §11c |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |

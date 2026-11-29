@@ -292,8 +292,8 @@ pub enum RetValueType {
     ErrorPciBarSlotInvalid,
     /// The leaf at `va` is absent or is not an IO leaf.
     ErrorPciBarNotMapped,
-    /// A page fault of a thread without a fault endpoint (`fault_endpoint_index` None); the trap glue ends the thread.
-    ErrorNoFaultEndpoint,
+    /// A page fault of a thread without a pager endpoint (`pager_endpoint_index` None); the trap glue ends the thread.
+    ErrorNoPager,
     /// The thread resumes at its faulting instruction with all registers unchanged: the trap glue writes nothing into its frame.
     ResumeUnchanged,
     /// The trap glue ends the thread before it returns to ring 3, as its own `thread_exit` would.

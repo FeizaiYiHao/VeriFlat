@@ -91,7 +91,7 @@ pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
         after.thrd_mp.spec_index(peer_thrd_ptr).view().caller == entry.thrd_mp.spec_index(peer_thrd_ptr).view().caller,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().callee == entry.thrd_mp.spec_index(peer_thrd_ptr).view().callee,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload == entry.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload,
-        after.thrd_mp.spec_index(peer_thrd_ptr).view().fault_endpoint_index == entry.thrd_mp.spec_index(peer_thrd_ptr).view().fault_endpoint_index,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().pager_endpoint_index == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pager_endpoint_index,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().error_code == entry.thrd_mp.spec_index(peer_thrd_ptr).view().error_code,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame == entry.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress == entry.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress,
@@ -197,7 +197,7 @@ proof fn kernel_thread_dequeued_and_locks_changed_implies_u_thread_map(
         after.thrd_mp.spec_index(peer_thrd_ptr).view().caller == entry.thrd_mp.spec_index(peer_thrd_ptr).view().caller,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().callee == entry.thrd_mp.spec_index(peer_thrd_ptr).view().callee,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload == entry.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload,
-        after.thrd_mp.spec_index(peer_thrd_ptr).view().fault_endpoint_index == entry.thrd_mp.spec_index(peer_thrd_ptr).view().fault_endpoint_index,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().pager_endpoint_index == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pager_endpoint_index,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().error_code == entry.thrd_mp.spec_index(peer_thrd_ptr).view().error_code,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame == entry.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress == entry.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress,
@@ -651,7 +651,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
             &&& old_u.thread_map.spec_index(thrd_ptr) == (ThreadU {
                 lock_state: pre.thrd_mp.spec_index(thrd_ptr).lock_state_u(), state: t.state, caller: t.caller, callee: t.callee,
                 owning_container: t.owning_container, owning_proc: t.owning_proc, last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g,
-                endpoint_descriptors: t.endpoint_descriptors.view(), blocking_endpoint_ptr: t.blocking_endpoint_ptr, ipc_payload: t.ipc_payload, fault_endpoint_index: t.fault_endpoint_index,
+                endpoint_descriptors: t.endpoint_descriptors.view(), blocking_endpoint_ptr: t.blocking_endpoint_ptr, ipc_payload: t.ipc_payload, pager_endpoint_index: t.pager_endpoint_index,
                 error_code: t.error_code,
                 regs: match t.state {
                     ThreadState::RUNNING { cpu_id } => if pre.cpu_op.view().view()[cpu_id as int] is User { pre.cpu_regs.view().view()[cpu_id as int] } else { pre.cpu_trap_frame.view().view()[cpu_id].value() },

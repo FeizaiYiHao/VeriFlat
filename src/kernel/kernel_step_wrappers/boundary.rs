@@ -540,20 +540,20 @@ pub proof fn kernel_thread_syscall_progress_changed_implies_u_step(pre: &KernelK
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
 
-/// Replacing one thread's fault endpoint changes only that thread's fault endpoint in the complete projection.
-pub proof fn kernel_thread_fault_endpoint_changed_implies_u_step(pre: &KernelK, post: &KernelK, thrd_ptr: RwLockThreadPtr)
+/// Replacing one thread's pager endpoint changes only that thread's pager endpoint in the complete projection.
+pub proof fn kernel_thread_pager_endpoint_changed_implies_u_step(pre: &KernelK, post: &KernelK, thrd_ptr: RwLockThreadPtr)
     requires
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*pre }),
         pre.thrd_mp.dom().contains(thrd_ptr),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
-        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { fault_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
+        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { pager_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
         kernel_k_to_kernel_u(*pre).thread_map.dom().contains(thrd_ptr),
         kernel_k_to_kernel_u(*post) == (KernelU {
             thread_map: kernel_k_to_kernel_u(*pre).thread_map.insert(thrd_ptr, ThreadU {
-                fault_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index, ..kernel_k_to_kernel_u(*pre).thread_map[thrd_ptr]
+                pager_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index, ..kernel_k_to_kernel_u(*pre).thread_map[thrd_ptr]
             }),
             ..kernel_k_to_kernel_u(*pre)
         }),
@@ -562,7 +562,7 @@ pub proof fn kernel_thread_fault_endpoint_changed_implies_u_step(pre: &KernelK, 
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(after.thread_map, before.thread_map.insert(thrd_ptr, ThreadU {
-        fault_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().fault_endpoint_index, ..before.thread_map[thrd_ptr]
+        pager_endpoint_index: post.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index, ..before.thread_map[thrd_ptr]
     }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);

@@ -14,8 +14,8 @@ use super::syscall_ipc_page_fault_trace::*;
 
 verus! {
     /// The page fault of the thread running on `cpu_id`, given by the trap glue as untrusted values: a call carrying
-    /// `IPCPayLoad::PageFault { error_code, addr, rip }` in the CALLING state marked `in_interrupt` on the thread's fault endpoint slot;
-    /// without a fault endpoint, or with an empty slot, the call is rejected before any endpoint is locked.
+    /// `IPCPayLoad::PageFault { error_code, addr, rip }` in the CALLING state marked `in_interrupt` on the thread's pager endpoint slot;
+    /// without a pager endpoint, or with an empty slot, the call is rejected before any endpoint is locked.
     pub fn syscall_page_fault(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         error_code: u32, addr: VAddr, rip: VAddr) -> (ret: RetValueType)
         requires
@@ -40,14 +40,14 @@ verus! {
             !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             page_fault_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*final(krnl)), cpu_id, error_code, addr, rip, ipc_block_flushes_default_pcid(*old(krnl), cpu_id),
-                context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_queue_head(*old(krnl), cpu_id, page_fault_endpoint_index(*old(krnl), cpu_id))), ret),
+                context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_queue_head(*old(krnl), cpu_id, page_fault_pager_endpoint_index(*old(krnl), cpu_id))), ret),
             ipc_rejection(ret) == page_fault_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
-            ret is CpuIdle || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorNoFaultEndpoint || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
+            ret is CpuIdle || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorNoPager || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
                 || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers,
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         let ghost flushed_default_pcid = ipc_block_flushes_default_pcid(*old(krnl), cpu_id);
-        let ghost flushed_pcid = context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_queue_head(*old(krnl), cpu_id, page_fault_endpoint_index(*old(krnl), cpu_id)));
+        let ghost flushed_pcid = context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_queue_head(*old(krnl), cpu_id, page_fault_pager_endpoint_index(*old(krnl), cpu_id)));
         let payload = IPCPayLoad::PageFault { error_code, addr, rip };
         let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
         if cpu_lock_res.is_none() {
@@ -90,18 +90,18 @@ verus! {
             thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
         }
         let thread_ref = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
-        let ep_idx = match thread_ref.fault_endpoint_index {
+        let ep_idx = match thread_ref.pager_endpoint_index {
             Some(ep_idx) => ep_idx,
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
                     assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                     assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
-                    page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorNoFaultEndpoint));
+                    page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorNoPager));
                     page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
-                        flushed_pcid, RetValueType::ErrorNoFaultEndpoint);
+                        flushed_pcid, RetValueType::ErrorNoPager);
                 }
-                return RetValueType::ErrorNoFaultEndpoint;
+                return RetValueType::ErrorNoPager;
             },
         };
         let ep_ptr = match *thread_ref.endpoint_descriptors.get(ep_idx) {
