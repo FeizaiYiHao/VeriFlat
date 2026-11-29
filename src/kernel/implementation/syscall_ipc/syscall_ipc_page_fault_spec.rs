@@ -1,0 +1,82 @@
+use vstd::prelude::*;
+use crate::*;
+use super::syscall_ipc_spec::*;
+use super::syscall_ipc_call_spec::*;
+
+verus! {
+/// The pager endpoint slot of the thread running on `cpu_id`.
+pub open spec fn page_fault_pager_endpoint_index(pre: KernelK, cpu_id: CpuId) -> EndpointIdx {
+    pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().pager_endpoint_index->Some_0
+}
+
+/// The rejection of a page-fault call decided from the state at entry: a cpu no longer Running or marked by a killer, a killed running
+/// thread, no pager endpoint; otherwise the rejection of a call on the pager endpoint slot (an empty descriptor, a queue to block on,
+/// a killed queue head).
+#[verifier::opaque]
+pub open spec fn page_fault_entry_result(pre: KernelU, cpu_id: CpuId) -> Option<RetValueType> {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
+    else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
+    else if thread.pager_endpoint_index is None { Some(RetValueType::ErrorNoPager) }
+    else { ipc_entry_result(pre, cpu_id, thread.pager_endpoint_index->Some_0, ThreadState::CALLING { in_interrupt: true }, true) }
+}
+
+/// A page-fault call stutters when it is rejected before the pager endpoint is reached; otherwise it is the call of its `PageFault`
+/// payload in the CALLING state marked `in_interrupt` on the pager endpoint slot.
+#[verifier::opaque]
+pub open spec fn page_fault_syscall_trace(
+    trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, flushed_default_pcid: bool,
+    flushed_pcid: Option<Pcid>, ret: RetValueType,
+) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    if !(cpu.state is Running) || cpu.killed || thread.killed || thread.pager_endpoint_index is None {
+        &&& trace.len() == 0
+        &&& post == pre
+    } else {
+        ipc_call_syscall_trace(trace, pre, post, cpu_id, thread.pager_endpoint_index->Some_0, true, IPCPayLoad::PageFault { error_code, addr, rip }, flushed_default_pcid,
+            flushed_pcid, ret)
+    }
+}
+
+/// The rejection of an operation of the running thread on its recorded caller, decided under the cpu, thread and caller locks in this
+/// order: a cpu no longer Running or marked by a killer, a killed running thread, no recorded caller, a caller marked by a killer, the
+/// dangling thread of a killed caller, a caller not blocked by the page-fault entry, and a caller of the running thread's own process.
+/// No recorded caller and a caller not blocked by the page-fault entry both give `ErrorNoPageFaultCaller`.
+#[verifier::opaque]
+pub open spec fn page_fault_caller_entry_result(pre: KernelU, cpu_id: CpuId) -> Option<RetValueType> {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    let caller = pre.thread_map[thread.caller->Some_0];
+    if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
+    else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
+    else if thread.caller is None { Some(RetValueType::ErrorNoPageFaultCaller) }
+    else if caller.killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    else if caller.state is DANGLING { Some(RetValueType::ErrorIpcCallerKilled) }
+    else if caller.state != (ThreadState::WAITING_REPLY { in_interrupt: true }) { Some(RetValueType::ErrorNoPageFaultCaller) }
+    else if caller.owning_proc == thread.owning_proc { Some(RetValueType::ErrorIpcSameProcess) }
+    else { None }
+}
+
+/// At entry the cpu runs a live thread with no syscall in progress whose recorded caller is a live thread of the same container in
+/// another process, blocked by the page-fault entry and waiting for this thread's reply; both processes have page tables.
+pub open spec fn page_fault_caller_at_entry(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array[cpu_id as int];
+    let thread = old_u.thread_map[cpu.current_thread->Some_0];
+    let caller = old_u.thread_map[thread.caller->Some_0];
+    &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
+    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& thread.caller is Some
+    &&& thread.caller->Some_0 != cpu.current_thread->Some_0
+    &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
+    &&& !caller.killed
+    &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+    &&& caller.callee == Some(cpu.current_thread->Some_0)
+    &&& caller.owning_container == thread.owning_container
+    &&& caller.owning_proc != thread.owning_proc
+    &&& old_u.process_map.dom().contains(caller.owning_proc)
+    &&& old_u.process_map[thread.owning_proc].pagetable is Some
+    &&& old_u.process_map[caller.owning_proc].pagetable is Some
+}
+} // verus!

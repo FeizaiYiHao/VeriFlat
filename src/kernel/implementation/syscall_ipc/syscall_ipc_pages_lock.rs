@@ -394,8 +394,8 @@ fn ipc_pages_range_user(krnl: &KernelK, range: &VaRange4K, pagetable: RwLockPage
     pt.higher.kernel_l4_end <= va2index(range.start).0
 }
 
-/// Under the target page table's read lock, reports whether every page of the target range already has its L2 directory entry.
-fn ipc_pages_target_l2_present(
+/// Under the target page table's lock in either mode, reports whether every page of the target range already has its L2 directory entry.
+pub(super) fn ipc_pages_target_l2_present(
     krnl: &KernelK, target_range: &VaRange4K, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(target_pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: bool)
@@ -403,17 +403,22 @@ fn ipc_pages_target_l2_present(
         krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
         krnl.pt_mp.dom().contains(target_pagetable),
-        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
-        target_pagetable_lock_perm.state() is ReadLock,
         target_pagetable_lock_perm.thread_id() == lctx.thread_id(),
-        krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
+        target_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
+        target_pagetable_lock_perm.state() is WriteLock ==> target_pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
+        target_pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)] va_range_2m_windows(*target_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w)),
     ensures
         ret ==> forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
                 let va = target_range.view().spec_index(j);
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
+                &&& lctx.pagetable_window_lock_map().dom().contains((target_pagetable, window_of(va)))
+                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some
             },
 {
     proof {
@@ -451,12 +456,13 @@ fn ipc_pages_target_l2_present(
         if entry.is_none() { return false; }
         i = i + 1;
     }
+    proof { va_range_2m_windows_contains_window_of_first_n_pages(*target_range, range_len as int); }
     true
 }
 
 /// Locks both page tables of a pages rendezvous, the source for reading and the target for writing when `write_target` and for reading
 /// otherwise, and, when both ranges start above the kernel L4 entries, every existing 2M window of both ranges.
-fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
+pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
     krnl: &mut KernelK, cpu_id: CpuId, source_range: &VaRange4K, target_range: &VaRange4K, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
     Tracked(lctx): Tracked<&mut LocalContext>,
 ) -> (ret: (bool, bool, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<Map<WindowVa, LockPerm>>, Tracked<Map<WindowVa, LockPerm>>))
@@ -1106,7 +1112,6 @@ fn ipc_pages_lock_tables_attempt(
             Ghost(entry_lctx));
     }
     if ipc_pages_target_l2_present(&*krnl, target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_pagetable_lock_perm)) {
-        proof { va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int); }
         return (false, true, true, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows), Ghost(entry_lctx));
     }
     ipc_pages_unlock_tables_and_windows(

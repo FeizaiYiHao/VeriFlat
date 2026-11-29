@@ -315,7 +315,7 @@ pub open spec fn kernel_u_ipc_block_changed(
         endpoint_map: old_u.endpoint_map.insert(ep_ptr, EndpointU {
             queue: endpoint.queue.push(thrd_ptr),
             queue_state: if endpoint.queue.len() == 0 {
-                match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+                match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { endpoint.queue_state },
             ..endpoint
         }),
@@ -332,7 +332,7 @@ pub open spec fn kernel_u_ipc_block_changed(
 #[verifier::opaque]
 pub open spec fn kernel_u_ipc_call_handoff_changed(
     old_u: KernelU, new_u: KernelU, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
 ) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let caller = old_u.thread_map.spec_index(caller_ptr);
@@ -365,7 +365,7 @@ pub open spec fn kernel_u_ipc_call_handoff_changed(
     &&& old_u.process_map.dom().contains(callee.owning_proc)
     &&& new_u == (KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { current_process: Some(callee.owning_proc), current_thread: Some(callee_ptr), ..cpu }),
-        thread_map: old_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), ..caller })
+        thread_map: old_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), ..caller })
             .insert(callee_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), last_cpu: cpu_id, blocking_endpoint_ptr: None, ..callee }),
         endpoint_map: old_u.endpoint_map.insert(ep_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         cpu_tlb: match flushed_pcid {
@@ -414,7 +414,8 @@ pub open spec fn kernel_u_ipc_accept_call_changed(
     &&& caller.blocking_endpoint_ptr == Some(ep_ptr)
     &&& caller.owning_container == callee.owning_container
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(callee_ptr, ThreadU { caller: Some(caller_ptr), ..callee }).insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), blocking_endpoint_ptr: None, ..caller }),
+        thread_map: old_u.thread_map.insert(callee_ptr, ThreadU { caller: Some(caller_ptr), ..callee })
+            .insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt: caller.state->CALLING_in_interrupt }, callee: Some(callee_ptr), blocking_endpoint_ptr: None, ..caller }),
         endpoint_map: old_u.endpoint_map.insert(ep_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         ..old_u
     })
@@ -591,7 +592,7 @@ pub open spec fn ipc_rendezvous_result(old_u: KernelU, cpu_id: CpuId, ep_idx: En
     let sent = if sends { payload } else { peer.ipc_payload };
     let received = if sends { peer.ipc_payload } else { payload };
     if waiting_state is CALLING || waiting_state is RECEIVING_CALL {
-        if peer.state == (if sends { ThreadState::RECEIVING_CALL } else { ThreadState::CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
+        if (if sends { peer.state is RECEIVING_CALL } else { peer.state is CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
     } else if peer.state != (if sends { ThreadState::RECEIVING } else { ThreadState::SENDING }) { RetValueType::ErrorIpcTypeMismatch } else {
         match (sent, received) {
             (IPCPayLoad::Empty, IPCPayLoad::Empty) => RetValueType::Success,
@@ -839,7 +840,8 @@ pub ghost struct Share4kObjects {
 /// The objects of the share recorded by the thread running on `cpu_id`: a new process shares into
 /// its recorded child, a new container into its recorded child container's root process, and a
 /// pages rendezvous from the sender into the receiver, which is the recorded peer exactly when the
-/// peer was dequeued into transit while receiving.
+/// peer was dequeued into transit while receiving, and a caller share from the running thread into the process of its
+/// recorded caller, which pays, inside the running thread's container.
 pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
     let caller = u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = u.thread_map[caller];
@@ -856,6 +858,13 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
             Share4kObjects {
                 source_thread: if u.thread_map[peer].state->IPC_TRANSIT_wait is Receive { caller } else { peer }, target: u.thread_map[receiver].owning_proc,
                 quota_thread: receiver, target_container: u.thread_map[receiver].owning_container, transfer_source: None,
+            }
+        },
+        Share4kOrigin::ShareCaller4k => {
+            let target_thread = thread.caller->Some_0;
+            Share4kObjects {
+                source_thread: caller, target: u.thread_map[target_thread].owning_proc, quota_thread: target_thread,
+                target_container: thread.owning_container, transfer_source: None,
             }
         },
     }
@@ -1198,7 +1207,8 @@ pub open spec fn kernel_u_killed_endpoint_released(old_u: KernelU, new_u: Kernel
 }
 
 /// The unlocked caller of one killed thread write-locked by `cpu_id`, waiting for its reply, is scheduled on shard
-/// `cpu_id` of its container with `ErrorIpcCalleeExited`, and the killed thread drops its caller; the kernel chooses
+/// `cpu_id` of its container with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
+/// ErrorIpcCalleeExited), and the killed thread drops its caller; the kernel chooses
 /// the killed thread (R1).
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_caller_woken(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -1220,7 +1230,7 @@ pub open spec fn kernel_u_killed_caller_woken(old_u: KernelU, new_u: KernelU, cp
                 scheduler: container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(caller_ptr)), ..container
             }),
             thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..caller
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
             }),
             ..old_u
         })
@@ -1304,7 +1314,7 @@ pub open spec fn kernel_u_new_thread_changed(
         lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_container: ctn_ptr,
         owning_proc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
         endpoint_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep_ptr } else { None }),
-        blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: None, regs: initial_regs, syscall_progress: None,
+        blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None, regs: initial_regs, syscall_progress: None,
         killed: false,
     })
     &&& new_u.thread_map == old_u.thread_map.insert(staging_thrd_ptr, ThreadU {

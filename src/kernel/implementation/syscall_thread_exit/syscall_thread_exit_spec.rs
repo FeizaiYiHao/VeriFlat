@@ -2,38 +2,41 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The result of `syscall_thread_exit` from the state at entry, in the implementation's check order: a killed
-/// container, a container write-held by a live owner below the running process's depth, a killed process or thread,
-/// and a killed caller waiting for the thread's reply. An exit otherwise leaves the cpu idle. A cpu no longer Running or
-/// marked by a killer returns CpuIdle first.
-pub open spec fn thread_exit_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetValueType {
+/// The exit of the thread running on `cpu_id` is refused because a killer is reclaiming it: its process is its container's root process,
+/// of depth 0, and the container is killed, or its process is another one and is killed.
+pub open spec fn thread_exit_refused(pre: KernelU, cpu_id: CpuId) -> bool {
     let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
-    let owner = pre.container_map[cpu.owning_container].lock_process_owner;
-    if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if pre.container_map[cpu.owning_container].killed { RetValueType::ErrorContainerKilled }
-    else if owner is Some && owner->Some_0 < LockOwnerId::Some(pre.process_map[cpu.current_process->Some_0].depth) { RetValueType::ErrorContainerLockOrderConflict }
-    else if pre.process_map[cpu.current_process->Some_0].killed { RetValueType::ErrorProcessKilled }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
-    else if thread.caller is Some && pre.thread_map[thread.caller->Some_0].killed { RetValueType::ErrorIpcPeerKilled }
-    else { RetValueType::CpuIdle }
+    let process = pre.process_map[cpu.current_process->Some_0];
+    if process.depth == 0 { pre.container_map[cpu.owning_container].killed } else { process.killed }
 }
 
-/// The cpu runs a live thread of a live process inside its live container, and the thread has no syscall in progress. A
-/// caller the thread serves is live and waits for its reply, or is the dangling thread of a killed caller. The cpu, the container,
-/// the process, the thread, and its caller are unlocked.
+/// The result of `syscall_thread_exit` from the state at entry. A cpu no longer Running or marked by a killer, or an exit that is not
+/// refused, returns CpuIdle. A refused thread its killer has already marked returns ErrorThreadKilled and stays on its cpu; any other
+/// refused thread becomes a zombie and returns ErrorContainerKilled for its container's root process, else ErrorProcessKilled.
+pub open spec fn thread_exit_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetValueType {
+    let cpu = pre.cpu_array[cpu_id as int];
+    if !(cpu.state is Running) || cpu.killed || !thread_exit_refused(pre, cpu_id) { RetValueType::CpuIdle }
+    else if pre.thread_map[cpu.current_thread->Some_0].killed { RetValueType::ErrorThreadKilled }
+    else if pre.process_map[cpu.current_process->Some_0].depth == 0 { RetValueType::ErrorContainerKilled }
+    else { RetValueType::ErrorProcessKilled }
+}
+
+/// The cpu runs a live thread of a live process, and the thread has no syscall in progress. A caller the thread serves is live and
+/// waits for its reply, or is the dangling thread of a killed caller. The cpu, the process, the thread, and its caller are unlocked,
+/// and so is the thread's container, which is live, when the process is its root process, of depth 0.
 #[verifier::opaque]
 pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let ctn_ptr = cpu.owning_container;
     let prc_ptr = cpu.current_process->Some_0;
+    let root = old_u.process_map.spec_index(prc_ptr).depth == 0;
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let caller = old_u.thread_map.spec_index(thread.caller->Some_0);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& old_u.container_map.dom().contains(ctn_ptr)
-    &&& old_u.container_map.spec_index(ctn_ptr).lock_state is Unlocked
-    &&& !old_u.container_map.spec_index(ctn_ptr).killed
+    &&& root ==> old_u.container_map.spec_index(ctn_ptr).lock_state is Unlocked
+    &&& root ==> !old_u.container_map.spec_index(ctn_ptr).killed
     &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
     &&& !old_u.process_map.spec_index(prc_ptr).killed
     &&& thread.lock_state is Unlocked
@@ -46,9 +49,10 @@ pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     }
 }
 
-/// Entering write-locks the cpu, the container, the process, and the thread, wakes the caller the thread serves on
-/// shard `cpu_id` of the caller's container with `ErrorIpcCalleeExited` or takes over the dangling thread of a killed caller as a
-/// write-locked killed thread without a callee, drops the thread's caller, and records an exit that has released no
+/// Entering write-locks the cpu, the process, the thread, and, when the process is its container's root process, of depth 0, the
+/// container; wakes the caller the thread serves on shard `cpu_id` of the caller's container with `callee_exited_result` of its state
+/// (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a killed
+/// caller as a write-locked killed thread without a callee, drops the thread's caller, and records an exit that has released no
 /// descriptor.
 #[verifier::opaque]
 pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -58,9 +62,11 @@ pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     let thrd_ptr = cpu.current_thread->Some_0;
     let locked = KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: Some(LockOwnerId::Some(old_u.process_map.spec_index(prc_ptr).depth)), ..old_u.container_map.spec_index(ctn_ptr)
-        }),
+        container_map: if old_u.process_map.spec_index(prc_ptr).depth == 0 {
+            old_u.container_map.insert(ctn_ptr, ContainerU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: Some(LockOwnerId::Some(old_u.process_map.spec_index(prc_ptr).depth)), ..old_u.container_map.spec_index(ctn_ptr)
+            })
+        } else { old_u.container_map },
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.process_map.spec_index(prc_ptr) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thread_map.spec_index(thrd_ptr) }),
         ..old_u
@@ -81,7 +87,7 @@ pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
                     scheduler: scheduler.update(cpu_id as int, scheduler[cpu_id as int].push(caller_ptr)), ..locked.container_map[caller_container]
                 }),
                 thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..locked.thread_map[thrd_ptr] }).insert(caller_ptr, ThreadU {
-                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited), ..locked.thread_map[caller_ptr]
+                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(locked.thread_map[caller_ptr].state)), ..locked.thread_map[caller_ptr]
                 }),
                 ..locked
             }
@@ -91,8 +97,8 @@ pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     new_u == (KernelU { thread_map: woken.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExit { next: 0 }), ..woken.thread_map[thrd_ptr] }), ..woken })
 }
 
-/// Dropping a descriptor runs while the running thread records an exit and holds the cpu, its container, its process,
-/// and itself.
+/// Dropping a descriptor runs while the running thread records an exit and holds the cpu, its process, itself, and, when the process
+/// is its container's root process, of depth 0, the container.
 #[verifier::opaque]
 pub open spec fn thread_exit_drop_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
@@ -104,8 +110,8 @@ pub open spec fn thread_exit_drop_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     &&& cpu.current_process is Some
     &&& cpu.current_thread is Some
     &&& old_u.container_map.dom().contains(ctn_ptr)
-    &&& old_u.container_map.spec_index(ctn_ptr).lock_state is WriteLocked
     &&& old_u.process_map.dom().contains(prc_ptr)
+    &&& old_u.process_map.spec_index(prc_ptr).depth == 0 ==> old_u.container_map.spec_index(ctn_ptr).lock_state is WriteLocked
     &&& old_u.process_map.spec_index(prc_ptr).lock_state is WriteLocked
     &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
     &&& thread.lock_state is WriteLocked
@@ -154,8 +160,9 @@ pub open spec fn thread_exit_release_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// Reclaiming starts once the running thread, its process's last thread, has released every descriptor and has no
-/// caller: the cpu, the container, the process, and the thread are write-locked and the process's page table is unlocked.
+/// Reclaiming starts once the running thread, its process's last thread, has released every descriptor and has no caller: the cpu,
+/// the process, the thread, and, for the container's root process, the container are write-locked and the process's page table is
+/// unlocked.
 #[verifier::opaque]
 pub open spec fn thread_exit_lock_table_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
@@ -176,7 +183,7 @@ pub open spec fn thread_exit_lock_table_step_pre(old_u: KernelU, cpu_id: CpuId) 
     &&& process.pagetable is Some
     &&& process.pagetable->Some_0.lock_state is Unlocked
     &&& old_u.container_map.dom().contains(thread.owning_container)
-    &&& old_u.container_map.spec_index(thread.owning_container).lock_state is WriteLocked
+    &&& process.depth == 0 ==> old_u.container_map.spec_index(thread.owning_container).lock_state is WriteLocked
 }
 
 /// Locking the process's page table starts reclaiming and the thread records that nothing is flushed yet.
@@ -194,15 +201,15 @@ pub open spec fn thread_exit_lock_table_step(old_u: KernelU, new_u: KernelU, cpu
     })
 }
 
-/// Reclaiming runs while the cpu, the container, the process with its page table, and the running thread are
-/// write-locked and the thread records `progress`.
+/// Reclaiming runs while the cpu, the process with its page table, the running thread, and, for the container's root process, the
+/// container are write-locked and the thread records `progress`.
 #[verifier::opaque]
 pub open spec fn thread_exit_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, progress: SyscallProgress) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     &&& thread_pagetable_op_locked(old_u, cpu_id)
     &&& old_u.process_map.spec_index(thread.owning_proc).lock_state is WriteLocked
     &&& old_u.container_map.dom().contains(thread.owning_container)
-    &&& old_u.container_map.spec_index(thread.owning_container).lock_state is WriteLocked
+    &&& old_u.process_map.spec_index(thread.owning_proc).depth == 0 ==> old_u.container_map.spec_index(thread.owning_container).lock_state is WriteLocked
     &&& old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.lock_state is WriteLocked
     &&& thread.syscall_progress == Some(progress)
 }
@@ -356,7 +363,7 @@ pub open spec fn thread_exit_unlock_table_step(old_u: KernelU, new_u: KernelU, c
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitZombie), ..thread }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
             pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pagetable->Some_0 }),
             iommu_table: match process.iommu_table { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None },
@@ -421,8 +428,8 @@ pub open spec fn thread_exit_lock_pcid_allocator_step(old_u: KernelU, new_u: Ker
     })
 }
 
-/// Finishing runs while the running thread records an exit with every descriptor released and no caller, and holds the
-/// cpu, its container, its process, and itself. A thread with siblings finishes right after its descriptors; a
+/// Finishing runs while the running thread records an exit with every descriptor released and no caller, and holds the cpu, its
+/// process, itself, and, for the container's root process, the container. A thread with siblings finishes right after its descriptors; a
 /// process's last thread finishes after reclaiming, when neither it nor its process keeps any quota, with its
 /// container's PCID allocator free or write-held by this cpu.
 #[verifier::opaque]
@@ -437,7 +444,7 @@ pub open spec fn thread_exit_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     &&& cpu.current_process is Some
     &&& cpu.current_thread is Some
     &&& old_u.container_map.dom().contains(ctn_ptr)
-    &&& old_u.container_map.spec_index(ctn_ptr).lock_state is WriteLocked
+    &&& process.depth == 0 ==> old_u.container_map.spec_index(ctn_ptr).lock_state is WriteLocked
     &&& old_u.process_map.dom().contains(prc_ptr)
     &&& process.lock_state is WriteLocked
     &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
@@ -446,7 +453,7 @@ pub open spec fn thread_exit_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     &&& thread.caller is None
     &&& forall|j: int| #![trigger thread.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> thread.endpoint_descriptors[j] is None
     &&& if process.owned_threads.len() == 1 {
-        &&& thread.syscall_progress->Some_0 == SyscallProgress::ThreadExitZombie
+        &&& thread.syscall_progress->Some_0 == SyscallProgress::ThreadExitTablesEmptied
         &&& old_u.container_map.spec_index(ctn_ptr).pcid_allocator_lock is Unlocked
             || old_u.container_map.spec_index(ctn_ptr).pcid_allocator_lock == (LockStateU::WriteLocked { writer: cpu_id })
         &&& process.quota_4k == 0
@@ -458,10 +465,10 @@ pub open spec fn thread_exit_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     } else { thread.syscall_progress->Some_0 is ThreadExit }
 }
 
-/// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and becomes a zombie
-/// without threads, a zombie root process makes its container a zombie, the container owning the thread's page regains
-/// one 4K quota, at most the cpu's kernel TLB entry is flushed, and the cpu, the container, the process, and, for the
-/// last thread, the container's PCID allocator are released.
+/// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and becomes a zombie without threads, a
+/// zombie root process makes its container a zombie, the container owning the thread's page regains one 4K quota, at most the cpu's
+/// kernel TLB entry is flushed, and the cpu, the process, for the root process of depth 0 the container, and for the last thread the
+/// container's PCID allocator are released.
 #[verifier::opaque]
 pub open spec fn thread_exit_finish_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
@@ -470,14 +477,49 @@ pub open spec fn thread_exit_finish_step(old_u: KernelU, new_u: KernelU, cpu_id:
     let container = old_u.container_map.spec_index(ctn_ptr);
     let zombie = old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(cpu.current_thread->Some_0).len() == 0;
     let pcid_allocator_lock = if zombie { LockStateU::Unlocked } else { container.pcid_allocator_lock };
+    let released = if old_u.process_map.spec_index(prc_ptr).depth == 0 {
+        ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None, pcid_allocator_lock, ..container }
+    } else { ContainerU { pcid_allocator_lock, ..container } };
     let unlocked = KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None, pcid_allocator_lock, ..container }),
+        container_map: old_u.container_map.insert(ctn_ptr, released),
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..old_u.process_map.spec_index(prc_ptr) }),
         ..old_u
     };
     ||| kernel_u_thread_exit_changed(unlocked, new_u, cpu_id, cpu.current_thread->Some_0, false)
     ||| kernel_u_thread_exit_changed(unlocked, new_u, cpu_id, cpu.current_thread->Some_0, true)
+}
+
+/// A refused exit: the cpu runs an unmarked thread with no syscall in progress, the cpu and the thread are unlocked, and the exit is
+/// refused.
+#[verifier::opaque]
+pub open spec fn thread_exit_zombie_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array[cpu_id as int];
+    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
+    &&& cpu.lock_state is Unlocked
+    &&& thread.lock_state is Unlocked
+    &&& old_u.container_map.dom().contains(cpu.owning_container)
+    &&& thread_exit_refused(old_u, cpu_id)
+}
+
+/// The refused thread becomes a zombie and the cpu goes idle. The zombie is on no cpu, no run queue and no endpoint queue, keeps its
+/// descriptors, its caller, its quota, its page, and its places in its process's thread list and its container's thread set, and only a
+/// killer reclaims it. The cpu's default-PCID TLB entry is flushed when the cpu's default-PCID needflush cell is set and kept otherwise;
+/// U does not project that cell, so both outcomes are allowed.
+#[verifier::opaque]
+pub open spec fn thread_exit_zombie_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array[cpu_id as int];
+    let thrd_ptr = cpu.current_thread->Some_0;
+    let zombie = KernelU {
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..cpu }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..old_u.thread_map.spec_index(thrd_ptr) }),
+        ..old_u
+    };
+    ||| new_u == zombie
+    ||| new_u == (KernelU {
+        cpu_tlb: zombie.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }), ..zombie
+    })
 }
 
 /// The partial trace before finishing: one enter step from `pre` followed by middle steps.
@@ -517,12 +559,15 @@ pub open spec fn thread_exit_step_bound(k: KernelK, cpu_id: CpuId) -> nat {
     process_tables_step_bound() + 40 + 34 * thread_exit_entry_call_depth(k, cpu_id)
 }
 
-/// Complete trace of the call, with at most `bound` steps: on an exit, the partial trace followed by the finish step, with at
-/// most `process_tables_step_bound()` steps that reclaim or return quota; a stutter otherwise.
+/// Complete trace of the call, with at most `bound` steps. A cpu no longer Running or marked, or a refused thread its killer has marked,
+/// stutters; any other refused thread becomes a zombie in one step; an exit is the partial trace followed by the finish step, with at
+/// most `process_tables_step_bound()` steps that reclaim or return quota.
 #[verifier::opaque]
-pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, exited: bool, bound: nat) -> bool {
+pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let ret = thread_exit_syscall_result(pre, cpu_id);
     &&& trace.len() <= bound
-    &&& if exited {
+    &&& if cpu.state is Running && !cpu.killed && ret is CpuIdle {
         // the enter step, any middle steps, and the finish step
         &&& 2 <= trace.len()
         &&& thread_exit_partial_trace(trace.drop_last(), pre, cpu_id)
@@ -530,6 +575,13 @@ pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
         &&& thread_exit_finish_step_pre(trace.last().old_u, cpu_id)
         &&& thread_exit_finish_step(trace.last().old_u, post, cpu_id)
         &&& thread_exit_reclaim_count(trace.drop_last(), cpu_id) <= process_tables_step_bound()
+    } else if ret is ErrorContainerKilled || ret is ErrorProcessKilled {
+        // the refused thread becomes a zombie
+        &&& trace.len() == 1
+        &&& trace[0].old_u == pre
+        &&& trace[0].new_u == post
+        &&& thread_exit_zombie_step_pre(pre, cpu_id)
+        &&& thread_exit_zombie_step(pre, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

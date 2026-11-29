@@ -42,6 +42,7 @@ pub(super) open spec fn kill_container_move_free_page_1g_eof_transition_framing(
                 &&& new_container.locking_thread() == old_container.locking_thread()
                 &&& new_container.being_killed() == old_container.being_killed()
                 &&& new_container.killer_info() == old_container.killer_info()
+                &&& new_container.control() == old_container.control()
                 &&& new_container.view() == (Container {
                     owned_pages: Ghost(if c == src { old_container.view().owned_pages.view().difference(page_1g_all_ptrs(index)) } else { old_container.view().owned_pages.view().union(page_1g_all_ptrs(index)) }),
                     ..old_container.view()
@@ -128,6 +129,7 @@ proof fn kill_container_move_free_page_1g_eof_process_management(
         reveal(container_thread_wf); reveal(container_scheduler_wf); container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
     };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); };
 }
 

@@ -164,7 +164,7 @@ verus! {
             kernel_ipc_rendezvous_fields(&old(steps).snapshot_k(), old(krnl), cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None),
             ({
                 let result = ipc_rendezvous_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload);
-                &&& peer_result == ipc_peer_result(payload, result)
+                &&& peer_result == ipc_peer_result(payload, result, old(steps).snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state)
                 &&& cpu_transfer == ipc_cpu_transfer(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, payload, result)
             }),
             payload is Cpu || payload is ReceiveCpu,
@@ -208,6 +208,7 @@ verus! {
             steps.end_kernel_step_ipc_rendezvous(&*krnl, &*lctx, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None, payload, true, false);
             assert({
                 &&& ipc_rendezvous_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
+                &&& ipc_rendezvous_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, payload)
             }) by {
                 ipc_rendezvous_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state,
                     peer_thrd_ptr, peer_result, cpu_transfer, None, payload, true, false, old(steps).snapshot_k());
@@ -1254,7 +1255,7 @@ verus! {
             proof { ipc_rendezvous_result_from_k(&steps.snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, RetValueType::ErrorIpcSameContainer); }
             return ipc_schedule_waiting_peer_and_finish(
                 krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr,
-                Ghost(ep_idx), Ghost(waiting_state), Ghost(payload), peer_thrd_ptr, RetValueType::ErrorIpcSameContainer, Tracked(cpu_lock_perm),
+                Ghost(ep_idx), Ghost(waiting_state), Ghost(payload), peer_thrd_ptr, Ghost(RetValueType::ErrorIpcSameContainer), RetValueType::ErrorIpcSameContainer, Tracked(cpu_lock_perm),
                 Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm),
             );
         }

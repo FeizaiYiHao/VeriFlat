@@ -68,6 +68,7 @@ pub use kernel::implementation::map_4k::map_iommu_4k_spec::*;
 pub use kernel::implementation::map_4k::map_iommu_4k::map_shared_page_into_iommu_4k;
 pub use kernel::implementation::map_4k::map_iommu_4k_directory::install_staged_4k_iommu_table_page;
 use kernel::implementation::map_4k::unmap_4k_range::unmap_4k_range;
+use kernel::implementation::map_4k::unmap_caller_4k_range::unmap_caller_4k_range;
 use kernel::implementation::map_4k::refund_unmap_4k_quota_to_thread::refund_unmap_4k_quota_to_thread;
 use kernel::implementation::map_4k::unmap_4k_lock_running_thread::{unmap_4k_lock_current_thread, unmap_4k_lock_running_thread, Unmap4kLocked};
 use kernel::implementation::map_4k::mmap_4k_lock_current_thread::{mmap_4k_lock_current_thread, mmap_4k_range_l2_bounds, mmap_4k_unlock_and_finish, mmap_4k_unlock_read_rejected};
@@ -85,6 +86,7 @@ use kernel::implementation::map_4k::unmap_iommu_4k_remove::remove_iommu_4k_mappi
 use kernel::implementation::map_4k::unmap_4k_tlb::{mark_pcid_needflush_and_load, flush_remote_pcid_and_clear, flush_local_pcid_and_clear};
 
 use kernel::implementation::map_4k::unmap_4k_spec::*;
+use kernel::implementation::map_4k::unmap_caller_4k_spec::*;
 pub use kernel::implementation::map_4k::share_mapping_4k_spec::*;
 pub use kernel::implementation::map_4k::share_mapping_4k::{share_mapping_4k_build_and_share, share_mapping_4k_source_owner_precheck, share_mapping_4k_source_precheck};
 #[cfg(verus_keep_ghost)]
@@ -101,7 +103,7 @@ verus! {
 global size_of usize == 8;
 // Layouts of the lock objects retyped from owned pages, checked against rustc; callers of `retype_page_perm_to_rwlock`
 // and `retype_page_perm_2m_to_rwlock` discharge the layout `requires` with `broadcast use crate::VERUS_layout_of_<type>`.
-global layout ThreadRwLock is size == 760, align == 8;
+global layout ThreadRwLock is size == 776, align == 8;
 global layout Registers is size == 168, align == 8;
 global layout ProcessRwLock is size == 256, align == 8;
 global layout EndpointRwLock is size == 72, align == 8;

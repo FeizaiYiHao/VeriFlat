@@ -406,6 +406,7 @@ verus! {
         requires
             old(krnl).inv(),
             old(krnl).thrd_mp.perms_wf(),
+            payload is Empty || payload is Usize,
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, ..old(steps).snapshot_k() }),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
             forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
@@ -533,14 +534,15 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
             final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            ret is ErrorIpcCallerKilled || ret == ipc_call_result(payload),
+            ret is ErrorIpcCallerKilled || ret == ipc_reply_result(old(krnl).thrd_mp.spec_index(caller_ptr).view().state, payload),
             ipc_reply_and_receive_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
                 kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, payload, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr), ret),
     {
         proof { thread_perms_wf_at(krnl.thrd_mp, caller_ptr); }
-        let caller_dangling = match krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).state {
-            ThreadState::DANGLING => true,
-            _ => false,
+        let (caller_dangling, caller_in_interrupt) = match krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).state {
+            ThreadState::DANGLING => (true, false),
+            ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
+            _ => (false, false),
         };
         if caller_dangling {
             ipc_reply_dangling_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, callee_ptr, ep_ptr, ep_idx, caller_ptr,
@@ -553,10 +555,19 @@ verus! {
         }
         ipc_reply_handoff(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, callee_ptr, ep_ptr, ep_idx, caller_ptr,
             Tracked(cpu_lock_perm), Tracked(callee_lock_perm), Tracked(endpoint_lock_perm), Tracked(caller_lock_perm));
-        let ret = match payload { IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, };
+        let ret = if caller_in_interrupt {
+            match payload { IPCPayLoad::Usize { .. } => RetValueType::EndThread, _ => RetValueType::ResumeUnchanged, }
+        } else {
+            match payload { IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, }
+        };
         proof {
+            assert({
+                &&& old(steps).snapshot_k().thrd_mp.dom().contains(callee_ptr) && old(steps).snapshot_k().thrd_mp.dom().contains(caller_ptr)
+                &&& ipc_recorded_caller(old(steps).snapshot_k(), cpu_id) == caller_ptr
+                &&& old(steps).snapshot_k().thrd_mp.spec_index(caller_ptr).view().state == old(krnl).thrd_mp.spec_index(caller_ptr).view().state
+            }) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); };
             ipc_reply_and_receive_trace_handoff_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, payload,
-                context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr), ret);
+                context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr), ret, old(steps).snapshot_k(), caller_ptr);
         }
         ret
     }
@@ -574,6 +585,7 @@ verus! {
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
             old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
+            payload is Empty || payload is Usize,
             old(krnl).inv(),
             old(lctx).kernel_view_locking_state() is Acquire,
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, ..old(steps).snapshot_k() }),
@@ -684,7 +696,7 @@ verus! {
             ipc_reply_and_receive_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)),
                 cpu_id, ep_idx, payload, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, ipc_recorded_caller(old(steps).snapshot_k(), cpu_id)), ret),
             ipc_rejection(ret) == ipc_reply_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx),
-            ret is Success || ret is SuccessUsize || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
+            ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
     {
         if queue_len != 0 && queue_is_send {
             krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
@@ -777,7 +789,8 @@ verus! {
             ipc_reply_and_receive_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
                 cpu_id, ep_idx, payload, context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_recorded_caller(*old(krnl), cpu_id)), ret),
             ipc_rejection(ret) == ipc_reply_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx),
-            ret is Success || ret is SuccessUsize || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
+            ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase
+                || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty, true, true) {

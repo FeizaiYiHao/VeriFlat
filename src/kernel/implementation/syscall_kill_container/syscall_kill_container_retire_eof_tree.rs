@@ -99,6 +99,7 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         container_thread_wf(post.ctn_mp, post.thrd_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
+        thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
     let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
@@ -110,6 +111,7 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         broadcast use kill_container_retire_eof_no_endpoint;
     };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_scheduler_wf); reveal(container_thread_wf); reveal(container_scheduler_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
 }
 
 /// Retiring the container, which owns no process and holds no kill mark of a remaining container, process, or cpu set,

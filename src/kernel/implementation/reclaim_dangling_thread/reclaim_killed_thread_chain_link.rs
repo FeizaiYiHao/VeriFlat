@@ -119,6 +119,7 @@ pub(super) fn reclaim_killed_thread_link(
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     reclaim_dangling_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm));
     let ghost reclaim_snap = steps.snapshot_k();
+    let ghost reclaimed_k = *krnl;
     proof {
         kernel_dangling_thread_reclaimed_implies_u_step(&reclaim_snap, &*krnl, cpu_id, thrd_ptr);
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
@@ -126,7 +127,9 @@ pub(super) fn reclaim_killed_thread_link(
             let processes = old(lctx).process_lock_map().dom();
             let containers = old(lctx).container_lock_map().dom();
             held_kernel_objects_unchanged_reflexive(old(krnl), old(lctx)); cpu_trap_frame_wf_at(old(krnl).cpu_trap_frame.view().view(), old(krnl).cpu_arr, cpu_id);
+            container_thread_wf_thread_at(caller_k.ctn_mp, caller_k.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
             killed_thread_reclaim_step_pre_from_k(&caller_k, old(krnl), cpu_id, processes, containers);
+            container_thread_wf_thread_at(reclaimed_k.ctn_mp, reclaimed_k.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
             killed_thread_reclaim_step_pre_from_k(&reclaim_snap, old(krnl), cpu_id, processes, containers);
             killed_thread_reclaim_chain_trace(steps.view(), old(steps).view().len() as int, iter_steps, desc_steps, caller_steps, kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(caller_k), cpu_id, processes, containers, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);

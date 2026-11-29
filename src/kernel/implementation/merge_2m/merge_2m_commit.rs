@@ -269,7 +269,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
     merge_2m_exchange_thread_quotas(thread_value);
     proof {
         assert(merge_2m_commit_eof_transition_framing(*old(krnl), *krnl, thread, allocator_4k, allocator_2m, *candidate)) by {
-            reveal(merge_2m_commit_eof_transition_framing); reveal(merge_2m_commit_eol_loop_framing);
+            reveal(merge_2m_commit_eof_transition_framing); reveal(merge_2m_commit_eol_loop_framing); reveal(merge_2m_commit_eof_other_2m_global_pools_unchanged);
         };
         merge_2m_commit_eof_implies_kernel_inv(*old(krnl), *krnl, thread, allocator_4k, allocator_2m, *candidate, lctx);
         merge_2m_commit_eof_implies_scanner_wf(*old(krnl), *krnl, thread, allocator_4k, allocator_2m, scanner);

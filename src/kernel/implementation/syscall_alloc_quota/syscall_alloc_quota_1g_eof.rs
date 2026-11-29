@@ -20,6 +20,7 @@ pub(super) open spec fn commit_alloc_quota_1g_eof_transition_framing(pre: &Kerne
     &&& new_process.view() == (Process { quota_1g: new_process.view().quota_1g, ..old_process.view() })
     &&& new_process.view().quota_1g == old_process.view().quota_1g + alloc_amount
     &&& post.allc_1g_mp.unchanged_except(&pre.allc_1g_mp, alloc_ptr_1g)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches] pre.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).cpu_caches == pre.allc_1g_mp.spec_index(a).cpu_caches
     &&& new_alloc.quota.is_init() == old_alloc.quota.is_init()
     &&& new_alloc.quota.view_rodata() == old_alloc.quota.view_rodata()
     &&& new_alloc.quota.view_ghost() == old_alloc.quota.view_ghost()
@@ -81,6 +82,7 @@ pub(super) proof fn commit_alloc_quota_1g_eof(pre: &KernelK, post: &KernelK, ctn
         assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { lock_op_implies_allocator_free_1g_pages_wf_preserved(*pre, *post); };
     };
     assert(post.process_management_inv()) by {
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
         assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
         assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
         assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
@@ -191,6 +193,7 @@ pub(super) proof fn commit_alloc_thread_quota_1g_eof(pre: &KernelK, post: &Kerne
         assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { per_container_process_tree_wf_preserved_for_process_fields_except_quota(); };
         assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { process_pagetable_fields_unchanged_implies_process_cpu_wf_preserved_forall(); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };

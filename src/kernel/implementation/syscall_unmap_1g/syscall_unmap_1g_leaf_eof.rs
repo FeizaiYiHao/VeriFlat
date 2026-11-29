@@ -14,6 +14,9 @@ pub(super) open spec fn unmap_1g_hide_leaf_eof_transition_framing(pre: KernelK, 
     let hidden = PageEntry { perm: PageEntryPerm { present: false, ..old_c.spec_resolve_mapping_1g_l3(target.0, target.1)->0.perm }, ..old_c.spec_resolve_mapping_1g_l3(target.0, target.1)->0 };
     &&& post == (KernelK { pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable)
+    &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
+        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher
+            == (PageTableHigher { l3_tables: post.pt_mp.spec_index(r).view().higher.l3_tables, mapping_1g: post.pt_mp.spec_index(r).view().higher.mapping_1g, ..pre.pt_mp.spec_index(r).view().higher })
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
     &&& post.pt_mp.lock_id_by_key(pagetable) == pre.pt_mp.lock_id_by_key(pagetable)

@@ -427,6 +427,7 @@ pub proof fn unmap_4k_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry: &Kern
             &&& !(u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
             &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) ==> u.process_map[prc_ptr].pagetable == entry_u.process_map[prc_ptr].pagetable
             &&& u.process_map[prc_ptr].pcid == entry_u.process_map[prc_ptr].pcid
+            &&& typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write) ==> u.process_map[prc_ptr].depth == entry_u.process_map[prc_ptr].depth
             &&& u.container_map.dom().contains(ctn_ptr)
             &&& !(u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write) ==> u.container_map[ctn_ptr].lock_state is WriteLocked
@@ -520,6 +521,7 @@ pub proof fn unmap_4k_tlb_flush_steps_from_k(steps: Seq<KernelStep>, start: int,
             &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
             &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) ==> old_u.process_map[prc_ptr].pagetable == entry_u.process_map[prc_ptr].pagetable
             &&& old_u.process_map[prc_ptr].pcid == entry_u.process_map[prc_ptr].pcid
+            &&& typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write) ==> old_u.process_map[prc_ptr].depth == entry_u.process_map[prc_ptr].depth
             &&& old_u.container_map.dom().contains(ctn_ptr)
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write) ==> old_u.container_map[ctn_ptr].lock_state is WriteLocked

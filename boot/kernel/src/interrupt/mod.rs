@@ -214,28 +214,27 @@ macro_rules! wrap_irq {
     }}
 }
 
-/// Wraps a `Registers` handler for an exception vector whose frame carries a CPU error code. Exceptions run on
-/// the IST stack `IST_EXCEPTION`, so their frame never lies in a thread slot. A frame from
-/// ring 3 (`cs` at `[rsp + 16]` has RPL 3) needs `swapgs` on the way in, turns interrupts on once
-/// the frame is built (Trap runs with them on), and leaves through `restore_frame`, the only exit to
-/// ring 3 (a running-to-idle IPI relies on it). A frame from the kernel already has the kernel GS
-/// base and keeps interrupts off, so its handler runs uninterrupted and returns with `iretq`.
+/// Wraps a `Registers` handler for an exception vector whose frame carries a CPU error code. Exceptions run on the IST stack
+/// `IST_EXCEPTION`, so their frame never lies in a thread slot. A frame from ring 3 (`cs` at `[rsp + 16]` has RPL 3) needs `swapgs` on
+/// the way in and keeps interrupts off in the handler: a handler that ends the thread or forwards a page fault moves the frame into the
+/// running thread's slot first (`syscalls::exit_faulting_thread`, `syscalls::forward_page_fault`), which turns them on once on the kernel
+/// stack, as `sys_entry` does; a handler that returns leaves through `restore_frame`, the only exit to ring 3 (a running-to-idle IPI
+/// relies on it). A frame from the kernel already has the kernel GS base and keeps interrupts off, so its handler runs uninterrupted
+/// and returns with `iretq`.
 macro_rules! wrap_interrupt_with_error_code {
     ($handler:path) => {
         // Here rsp is at [error_code][rip][cs][rflags][rsp][ss]
-        trampoline!($handler, ["cld", "test byte ptr [rsp + 16], 3", "jz 1f", "swapgs", "1:"],
-            ["test byte ptr [rsp + {frame_cs}], 3", "jz 4f", "sti", "4:"],
+        trampoline!($handler, ["cld", "test byte ptr [rsp + 16], 3", "jz 1f", "swapgs", "1:"], [],
             ["test byte ptr [rsp + {frame_cs}], 3", "jnz {restore}"],
             frame_cs = const offset_of!(Registers, cs), restore = sym crate::syscalls::restore_frame)
     };
 }
 
-/// Wraps a `Registers` handler for an exception vector without a CPU error code.
+/// Wraps a `Registers` handler for an exception vector without a CPU error code; as `wrap_interrupt_with_error_code` otherwise.
 macro_rules! wrap_interrupt {
     ($handler:path) => {
         // Here rsp is at [rip][cs][rflags][rsp][ss]; push 0 as the error code first
-        trampoline!($handler, ["cld", "push 0", "test byte ptr [rsp + 16], 3", "jz 1f", "swapgs", "1:"],
-            ["test byte ptr [rsp + {frame_cs}], 3", "jz 4f", "sti", "4:"],
+        trampoline!($handler, ["cld", "push 0", "test byte ptr [rsp + 16], 3", "jz 1f", "swapgs", "1:"], [],
             ["test byte ptr [rsp + {frame_cs}], 3", "jnz {restore}"],
             frame_cs = const offset_of!(Registers, cs), restore = sym crate::syscalls::restore_frame)
     };
@@ -322,12 +321,18 @@ unsafe extern "C" fn breakpoint(regs: &mut Registers) {
     log::warn!("CPU {}: Breakpoint: {:#x?}", crate::cpu::get_cpu_id(), regs);
 }
 
-/// Page fault: a fault of the user-memory copy resumes at the copy's exit; a fault in ring 3 ends
-/// the faulting thread; any other is fatal.
+/// Page fault: a fault in ring 3 is forwarded to the verified kernel with its error code, address and instruction
+/// (`syscalls::forward_page_fault`); a fault of the user-memory copy resumes at the copy's exit; any other is fatal. Interrupts are
+/// off (`wrap_interrupt_with_error_code`), so CR2 still holds this fault's address.
 unsafe extern "C" fn page_fault(regs: &mut Registers) {
+    let cr2: u64;
+    unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nomem, nostack, preserves_flags)) };
+    if regs.cs & 3 == 3 {
+        crate::syscalls::forward_page_fault(cr2, regs)
+    }
     match crate::syscalls::user_copy_fixup(regs) {
         Some(rip) => regs.rip = rip,
-        None => user_or_fatal_exception("Page Fault", regs),
+        None => fatal_exception("Page Fault", regs),
     }
 }
 

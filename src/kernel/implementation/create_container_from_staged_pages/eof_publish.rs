@@ -164,6 +164,8 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         #![trigger post.ctn_mp.spec_index(ptr).view().uppertree_seq]
         #![trigger pre.ctn_mp.spec_index(ptr).view().uppertree_seq]
         pre.ctn_mp.dom().contains(ptr) ==> post.ctn_mp.spec_index(ptr).view().uppertree_seq == pre.ctn_mp.spec_index(ptr).view().uppertree_seq
+    &&& forall|ptr: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(ptr).view().children.view()]
+        pre.ctn_mp.dom().contains(ptr) && ptr != parent_ctn_ptr ==> post.ctn_mp.spec_index(ptr).view().children.view() == pre.ctn_mp.spec_index(ptr).view().children.view()
     &&& forall|ptr: RwLockContainerPtr|
         #![trigger child_uppers.contains(ptr)]
         child_uppers.contains(ptr) ==> post.ctn_mp.spec_index(ptr).view_ghost().subtree_set.view() == pre.ctn_mp.spec_index(ptr).view_ghost().subtree_set.view().insert(container_page)

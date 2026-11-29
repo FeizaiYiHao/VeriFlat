@@ -69,7 +69,7 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         reveal(page_array_wf);
         allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, candidate.head);
         reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf);
-        reveal(allocator_free_page_ptrs_wf);
+        reveal(allocator_free_page_ptrs_wf); reveal(merge_2m_commit_eof_other_2m_global_pools_unchanged);
         page_index_roundtrip();
     };
     assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {

@@ -167,6 +167,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == a.blocking_endpoint_ptr
             &&& b.ipc_payload == a.ipc_payload
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == if t == next_thread || previous == Some(t) { None } else { a.error_code }
             &&& (t == next_thread ==> b.trap_frame.is_none())
             &&& (previous == Some(t) ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value()))
@@ -371,6 +372,7 @@ pub open spec fn kernel_ipc_block_fields(
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == thrd_ptr { Some(ep_ptr) } else { a.blocking_endpoint_ptr }
             &&& b.ipc_payload == if t == thrd_ptr { payload } else { a.ipc_payload }
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == a.error_code
             &&& (t == thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value()))
             &&& (t != thrd_ptr ==> b.trap_frame == a.trap_frame)
@@ -384,7 +386,7 @@ pub open spec fn kernel_ipc_block_fields(
             let b = post.ep_mp.spec_index(e);
             &&& b.view().queue.view() == if e == ep_ptr { a.view().queue.view().push(thrd_ptr) } else { a.view().queue.view() }
             &&& b.view().queue_state == if e == ep_ptr && a.view().queue.view().len() == 0 {
-                match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+                match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { a.view().queue_state }
             &&& b.view().owning_threads.view() == a.view().owning_threads.view()
             &&& b.view().owning_container == a.view().owning_container
@@ -399,7 +401,7 @@ pub open spec fn kernel_ipc_block_fields(
 /// callee's process PCID entry `flushed_pcid` is flushed.
 pub open spec fn kernel_ipc_call_handoff_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
 ) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.thrd_mp.spec_index(caller_ptr);
@@ -493,7 +495,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
         pre.thrd_mp.dom().contains(t) ==> {
             let a = pre.thrd_mp.spec_index(t).view();
             let b = post.thrd_mp.spec_index(t).view();
-            &&& b.state == if t == callee_ptr { ThreadState::RUNNING { cpu_id } } else if t == caller_ptr { ThreadState::WAITING_REPLY } else { a.state }
+            &&& b.state == if t == callee_ptr { ThreadState::RUNNING { cpu_id } } else if t == caller_ptr { ThreadState::WAITING_REPLY { in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_ptr { Some(caller_ptr) } else { a.caller }
             &&& b.callee == if t == caller_ptr { Some(callee_ptr) } else { a.callee }
             &&& b.owning_container == a.owning_container
@@ -505,6 +507,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == callee_ptr { None } else { a.blocking_endpoint_ptr }
             &&& b.ipc_payload == a.ipc_payload
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == a.error_code
             &&& (t == callee_ptr ==> b.trap_frame.is_none())
             &&& (t == caller_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value()))
@@ -590,7 +593,7 @@ pub open spec fn kernel_ipc_accept_call_fields(
         pre.thrd_mp.dom().contains(t) ==> {
             let a = pre.thrd_mp.spec_index(t).view();
             let b = post.thrd_mp.spec_index(t).view();
-            &&& b.state == if t == caller_ptr { ThreadState::WAITING_REPLY } else { a.state }
+            &&& b.state == if t == caller_ptr { ThreadState::WAITING_REPLY { in_interrupt: caller.view().state->CALLING_in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_ptr { Some(caller_ptr) } else { a.caller }
             &&& b.callee == if t == caller_ptr { Some(callee_ptr) } else { a.callee }
             &&& b.owning_container == a.owning_container
@@ -602,6 +605,7 @@ pub open spec fn kernel_ipc_accept_call_fields(
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == caller_ptr { None } else { a.blocking_endpoint_ptr }
             &&& b.ipc_payload == a.ipc_payload
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == a.error_code
             &&& b.trap_frame == a.trap_frame
             &&& b.syscall_progress.view() == a.syscall_progress.view()
@@ -730,6 +734,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == callee_ptr { Some(ep_ptr) } else { a.blocking_endpoint_ptr }
             &&& b.ipc_payload == if t == callee_ptr { IPCPayLoad::Empty } else { a.ipc_payload }
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == a.error_code
             &&& (t == caller_ptr ==> b.trap_frame.is_none())
             &&& (t == callee_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value()))
@@ -954,6 +959,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == peer_thrd_ptr { None } else { a.blocking_endpoint_ptr }
             &&& b.ipc_payload == if t == peer_thrd_ptr { IPCPayLoad::Empty } else { a.ipc_payload }
+            &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == if t == peer_thrd_ptr { Some(peer_result) } else { a.error_code }
             &&& b.trap_frame == a.trap_frame
             &&& b.syscall_progress.view() == a.syscall_progress.view()

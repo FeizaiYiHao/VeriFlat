@@ -168,6 +168,50 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
         thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr);
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
+    };
+}
+
+/// Closes `inv()` after `set_thread_pager_endpoint_index`: only the write-held thread's pager endpoint changed, to a valid slot or none.
+pub(super) proof fn set_thread_pager_endpoint_index_eof(pre: KernelK, post: KernelK, lctx: LocalContext, thrd_ptr: RwLockThreadPtr, pager_endpoint_index: Option<EndpointIdx>)
+    requires
+        pre.inv(),
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        post == (KernelK { thrd_mp: post.thrd_mp, ..pre }),
+        post.thrd_mp.perms_wf(),
+        post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
+        post.thrd_mp.spec_index(thrd_ptr).is_init(),
+        post.thrd_mp.spec_index(thrd_ptr).wlocked_by(&lctx),
+        post.thrd_mp.spec_index(thrd_ptr).view_rodata() == pre.thrd_mp.spec_index(thrd_ptr).view_rodata(),
+        post.thrd_mp.spec_index(thrd_ptr).view_ghost() == pre.thrd_mp.spec_index(thrd_ptr).view_ghost(),
+        post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
+        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { pager_endpoint_index, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
+        pager_endpoint_index matches Some(i) ==> edp_idx_valid(i),
+    ensures
+        post.inv(),
+{
+    assert(post.subsystems_inv()) by {
+        assert(thread_perms_wf(post.thrd_mp)) by {
+            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+            reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+        };
+        reveal(KernelK::default_pagetable_wf);
+    };
+    assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
+    assert(post.process_management_inv()) by {
+        thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
+        thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        container_thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
+        container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
+        process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
+        thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr);
+        assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
     };
 }

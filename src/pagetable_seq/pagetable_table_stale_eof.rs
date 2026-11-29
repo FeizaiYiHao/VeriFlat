@@ -13,6 +13,8 @@ pub open spec fn table_stale_cpus_update_eof_transition_framing(pre: KernelK, po
     let after_table = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
     &&& post == (KernelK { pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
+    &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
+        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { table_stale_cpus: post.pt_mp.spec_index(r).view().higher.table_stale_cpus, ..pre.pt_mp.spec_index(r).view().higher })
     &&& after.is_init()
     &&& after.locking_thread() == before.locking_thread()
     &&& after.view_rodata() == before.view_rodata()

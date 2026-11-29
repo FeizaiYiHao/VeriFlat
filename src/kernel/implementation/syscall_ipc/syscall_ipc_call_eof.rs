@@ -5,7 +5,7 @@ use super::syscall_ipc_call_spec::*;
 
 verus! {
 /// The cpu and emptied-thread relations close after the transition.
-proof fn ipc_call_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+proof fn ipc_call_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -34,7 +34,7 @@ proof fn ipc_call_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId,
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.subsystems_inv(),
     ensures
         process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
@@ -50,7 +50,7 @@ proof fn ipc_call_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId,
 }
 
 /// The endpoint queue, descriptor, and reference-counter relations close after the transition.
-proof fn ipc_call_handoff_eof_endpoint_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+proof fn ipc_call_handoff_eof_endpoint_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -79,7 +79,7 @@ proof fn ipc_call_handoff_eof_endpoint_wf(pre: KernelK, post: KernelK, cpu_id: C
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.subsystems_inv(),
     ensures
         thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
@@ -95,7 +95,7 @@ proof fn ipc_call_handoff_eof_endpoint_wf(pre: KernelK, post: KernelK, cpu_id: C
 }
 
 /// The caller and callee link to each other after the handoff.
-proof fn ipc_call_handoff_eof_caller_callee_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+proof fn ipc_call_handoff_eof_caller_callee_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -124,7 +124,7 @@ proof fn ipc_call_handoff_eof_caller_callee_wf(pre: KernelK, post: KernelK, cpu_
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.subsystems_inv(),
     ensures thread_caller_callee_wf(post.thrd_mp),
 {
@@ -132,7 +132,7 @@ proof fn ipc_call_handoff_eof_caller_callee_wf(pre: KernelK, post: KernelK, cpu_
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
 }
 
-proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -164,18 +164,19 @@ proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
     reveal(ipc_call_handoff_eof_transition_framing);
-    ipc_call_handoff_eof_cpu_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
-    ipc_call_handoff_eof_endpoint_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
-    ipc_call_handoff_eof_caller_callee_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
+    ipc_call_handoff_eof_cpu_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
+    ipc_call_handoff_eof_endpoint_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
+    ipc_call_handoff_eof_caller_callee_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
     assert(post.process_management_inv()) by {
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); reveal(container_scheduler_wf); reveal(container_thread_wf); };
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
             thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, callee_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(callee_ptr).view().call_depth.view());
             reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
@@ -184,7 +185,7 @@ proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK
 }
 
 /// The thread permission relations close after the call handoff.
-proof fn ipc_call_handoff_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+proof fn ipc_call_handoff_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -214,7 +215,7 @@ proof fn ipc_call_handoff_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_i
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.cpu_arr.inv(),
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
@@ -233,7 +234,7 @@ proof fn ipc_call_handoff_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_i
 
 /// Closes every invariant after the call handoff from the entry invariants, the summary, and the
 /// representation facts produced by the switch and the dequeue.
-pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -263,7 +264,7 @@ pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK,
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.cpu_arr.inv(),
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
@@ -275,7 +276,7 @@ pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK,
 {
     hide(Seq::contains);
     reveal(ipc_call_handoff_eof_transition_framing);
-    ipc_call_handoff_eof_thread_perms_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
+    ipc_call_handoff_eof_thread_perms_wf(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
     assert(post.subsystems_inv()) by {
         assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
         assert(pcid_needflush_wf(post.pcid_needflush)) by { reveal(pcid_needflush_wf); };
@@ -289,7 +290,7 @@ pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK,
     };
 }
 
-pub(super) proof fn ipc_call_handoff_eof_memory(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_call_handoff_eof_memory(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -318,7 +319,7 @@ pub(super) proof fn ipc_call_handoff_eof_memory(pre: KernelK, post: KernelK, cpu
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
     ensures
         post.memory_management_inv(),
 {
@@ -327,7 +328,7 @@ pub(super) proof fn ipc_call_handoff_eof_memory(pre: KernelK, post: KernelK, cpu
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
 }
 
-pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -360,7 +361,7 @@ pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: Cp
         pre.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == callee_ptr,
         pre.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(caller_ptr),
-        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
         post.cpu_arr.inv(),
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
@@ -371,9 +372,9 @@ pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: Cp
     ensures post.inv(),
 {
     reveal(ipc_call_handoff_eof_transition_framing);
-    ipc_call_handoff_eof_subsystems(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
-    ipc_call_handoff_eof_memory(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
-    ipc_call_handoff_eof_process_management_inv(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr);
+    ipc_call_handoff_eof_subsystems(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
+    ipc_call_handoff_eof_memory(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
+    ipc_call_handoff_eof_process_management_inv(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_dirty_map_covers_nonempty_tlb);
         reveal(process_pagetable_wf); reveal(container_process_wf); reveal(process_thread_wf);
@@ -585,6 +586,7 @@ proof fn ipc_accept_call_eof_process_management_inv(pre: KernelK, post: KernelK,
     ipc_accept_call_eof_caller_callee_wf(pre, post, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
     ipc_accept_call_eof_dangling_chain_end_wf(pre, post, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
     assert(post.process_management_inv()) by {
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); reveal(container_thread_wf); };
@@ -830,6 +832,7 @@ proof fn ipc_reply_handoff_eof_process_management_inv(pre: KernelK, post: Kernel
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
     };
 }

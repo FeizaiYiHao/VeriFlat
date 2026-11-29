@@ -193,6 +193,8 @@ impl KernelK{
         &&& thread_cpu_wf(self.thrd_mp, self.cpu_arr)
         // the end of each dangling thread's call chain
         &&& thread_dangling_chain_end_wf(self.thrd_mp)
+        // a zombie thread's killer: its container's for the root process, else its process's
+        &&& thread_zombie_wf(self.ctn_mp, self.prc_mp, self.thrd_mp)
     }
 
     /// The kernel invariant: the three groups plus the IOMMU and TLB facts that span them, and the cached translations that
@@ -573,7 +575,7 @@ pub open spec fn killer_any_thread_lock_context(k: KernelK, lctx: LocalContext, 
 }
 
 /// Locks a thread holds while it reclaims killed threads: its running cpu, any containers and processes, its running
-/// thread, and killed or marked threads, none of them waiting on an endpoint or a reply, in IPC transit, or scheduled.
+/// thread, and killed or marked threads, none of them waiting on an endpoint or a reply, in IPC transit, scheduled, or a zombie.
 pub open spec fn killed_thread_reclaim_lock_context(k: KernelK, lctx: LocalContext) -> bool {
     let cpu_id = lctx.cpu_id();
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
@@ -587,7 +589,7 @@ pub open spec fn killed_thread_reclaim_lock_context(k: KernelK, lctx: LocalConte
         lctx.thread_lock_map().dom().contains(t) ==> {
             let state = k.thrd_mp.spec_index(t).view().state;
             &&& t == cpu.current_thread->Some_0 || state is KILLED || k.thrd_mp.spec_index(t).being_killed()
-            &&& !(state.is_endpoint_waiting() || state.is_reply_waiting() || state is IPC_TRANSIT || state is SCHEDULED)
+            &&& !(state.is_endpoint_waiting() || state.is_reply_waiting() || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
         }
     &&& lctx.page_lock_map().dom().is_empty()
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()

@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 55] = [
+const SYSCALLS: [(usize, &str); 61] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -38,7 +38,7 @@ const SYSCALLS: [(usize, &str); 55] = [
     (NR_RECEIVE_EMPTY, "receive_empty"), (NR_SEND_EMPTY_NO_BLOCK, "send_empty_no_block"),
     (NR_RECEIVE_EMPTY_NO_BLOCK, "receive_empty_no_block"), (NR_CALL, "call"), (NR_CALL_USIZE, "call_usize"),
     (NR_RECEIVE_CALL, "receive_call"), (NR_REPLY_AND_RECEIVE, "reply_and_receive"),
-    (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_THREAD_EXIT, "thread_exit"),
+    (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_REPLY, "reply"), (NR_REPLY_USIZE, "reply_usize"), (NR_THREAD_EXIT, "thread_exit"),
     (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
     (NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, "new_process_with_iommu_and_endpoint"),
     (NR_SEND_ENDPOINT, "send_endpoint"), (NR_RECEIVE_ENDPOINT, "receive_endpoint"), (NR_SEND_PAGES, "send_pages"),
@@ -48,16 +48,17 @@ const SYSCALLS: [(usize, &str); 55] = [
     (NR_CPU_ONLINE_CHILD, "cpu_online_child"), (NR_CPU_OFFLINE_REQUEST_CHILD, "cpu_offline_request_child"),
     (NR_SEND_CPU, "send_cpu"), (NR_RECEIVE_CPU, "receive_cpu"), (NR_KILL_CONTAINER, "kill_container"),
     (NR_MAP_PCI_BAR_4K, "map_pci_bar_4k"), (NR_UNMAP_PCI_BAR_4K, "unmap_pci_bar_4k"), (NR_MAP_PCI_BAR_2M, "map_pci_bar_2m"),
-    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"),
+    (NR_UNMAP_PCI_BAR_2M, "unmap_pci_bar_2m"), (NR_SET_PAGER, "set_pager"), (NR_SHARE_CALLER_4K, "share_caller_4k"),
+    (NR_UNMAP_CALLER_4K, "unmap_caller_4k"), (NR_CALLER_PCID, "caller_pcid"),
 ];
 /// The 1G syscalls, left untested when the boot found no free 1G block (no CPUID pdpe1gb).
 const SYSCALLS_1G: [usize; 4] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
 /// The 2M BAR syscalls, left untested when no BAR holds a whole 2M chunk (the default boot; the high-BAR boot has one).
 const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
-/// Bit `nr` is set once syscall `nr` succeeded; dom0's child processes and containers share dom0's
+/// Bit `nr % 64` of word `nr / 64` is set once syscall `nr` succeeded; dom0's child processes and containers share dom0's
 /// image, so its statics too.
-static PASSED: AtomicU64 = AtomicU64::new(0);
+static PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// Bit `n` is set once a dom0 thread ran on CPU `n`.
 static SEEN_CPUS: AtomicUsize = AtomicUsize::new(0);
 /// TSC cycles a wait may take before the test fails.
@@ -90,12 +91,43 @@ const IVSHMEM_VENDOR_DEVICE: usize = 0x1af4_1110;
 /// Descriptor 0 holds dom0's root endpoint; dom0 creates a second endpoint at descriptor 1.
 const ROOT_ENDPOINT: usize = 0;
 const NEW_ENDPOINT: usize = 1;
+/// dom0's descriptor for the endpoint of `test_reply`.
+const REPLY_ENDPOINT: usize = 2;
+/// dom0's descriptor for the endpoint of `test_page_fault`: the workers' pager endpoint, on which dom0 calls them and the pagers wait.
+const PAGER_ENDPOINT: usize = 3;
+/// The pages the workers of `test_page_fault` read, one per case; unmapped in dom0's user half (L4 index 1).
+const VA_FAULT: usize = 0xc9_0000_0000;
+/// The cases of `test_page_fault`, in order.
+const FAULT_RESUME_HANDOFF: usize = 0;
+const FAULT_RESUME_QUEUED: usize = 1;
+const FAULT_NO_ENDPOINT: usize = 2;
+const FAULT_REPLY_USIZE: usize = 3;
+const FAULT_REPLY_AND_RECEIVE_USIZE: usize = 4;
+const FAULT_PAGER_EXITS: usize = 5;
+const FAULT_CASES: usize = 6;
+/// dom0's descriptor for the endpoint of `test_pager`, descriptor 0 of the pager process and of both lazy processes.
+const PAGER_PROCESS_ENDPOINT: usize = 4;
+/// Indices of the lazy processes A and B in `LAZY_VERIFIED` and `LAZY_PCID`.
+const LAZY_A: usize = 0;
+const LAZY_B: usize = 1;
+/// The lazy window of `test_pager` (L4 index 1, outside dom0's image, unmapped in every child): 513 pages. Each lazy process reads
+/// the first four; A's far thread reads page 512, the first page of the next 2M region; B's escaping thread reads page 513, past the
+/// window. The pager keeps two pages of the window mapped in each process and fills them through its page at `VA_STAGING`.
+const VA_LAZY: usize = 0xca_0000_0000;
+const LAZY_WINDOW_PAGES: usize = 513;
+const LAZY_PAGES: usize = 4;
+const LAZY_FAR_PAGE: usize = 512;
+const LAZY_RESIDENT: usize = 2;
+const VA_STAGING: usize = 0xcb_0000_0000;
 /// The 4K funding of each child container, of which its root process gets `CONTAINER_PROCESS_QUOTA`.
 const CONTAINER_FUNDING: usize = 8;
 const CONTAINER_PROCESS_QUOTA: usize = 4;
 /// A CPU id with no processor behind it under QEMU (`NUM_CPUS` is 28): it stays Off, so the container
 /// it is given to never runs.
 const ABSENT_CPU: usize = 27;
+/// The CPU that the containers of `test_exit_container` and `test_zombie_stress` run on: back with dom0, normally Off, once
+/// `test_containers` killed the container it took Off.
+const EXIT_CPU: usize = 3;
 
 /// One page of dom0's image that the peer child sends back to dom0.
 #[repr(C, align(4096))]
@@ -110,6 +142,20 @@ static mut PLAIN_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut TICK_PROBE_STACK: [u8; 16384] = [0; 16384];
+static mut REPLY_SERVER_STACK: [u8; 16384] = [0; 16384];
+static mut REPLY_CLIENT_STACK: [u8; 16384] = [0; 16384];
+static mut FAULT_WORKER_STACK: [u8; 16384] = [0; 16384];
+static mut FAULT_PAGER_STACK: [u8; 16384] = [0; 16384];
+static mut UD2_WORKER_STACK: [u8; 16384] = [0; 16384];
+static mut PAGER_CHILD_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_A_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_B_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_FAR_STACK: [u8; 16384] = [0; 16384];
+static mut LAZY_ESCAPE_STACK: [u8; 16384] = [0; 16384];
+static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
+static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
+static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
+static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -121,6 +167,35 @@ static CHILD_SAW_BAR_MAPPED: AtomicBool = AtomicBool::new(false);
 static IOMMU_CHILD_ATTACHED: AtomicBool = AtomicBool::new(false);
 static PEER_DONE: AtomicBool = AtomicBool::new(false);
 static CONTAINER_CPU_ONLINED: AtomicBool = AtomicBool::new(false);
+/// Set once the reply server holds dom0's call; then once the server and the second client are done.
+static REPLY_SERVER_HOLDS_CALL: AtomicBool = AtomicBool::new(false);
+static REPLY_SERVER_DONE: AtomicBool = AtomicBool::new(false);
+static REPLY_CLIENT_DONE: AtomicBool = AtomicBool::new(false);
+/// The case the current worker and pager of `test_page_fault` run.
+static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
+/// Set by a worker that came back from its page fault, with the value it read.
+static FAULT_RESUMED: AtomicBool = AtomicBool::new(false);
+static FAULT_VALUE: AtomicU64 = AtomicU64::new(0);
+/// Per lazy process of `test_pager`: the pages it read back correctly, and the PCID it learned from its first page.
+static LAZY_VERIFIED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static LAZY_PCID: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// Per PCID the pager served, in the order of first faults, written by the pager's thread only: the PCID (0 for a free entry; user
+/// PCIDs are never 0) and the pages shared into its process.
+static PAGER_PCIDS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static PAGER_FAULTS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// The PCID whose far page the pager refused for lack of quota (0 before), whether it ended a fault past the window, and whether a
+/// thread it ended came back.
+static PAGER_NO_QUOTA_PCID: AtomicUsize = AtomicUsize::new(0);
+static PAGER_SAW_END: AtomicBool = AtomicBool::new(false);
+static LAZY_ESCAPED: AtomicBool = AtomicBool::new(false);
+/// The pager of `test_pager`.
+static PAGER_CONFIG: vsys::pager::Config = vsys::pager::Config {
+    start: VA_LAZY, pages: LAZY_WINDOW_PAGES, resident: LAZY_RESIDENT, staging: VA_STAGING, fill: fill_lazy_page, report: report_lazy,
+};
+/// Set by the root thread of `test_exit_container` right before it asks for its CPU to go Off and exits.
+static EXIT_ROOT_EXITING: AtomicBool = AtomicBool::new(false);
+/// Set by the root thread of `test_zombie_stress` once its child process runs its threads and it starts polling.
+static STRESS_READY: AtomicBool = AtomicBool::new(false);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -146,7 +221,7 @@ fn name(nr: usize) -> &'static str {
 
 /// Records that syscall `nr` passed, logging it the first time.
 fn pass(nr: usize) {
-    if PASSED.fetch_or(1 << nr, Ordering::SeqCst) & (1 << nr) == 0 {
+    if PASSED[nr / 64].fetch_or(1 << (nr % 64), Ordering::SeqCst) & (1 << (nr % 64)) == 0 {
         log::info!("self-test: {} ok", name(nr));
     }
 }
@@ -214,6 +289,11 @@ fn retry(what: &str, retry_on: &str, syscall: impl Fn() -> isize) -> isize {
             fail(what, ret);
         }
     }
+}
+
+/// Asks for dom0's CPU `cpu` to go Off and yields until it is.
+fn wait_off(cpu: usize) {
+    wait_yield("a CPU of dom0 to go Off", || error_name(unsafe { sys_cpu_offline_request(cpu) }) == "ErrorCpuAlreadyOff");
 }
 
 /// Moves `amount` 4K quota from the container through the calling process to the calling thread.
@@ -310,6 +390,276 @@ extern "C" fn ipc_thread() -> ! {
     let value = ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     ok_eq(NR_REPLY_AND_RECEIVE_USIZE, unsafe { sys_reply_and_receive_usize(0, value + 1) }, 0);
     ok_eq(NR_REPLY_AND_RECEIVE, unsafe { sys_reply_and_receive(0) }, 0);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The reply server, holding the endpoint of `test_reply` in descriptor 0: takes dom0's call, waits until the second client's call
+/// queues behind it, which `reply_and_receive` refuses, replies to dom0 and keeps running to take and answer the queued call, then exits.
+extern "C" fn reply_server() -> ! {
+    let value = ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    REPLY_SERVER_HOLDS_CALL.store(true, Ordering::SeqCst);
+    let ret = retry("the second reply client to queue its call", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(0) });
+    expect_error("send_empty_no_block on a queued call", ret, "ErrorIpcSameDirection");
+    expect_error("reply_and_receive with a queued call", unsafe { sys_reply_and_receive_usize(0, value + 1) }, "ErrorIpcSameDirection");
+    ok_eq(NR_REPLY_USIZE, unsafe { sys_reply_usize(value + 1) }, 0);
+    ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+    ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+    REPLY_SERVER_DONE.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The second reply client, holding the endpoint of `test_reply` in descriptor 0: calls once the server holds dom0's call, so its call
+/// queues behind it, then exits.
+extern "C" fn reply_client() -> ! {
+    wait_yield("the reply server to hold dom0's call", || REPLY_SERVER_HOLDS_CALL.load(Ordering::SeqCst));
+    ok_eq(NR_CALL, unsafe { sys_call(0) }, 0);
+    REPLY_CLIENT_DONE.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// A worker of `test_page_fault`, holding the pager endpoint in descriptor 0: takes dom0's call; outside the no-endpoint case starts the
+/// case's pager and names the endpoint as its pager endpoint, and when the case wants the fault handed off waits until the pager waits;
+/// then reads its unmapped page. Coming back means the pager resumed it: it records the value and exits while still serving dom0's call,
+/// which dom0 sees as ErrorIpcCalleeExited, as when its page fault ends it.
+extern "C" fn fault_worker() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    if case == FAULT_NO_ENDPOINT {
+        ok(NR_SET_PAGER, unsafe { sys_set_pager(NO_PAGER) });
+    } else {
+        fund(1);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(fault_pager), stack_top(&raw const FAULT_PAGER_STACK)) });
+        ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+        if case != FAULT_RESUME_QUEUED {
+            let ret = retry("the pager to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
+            expect_error("receive_empty_no_block on a waiting pager", ret, "ErrorIpcSameDirection");
+        }
+    }
+    let value = unsafe { ((VA_FAULT + case * 4096) as *const u64).read_volatile() };
+    FAULT_VALUE.store(value, Ordering::SeqCst);
+    FAULT_RESUMED.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The worker of `test_exception`, holding the pager endpoint in descriptor 0: takes dom0's call and executes `ud2`, whose #UD in
+/// ring 3 ends it while it still serves the call.
+extern "C" fn ud2_worker() -> ! {
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    unsafe { core::arch::asm!("ud2") };
+    fail("ud2 returned", 0)
+}
+
+/// The first thread of `test_exit_process`'s child process, holding the pager endpoint in descriptor 0: starts the second thread,
+/// then serves one of dom0's calls and exits while serving it.
+extern "C" fn exit_child_first() -> ! {
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(exit_child_serve), stack_top(&raw const EXIT_CHILD_STACKS[1])) });
+    exit_child_serve()
+}
+
+/// Takes one of dom0's calls on descriptor 0 and exits while serving it.
+extern "C" fn exit_child_serve() -> ! {
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The only thread of `test_exit_container`'s child container: asks for its CPU to go Off, which it does at the offline check of
+/// the idle loop after the exit, and exits.
+extern "C" fn exit_container_root() -> ! {
+    EXIT_ROOT_EXITING.store(true, Ordering::SeqCst);
+    ok(NR_CPU_OFFLINE_REQUEST, unsafe { sys_cpu_offline_request(EXIT_CPU) });
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The root thread of `test_zombie_stress`'s child container, holding the pager endpoint in descriptor 0: starts a child process with
+/// three yielding threads, then polls `new_endpoint` into its occupied descriptor until the kill makes it return ErrorContainerKilled,
+/// and exits, which the kernel refuses. A thread the killer marked first is taken by the killer's running-to-idle IPI while it polls.
+extern "C" fn stress_root() -> ! {
+    let (image, pages) = image_range();
+    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(6 + 3 * pages + CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
+    ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages + CONTAINER_FUNDING) });
+    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0])) });
+    STRESS_READY.store(true, Ordering::SeqCst);
+    loop {
+        let ret = unsafe { sys_new_endpoint(0) };
+        if error_name(ret) == "ErrorContainerKilled" {
+            break;
+        }
+        if error_name(ret) != "ErrorIpcEndpointTargetInUse" && error_name(ret) != "ErrorThreadKilled" {
+            fail("new_endpoint into an occupied descriptor", ret);
+        }
+        unsafe { sys_schedule() };
+    }
+    unsafe { syscall0(NR_THREAD_EXIT) };
+    yield_forever()
+}
+
+/// The first thread of `test_zombie_stress`'s child process: starts two more threads, and all three yield until the kill.
+extern "C" fn stress_process() -> ! {
+    fund(2);
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1])) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2])) });
+    yield_forever()
+}
+
+/// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
+/// worker's fault call is queued, so it accepts the call instead of being handed it. It checks the message (a user read of a page that
+/// is not present, at the worker's page, from a lower-half instruction), then by case: maps the page, writes a value and resumes the
+/// worker with a bare reply or with reply_and_receive; ends it with a usize reply of either kind; or exits holding the fault. A pager
+/// that still waits afterwards exits when dom0's cleanup call reaches it.
+extern "C" fn fault_pager() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    let va = VA_FAULT + case * 4096;
+    if case == FAULT_RESUME_QUEUED {
+        let ret = retry("the worker's page-fault call to queue", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(0) });
+        expect_error("send_empty_no_block on a queued page-fault call", ret, "ErrorIpcSameDirection");
+    }
+    let fault = unsafe { syscall1(NR_RECEIVE_CALL, 0) };
+    let error_code = ok(NR_RECEIVE_CALL, fault.rax);
+    if error_code & 0b101 != 0b100 || fault.rdx != va || fault.rsi >> 47 != 0 {
+        log::error!("self-test: page fault message: error code {:#x}, address {:#x}, rip {:#x}; expected a user read of {:#x}", error_code, fault.rdx, fault.rsi, va);
+        unsafe { sys_debug_exit(1) };
+    }
+    if case == FAULT_RESUME_HANDOFF || case == FAULT_RESUME_QUEUED {
+        fund(4);
+        ok(NR_MMAP_4K, unsafe { sys_mmap_4k(va, 1) });
+        unsafe { (va as *mut u64).write_volatile(MAGIC ^ case as u64) };
+    }
+    match case {
+        FAULT_RESUME_HANDOFF => {
+            ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+            ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+        }
+        FAULT_RESUME_QUEUED => ok_eq(NR_REPLY_AND_RECEIVE, unsafe { sys_reply_and_receive(0) }, 0),
+        FAULT_REPLY_USIZE => {
+            ok_eq(NR_REPLY_USIZE, unsafe { sys_reply_usize(1) }, 0);
+            ok_eq(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) }, 0);
+        }
+        FAULT_REPLY_AND_RECEIVE_USIZE => ok_eq(NR_REPLY_AND_RECEIVE_USIZE, unsafe { sys_reply_and_receive_usize(0, 1) }, 0),
+        _ => {}
+    }
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// The word the pager writes at the start of page `index` for the process with PCID `pcid`.
+fn lazy_word(pcid: usize, index: usize) -> u64 {
+    MAGIC ^ ((pcid as u64) << 32) ^ index as u64
+}
+
+fn fill_lazy_page(pcid: usize, index: usize, page: *mut u64) {
+    unsafe { page.write_volatile(lazy_word(pcid, index)) };
+}
+
+/// The entry of `pcid` in `PAGER_PCIDS`, taken by its first served fault; the pager's thread is the only writer.
+fn pager_entry(pcid: usize) -> usize {
+    for i in 0..2 {
+        if PAGER_PCIDS[i].load(Ordering::SeqCst) == 0 {
+            PAGER_PCIDS[i].store(pcid, Ordering::SeqCst);
+        }
+        if PAGER_PCIDS[i].load(Ordering::SeqCst) == pcid {
+            return i;
+        }
+    }
+    fail("a third process faulted on the lazy window", pcid as isize)
+}
+
+/// The pages the pager has shared into the process with PCID `pcid` so far.
+fn faults_of(pcid: usize) -> usize {
+    (0..2).find(|&i| PAGER_PCIDS[i].load(Ordering::SeqCst) == pcid).map_or(0, |i| PAGER_FAULTS[i].load(Ordering::SeqCst))
+}
+
+/// The pager's report, made before it answers: counts the pages shared per PCID, records the PCID whose far page was refused for lack
+/// of quota and the fault past the window, and fails on anything else.
+fn report_lazy(served: vsys::pager::Served) {
+    use vsys::pager::Served;
+    match served {
+        Served::Shared { pcid, evicted, .. } => {
+            pass(NR_CALLER_PCID);
+            pass(NR_SHARE_CALLER_4K);
+            if evicted.is_some() {
+                pass(NR_UNMAP_CALLER_4K);
+            }
+            PAGER_FAULTS[pager_entry(pcid)].fetch_add(1, Ordering::SeqCst);
+        }
+        Served::Refused { pcid, index, ret } if index == LAZY_FAR_PAGE && error_name(ret) == "ErrorNoQuota" => PAGER_NO_QUOTA_PCID.store(pcid, Ordering::SeqCst),
+        Served::Ended { addr, .. } if addr == VA_LAZY + LAZY_WINDOW_PAGES * 4096 => PAGER_SAW_END.store(true, Ordering::SeqCst),
+        Served::Ended { addr, .. } => fail("a lazy fault outside the window", addr as isize),
+        Served::Refused { ret, .. } => fail("share_caller_4k", ret),
+        Served::Unidentified { ret, .. } => fail("caller_pcid", ret),
+        Served::AlreadyMapped { pcid, .. } => fail("a lazy page mapped twice", pcid as isize),
+        Served::Forgotten { pcid, .. } => fail("the pager forgot a lazy process", pcid as isize),
+        Served::Failed { what, ret } => fail(what, ret),
+    }
+}
+
+/// The pager process of `test_pager`: one thread serving both lazy processes on descriptor 0, with records for two processes.
+extern "C" fn pager_child() -> ! {
+    vsys::pager::serve::<2>(0, &PAGER_CONFIG)
+}
+
+/// Lazy process `who` names descriptor 0 as its pager and learns, from the first word of its first page, the PCID by which the pager
+/// keyed it. It then reads its four pages of the window, which carry that PCID, and page 0 again, which the pager unmapped from it
+/// meanwhile and must map again. Its three 4K quota pay the L3, L2 and L1 pages of its first fault; every later fault finds them and
+/// is served while the thread has no quota left.
+fn read_lazy_pages(who: usize) -> usize {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    fund(3);
+    let pcid = (unsafe { (VA_LAZY as *const u64).read_volatile() } >> 32) as usize;
+    LAZY_PCID[who].store(pcid, Ordering::SeqCst);
+    for i in 0..LAZY_PAGES {
+        expect_word("a lazy page", VA_LAZY + i * 4096, lazy_word(pcid, i));
+        LAZY_VERIFIED[who].fetch_add(1, Ordering::SeqCst);
+    }
+    let served = faults_of(pcid);
+    expect_word("a lazy page the pager evicted", VA_LAZY, lazy_word(pcid, 0));
+    if faults_of(pcid) != served + 1 {
+        fail("the evicted lazy page did not fault again", who as isize);
+    }
+    LAZY_VERIFIED[who].fetch_add(1, Ordering::SeqCst);
+    pcid
+}
+
+/// Lazy process A: reads its pages, then starts a thread that faults on the far page, waits until the pager refused it for this
+/// process, and yields forever.
+extern "C" fn lazy_a() -> ! {
+    let pcid = read_lazy_pages(LAZY_A);
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_far), stack_top(&raw const LAZY_FAR_STACK)) });
+    wait_yield("the pager to refuse the far page", || PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) == pcid);
+    yield_forever()
+}
+
+/// Lazy process B: reads its pages, then starts a thread that faults past the window, and yields forever.
+extern "C" fn lazy_b() -> ! {
+    read_lazy_pages(LAZY_B);
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_escape), stack_top(&raw const LAZY_ESCAPE_STACK)) });
+    yield_forever()
+}
+
+/// A thread of A, with no 4K quota of its own, that faults on the far page: its 2M window exists (A's first fault built the L2 page)
+/// but its L1 page does not, so the pager's share checks this thread's quota and is refused with ErrorNoQuota, and the pager ends the
+/// thread.
+extern "C" fn lazy_far() -> ! {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    let _ = unsafe { ((VA_LAZY + LAZY_FAR_PAGE * 4096) as *const u64).read_volatile() };
+    LAZY_ESCAPED.store(true, Ordering::SeqCst);
+    let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
+    fail("thread_exit returned", ret)
+}
+
+/// A thread of B that faults past the window: the pager ends it.
+extern "C" fn lazy_escape() -> ! {
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    let _ = unsafe { ((VA_LAZY + LAZY_WINDOW_PAGES * 4096) as *const u64).read_volatile() };
+    LAZY_ESCAPED.store(true, Ordering::SeqCst);
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
 }
@@ -553,6 +903,141 @@ fn test_ipc() {
     pass(NR_THREAD_EXIT);
 }
 
+/// Plain replies on dom0's CPU: a reply without a recorded caller fails; a server thread takes dom0's call, replies with a value and
+/// keeps running, and serves a second client, whose call queued meanwhile, with `receive_call` and `reply`.
+fn test_reply() {
+    expect_error("reply without a recorded caller", unsafe { sys_reply() }, "ErrorReplyOutOfPhase");
+    fund(3);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REPLY_ENDPOINT) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_server), stack_top(&raw const REPLY_SERVER_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_client), stack_top(&raw const REPLY_CLIENT_STACK)) });
+    ok_eq(NR_CALL_USIZE, unsafe { sys_call_usize(REPLY_ENDPOINT, 41) }, 42);
+    wait_yield("the reply server and the second client to finish", || REPLY_SERVER_DONE.load(Ordering::SeqCst) && REPLY_CLIENT_DONE.load(Ordering::SeqCst));
+}
+
+/// Page faults forwarded to a pager thread (a thread of dom0 standing in for a pager process): resumed after the pager maps the page,
+/// through a bare reply and through reply_and_receive, with the fault handed to a waiting pager or queued until it accepts; ended
+/// without a pager endpoint, by a usize reply of either kind, and when the pager exits holding the fault. Each worker serves a call of
+/// dom0 while it faults, so its end reaches dom0 as ErrorIpcCalleeExited.
+fn test_page_fault() {
+    expect_error("set_pager past the descriptors", unsafe { sys_set_pager(1 << 20) }, "InvalidArgument");
+    fund(1);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(PAGER_ENDPOINT) });
+    for case in 0..FAULT_CASES {
+        let resumed = case == FAULT_RESUME_HANDOFF || case == FAULT_RESUME_QUEUED;
+        FAULT_CASE.store(case, Ordering::SeqCst);
+        FAULT_RESUMED.store(false, Ordering::SeqCst);
+        fund(1);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK)) });
+        expect_error("call to a faulting worker", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+        if FAULT_RESUMED.load(Ordering::SeqCst) != resumed || (resumed && FAULT_VALUE.load(Ordering::SeqCst) != MAGIC ^ case as u64) {
+            log::error!("self-test: page fault case {}: resumed {}, read {:#x}", case, FAULT_RESUMED.load(Ordering::SeqCst), FAULT_VALUE.load(Ordering::SeqCst));
+            unsafe { sys_debug_exit(1) };
+        }
+        if case != FAULT_NO_ENDPOINT && case != FAULT_PAGER_EXITS {
+            expect_error("call to the pager of the page fault", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+        }
+        log::info!("self-test: page_fault case {} ok", case);
+    }
+}
+
+/// Demand paging by one pager thread for two lazy processes on one endpoint, told apart by caller_pcid: share_caller_4k,
+/// unmap_caller_4k and caller_pcid refused without a page-fault caller; each lazy process's four pages filled on demand under its own
+/// PCID, its first fault paying three page-table pages and the later ones served at zero quota; page 0 of each evicted by
+/// unmap_caller_4k from that process and mapped again at its next fault; a zero-quota thread of A refused with ErrorNoQuota on a page
+/// whose L1 page is missing; a fault of B past the window ending the faulting thread. The lazy processes are killed before the
+/// pager, which outlives them with their pages recorded.
+fn test_pager() {
+    expect_error("share_caller_4k without a caller", unsafe { sys_share_caller_4k(VA_4K, VA_LAZY, 1) }, "ErrorNoPageFaultCaller");
+    expect_error("unmap_caller_4k without a caller", unsafe { sys_unmap_caller_4k(VA_LAZY, 1) }, "ErrorNoPageFaultCaller");
+    expect_error("caller_pcid without a caller", unsafe { sys_caller_pcid() }, "ErrorNoPageFaultCaller");
+    let (image, pages) = image_range();
+    fund(3 * (6 + 3 * pages) + 1);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(PAGER_PROCESS_ENDPOINT) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(pager_child), stack_top(&raw const PAGER_CHILD_STACK)) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_a), stack_top(&raw const LAZY_A_STACK)) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_b), stack_top(&raw const LAZY_B_STACK)) });
+    wait_yield("both lazy processes and their pager", || {
+        LAZY_VERIFIED.iter().all(|v| v.load(Ordering::SeqCst) == LAZY_PAGES + 1)
+            && PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) != 0 && PAGER_SAW_END.load(Ordering::SeqCst)
+    });
+    if LAZY_ESCAPED.load(Ordering::SeqCst) {
+        fail("a fault the pager ended came back", 0);
+    }
+    let (a, b) = (LAZY_PCID[LAZY_A].load(Ordering::SeqCst), LAZY_PCID[LAZY_B].load(Ordering::SeqCst));
+    if a == 0 || b == 0 || a == b || PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) != a {
+        fail("the pager did not tell the lazy processes apart", a as isize);
+    }
+    if faults_of(a) != LAZY_PAGES + 1 || faults_of(b) != LAZY_PAGES + 1 {
+        fail("the pager served a lazy process's faults other than as its own", b as isize);
+    }
+    // Children are numbered in creation order: the pager process, A, B. A and B go first, so the pager outlives its clients with
+    // their pages recorded; then the pager, whose thread waits in receive_call.
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
+    log::info!("self-test: pager ok");
+}
+
+/// A ring-3 exception other than a page fault ends the faulting thread: a worker serving dom0's call executes `ud2`, so dom0's call
+/// fails with ErrorIpcCalleeExited.
+fn test_exception() {
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(ud2_worker), stack_top(&raw const UD2_WORKER_STACK)) });
+    expect_error("call to a worker that executes ud2", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    log::info!("self-test: ring-3 exception ok");
+}
+
+/// A child process whose two threads both exit, each while serving a call of dom0: the first takes the non-root, non-last exit, the
+/// second the last, which leaves the process a zombie without its container's lock; dom0 then kills the zombie.
+fn test_exit_process() {
+    let (image, pages) = image_range();
+    fund(6 + 3 * pages);
+    let ret = unsafe { sys_new_process_with_endpoint(image, pages, PAGER_ENDPOINT, entry(exit_child_first), stack_top(&raw const EXIT_CHILD_STACKS[0])) };
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
+    expect_error("call to the first exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    expect_error("call to the last exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
+    log::info!("self-test: exit_process ok (both threads exited, the zombie process killed)");
+}
+
+/// A child container whose only thread exits: the root exit, which leaves the container a zombie. The thread asks for its CPU to go
+/// Off first, so the CPU is Off only once the exit is done; dom0 waits for that and kills the zombie container.
+fn test_exit_container() {
+    let (image, pages) = image_range();
+    fund(9 + CONTAINER_FUNDING + 3 * pages);
+    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
+    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
+    wait_off(EXIT_CPU);
+    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, EXIT_CPU, entry(exit_container_root), stack_top(&raw const EXIT_ROOT_STACK)) };
+    ok(NR_NEW_CONTAINER, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
+    wait_yield("the exiting container thread to start", || EXIT_ROOT_EXITING.load(Ordering::SeqCst));
+    wait_yield("the exited container's CPU to go Off", || error_name(unsafe { sys_cpu_offline_request_child(0, EXIT_CPU) }) == "ErrorCpuAlreadyOff");
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    log::info!("self-test: exit_container ok (the root thread exited, the zombie container killed)");
+}
+
+/// Almost always a zombie: a child container's root thread polls a container-locking syscall until the kill of its container makes
+/// it fail, then exits while the killer still reclaims the container's child process, whose threads the walk kills before the root's.
+/// The kill must succeed whether or not the root thread became a zombie first; the kernel's exit log counts zombie threads.
+fn test_zombie_stress() {
+    let (image, pages) = image_range();
+    let funding = 6 + 3 * pages + CONTAINER_FUNDING + 2;
+    fund(9 + funding + 3 * pages);
+    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
+    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
+    wait_off(EXIT_CPU);
+    let ret = unsafe {
+        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK))
+    };
+    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
+    wait_yield("the stress container to start its child process", || STRESS_READY.load(Ordering::SeqCst));
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    log::info!("self-test: zombie_stress ok (the container killed while its root thread exits)");
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -693,17 +1178,23 @@ pub extern "C" fn _start() -> ! {
     test_io();
     let has_bar_2m = test_high_bar();
     test_ipc();
+    test_reply();
+    test_page_fault();
+    test_pager();
+    test_exception();
+    test_exit_process();
     test_processes();
     test_cpus();
     test_containers();
+    test_exit_container();
+    test_zombie_stress();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     expect_error("kill_process without children", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
 
-    let passed = PASSED.load(Ordering::SeqCst);
     let mut missing = false;
     for (nr, name) in SYSCALLS {
-        if passed & (1 << nr) == 0 && (has_1g || !SYSCALLS_1G.contains(&nr)) && (has_bar_2m || !SYSCALLS_BAR_2M.contains(&nr)) {
+        if PASSED[nr / 64].load(Ordering::SeqCst) & (1 << (nr % 64)) == 0 && (has_1g || !SYSCALLS_1G.contains(&nr)) && (has_bar_2m || !SYSCALLS_BAR_2M.contains(&nr)) {
             log::error!("self-test: {} was not exercised", name);
             missing = true;
         }

@@ -679,7 +679,7 @@ pub(super) fn ipc_rendezvous_pages(
         }
         let ret = ipc_schedule_waiting_peer_and_finish(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(channel_index), Ghost(waiting_state), Ghost(payload), peer_thrd_ptr,
-            RetValueType::ErrorIpcSameProcess, Tracked(cpu_lock_perm),
+            Ghost(RetValueType::ErrorIpcSameProcess), RetValueType::ErrorIpcSameProcess, Tracked(cpu_lock_perm),
             Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm),
         );
         proof { ipc_rendezvous_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, channel_index, waiting_state, payload, ret); }
