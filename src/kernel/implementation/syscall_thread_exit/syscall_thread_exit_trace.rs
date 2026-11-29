@@ -20,14 +20,16 @@ pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: Cp
             let c = cpu.view().view();
             let container = krnl.ctn_mp.spec_index(c.owning_container);
             let process = krnl.prc_mp.spec_index(c.current_process->Some_0);
+            let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0);
             let live = c.state is Running && !cpu.being_killed();
             let root = process.view_rodata().view().depth == 0;
             let refused = if root { container.being_killed() } else { process.being_killed() };
-            &&& live ==> krnl.ctn_mp.dom().contains(c.owning_container) && krnl.prc_mp.dom().contains(c.current_process->Some_0)
+            &&& live ==> krnl.ctn_mp.dom().contains(c.owning_container) && krnl.prc_mp.dom().contains(c.current_process->Some_0) && krnl.thrd_mp.dom().contains(c.current_thread->Some_0)
             &&& ret is CpuIdle ==> !live || !refused
-            &&& ret is ErrorContainerKilled ==> live && root && container.being_killed()
-            &&& ret is ErrorProcessKilled ==> live && !root && process.being_killed()
-            &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorProcessKilled
+            &&& ret is ErrorThreadKilled ==> live && refused && thread.being_killed()
+            &&& ret is ErrorContainerKilled ==> live && root && container.being_killed() && !thread.being_killed()
+            &&& ret is ErrorProcessKilled ==> live && !root && process.being_killed() && !thread.being_killed()
+            &&& ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorContainerKilled || ret is ErrorProcessKilled
         },
     ensures
         thread_exit_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
@@ -36,6 +38,73 @@ pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: Cp
     kernel_cpu_projection_at(krnl, cpu_id);
     if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
     if krnl.prc_mp.dom().contains(c.current_process->Some_0) { kernel_process_projection_at(krnl, c.current_process->Some_0); }
+    if krnl.thrd_mp.dom().contains(c.current_thread->Some_0) { kernel_thread_projection_at(krnl, c.current_thread->Some_0); }
+}
+
+/// The entry state's K facts of a refused exit give the zombie step precondition for the running `thrd_ptr` of `prc_ptr` in `ctn_ptr`.
+pub(super) proof fn thread_exit_zombie_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        {
+            let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
+            let c = cpu.view().view();
+            let process = krnl.prc_mp.spec_index(prc_ptr);
+            let thread = krnl.thrd_mp.spec_index(thrd_ptr);
+            &&& cpu.locking_thread() is None
+            &&& c.state is Running
+            &&& !cpu.being_killed()
+            &&& c.current_process == Some(prc_ptr)
+            &&& c.current_thread == Some(thrd_ptr)
+            &&& c.owning_container == ctn_ptr
+            &&& krnl.ctn_mp.dom().contains(ctn_ptr)
+            &&& krnl.prc_mp.dom().contains(prc_ptr)
+            &&& krnl.thrd_mp.dom().contains(thrd_ptr)
+            &&& thread.locking_thread() is None
+            &&& thread.view().syscall_progress.view() is None
+            &&& !thread.being_killed()
+            &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
+            &&& thread.view().owning_proc == prc_ptr
+            &&& thread.view().owning_container == ctn_ptr
+            &&& if process.view_rodata().view().depth == 0 { krnl.ctn_mp.spec_index(ctn_ptr).being_killed() } else { process.being_killed() }
+        },
+    ensures
+        thread_exit_zombie_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
+{
+    kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_container_projection_at(krnl, ctn_ptr); kernel_process_projection_at(krnl, prc_ptr);
+    reveal(thread_exit_zombie_step_pre);
+}
+
+/// The running thread `thrd_ptr` becoming a zombie while `cpu_id` goes idle, flushing the default-PCID TLB entry when
+/// `flushed_default_pcid`, is the zombie step on `pre`/`post`.
+pub(super) proof fn thread_exit_zombie_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
+    requires
+        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
+        post == (KernelU {
+            cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }),
+            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }),
+            cpu_tlb: if flushed_default_pcid {
+                pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+            } else { pre.cpu_tlb },
+            ..pre
+        }),
+    ensures
+        thread_exit_zombie_step(pre, post, cpu_id),
+{ reveal(thread_exit_zombie_step); }
+
+/// The zombie step recorded after `before` from `pre` is the complete trace of a refused call.
+pub(super) proof fn thread_exit_trace_zombie_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat)
+    requires
+        1 <= bound,
+        pre != post,
+        steps.view() == record_user_view_change(before, pre, post),
+        thread_exit_zombie_step_pre(pre, cpu_id),
+        thread_exit_zombie_step(pre, post, cpu_id),
+    ensures
+        thread_exit_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, bound),
+{
+    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(thread_exit_syscall_trace);
+    assert(steps.view().subrange(before.len() as int, steps.view().len() as int) =~= seq![KernelStep { old_u: pre, new_u: post }]);
 }
 
 /// The entry state's K facts give the enter step precondition for the running `thrd_ptr` of `prc_ptr` in
@@ -1242,13 +1311,13 @@ pub(super) proof fn thread_exit_trace_finish_step(steps: &KernelSteps, before: S
     assert(steps.view().subrange(start, steps.view().len() as int).drop_last() =~= before.subrange(start, before.len() as int));
 }
 
-/// A call rejected on a cpu of `krnl` no longer Running or marked, or a refused exit, records no step.
+/// A call rejected on a cpu of `krnl` no longer Running or marked, or for a refused thread its killer has marked, records no step.
 pub(super) proof fn thread_exit_trace_stutter(trace: Seq<KernelStep>, krnl: &KernelK, cpu_id: CpuId, bound: nat)
     requires
         index_valid(NUM_CPUS, cpu_id),
         trace.len() == 0,
         !(krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running) || krnl.cpu_arr.spec_index(cpu_id).view().being_killed()
-            || !(thread_exit_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) is CpuIdle),
+            || thread_exit_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) is ErrorThreadKilled,
     ensures
         thread_exit_syscall_trace(trace, kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, bound),
 { kernel_cpu_projection_at(krnl, cpu_id); reveal(thread_exit_syscall_trace); }

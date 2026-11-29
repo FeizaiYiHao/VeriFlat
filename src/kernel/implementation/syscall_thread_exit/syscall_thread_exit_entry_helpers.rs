@@ -4,11 +4,13 @@ use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 use super::syscall_thread_exit_entry::ThreadExitEntered;
 use super::syscall_thread_exit_entry_progress::thread_exit_enter_record_progress;
+use super::syscall_thread_exit_zombie::thread_exit_running_to_zombie;
 
 verus! {
 /// Lock phase of the entry of thread exit: write-locks cpu `cpu_id`, for its container's root process (`root`, of depth 0) the
-/// container, the process, and the running thread, rejecting an idle or killed cpu, and a refused exit (the killed container of a root
-/// process, or the killed process of any other), with every lock released and no step.
+/// container, the process, and the running thread. An idle or killed cpu is rejected with no step; a refused exit (the killed container
+/// of a root process, or the killed process of any other) makes the thread a zombie, or leaves it running when its killer has already
+/// marked it; every lock is released.
 pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId)
     -> (ret: Result<ThreadExitEntered, RetValueType>)
     requires
@@ -165,13 +167,13 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
                 proof { container_lock_perm = Some(perm); }
             },
             DynamicWLockResult::Killed(_) => {
-                krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                    thread_exit_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::ErrorContainerKilled);
-                    thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), old(krnl), cpu_id, thread_exit_step_bound(*old(krnl), cpu_id));
+                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                    assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
                 }
-                return Err(RetValueType::ErrorContainerKilled);
+                return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm),
+                    Ghost(thread_exit_step_bound(*old(krnl), cpu_id))));
             },
             DynamicWLockResult::DepthConflict { .. } => {
                 proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
@@ -189,14 +191,12 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
                 process_children_parent_wf_parent_at(root_ptr, tree, krnl.prc_mp, prc_ptr);
                 if let Some(parent_ptr) = krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().parent { process_children_parent_wf_at(root_ptr, tree, krnl.prc_mp, parent_ptr, prc_ptr); }
             }
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         }
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-        proof {
-            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(prc_ptr), None, None, None, None);
-            thread_exit_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::ErrorProcessKilled);
-            thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), old(krnl), cpu_id, thread_exit_step_bound(*old(krnl), cpu_id));
-        }
-        return Err(RetValueType::ErrorProcessKilled);
+        return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm),
+            Ghost(thread_exit_step_bound(*old(krnl), cpu_id))));
     }
     let Tracked(process_lock_perm) = process_res.unwrap();
     let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));

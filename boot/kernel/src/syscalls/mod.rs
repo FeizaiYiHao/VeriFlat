@@ -41,11 +41,12 @@
 //! Until then the requester holds this CPU's lock, so every glue path reaches the idle loop without
 //! a step: through [`restore_frame`], or from a syscall or tick whose step found this CPU marked.
 //!
-//! A page fault in ring 3 is forwarded to the verified kernel as a call on the faulting thread's pager endpoint
-//! ([`forward_page_fault`]); its trampoline keeps interrupts off until the frame is in the thread's slot and `rsp` is on the kernel
-//! stack, as `sys_entry` does. A pager's reply resumes the thread with its registers unchanged (ResumeUnchanged: nothing is written
-//! into the frame) or ends it (EndThread: [`exit_current_thread`], repeated until the thread is gone). Every other ring-3 exception
-//! ends the faulting thread.
+//! A page fault in ring 3 is forwarded to the verified kernel as a call on the faulting thread's pager endpoint ([`forward_page_fault`]).
+//! A pager's reply resumes the thread with its registers unchanged (ResumeUnchanged: nothing is written into the frame) or ends it
+//! (EndThread). A fault the kernel cannot hand to a pager, including one whose pager queue head is being killed, and every other ring-3
+//! exception end the faulting thread. A thread ends with one `thread_exit` call ([`exit_current_thread`]): the kernel ends it, or makes it
+//! a zombie while a killer reclaims its process or container, and the CPU goes idle; a thread its killer has already marked goes back to
+//! ring 3, where the killer's running-to-idle IPI takes the CPU.
 //!
 //! User mode has no floating point: every CPU enters ring 3 with CR0.TS set (see
 //! [`cpu::disable_user_fp`]), so x87/MMX instructions raise #NM and SSE/AVX raise #UD, and the
@@ -398,13 +399,11 @@ unsafe extern "C" fn fault_exit_on_kernel_stack() -> ! {
     );
 }
 
-/// The `thread_exit` of a faulting thread. On `CpuIdle` the thread is gone and the idle loop picks
-/// the next thread, as `syscall_dispatch` does. Any other result (a kill or lock-order conflict in
-/// progress) leaves the saved frame untouched: the thread re-runs the faulting instruction with its
-/// own registers, faults again, and retries.
+/// The `thread_exit` of a faulting thread: one call ([`exit_current_thread`]). When the thread is gone or a zombie the idle loop picks the
+/// next thread; when its killer has already marked it, the saved frame stays untouched and the thread re-runs the faulting instruction,
+/// faults again, and meets the killer's running-to-idle IPI.
 extern "C" fn fault_exit() {
-    let ret = syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id());
-    if let RetValueType::CpuIdle = ret {
+    if !exit_current_thread() {
         run_idle();
     }
     running_frame();
@@ -437,38 +436,40 @@ unsafe extern "C" fn page_fault_call_on_kernel_stack(error_code: usize, addr: us
     );
 }
 
-/// The page-fault call of the thread this CPU runs, then the delivery of its result. A result that a killer on another CPU will change
-/// is retried without returning to ring 3; a result that cannot change by itself ends the thread as an unhandled page fault.
+/// The page-fault call of the thread this CPU runs, then the delivery of its result, with one call: no result is retried in the kernel.
 extern "C" fn page_fault_call(error_code: usize, addr: usize, rip: usize) {
     let cpu_id = cpu::get_cpu_id();
-    loop {
-        match syscall_page_fault(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id, error_code as u32, addr, rip) {
-            // Blocked until the pager replies, or this CPU was marked by a killer.
-            RetValueType::CpuIdle => return run_idle(),
-            // Handed off: the pager now runs on this CPU and receives the fault.
-            ret @ RetValueType::SuccessThreeUsize { .. } => return encode(running_frame(), ret),
-            // A killer marked this thread (its mark of this CPU follows) or the queue head (which leaves the queue before the killer's
-            // syscall returns).
-            RetValueType::ErrorThreadKilled | RetValueType::ErrorIpcPeerKilled => core::hint::spin_loop(),
-            // No pager endpoint, an empty descriptor slot, or an endpoint a plain receiver or another container's server waits on.
-            RetValueType::ErrorNoPager | RetValueType::ErrorInvalidEndpoint | RetValueType::ErrorIpcTypeMismatch | RetValueType::ErrorCallAcrossContainers => {
-                log::warn!("CPU {}: page fault (error code {:#x}) at {:#x}, rip {:#x}, unhandled; the thread exits", cpu_id, error_code, addr, rip);
-                exit_current_thread();
-                return run_idle();
-            }
-            other => panic!("syscall_page_fault returned result {}", error_index(other)),
+    match syscall_page_fault(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id, error_code as u32, addr, rip) {
+        // Blocked until the pager replies, or this CPU was marked by a killer.
+        RetValueType::CpuIdle => run_idle(),
+        // Handed off: the pager now runs on this CPU and receives the fault.
+        ret @ RetValueType::SuccessThreeUsize { .. } => encode(running_frame(), ret),
+        // A killer marked this thread: back to ring 3 with the frame unchanged, where it faults again until the killer's running-to-idle
+        // IPI takes this CPU.
+        RetValueType::ErrorThreadKilled => {
+            running_frame();
         }
+        // No pager endpoint, an empty descriptor slot, an endpoint a plain receiver or another container's server waits on, or a queue head
+        // a killer is reclaiming: the fault is not handled and the thread ends.
+        RetValueType::ErrorNoPager | RetValueType::ErrorInvalidEndpoint | RetValueType::ErrorIpcTypeMismatch | RetValueType::ErrorCallAcrossContainers
+            | RetValueType::ErrorIpcPeerKilled => {
+            log::warn!("CPU {}: page fault (error code {:#x}) at {:#x}, rip {:#x}, unhandled; the thread exits", cpu_id, error_code, addr, rip);
+            if exit_current_thread() {
+                running_frame();
+            } else {
+                run_idle();
+            }
+        }
+        other => panic!("syscall_page_fault returned result {}", error_index(other)),
     }
 }
 
-/// Ends the thread this CPU runs, as its own `thread_exit` syscall would. A result other than CpuIdle means a killer or a container
-/// lock holder on another CPU is working on this thread, its process or container, or the caller it serves; the call is repeated
-/// without returning to ring 3 until the thread is gone or this CPU is marked (both CpuIdle).
-fn exit_current_thread() {
-    let cpu_id = cpu::get_cpu_id();
-    while !matches!(syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id), RetValueType::CpuIdle) {
-        core::hint::spin_loop();
-    }
+/// Ends the thread this CPU runs with one `thread_exit` call, as its own `thread_exit` syscall would, and returns whether the thread still
+/// runs here. Otherwise the thread is gone, or a killer is reclaiming its process or container and it became a zombie, and the CPU runs
+/// no thread of its own. A thread still runs only when its killer has already marked it (ErrorThreadKilled): it goes back to ring 3, and
+/// the killer's running-to-idle IPI takes this CPU there or at the thread's next kernel entry.
+fn exit_current_thread() -> bool {
+    matches!(syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id()), RetValueType::ErrorThreadKilled)
 }
 
 /// Abandons the current thread for the idle loop: restarts at the top of this CPU's kernel stack,
@@ -599,15 +600,13 @@ fn encode(regs: *mut Registers, ret: RetValueType) {
 }
 
 /// Delivers the verified result `ret` to the thread this CPU runs, whose frame is `frame`: ResumeUnchanged writes nothing (the thread
-/// re-executes its faulting instruction), EndThread ends the thread ([`exit_current_thread`]) and returns false, any other result is
-/// written into the frame ([`encode`]). Returns whether the thread still runs.
+/// re-executes its faulting instruction), EndThread ends the thread with one call ([`exit_current_thread`]), any other result is written
+/// into the frame ([`encode`]). Returns whether the thread still runs: after EndThread only when its killer has already marked it, and it
+/// then re-executes its faulting instruction. On false the CPU runs no thread of its own and the caller enters the idle loop.
 fn deliver(frame: *mut Registers, ret: RetValueType) -> bool {
     match ret {
         RetValueType::ResumeUnchanged => true,
-        RetValueType::EndThread => {
-            exit_current_thread();
-            false
-        }
+        RetValueType::EndThread => exit_current_thread(),
         other => {
             encode(frame, other);
             true
@@ -839,7 +838,12 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(endpoint_ok(a1));
             syscall_new_endpoint(k, t!(), t!(), cpu_id, a1)
         }
-        vsys::NR_THREAD_EXIT => syscall_thread_exit(k, t!(), t!(), cpu_id),
+        vsys::NR_THREAD_EXIT => match syscall_thread_exit(k, t!(), t!(), cpu_id) {
+            // The thread became a zombie: it never returns, and the CPU runs no thread of its own, as after an exit.
+            RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => RetValueType::CpuIdle,
+            // CpuIdle: the thread is gone. ErrorThreadKilled: its killer marked it; the common tail returns the error to ring 3.
+            ret => ret,
+        },
         vsys::NR_KILL_PROCESS => syscall_kill_process(k, t!(), t!(), cpu_id, a1),
         vsys::NR_KILL_CONTAINER => syscall_kill_container(k, t!(), t!(), cpu_id, a1),
         vsys::NR_MMAP_4K => syscall_mmap_4k(k, t!(), t!(), cpu_id, a1, a2).0,

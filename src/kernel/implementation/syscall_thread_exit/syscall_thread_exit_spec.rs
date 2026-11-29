@@ -11,10 +11,12 @@ pub open spec fn thread_exit_refused(pre: KernelU, cpu_id: CpuId) -> bool {
 }
 
 /// The result of `syscall_thread_exit` from the state at entry. A cpu no longer Running or marked by a killer, or an exit that is not
-/// refused, returns CpuIdle. A refused exit returns ErrorContainerKilled for its container's root process, else ErrorProcessKilled.
+/// refused, returns CpuIdle. A refused thread its killer has already marked returns ErrorThreadKilled and stays on its cpu; any other
+/// refused thread becomes a zombie and returns ErrorContainerKilled for its container's root process, else ErrorProcessKilled.
 pub open spec fn thread_exit_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     if !(cpu.state is Running) || cpu.killed || !thread_exit_refused(pre, cpu_id) { RetValueType::CpuIdle }
+    else if pre.thread_map[cpu.current_thread->Some_0].killed { RetValueType::ErrorThreadKilled }
     else if pre.process_map[cpu.current_process->Some_0].depth == 0 { RetValueType::ErrorContainerKilled }
     else { RetValueType::ErrorProcessKilled }
 }
@@ -488,6 +490,38 @@ pub open spec fn thread_exit_finish_step(old_u: KernelU, new_u: KernelU, cpu_id:
     ||| kernel_u_thread_exit_changed(unlocked, new_u, cpu_id, cpu.current_thread->Some_0, true)
 }
 
+/// A refused exit: the cpu runs an unmarked thread with no syscall in progress, the cpu and the thread are unlocked, and the exit is
+/// refused.
+#[verifier::opaque]
+pub open spec fn thread_exit_zombie_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array[cpu_id as int];
+    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
+    &&& cpu.lock_state is Unlocked
+    &&& thread.lock_state is Unlocked
+    &&& old_u.container_map.dom().contains(cpu.owning_container)
+    &&& thread_exit_refused(old_u, cpu_id)
+}
+
+/// The refused thread becomes a zombie and the cpu goes idle. The zombie is on no cpu, no run queue and no endpoint queue, keeps its
+/// descriptors, its caller, its quota, its page, and its places in its process's thread list and its container's thread set, and only a
+/// killer reclaims it. The cpu's default-PCID TLB entry is flushed when the cpu's default-PCID needflush cell is set and kept otherwise;
+/// U does not project that cell, so both outcomes are allowed.
+#[verifier::opaque]
+pub open spec fn thread_exit_zombie_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array[cpu_id as int];
+    let thrd_ptr = cpu.current_thread->Some_0;
+    let zombie = KernelU {
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..cpu }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..old_u.thread_map.spec_index(thrd_ptr) }),
+        ..old_u
+    };
+    ||| new_u == zombie
+    ||| new_u == (KernelU {
+        cpu_tlb: zombie.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }), ..zombie
+    })
+}
+
 /// The partial trace before finishing: one enter step from `pre` followed by middle steps.
 #[verifier::opaque]
 pub open spec fn thread_exit_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId) -> bool {
@@ -525,14 +559,15 @@ pub open spec fn thread_exit_step_bound(k: KernelK, cpu_id: CpuId) -> nat {
     process_tables_step_bound() + 40 + 34 * thread_exit_entry_call_depth(k, cpu_id)
 }
 
-/// Complete trace of the call, with at most `bound` steps, read from `pre`: an exit is the partial trace followed by the finish step,
-/// with at most `process_tables_step_bound()` steps that reclaim or return quota; a cpu no longer Running or marked, or a refused exit,
-/// stutters.
+/// Complete trace of the call, with at most `bound` steps. A cpu no longer Running or marked, or a refused thread its killer has marked,
+/// stutters; any other refused thread becomes a zombie in one step; an exit is the partial trace followed by the finish step, with at
+/// most `process_tables_step_bound()` steps that reclaim or return quota.
 #[verifier::opaque]
 pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat) -> bool {
     let cpu = pre.cpu_array[cpu_id as int];
+    let ret = thread_exit_syscall_result(pre, cpu_id);
     &&& trace.len() <= bound
-    &&& if cpu.state is Running && !cpu.killed && thread_exit_syscall_result(pre, cpu_id) is CpuIdle {
+    &&& if cpu.state is Running && !cpu.killed && ret is CpuIdle {
         // the enter step, any middle steps, and the finish step
         &&& 2 <= trace.len()
         &&& thread_exit_partial_trace(trace.drop_last(), pre, cpu_id)
@@ -540,6 +575,13 @@ pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
         &&& thread_exit_finish_step_pre(trace.last().old_u, cpu_id)
         &&& thread_exit_finish_step(trace.last().old_u, post, cpu_id)
         &&& thread_exit_reclaim_count(trace.drop_last(), cpu_id) <= process_tables_step_bound()
+    } else if ret is ErrorContainerKilled || ret is ErrorProcessKilled {
+        // the refused thread becomes a zombie
+        &&& trace.len() == 1
+        &&& trace[0].old_u == pre
+        &&& trace[0].new_u == post
+        &&& thread_exit_zombie_step_pre(pre, cpu_id)
+        &&& thread_exit_zombie_step(pre, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

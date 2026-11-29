@@ -933,6 +933,22 @@ impl Thread {
         self.state = ThreadState::KILLED;
     }
 
+    /// The running thread becomes a zombie: its frame goes back into its page, and it keeps everything else until a killer reclaims it.
+    pub fn running_to_zombie(&mut self, frame: Tracked<TrapFramePerm>)
+        requires
+            old(self).inv(),
+            old(self).state is RUNNING,
+            frame.view().addr() == old(self).trap_frame.addr(),
+        ensures
+            final(self).inv(),
+            *final(self) == (Thread { state: ThreadState::ZOMBIE, trap_frame: final(self).trap_frame, ..*old(self) }),
+            final(self).trap_frame.view() == Some(frame.view().value()),
+            final(self).trap_frame.addr() == old(self).trap_frame.addr(),
+    {
+        self.trap_frame.put(frame);
+        self.state = ThreadState::ZOMBIE;
+    }
+
     /// A killer kills a zombie, which no cpu runs and no queue holds.
     pub fn zombie_to_killed(&mut self)
         requires
