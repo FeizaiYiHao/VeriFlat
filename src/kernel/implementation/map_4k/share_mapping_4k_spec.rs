@@ -118,7 +118,7 @@ pub open spec fn share_4k_leaf_at(old_u: KernelU, new_u: KernelU, progress_threa
 }
 
 /// A directory step runs before the next recorded page is shared, while this cpu write-holds the target page table and
-/// the quota thread can pay for one target directory page; outside IPC and a caller share it keeps one quota for the leaf
+/// the quota thread can pay for one target directory page; outside an IPC or caller share it keeps one quota for the leaf
 /// of the next recorded page. The target process belongs to the target container. Without a transfer source, the quota
 /// thread belongs to the target container. With a transfer source, the target container is a child of the source and both
 /// are write-locked.

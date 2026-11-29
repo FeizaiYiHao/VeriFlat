@@ -183,7 +183,6 @@ fn clear_caller_4k_range_present(
         held_windows_hidden_leaves_va_flushed(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable), final(lctx).pagetable_window_lock_map(), pagetable, range.start, range.len, false),
 {
     let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc;
-    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
     assert(held_containers_unchanged(krnl.ctn_mp, krnl.ctn_mp, lctx) && held_processes_unchanged(krnl.prc_mp, krnl.prc_mp, lctx)) by { held_kernel_objects_unchanged_reflexive(krnl, lctx); };
     assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
     assert(krnl.prc_mp.dom().contains(prc_ptr) && !krnl.prc_mp.spec_index(prc_ptr).view().zombie && krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
@@ -201,7 +200,6 @@ fn clear_caller_4k_range_present(
                     == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).lock_id() })
             },
             prc_ptr == old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc,
-            ctn_ptr == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
             old(krnl).prc_mp.dom().contains(prc_ptr),
             !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
             old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
@@ -489,10 +487,11 @@ fn flush_unmap_caller_4k_range_tlbs(
 }
 
 /// Unmap every page of `range` from the read-held page table `pagetable` of the process of the running thread's write-held recorded
-/// caller `caller_ptr`, which pins the table, while this thread holds every 2M window of the range whose L3 entry links an L2 page: clear each leaf, flush the TLBs, then reclaim each page and refund its quota. Every page
-/// was mapped in `checked_table`, the table as checked before the held windows were last carried over a step boundary, so
-/// each page lies in a held window; inside the held windows only the range's leaves change. The running thread `thrd_ptr` records the
-/// progress and receives the refunds; no other held thread changes.
+/// caller `caller_ptr`, which pins the table, while this thread holds every 2M window of the range whose L3 entry links an L2 page:
+/// clear each leaf, flush the TLBs, then reclaim each page and refund its quota. Every page was mapped in `checked_table`, the table
+/// as checked before the held windows were last carried over a step boundary, so each page lies in a held window; inside the held
+/// windows only the range's leaves change. The running thread `thrd_ptr` records the progress and receives the refunds; no other held
+/// thread changes.
 pub fn unmap_caller_4k_range(
     krnl: &mut KernelK, range: &VaRange4K, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>, cpu_id: CpuId, cr3: PageTableRoot, pcid: Pcid, Ghost(checked_table): Ghost<WholePageTable>,
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_perm: Tracked<&LockPerm>, thread_perm: Tracked<&LockPerm>, pagetable_perm: Tracked<&LockPerm>,
@@ -633,8 +632,7 @@ pub fn unmap_caller_4k_range(
     clear_caller_4k_range_present(krnl, range, pagetable, thrd_ptr, Ghost(caller_ptr), cpu_id, cr3, pcid, Ghost(checked_table), Tracked(&mut *lctx), Tracked(&mut *steps), cpu_perm, thread_perm, pagetable_perm,
         Tracked(window_perms));
     proof {
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }
     flush_unmap_caller_4k_range_tlbs(krnl, range, pagetable, thrd_ptr, Ghost(caller_ptr), cpu_id, cr3, pcid, Ghost(old(steps).view().len() as int), Tracked(&mut *lctx), Tracked(&mut *steps), cpu_perm, pagetable_perm);
     proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }
@@ -760,9 +758,7 @@ pub fn unmap_caller_4k_range(
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
         unmap_caller_4k_refund_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr, pagetable, refunds.len() as int);
         unmap_caller_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, ctn_ptr, refund_progress);
-        assert(held_threads_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), set![thrd_ptr])) by {
-            broadcast use held_threads_unchanged_except_transitive;
-        };
+        assert(held_threads_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), set![thrd_ptr])) by { broadcast use held_threads_unchanged_except_transitive; };
     }
 }
 }

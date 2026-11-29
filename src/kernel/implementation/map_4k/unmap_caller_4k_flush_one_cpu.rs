@@ -13,8 +13,9 @@ verus! {
 /// Flushes `pcid` on cpu `cpu_id` under its needflush lock, drops `cpu_id` from the stale-CPU records of `pagetable` the
 /// thread may change, deletes those records after the last cpu, and records the TLB step, which also records this
 /// thread's read hold on the cpu set of its container `ctn_ptr` when the step's start predates it. The recorded
-/// step keeps the `entry` projection of the non-dangling running thread and recorded caller that `held` write-locks and of the caller's process, and the locks
-/// `held` keeps on that process and container. Every such record lists exactly the cpus from `cpu_id` up on entry and from
+/// step keeps the `entry` projection of the non-dangling running thread and recorded caller that `held` write-locks and of
+/// the caller's process, and the locks `held` keeps on that process and container. Every such record lists exactly the
+/// cpus from `cpu_id` up on entry and from
 /// `cpu_id + 1` up on return; so does the table stale-CPU record of `pagetable` while the thread write-holds it, which
 /// `WRITE` tells, and it lists no cpu otherwise.
 pub(super) fn flush_caller_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, cpu_id: usize, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>,
@@ -224,7 +225,8 @@ pub(super) fn flush_caller_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut Ke
 
 /// Under the needflush lock of (`cpu_id`, `pcid`), marks the pair for flushing, loads the hardware cr3/pcid word of `cpu_id`,
 /// and flushes `pcid` on `cpu_id` when it currently runs `cr3` with `pcid`, the local cpu included; returns that word. The
-/// local cpu runs the pager's own table, so it is only marked, as kill treats it.
+/// caller's process is not the pager's, so the local cpu, which runs the pager's table, never matches and is only marked, as
+/// kill treats it.
 fn flush_caller_pcid_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, cpu_id: usize, local_cpu: CpuId,
     Tracked(lctx): Tracked<&mut LocalContext>, cpu_perm: Tracked<&LockPerm>) -> (hw_cr3_pcid: (PageTableRoot, Pcid))
     requires

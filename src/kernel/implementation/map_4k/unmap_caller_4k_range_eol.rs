@@ -3,9 +3,9 @@ use crate::*;
 
 verus! {
 /// Reclaim-loop state of `unmap_caller_4k_range` before range index `i`, from the entry state `pre` with local context `pre_lctx` to `cur`:
-/// the local cpu `cpu_id` keeps its hardware cr3/pcid word, step mode and cpu object; held containers and processes are unchanged, and so are
-/// the held threads other than `thrd_ptr`;
-/// `thrd_ptr` changes only its 4K free-quota pending counters, which `direct` and `indirect` mirror, and records the flushed range;
+/// the local cpu `cpu_id` keeps its hardware cr3/pcid word, step mode and cpu object; held containers and processes are unchanged, and
+/// so are the held threads other than `thrd_ptr`; `thrd_ptr` changes only its 4K free-quota pending counters, which `direct` and
+/// `indirect` mirror, and records the flushed range;
 /// the read-held table `pagetable` keeps its object, kill mark and this thread's read hold `pt_lock_id`; every held window of the
 /// table keeps its lock, stale set, 2M leaf and visible L1 table, holds the range's leaves from `i` on non-present and none before
 /// `i`, and keeps every other 4K leaf.

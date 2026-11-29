@@ -8,8 +8,9 @@ use super::unmap_caller_4k_spec::*;
 verus! {
 /// Loop state of `flush_caller_pagetable_tlbs_va_range` after its first `flushed` cpus: the trace grew by at most one step per
 /// cpu, each read-locking the cpu set of container `ctn_ptr` and flushing on at most one cpu the `count` pages from `va`,
-/// 4K or 2M apart by `stride_2m`, under the PCID of the recorded caller's process while the thread `thrd_ptr`, its process `pre` names, and the
-/// process and container locks `held` keeps stay as in `pre`; the containers, IOMMU tables, pages, and cpus `held` holds,
+/// 4K or 2M apart by `stride_2m`, under the PCID of the recorded caller's process while the thread `thrd_ptr`, its
+/// process `pre` names, and the process and container locks `held` keeps stay as in `pre`; the containers, IOMMU tables,
+/// pages, and cpus `held` holds,
 /// and the lock and kill state of cpu `local_cpu`, are unchanged; table `pagetable` keeps its higher half, kill mark, and
 /// the reader entry of `held`'s cpu; every window of it that `held` holds keeps its lock state, L1 table, L2 entry, and 2M
 /// and 4K mappings.

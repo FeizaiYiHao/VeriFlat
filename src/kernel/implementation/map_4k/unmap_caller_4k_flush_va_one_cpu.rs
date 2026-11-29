@@ -14,8 +14,8 @@ verus! {
 /// records of the windows of the read-held `pagetable` the thread holds, deletes those records after the last cpu, and
 /// records the TLB step, which also records this thread's read hold on the cpu set of its container `ctn_ptr` when the
 /// step's start predates it. The recorded step keeps the `entry` projection of the non-dangling running thread that `held`
-/// write-locks, of its recorded caller and of the caller's process, and the locks `held` keeps on that process and container. Every such record lists
-/// exactly the cpus from `cpu_id` up on entry and from `cpu_id + 1` up on return.
+/// write-locks, of its recorded caller and of the caller's process, and the locks `held` keeps on that process and
+/// container. Every such record lists exactly the cpus from `cpu_id` up on entry and from `cpu_id + 1` up on return.
 pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, cpu_id: usize,
     local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Ghost(entry): Ghost<KernelK>, Ghost(held): Ghost<LocalContext>,
     Ghost(ctn_ptr): Ghost<RwLockContainerPtr>) -> (rec: Ghost<Seq<KernelK>>)
@@ -182,7 +182,8 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
 /// Under the needflush lock of (`cpu_id`, `pcid`), marks the pair for flushing, loads the hardware cr3/pcid word of `cpu_id`,
 /// and flushes the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under `pcid` on `cpu_id` when it currently runs
 /// `cr3` with `pcid`, clearing the mark on the local cpu and restoring the mark it had before on another; returns that word.
-/// The local cpu runs the pager's own table, so it is only marked, as kill treats it.
+/// The caller's process is not the pager's, so the local cpu, which runs the pager's table, never matches and is only marked,
+/// as kill treats it.
 fn flush_caller_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, cpu_id: usize,
     local_cpu: CpuId, Tracked(lctx): Tracked<&mut LocalContext>) -> (hw_cr3_pcid: (PageTableRoot, Pcid))
     requires

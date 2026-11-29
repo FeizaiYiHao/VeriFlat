@@ -1036,6 +1036,7 @@ pub proof fn unmap_caller_4k_flushed_range_steps_from_k(
     unmap_caller_4k_flushed_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, caller_ptr, ctn_ptr, range, range.len, post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), cpu_set_lock);
     unmap_caller_4k_range_steps_from_flushed(steps, before, start, kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id);
 }
+
 /// The refund steps `steps[start + k]` started at `refunds[k]`, each keeping the `entry` objects of the held cpus and of the held
 /// threads other than the refunding running thread `thrd_ptr` under the typed lock maps of `held`, start a caller page-table operation
 /// of the running thread of `held`'s cpu, whose write-held recorded caller `caller_ptr` of the thread's container `ctn_ptr` has the
