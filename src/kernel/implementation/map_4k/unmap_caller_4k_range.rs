@@ -636,14 +636,12 @@ pub fn unmap_caller_4k_range(
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }
-    let ghost (cleared, cleared_lctx) = (*krnl, *lctx);
     flush_unmap_caller_4k_range_tlbs(krnl, range, pagetable, thrd_ptr, Ghost(caller_ptr), cpu_id, cr3, pcid, Ghost(old(steps).view().len() as int), Tracked(&mut *lctx), Tracked(&mut *steps), cpu_perm, pagetable_perm);
     proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }
     let ghost flushed_snap = steps.snapshot_k();
     let ghost flushed_pre = *krnl;
     let ghost flushed_lctx = *lctx;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::UnmapCaller4k { range: *range, unmapped: range.len, flushed: true })), Tracked(&*lctx), thread_perm);
-    let ghost progressed = *krnl;
     proof {
         let ghost flushed_before = steps.view();
         let ghost flushed_k = *krnl;
@@ -662,9 +660,6 @@ pub fn unmap_caller_4k_range(
     proof {
         assert(unmap_caller_4k_range_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, i, pagetable_perm.view().lock_id())) by {
             reveal(unmap_caller_4k_range_eol_loop_framing);
-            assert(held_threads_unchanged_except(cleared.thrd_mp, flushed_pre.thrd_mp, &cleared_lctx, set![thrd_ptr]));
-            held_threads_unchanged_except_for_unchanged_except(flushed_pre.thrd_mp, progressed.thrd_mp, &flushed_lctx, thrd_ptr);
-            assert(held_threads_unchanged_except(progressed.thrd_mp, krnl.thrd_mp, &flushed_lctx, set![thrd_ptr]));
             broadcast use held_threads_unchanged_except_transitive;
         };
     }
@@ -748,9 +743,7 @@ pub fn unmap_caller_4k_range(
     let ghost refund_progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
     let ghost (credit_pre, credit_lctx, credit_before, amount) = (*krnl, *lctx, steps.view(), direct);
     proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }
-    let ghost credit_lctx_pre = *lctx;
     let credited = refund_unmap_4k_quota_to_thread(krnl, thrd_ptr, &mut direct, Tracked(&*lctx), thread_perm);
-    let ghost credited_k = *krnl;
     proof {
         if credited {
             let credit_post = *krnl;
@@ -768,10 +761,6 @@ pub fn unmap_caller_4k_range(
         unmap_caller_4k_refund_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr, pagetable, refunds.len() as int);
         unmap_caller_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr, refund_progress);
         assert(held_threads_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), set![thrd_ptr])) by {
-            if credited {
-                held_threads_unchanged_except_for_unchanged_except(credit_pre.thrd_mp, credited_k.thrd_mp, &credit_lctx_pre, thrd_ptr);
-                assert(held_threads_unchanged_except(credited_k.thrd_mp, refund_k.thrd_mp, &credit_lctx_pre, set![thrd_ptr]));
-            }
             broadcast use held_threads_unchanged_except_transitive;
         };
     }

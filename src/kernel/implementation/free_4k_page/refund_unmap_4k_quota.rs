@@ -198,7 +198,7 @@ fn refund_unmap_4k_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
     if counter != 0 {
         refund_unmap_4k_quota_level(krnl, thrd_ptr, owner, depth, allc_ptr, counter, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     } else {
-        proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); held_threads_unchanged_except_for_unchanged_except(krnl.thrd_mp, krnl.thrd_mp, lctx, thrd_ptr); }
+        proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); }
     }
     if depth == thread_depth { *direct = 0; } else { indirect[depth] = 0; }
     if depth > 0 { parent.unwrap() } else { owner }
@@ -374,12 +374,9 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         decreases remaining,
     {
         let depth = remaining - 1;
-        let ghost (krnl_i, lctx_i, len_i) = (*krnl, *lctx, steps.view().len());
+        let ghost (krnl_i, len_i) = (*krnl, steps.view().len());
         owner = refund_unmap_4k_quota_at_depth(krnl, thrd_ptr, owner, depth, thread_depth, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
-        proof {
-            held_threads_unchanged_except_transitive(old(krnl).thrd_mp, krnl_i.thrd_mp, krnl.thrd_mp, old(lctx), &lctx_i, set![thrd_ptr]);
-            if steps.view().len() > len_i { refunds = refunds.push(krnl_i); }
-        }
+        proof { if steps.view().len() > len_i { refunds = refunds.push(krnl_i); } }
         remaining = depth;
     }
     Ghost(refunds)
