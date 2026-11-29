@@ -1,5 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
 use super::unmap_4k_spec::*;
 
 verus! {

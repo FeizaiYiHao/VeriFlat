@@ -3,6 +3,8 @@ use crate::*;
 use super::unmap_4k_flush_one_cpu::drop_stale_cpu;
 use super::unmap_caller_4k_flush_one_cpu::flush_caller_pagetable_tlb_on_cpu;
 #[cfg(verus_keep_ghost)]
+use super::unmap_caller_4k_spec::*;
+#[cfg(verus_keep_ghost)]
 use super::unmap_caller_4k_flush_all_eof::*;
 #[cfg(verus_keep_ghost)]
 use super::unmap_4k_flush_all_eof::{cpu_outside_container_implies_no_tlb_of_container_pagetable, flush_pagetable_tlbs_eol_exit_nonempty_entries, flush_pagetable_tlbs_eol_exit_nonempty_leaves};
