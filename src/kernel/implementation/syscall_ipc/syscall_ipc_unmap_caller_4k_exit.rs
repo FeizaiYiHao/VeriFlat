@@ -11,8 +11,8 @@ verus! {
 /// of `va_range` whose L3 entry links an L2 page held through `window_perms`: clears the progress, releases every lock, and records the
 /// exiting step.
 pub(super) fn unmap_caller_4k_release_and_exit(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange4K,
-    thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot, Tracked(cpu_perm): Tracked<LockPerm>,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>,
+    va_range: &VaRange4K, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, pagetable: RwLockPageTableRoot, Tracked(cpu_perm): Tracked<LockPerm>,
     Tracked(thread_perm): Tracked<LockPerm>, Tracked(caller_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires

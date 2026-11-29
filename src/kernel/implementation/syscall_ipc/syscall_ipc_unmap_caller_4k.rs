@@ -97,8 +97,9 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         let (present, ram) = share_mapping_4k_source_precheck(krnl, &va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm));
         if present && ram {
             proof { va_range_2m_windows_contains_window_of_first_n_pages(va_range, range as int); }
-            unmap_caller_4k_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range, Ghost(thrd_prc), thrd_ptr, caller_ptr, prc_ptr, pagetable, cr3,
-                pcid, Ghost(*old(lctx)), Ghost(held_k), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm), Tracked(window_perms));
+            unmap_caller_4k_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(range), &va_range, Ghost(thrd_prc), thrd_ptr, caller_ptr,
+                Ghost(prc_ptr), pagetable, cr3, pcid, Ghost(*old(lctx)), Ghost(held_k), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm),
+                Tracked(window_perms));
             return RetValueType::Success;
         }
         krnl.unlock_pagetable_range_existing_windows::<false>(pagetable, &va_range, Tracked(&pagetable_perm), Tracked(&mut *lctx), Tracked(window_perms));
@@ -242,9 +243,9 @@ fn unmap_caller_4k_unlock_all_rejected(
 /// windows of `va_range` whose L3 entry links an L2 page held through `window_perms`, and every page of `va_range` mapped to RAM: records
 /// the progress, enters the kernel step, unmaps the range, clears the progress, releases every lock, and records the exiting step.
 fn unmap_caller_4k_unmap_and_finish(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange4K,
-    Ghost(thrd_prc): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot, cr3: PageTableRoot,
-    pcid: Pcid, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(held): Ghost<KernelK>, Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>,
+    va_range: &VaRange4K, Ghost(thrd_prc): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, Ghost(prc_ptr): Ghost<RwLockProcessPtr>,
+    pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(held): Ghost<KernelK>, Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>,
     Tracked(caller_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
@@ -432,7 +433,7 @@ fn unmap_caller_4k_unmap_and_finish(
         assert(unmap_caller_4k_trace_after_range(steps.view(), cpu_id, *va_range)) by { unmap_caller_4k_trace_range_steps(&*steps, entered, cpu_id, *va_range); };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
     }
-    unmap_caller_4k_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, thrd_ptr, caller_ptr, prc_ptr, pagetable, Tracked(cpu_perm),
+    unmap_caller_4k_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(range), va_range, thrd_ptr, caller_ptr, Ghost(prc_ptr), pagetable, Tracked(cpu_perm),
         Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm), Tracked(window_perms));
     proof { unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success); }
 }
