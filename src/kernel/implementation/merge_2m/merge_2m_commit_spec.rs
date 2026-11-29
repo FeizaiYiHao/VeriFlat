@@ -9,6 +9,12 @@ pub open spec fn merge_2m_exchange_thread_quotas_eof_transition_framing(pre: Thr
     post == (Thread { quota_4k: (pre.quota_4k - 512) as usize, quota_2m: (pre.quota_2m + 1) as usize, ..pre })
 }
 
+#[verifier::opaque]
+pub open spec fn merge_2m_commit_eof_other_2m_global_pools_unchanged(pre: KernelK, post: KernelK, allocator_2m: RwLockPageAllocatorPtr) -> bool {
+    forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a).global_pool.view().view()]
+        pre.allc_2m_mp.dom().contains(a) && a != allocator_2m ==> post.allc_2m_mp.spec_index(a).global_pool.view().view() == pre.allc_2m_mp.spec_index(a).global_pool.view().view()
+}
+
 pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: KernelK,
     thread: RwLockThreadPtr, allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr,
     candidate: Merge2mCandidate) -> bool {
@@ -94,8 +100,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     }
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
-    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a).global_pool.view().view()]
-        pre.allc_2m_mp.dom().contains(a) && a != allocator_2m ==> post.allc_2m_mp.spec_index(a).global_pool.view().view() == pre.allc_2m_mp.spec_index(a).global_pool.view().view()
+    &&& merge_2m_commit_eof_other_2m_global_pools_unchanged(pre, post, allocator_2m)
     &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + 512 == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view()
     &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() + 1
     &&& post.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota
