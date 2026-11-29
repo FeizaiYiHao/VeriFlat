@@ -94,6 +94,8 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     }
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a).global_pool.view().view()]
+        pre.allc_2m_mp.dom().contains(a) && a != allocator_2m ==> post.allc_2m_mp.spec_index(a).global_pool.view().view() == pre.allc_2m_mp.spec_index(a).global_pool.view().view()
     &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + 512 == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view()
     &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() + 1
     &&& post.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota

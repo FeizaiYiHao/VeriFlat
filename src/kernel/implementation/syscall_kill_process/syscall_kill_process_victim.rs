@@ -246,6 +246,49 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
     proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
 }
 
+/// Kill the write-held marked zombie `victim_ptr`, which no cpu runs and no queue holds.
+pub(crate) fn kill_zombie_victim(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, victim_ptr: RwLockThreadPtr, Tracked(victim_lock_perm): Tracked<&LockPerm>)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).thrd_mp.dom().contains(victim_ptr),
+        old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is ZOMBIE,
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
+        victim_lock_perm.state() is WriteLock,
+        victim_lock_perm.thread_id() == old(lctx).thread_id(),
+        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+    ensures
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).kernel_view_locking_state() is Release,
+        typed_lock_maps_unchanged(old(lctx), final(lctx)),
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        ({
+            let victim = old(krnl).thrd_mp.spec_index(victim_ptr);
+            let after = final(krnl).thrd_mp.spec_index(victim_ptr);
+            &&& *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
+            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr)
+            &&& after.view() == (Thread { state: ThreadState::KILLED, ..victim.view() })
+            &&& after.locking_thread() == victim.locking_thread()
+            &&& after.being_killed() == victim.being_killed()
+            &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
+        }),
+{
+    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, victim_ptr); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
+    let ghost pre = *krnl;
+    {
+        let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
+        victim.zombie_to_killed();
+    }
+    proof {
+        assert(kill_zombie_victim_eof_transition_framing(pre, *krnl, victim_ptr)) by { reveal(kill_zombie_victim_eof_transition_framing); };
+        kill_zombie_victim_eof(pre, *krnl, victim_ptr);
+    }
+}
+
 /// Force the remote cpu running the write-held marked thread `victim_ptr` from running to idle and kill the thread: the
 /// cpu, write-locked, marked with `killer_info` for the running-to-idle IPI and released here, loads the default page
 /// table with the default PCID and goes idle.

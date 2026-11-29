@@ -379,4 +379,33 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
     kernel_container_maps_unchanged_implies_u_container_map(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
+
+/// The zombie `thrd_ptr`, which no cpu runs and no queue holds, becomes killed, and changes the projection.
+pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr)
+    requires
+        *after == (KernelK { thrd_mp: after.thrd_mp, ..*before }),
+        before.thrd_mp.dom().contains(thrd_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().state is ZOMBIE,
+        after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::KILLED, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
+    ensures
+        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*after) == (KernelU {
+            thread_map: kernel_k_to_kernel_u(*before).thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..kernel_k_to_kernel_u(*before).thread_map[thrd_ptr] }),
+            ..kernel_k_to_kernel_u(*before)
+        }),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[thrd_ptr] }), t => {
+        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
+    kernel_process_maps_unchanged_implies_u_process_map(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
 } // verus!

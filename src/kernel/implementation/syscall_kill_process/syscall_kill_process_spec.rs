@@ -254,6 +254,16 @@ pub open spec fn kill_process_cpu_to_idle_step(old_u: KernelU, new_u: KernelU, c
     })
 }
 
+/// The marked victim, a zombie, which no cpu runs and no queue holds, becomes killed.
+#[verifier::opaque]
+pub open spec fn kill_process_zombie_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let victim_ptr = kill_stage(old_u, cpu_id)->Thread_thread;
+    let victim = old_u.thread_map[victim_ptr];
+    &&& kill_process_victim_marked(old_u, cpu_id)
+    &&& victim.state is ZOMBIE
+    &&& new_u == (KernelU { thread_map: old_u.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..victim }), ..old_u })
+}
+
 /// The killed victim leaves the target, which absorbs its quota, and the kill walks the target again.
 #[verifier::opaque]
 pub open spec fn kill_process_unlink_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -497,7 +507,7 @@ pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id
 }
 
 /// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread,
-/// marking, dequeuing, or unlinking a thread, forcing the cpu running a thread to idle, reclaiming killed threads of the target's
+/// marking, dequeuing, or unlinking a thread, forcing the cpu running a thread to idle, killing a zombie, reclaiming killed threads of the target's
 /// container, and, for an empty target, locking its page table, hiding one user root entry of it, flushing one cpu's TLB for its
 /// PCID (a cpu inside a kernel step or running the target), recording the flush, releasing its PCI functions and locking its IOMMU table, removing one IOMMU 4K leaf, returning quota of freed pages to the
 /// target's container chain, returning one size of its quota, unlocking its tables, making it a zombie, or retiring it.
@@ -512,6 +522,7 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
         ||| kill_process_dequeue_scheduled_step(old_u, new_u, cpu_id)
         ||| kill_process_dequeue_endpoint_step(old_u, new_u, cpu_id)
         ||| kill_process_cpu_to_idle_step(old_u, new_u, cpu_id)
+        ||| kill_process_zombie_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_unlink_step(old_u, new_u, cpu_id)
         ||| killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_target(old_u, cpu_id)].owning_container)
         ||| kill_process_lock_table_step(old_u, new_u, cpu_id)

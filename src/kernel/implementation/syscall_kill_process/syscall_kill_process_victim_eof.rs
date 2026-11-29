@@ -438,6 +438,45 @@ pub(crate) proof fn kill_dequeue_endpoint_eof(pre: KernelK, post: KernelK, victi
     };
 }
 
+/// The killed zombie keeps the kernel invariant.
+pub(crate) proof fn kill_zombie_victim_eof(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr)
+    requires
+        pre.inv(),
+        kill_zombie_victim_eof_transition_framing(pre, post, victim_ptr),
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp.spec_index(victim_ptr).locking_thread() is Write,
+        pre.thrd_mp.spec_index(victim_ptr).view().state is ZOMBIE,
+        post.thrd_mp.perms_wf(),
+        post.thrd_mp.spec_index(victim_ptr).view().inv(),
+    ensures post.inv(),
+{
+    reveal(kill_zombie_victim_eof_transition_framing);
+    assert(post.subsystems_inv()) by {
+        assert(thread_perms_wf(post.thrd_mp)) by {
+            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+            reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+        };
+        reveal(KernelK::default_pagetable_wf);
+    };
+    kill_victim_killed_eof_memory(pre, post);
+    assert(post.process_management_inv()) by {
+        assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
+        assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
+        assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
+        assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
+        assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+        assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
+        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
+            process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
+            process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(victim_ptr).view().owning_proc, victim_ptr);
+            thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
+        };
+    };
+}
+
 proof fn kill_cpu_to_idle_eof_cpu_relations(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, remote: CpuId, default_cr3: PageTableRoot)
     requires
         pre.inv(),

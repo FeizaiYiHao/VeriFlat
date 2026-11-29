@@ -933,6 +933,16 @@ impl Thread {
         self.state = ThreadState::KILLED;
     }
 
+    /// A killer kills a zombie, which no cpu runs and no queue holds.
+    pub fn zombie_to_killed(&mut self)
+        requires
+            old(self).inv(),
+            old(self).state is ZOMBIE,
+        ensures
+            final(self).inv(),
+            *final(self) == (Thread { state: ThreadState::KILLED, ..*old(self) }),
+    { self.state = ThreadState::KILLED; }
+
     /// A killed thread waiting for a reply leaves its process as a dangling thread that its callee reclaims: its quota went back
     /// to the process and its process node returns to the thread page; it keeps its descriptors and its caller.
     pub fn waiting_reply_to_dangling(&mut self, proc_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
@@ -1151,7 +1161,7 @@ impl LockMajorTrait for Thread {
     open spec fn lock_major_1_predicate(&self) -> bool { self.state is RUNNING }
     open spec fn lock_major_2_predicate(&self) -> bool { self.state.is_endpoint_waiting() || self.state.is_reply_waiting() }
     open spec fn lock_major_3_predicate(&self) -> bool { self.state is SCHEDULED }
-    open spec fn lock_major_default_predicate(&self) -> bool { self.state is IPC_TRANSIT || self.state is KILLED }
+    open spec fn lock_major_default_predicate(&self) -> bool { self.state is IPC_TRANSIT || self.state is KILLED || self.state is ZOMBIE }
 }
 
 impl LockOwnerIdTrait for Thread {

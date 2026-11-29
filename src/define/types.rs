@@ -69,6 +69,10 @@ pub enum ThreadState {
     KILLED,
     /// Dangling thread of a killed caller: detached from its process, and left in its container's thread sets until its callee reclaims it.
     DANGLING,
+    /// Its exit was refused while a killer reclaims its process, or its container for the container's root process: on no cpu, no run
+    /// queue and no endpoint queue, it keeps its descriptors, its caller, its quota, and its places in its process and container until
+    /// that killer reclaims it.
+    ZOMBIE,
 }
 
 impl ThreadState {
