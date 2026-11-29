@@ -199,6 +199,42 @@ impl WholePageTable {
         };
     }
 
+    /// A range each of whose pages resolves to an L1 page has every 2M window linked.
+    pub proof fn range_l2_resolved_implies_range_windows_linked(&self, range: VaRange4K)
+        requires
+            self.wf(),
+            range.wf(),
+            range.len > 0,
+            self.kernel_l4_end() <= spec_v2l4index(range.start),
+            forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> self.spec_resolve_mapping_l2(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j]), spec_v2l2index(range.view()[j])) is Some,
+        ensures
+            self.higher.spec_mapping_4k_va_range_windows_exist(&range),
+    {
+        let first = spec_va2index(range.start);
+        let last = range.view()[range.len - 1];
+        assert(range.view()[0] == range.start && last == spec_va_add_range(range.start, (range.len - 1) as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+        spec_va_4k_valid_index_roundtrip(range.start);
+        spec_va_4k_valid_index_roundtrip(last);
+        assert forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w)
+            implies self.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some by {
+            let x = w.va;
+            let idx = (spec_v2l4index(x), spec_v2l3index(x), spec_v2l2index(x), 0usize);
+            spec_va_2m_valid_index_roundtrip(x);
+            spec_index2va_2m_valid(idx.0, idx.1, idx.2);
+            if x <= range.start {
+                spec_index2va_le_implies_4k_indices_lex_le(idx, first);
+            } else {
+                if last < x { spec_index2va_le_implies_4k_indices_lex_le(spec_va2index(last), idx); }
+                let start = range.start;
+                assert(x % 4096 == 0 && start % 4096 == 0) by (bit_vector) requires spec_va_2m_valid(x), spec_va_4k_valid(start);
+                let page = ((x - range.start) / 4096) as int;
+                assert(range.start + page * 4096 == x && 0 <= page < range.len) by (nonlinear_arith)
+                    requires x % 4096 == 0, range.start % 4096 == 0, range.start < x, x <= range.start + (range.len - 1) * 4096, page == (x - range.start) / 4096;
+                assert(range.view()[page] == spec_va_add_range(range.start, page as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+            }
+        };
+    }
+
     /// A 2M range all of whose pages a 2M leaf maps has every window of its covering 4K range linked.
     pub proof fn mapping_2m_contains_range_implies_range_windows_linked(&self, range: VaRange2M)
         requires
