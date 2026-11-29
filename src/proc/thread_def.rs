@@ -77,6 +77,9 @@ pub ghost enum ContainerKillStage {
 pub ghost enum SyscallProgress {
     Mmap4k { range: VaRange4K, mapped: usize, directory: Mmap4kDirectory, phase: Mmap4kPhase },
     Unmap4k { range: VaRange4K, unmapped: usize, flushed: bool },
+    /// Unmapping of the 4K pages of `range` in the process of the running thread's recorded caller; the first `unmapped` leaves are
+    /// cleared, and `flushed` records the TLB flush.
+    UnmapCaller4k { range: VaRange4K, unmapped: usize, flushed: bool },
     /// Anonymous 2M mapping of `range`; the first `mapped` pages are done, `directory` is the level installed for the next one, and
     /// `flushed` records that the hidden empty L1 tables of the range were flushed from every cpu, so reclaiming them may proceed.
     Mmap2m { range: VaRange2M, mapped: usize, directory: Mmap2mDirectory, phase: Mmap2mPhase, flushed: bool },

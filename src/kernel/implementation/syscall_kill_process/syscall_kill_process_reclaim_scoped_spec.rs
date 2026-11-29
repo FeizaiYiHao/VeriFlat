@@ -145,6 +145,9 @@ pub(crate) open spec fn kill_reclaim_nonempty_2m_page_scoped_eof_transition_fram
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().view() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().map() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, pg_ptr)
     &&& new_allocator.cpu_caches.entries_unchanged_except(&old_allocator.cpu_caches, cpu_id)
+    &&& forall|a: RwLockPageAllocatorPtr, c: CpuId, p: PagePtr| #![trigger post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(c).view().view().view().contains(p)]
+        post.allc_2m_mp.dom().contains(a) && index_valid(NUM_CPUS, c) && post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(c).view().view().view().contains(p)
+            ==> (a == allc_ptr && c == cpu_id && p == pg_ptr) || pre.allc_2m_mp.spec_index(a).cpu_caches.spec_index(c).view().view().view().contains(p)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().locking_thread() == old_allocator.cpu_caches.spec_index(cpu_id).view().locking_thread()
     &&& new_allocator.global_pool == old_allocator.global_pool
     &&& new_allocator.owning_container == old_allocator.owning_container

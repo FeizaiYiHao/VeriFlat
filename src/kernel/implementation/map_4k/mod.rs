@@ -67,6 +67,7 @@ pub mod flush_iommu_tlb;
 mod flush_iommu_tlb_eof;
 pub mod unmap_4k_spec;
 pub mod unmap_4k_trace;
+pub mod unmap_caller_4k_spec;
 pub mod map_iommu_4k_spec;
 pub mod map_iommu_4k;
 mod map_iommu_4k_eof;
