@@ -974,9 +974,6 @@ verus! {
             assert(kernel_thread_quota_4k_changed(&pre, &before, quota_thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
             mid.thrd_mp.typed_lock_map_aligned_held_in_dom(before_lctx.thread_lock_map(), before_lctx.thread_id());
             krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, quota_thrd_ptr, -1);
-            assert(write_held ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr) == whole_pagetable(before.pt_mp, before.pt_lower.view(), pagetable_ptr)) by {
-                if write_held { }
-            };
             if mmap_guard {
                 mmap_4k_directory_step_from_k(&pre, &before, &before_lctx, cpu_id, quota_thrd_ptr, prc_ptr, pagetable_ptr, level, write_held, indices.0, indices.1, lo, hi);
             }
