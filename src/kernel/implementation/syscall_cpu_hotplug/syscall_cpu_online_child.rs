@@ -78,7 +78,6 @@ pub fn syscall_cpu_online_child(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
             return RetValueType::ErrorContainerLockOrderConflict;
         },
     };
-    proof { assert(!krnl.ctn_mp.spec_index(caller_ptr).view_ghost().owned_processes.view().is_empty()); }
     let caller = krnl.ctn_mp.borrow_typed(caller_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
     proof { caller.children.wf_implies_view_len_eq_len(); }
     if caller.zombie || child >= caller.children.len() {

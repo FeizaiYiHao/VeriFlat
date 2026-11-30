@@ -62,7 +62,6 @@ pub(super) proof fn iommu_map_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.pagetable);
             assert(forall|v: VAddr| #![trigger u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k.dom().contains(v)] #![trigger table.mapping_4k().dom().contains(v)]
                 u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k.dom().contains(v) == (table.mapping_4k().dom().contains(v) && table.mapping_4k()[v].present));
-            assert(user_va_range(u, spec_va_range_4k(va, range)) == (spec_v2l4index(va) >= table.kernel_l4_end()));
             if !(ret is ErrorPciNoIommuTable) && !(ret is ErrorNoQuota) {
                 kernel_iommu_table_mappings_projection_at(krnl, thread.owning_proc);
             }

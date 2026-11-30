@@ -100,8 +100,6 @@ fn iommu_map_4k_unlock_rejected(
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread() is Read {
             assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id())
                 =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map);
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
     }
     krnl.wunlock_iommu_table(iommu_table_ptr, Tracked(&mut *lctx), Tracked(iommu_table_lock_perm));
@@ -369,9 +367,6 @@ pub(super) fn iommu_map_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tra
     proof { krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); }
     let ghost pt_before_rlock = krnl.pt_mp.spec_index(pagetable_ptr).locking_thread();
     let Tracked(pagetable_lock_perm) = krnl.rlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx));
-    proof {
-        assert(krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.dom() =~= (if pt_before_rlock is Read { pt_before_rlock->Read_reader_map.dom() } else { Set::empty() }).insert(cpu_id));
-    }
     proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr); }
     proof { krnl.default_pagetable_wf_at(pagetable_ptr); }
     let user_range = va2index(va).0 >= krnl.dflt_pt.borrow().kernel_l4_end;
@@ -408,10 +403,6 @@ pub(super) fn iommu_map_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tra
         }
     };
     let success = match ret { RetValueType::Success => true, _ => false };
-    proof {
-        assert(lctx.cpu_lock_map().dom() =~= set![cpu_id] && lctx.process_lock_map().dom() =~= set![prc_ptr] && lctx.thread_lock_map().dom() =~= set![thrd_ptr]);
-        assert(lctx.pagetable_lock_map().dom() =~= set![pagetable_ptr] && lctx.iommu_table_lock_map().dom() =~= set![iommu_table_ptr]);
-    }
     if !success {
         if user_range { krnl.unlock_pagetable_range_existing_windows::<false>(pagetable_ptr, &va_range, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx), Tracked(window_perms)); }
         proof { assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks =~= whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks); }

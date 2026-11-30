@@ -151,8 +151,6 @@ pub(super) fn unmap_2m_lock_pagetable_and_unmap(
     proof {
         let table = whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable);
         assert(va_range == spec_va_range_2m(va, len));
-        assert(!(spec_v2l4index(va) >= table.kernel_l4_end() && forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len
-            ==> table.mapping_2m().dom().contains(va_range.view()[j]) && table.mapping_2m()[va_range.view()[j]].present && !table.mapping_2m()[va_range.view()[j]].is_io));
     }
     unmap_2m_unlock_all_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable, Ghost(entry_lctx), Tracked(cpu_perm), Tracked(thread_perm),
         Tracked(pagetable_perm));
@@ -257,8 +255,6 @@ fn unmap_2m_unlock_all_rejected(
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread() is Read {
             assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_perm.lock_id()).remove(lctx.thread_id())
                 =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map);
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), pagetable_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
     }
     krnl.runlock_pagetable(cpu_id, pagetable, Tracked(&mut *lctx), Tracked(pagetable_perm));
@@ -343,7 +339,6 @@ fn unmap_2m_range_mapped_ram(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4
             broadcast use spec_va_2m_valid_index_roundtrip;
             assert(((512 * i) as usize) < cover.len && (512 * i) * 4096 == i * 0x200000) by (nonlinear_arith) requires i < range.len, cover.len == range.len * 512;
             assert(cover.view()[(512 * i) as int] == va);
-            assert(spec_va_4k_valid(range.start) && spec_va_4k_valid(va) && range.start <= va);
             spec_v2l4index_monotonic(range.start, va);
             table.wf_mapping_2m_at(indices.0, indices.1, indices.2);
         }
