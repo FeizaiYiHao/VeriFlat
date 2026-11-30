@@ -4,8 +4,9 @@ use crate::*;
 use super::unmap_4k_spec::*;
 
 verus! {
-/// The cpu, its running thread, and the thread's recorded caller of the same container are write-locked, the page table of the caller's
-/// process is locked in either mode, and the running thread records a syscall in progress.
+/// The cpu, its running thread, and the thread's recorded caller of the same container are write-locked, the caller is still blocked
+/// by the page-fault entry, the page table of the caller's process is locked in either mode, and the running thread records a syscall
+/// in progress.
 pub open spec fn caller_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = u.thread_map[thrd_ptr];
@@ -19,6 +20,7 @@ pub open spec fn caller_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> b
     &&& thread.caller is Some
     &&& u.thread_map.dom().contains(thread.caller->Some_0)
     &&& caller.lock_state is WriteLocked
+    &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true })
     &&& caller.owning_container == thread.owning_container
     &&& u.process_map.dom().contains(caller.owning_proc)
     &&& u.process_map[caller.owning_proc].pagetable is Some
