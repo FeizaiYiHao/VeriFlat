@@ -226,6 +226,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_step_implies_world_base_inv_kept(u, u2, l, d);
         kill_step_implies_kill_world_inv_kept(u, u2, l, d);
         kill_d_frame_implies_held_procs_kept(u, u2, d);
+        kill_d_frame_implies_empty_held_procs_kept(u, u2, d);
         assert(!in_exit(u2, d));
         frame_implies_exit_locks_held_kept(u, u2, d);
         return;

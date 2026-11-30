@@ -1,6 +1,6 @@
 //! Round 10: `thread_exit` in the world, without its five killed-thread reclaim steps. A cpu inside holds its cpu, its
-//! thread, its process, and its container; a process's last thread also holds the process's tables while it reclaims them
-//! (it is a `table_killer` then). `exit_holds` lists what each stage keeps, `exit_wanted_free` the objects the next step
+//! thread, its process, and, for its container's root process, its container; a process's last thread also holds the
+//! process's tables while it reclaims them (it is a `table_killer` then). `exit_holds` lists what each stage keeps, `exit_wanted_free` the objects the next step
 //! locks or needs, and `exit_holds_wanted_free_implies_enabled` shows that some step is then enabled.
 use vstd::prelude::*;
 use crate::*;
@@ -43,9 +43,9 @@ pub open spec fn exit_returned(p: SyscallProgress, size: PageSize) -> bool {
 }
 
 /// What exiting cpu `c` holds: its cpu runs its thread's process; it write-holds its thread, without a caller, its process,
-/// and its container; the descriptors before its position are released, all once it reclaims; a reclaiming thread is its
-/// process's last, write-holds the page table, finds it cleared after the flush and without PCI functions once it returns quota, and
-/// has returned the quota sizes it records.
+/// and, when the process is its container's root process, of depth 0, its container; the descriptors before its position are
+/// released, all once it reclaims; a reclaiming thread is its process's last, write-holds the page table, finds it cleared after
+/// the flush and without PCI functions once it returns quota, and has returned the quota sizes it records.
 pub open spec fn exit_holds(u: KernelU, c: CpuId) -> bool {
     let cpu = u.cpu_array[c as int];
     let t = cur_thread(u, c);
@@ -58,7 +58,7 @@ pub open spec fn exit_holds(u: KernelU, c: CpuId) -> bool {
     &&& t.lock_state == (LockStateU::WriteLocked { writer: c })
     &&& t.caller is None
     &&& u.process_map.dom().contains(p) && pr.lock_state == (LockStateU::WriteLocked { writer: c })
-    &&& u.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& pr.depth == 0 ==> u.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& prog is ThreadExit ==> prog->ThreadExit_next <= MAX_NUM_ENDPOINT_DESCRIPTORS
     &&& forall|j: int| #![trigger t.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS && (!(prog is ThreadExit) || j < prog->ThreadExit_next)
         ==> t.endpoint_descriptors[j] is None
@@ -165,7 +165,7 @@ pub proof fn sole_thread_implies_table_unworked(u: KernelU, d: CpuId, tp: RwLock
 pub proof fn frame_implies_exit_locks_held_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
         kernel_u_ownership_wf(u), exit_locks_held(u), others_kept(u, u2, d), foreign_holds_kept(u, u2, d), held_procs_kept(u, u2, d),
-        in_exit(u2, d) ==> exit_holds(u2, d),
+        empty_held_procs_kept(u, u2, d), in_exit(u2, d) ==> exit_holds(u2, d),
     ensures exit_locks_held(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -176,10 +176,7 @@ pub proof fn frame_implies_exit_locks_held_kept(u: KernelU, u2: KernelU, d: CpuI
             assert(in_exit(u, x));
             exit_holds_at(u, x);
             let p = cur_thread(u, x).owning_proc;
-            let ctn = u.cpu_array[x as int].owning_container;
             assert(held_by_other(u.process_map[p].lock_state, d));
-            assert(u.container_map.dom().contains(ctn));
-            assert(held_by_other(u.container_map[ctn].lock_state, d));
             if !(cur_thread(u, x).syscall_progress->Some_0 is ThreadExit) {
                 sole_thread_implies_not_run_by_other(u, x, d, p);
                 assert(proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]));
@@ -265,7 +262,7 @@ pub proof fn small_set_contains_implies_singleton<A>(s: Set<A>, x: A)
     assert(s =~= set![x]);
 }
 
-/// The state after `c` finishes its exit, without flushing the default PCID.
+/// The state after `c` finishes its exit, without flushing the default PCID; the container is released only for its root process.
 pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
     let cpu = u.cpu_array[c as int];
     let ctn_ptr = cpu.owning_container;
@@ -274,9 +271,12 @@ pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
     let container = u.container_map[ctn_ptr];
     let zombie = u.process_map[prc_ptr].owned_threads.remove_value(td).len() == 0;
     let pcid_allocator_lock = if zombie { LockStateU::Unlocked } else { container.pcid_allocator_lock };
+    let released = if u.process_map[prc_ptr].depth == 0 {
+        ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None, pcid_allocator_lock, ..container }
+    } else { ContainerU { pcid_allocator_lock, ..container } };
     let unlocked = KernelU {
         cpu_array: u.cpu_array.update(c as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
-        container_map: u.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None, pcid_allocator_lock, ..container }),
+        container_map: u.container_map.insert(ctn_ptr, released),
         process_map: u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..u.process_map[prc_ptr] }),
         ..u
     };

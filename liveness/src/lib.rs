@@ -37,10 +37,10 @@
 //! published, the child's page table (`sharer_tables`). Its next step is always enabled, and a call takes at most
 //! `4 * len + 3` steps.
 //! Round 10: `family_exit` and `exit_own` add `thread_exit` to the world without its five killed-thread reclaim steps. An
-//! exiting cpu holds its thread, process, and container (`exit_locks_held`, part of `world_inv`), and a process's last
-//! thread reclaiming its tables is a `table_killer`. An exiting cpu whose wanted objects are free has an enabled step
-//! (`world_quiescent_behavior_implies_exit_never_blocked`). Like the kill, the exit stays out of `in_world`: its trace
-//! spec bounds no length.
+//! exiting cpu holds its thread, its process, and, for its container's root process, its container (`exit_locks_held`,
+//! part of `world_inv`), and a process's last thread reclaiming its tables is a `table_killer`. An exiting cpu whose wanted
+//! objects are free has an enabled step (`world_quiescent_behavior_implies_exit_never_blocked`). Like the kill, the exit
+//! stays out of `in_world`: its trace spec bounds no length.
 //! Round 11: `family_offline` adds `cpu_offline_check`. Between its hold and its release or offline step the cpu is
 //! write-locked without holding its running thread (`cpu_unbound`), so `cpus_wf` and `cpu_kept` keep only that thread's
 //! empty progress there. The world restricts its steps by `world_allowed`, whose clauses are gaps of U (`u_gaps.md`).

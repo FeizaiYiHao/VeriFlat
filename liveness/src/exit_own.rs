@@ -7,6 +7,7 @@ use crate::pagetable_locks::*;
 use crate::family_kill::*;
 use crate::kill_steps::*;
 use crate::kill_own::*;
+use crate::kill_frame::*;
 use crate::family_exit::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 
@@ -368,6 +369,7 @@ pub proof fn exit_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: S
     exit_step_implies_own_post(u, u2, l, d);
     kill_d_frame_implies_others_kept(u, u2, d);
     kill_d_frame_implies_held_procs_kept(u, u2, d);
+    kill_d_frame_implies_empty_held_procs_kept(u, u2, d);
     frame_implies_exit_locks_held_kept(u, u2, d);
     assert(!in_kill(u2, d));
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
