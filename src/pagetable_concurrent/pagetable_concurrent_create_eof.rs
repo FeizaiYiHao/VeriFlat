@@ -42,8 +42,7 @@ impl WholePageTable {
     {
         Self::create_entry_l4_eof_higher_inv(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_table_leaves(pre, post, target_l4i, page_map_ptr);
-        Self::create_entry_l4_eof_wf_mapping_4k(pre, post, target_l4i, page_map_ptr);
-        Self::create_entry_l4_eof_wf_mapping_2m(pre, post, target_l4i, page_map_ptr);
+        Self::create_entry_l4_eof_wf_mapping_4k_2m(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_tables_reachable_wf(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_wf_window_locks(pre, post, target_l4i, page_map_ptr);
     }
@@ -236,8 +235,8 @@ impl WholePageTable {
         assert(post.higher.wf_mapping_1g()) by { reveal(PageTableHigher::wf_mapping_1g); reveal(PageTableHigher::wf_l4); };
     }
 
-    /// EOF closure of `create_entry_l4`: `wf_mapping_4k`.
-    proof fn create_entry_l4_eof_wf_mapping_4k(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l4`: `wf_mapping_4k` and `wf_mapping_2m`.
+    proof fn create_entry_l4_eof_wf_mapping_4k_2m(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
@@ -247,10 +246,16 @@ impl WholePageTable {
             Self::create_entry_l4_eof_transition_framing(pre, post, target_l4i, page_map_ptr),
         ensures
             post.wf_mapping_4k(),
+            post.wf_mapping_2m(),
     {
-        Self::create_entry_l4_eof_resolve_4k(pre, post, target_l4i, page_map_ptr);
-        reveal(WholePageTable::create_entry_l4_eof_transition_framing);
-        assert(post.wf_mapping_4k()) by { reveal(WholePageTable::wf_mapping_4k); };
+        assert(post.wf_mapping_4k()) by {
+            Self::create_entry_l4_eof_resolve_4k(pre, post, target_l4i, page_map_ptr);
+            reveal(WholePageTable::create_entry_l4_eof_transition_framing); reveal(WholePageTable::wf_mapping_4k);
+        };
+        assert(post.wf_mapping_2m()) by {
+            Self::create_entry_l4_eof_resolve_2m(pre, post, target_l4i, page_map_ptr);
+            reveal(WholePageTable::create_entry_l4_eof_transition_framing); reveal(WholePageTable::wf_mapping_2m);
+        };
     }
 
     /// EOF closure of `create_entry_l4`: every 2M walk resolves as before; the new L3 page is empty.
@@ -268,23 +273,6 @@ impl WholePageTable {
     {
         reveal(WholePageTable::create_entry_l4_eof_transition_framing);
         reveal(PageTableHigher::wf_l4);
-    }
-
-    /// EOF closure of `create_entry_l4`: `wf_mapping_2m`.
-    proof fn create_entry_l4_eof_wf_mapping_2m(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pre.spec_nonempty_l4(target_l4i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l4_eof_transition_framing(pre, post, target_l4i, page_map_ptr),
-        ensures
-            post.wf_mapping_2m(),
-    {
-        Self::create_entry_l4_eof_resolve_2m(pre, post, target_l4i, page_map_ptr);
-        reveal(WholePageTable::create_entry_l4_eof_transition_framing);
-        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
     }
 
     /// EOF closure of `create_entry_l4`: `tables_reachable_wf`.
@@ -476,23 +464,13 @@ impl WholePageTable {
     {
         Self::create_entry_l3_eof_higher_inv(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         Self::create_entry_l3_eof_table_leaves(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        Self::create_entry_l3_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        Self::create_entry_l3_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+        Self::create_entry_l3_eof_wf_mapping_4k_2m(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         Self::create_entry_l3_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         Self::create_entry_l3_eof_wf_window_locks_va(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         Self::create_entry_l3_eof_wf_window_locks_slot(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        Self::create_entry_l3_eof_wf_window_locks(post);
-        Self::create_entry_l3_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+        assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); };
     }
-
-    /// EOF closure of `create_entry_l3`: `hidden_l1_tables_in_locked_windows`. The new L2 page owns no L1 page.
-    proof fn create_entry_l3_eof_hidden_l1_tables_in_locked_windows(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr,
-        lo: L2Index, hi: L2Index, thread_id: LockThreadId)
-        requires
-            Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id),
-        ensures
-            pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
-    { reveal(WholePageTable::create_entry_l3_eof_transition_framing); }
 
     /// EOF closure of `create_entry_l3`: the big-lock invariant.
     proof fn create_entry_l3_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
@@ -512,7 +490,7 @@ impl WholePageTable {
     {
         Self::create_entry_l3_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         Self::create_entry_l3_eof_wf_mapping_1g(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        Self::create_entry_l3_eof_wf_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+        assert(post.higher.wf_l3()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_l3); };
         Self::create_entry_l3_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
         assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
@@ -587,26 +565,6 @@ impl WholePageTable {
         reveal(WholePageTable::l3_links_l2_wf);
     }
 
-    /// EOF closure of `create_entry_l3`: `wf_l3`.
-    proof fn create_entry_l3_eof_wf_l3(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            pre.spec_nonempty_l3(target_l4i, target_l3i) is None,
-            pre.spec_resolve_mapping_1g_l3(target_l4i, target_l3i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id),
-        ensures
-            post.higher.wf_l3(),
-    {
-        reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        reveal(PageTableHigher::wf_l3);
-    }
-
     /// EOF closure of `create_entry_l3`: `wf_mapping_1g`.
     proof fn create_entry_l3_eof_wf_mapping_1g(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
         requires
@@ -661,8 +619,8 @@ impl WholePageTable {
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
     }
 
-    /// EOF closure of `create_entry_l3`: `wf_mapping_4k`.
-    proof fn create_entry_l3_eof_wf_mapping_4k(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
+    /// EOF closure of `create_entry_l3`: `wf_mapping_4k` and `wf_mapping_2m`.
+    proof fn create_entry_l3_eof_wf_mapping_4k_2m(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
         requires
             pre.wf(),
             pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
@@ -676,10 +634,16 @@ impl WholePageTable {
             Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id),
         ensures
             post.wf_mapping_4k(),
+            post.wf_mapping_2m(),
     {
-        Self::create_entry_l3_eof_resolve_4k(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        assert(post.wf_mapping_4k()) by { reveal(WholePageTable::wf_mapping_4k); };
+        assert(post.wf_mapping_4k()) by {
+            Self::create_entry_l3_eof_resolve_4k(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+            reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(WholePageTable::wf_mapping_4k);
+        };
+        assert(post.wf_mapping_2m()) by {
+            Self::create_entry_l3_eof_resolve_2m(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+            reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(WholePageTable::wf_mapping_2m);
+        };
     }
 
     /// EOF closure of `create_entry_l3`: every 4K walk resolves as before; the new L2 page is empty.
@@ -723,27 +687,6 @@ impl WholePageTable {
     {
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
         reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf);
-    }
-
-    /// EOF closure of `create_entry_l3`: `wf_mapping_2m`.
-    proof fn create_entry_l3_eof_wf_mapping_2m(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            pre.spec_nonempty_l3(target_l4i, target_l3i) is None,
-            pre.spec_resolve_mapping_1g_l3(target_l4i, target_l3i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id),
-        ensures
-            post.wf_mapping_2m(),
-    {
-        Self::create_entry_l3_eof_resolve_2m(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
     }
 
     /// EOF closure of `create_entry_l3`: `tables_reachable_wf`.
@@ -889,36 +832,6 @@ impl WholePageTable {
         broadcast use spec_index2va_2m_valid, spec_va_2m_valid_index_roundtrip;
     }
 
-    /// EOF closure of `create_entry_l3`: `wf_window_locks` from its two halves.
-    proof fn create_entry_l3_eof_wf_window_locks(post: Self)
-        requires
-            forall|w: WindowVa| #![trigger post.lower.pagetable_window_locks.dom().contains(w)] post.lower.pagetable_window_locks.dom().contains(w) ==> {
-                &&& va_2m_valid(w.va)
-                &&& post.kernel_l4_end() <= spec_v2l4index(w.va)
-                &&& post.window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va))
-                &&& post.lower.pagetable_window_locks.spec_index(w) == if post.lower.l2_owner(post.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) is Write {
-                    LockStateU::WriteLocked { writer: post.lower.l2_owner(post.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))->Write_thread_id }
-                } else {
-                    LockStateU::Unlocked
-                }
-            },
-            forall|p: PageMapPtr, i: L2Index|
-                #![trigger post.lower.l2_owner(p, i)]
-                #![trigger post.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((post.higher.l2_rev_map.view().spec_index(p).0, post.higher.l2_rev_map.view().spec_index(p).1, i, 0)) })]
-                post.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> {
-                    let (l4i, l3i) = post.higher.l2_rev_map.view().spec_index(p);
-                    if post.spec_resolve_mapping_l3(l4i, l3i) is Some {
-                        post.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, i, 0)) })
-                    } else {
-                        post.lower.l2_owner(p, i) is None
-                    }
-                },
-        ensures
-            post.wf_window_locks(),
-    {
-        reveal(WholePageTable::wf_window_locks);
-    }
-
     /// Operation-state summary of `create_entry_l2`: entry `target_l2i` of L2 page `target_l2_p` now links the new empty L1 page
     /// `page_map_ptr`, which joins the L1 pages with reverse index `(target_l4i, target_l3i, target_l2i)`; the big-lock payload, the
     /// window locks, and every other field are unchanged.
@@ -965,33 +878,13 @@ impl WholePageTable {
             post.wf(),
             pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
     {
-        Self::create_entry_l2_eof_higher_inv(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
+        assert(post.higher.inv()) by { reveal(WholePageTable::create_entry_l2_eof_transition_framing); };
         Self::create_entry_l2_eof_table_leaves(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_wf_window_locks(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
-        Self::create_entry_l2_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
-    }
-
-    /// EOF closure of `create_entry_l2`: the big-lock invariant.
-    proof fn create_entry_l2_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
-            pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, target_l2i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l2_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr),
-        ensures
-            post.higher.inv(),
-    {
-        reveal(WholePageTable::create_entry_l2_eof_transition_framing);
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::create_entry_l2_eof_transition_framing); };
     }
 
     /// EOF closure of `create_entry_l2`: the table-shape leaves of the window half.
@@ -1136,15 +1029,6 @@ impl WholePageTable {
         reveal(WholePageTable::create_entry_l2_eof_transition_framing);
         assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
     }
-
-    /// EOF closure of `create_entry_l2`: `hidden_l1_tables_in_locked_windows`. The new link is present.
-    proof fn create_entry_l2_eof_hidden_l1_tables_in_locked_windows(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
-        page_map_ptr: PageMapPtr)
-        requires
-            Self::create_entry_l2_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr),
-        ensures
-            pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
-    { reveal(WholePageTable::create_entry_l2_eof_transition_framing); }
 
     /// EOF closure of `create_entry_l4`: the new root entry holds the empty L3 page; the rest of the non-empty chain is unchanged.
     pub(super) proof fn create_entry_l4_eof_nonempty_chain(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)

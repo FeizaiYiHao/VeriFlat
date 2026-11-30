@@ -56,7 +56,7 @@ impl IommuTable {
         Self::create_entry_l4_eof_rwx_upper_level_entries(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_table_pages_wf(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_tables_reachable_wf(pre, post, target_l4i, page_map_ptr);
-        Self::create_entry_l4_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, page_map_ptr);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::create_entry_l4_eof_transition_framing); };
     }
 
     /// EOF closure of `create_entry_l4`: every directory path that resolved before resolves to the same entry after.
@@ -270,22 +270,6 @@ impl IommuTable {
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); reveal(IommuTable::wf_l4); };
     }
 
-    /// EOF closure of `create_entry_l4`: `va_addr_valid` and `did_wf`.
-    proof fn create_entry_l4_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l4_eof_transition_framing(pre, post, target_l4i, page_map_ptr),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::create_entry_l4_eof_transition_framing);
-    }
-
     /// Operation-state summary of `create_entry_l3`: the L3 map `target_l3_p` now has entry `target_l3i` pointing to the new empty L2 map `page_map_ptr`, which joins the L2 maps with reverse index `(target_l4i, target_l3i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l3_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
@@ -342,7 +326,7 @@ impl IommuTable {
         Self::create_entry_l3_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
-        Self::create_entry_l3_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::create_entry_l3_eof_transition_framing); };
     }
 
     /// EOF closure of `create_entry_l3`: every directory path that resolved before resolves to the same entry after.
@@ -595,25 +579,6 @@ impl IommuTable {
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::disjoint_l4); };
     }
 
-    /// EOF closure of `create_entry_l3`: `va_addr_valid` and `did_wf`.
-    proof fn create_entry_l3_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::create_entry_l3_eof_transition_framing);
-    }
-
     /// Operation-state summary of `create_entry_l2`: the L2 map `target_l2_p` now has entry `target_l2i` pointing to the new empty L1 map `page_map_ptr`, which joins the L1 maps with reverse index `(target_l4i, target_l3i, target_l2i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l2_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
@@ -671,7 +636,7 @@ impl IommuTable {
         Self::create_entry_l2_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
-        Self::create_entry_l2_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::create_entry_l2_eof_transition_framing); };
     }
 
     /// EOF closure of `create_entry_l2`: every directory path that resolved before resolves to the same entry after.
@@ -937,24 +902,5 @@ impl IommuTable {
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::wf_l2); broadcast use IommuTable::disjoint_l4_l3_implies_resolve_l3_addr_unique_at; };
     }
 
-    /// EOF closure of `create_entry_l2`: `va_addr_valid` and `did_wf`.
-    proof fn create_entry_l2_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l2_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::create_entry_l2_eof_transition_framing);
-    }
 }
 } // verus!

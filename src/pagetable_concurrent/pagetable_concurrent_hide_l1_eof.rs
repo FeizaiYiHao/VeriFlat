@@ -55,7 +55,7 @@ impl WholePageTable {
         Self::hide_l1_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::hide_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::hide_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        Self::hide_l1_page_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::hide_l1_page_eof_transition_framing); };
         assert(post.higher.inv() && post.va_addr_valid() && post.page_closure() =~= pre.page_closure()) by { reveal(WholePageTable::hide_l1_page_eof_transition_framing); };
     }
 
@@ -194,16 +194,6 @@ impl WholePageTable {
         reveal(WholePageTable::wf_mapping_2m);
     }
 
-    /// EOF closure of `hide_l1_page`: the hidden L1 page sits in a write-locked window.
-    proof fn hide_l1_page_eof_hidden_l1_tables_in_locked_windows(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
-        target_l1_p: PageMapPtr)
-        requires
-            pre.lower.l2_owner(target_l2_p, target_l2i) is Write,
-            Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
-        ensures
-            pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
-    { reveal(WholePageTable::hide_l1_page_eof_transition_framing); }
-
     /// Operation-state summary of `unlink_hidden_l1_page`: entry `target_l2i` of the L2 page `target_l2_p` is published cleared and
     /// gives up the hidden L1 page `target_l1_p`, which leaves the L1 pages and their reverse index; every other field is unchanged.
     #[verifier::opaque]
@@ -249,7 +239,8 @@ impl WholePageTable {
         pre.wf_l2_at(target_l2_p, target_l2i);
         Self::unlink_hidden_l1_page_eof_frame(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_hidden_l1_page_eof_wf_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        Self::unlink_hidden_l1_page_eof_mappings(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        Self::unlink_hidden_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        Self::unlink_hidden_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_hidden_l1_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_hidden_l1_page_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
     }
@@ -398,27 +389,6 @@ impl WholePageTable {
         assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); broadcast use PageTableHigher::disjoint_l4_l3_implies_resolve_l3_addr_unique_at; };
     }
 
-    /// EOF closure of `unlink_hidden_l1_page`: the 4K and 2M abstract-mapping leaves. No walk reads the hidden entry.
-    proof fn unlink_hidden_l1_page_eof_mappings(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
-        target_l1_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_entry_hides_l1(target_l2_p, target_l2i),
-            !pre.lower.l2_entry(target_l2_p, target_l2i).perm.ps,
-            Self::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
-        ensures
-            post.wf_mapping_4k(),
-            post.wf_mapping_2m(),
-    {
-        Self::unlink_hidden_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        Self::unlink_hidden_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-    }
-
     /// EOF closure of `unlink_hidden_l1_page`: `tables_reachable_wf`. Every L1 page left in the reverse index is owned by
     /// another entry.
     proof fn unlink_hidden_l1_page_eof_tables_reachable_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
@@ -544,7 +514,8 @@ impl WholePageTable {
     {
         Self::unlink_unresolvable_l1_page_eof_frame(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_unresolvable_l1_page_eof_wf_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        Self::unlink_unresolvable_l1_page_eof_mappings(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        Self::unlink_unresolvable_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        Self::unlink_unresolvable_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_unresolvable_l1_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::unlink_unresolvable_l1_page_eof_transition_framing); };
     }
@@ -703,29 +674,6 @@ impl WholePageTable {
         reveal(WholePageTable::unlink_unresolvable_l1_page_eof_transition_framing);
         pre.wf_l2_at(target_l2_p, target_l2i);
         assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); broadcast use PageTableHigher::disjoint_l4_l3_implies_nonempty_l3_addr_unique_at, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq; };
-    }
-
-    /// EOF closure of `unlink_unresolvable_l1_page`: the 4K and 2M abstract-mapping leaves; the target entry resolved nothing before and after.
-    proof fn unlink_unresolvable_l1_page_eof_mappings(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, target_l1_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
-            pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            pre.lower.l2_page(target_l2_p).entry_lock(target_l2i).l1() is Some,
-            pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
-            Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
-        ensures
-            post.wf_mapping_4k(),
-            post.wf_mapping_2m(),
-    {
-        Self::unlink_unresolvable_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        Self::unlink_unresolvable_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
     }
 
     /// EOF closure of `unlink_unresolvable_l1_page`: `tables_reachable_wf`.

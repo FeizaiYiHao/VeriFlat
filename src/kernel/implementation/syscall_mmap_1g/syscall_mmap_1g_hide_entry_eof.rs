@@ -64,14 +64,6 @@ proof fn mmap_1g_hide_l3_entry_eof_pci_mappings(pre: KernelK, post: KernelK, pag
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(mmap_1g_hide_l3_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
 
-/// The PCI function ownership carries over from `pre`.
-proof fn mmap_1g_hide_l3_entry_eof_pci_ownership(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        mmap_1g_hide_l3_entry_eof_transition_framing(pre, post, pagetable, l4i, l3i),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{ reveal(mmap_1g_hide_l3_entry_eof_transition_framing); reveal(pci_function_ownership_wf); }
-
 /// Every page record still names a non-empty leaf of the table: the hide changes no mapping.
 proof fn mmap_1g_hide_l3_entry_eof_page_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
     requires
@@ -159,6 +151,6 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { mmap_1g_hide_l3_entry_eof_cpu_tlb(pre, post, pagetable, l4i, l3i); };
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { mmap_1g_hide_l3_entry_eof_pci_ownership(pre, post, pagetable, l4i, l3i); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(mmap_1g_hide_l3_entry_eof_transition_framing); reveal(pci_function_ownership_wf); };
 }
 } // verus!

@@ -115,36 +115,6 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& scheduler_shards_of(post_scheduler) == scheduler_shards_of(pre_scheduler).update(cpu_id as int, scheduler_shards_of(pre_scheduler)[cpu_id as int].push(pg_ptr))
 }
 
-/// Only the owning process's thread list changes and it runs, so no process becomes emptied; every table link keeps its
-/// value and the one changed page is not mapped.
-proof fn create_thread_from_staged_page_eof_process_emptied_tables_wf(pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr)
-    requires
-        process_emptied_tables_wf(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr),
-        post.pt_mp == pre.pt_mp,
-        post.pt_lower == pre.pt_lower,
-        post.it_mp == pre.it_mp,
-        post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
-        post.prc_mp.spec_index(prc_ptr).view() == (Process { owned_threads: post.prc_mp.spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..pre.prc_mp.spec_index(prc_ptr).view() }),
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(pg_ptr)),
-        !post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_mapped(),
-    ensures
-        process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
-{ reveal(process_emptied_tables_wf); }
-
-/// The owning process was creating or running and now runs and no table changes, so every live process keeps its non-empty
-/// user roots resolvable.
-proof fn create_thread_from_staged_page_eof_hidden_roots(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr)
-    requires
-        pagetable_hidden_roots_only_when_write_locked_or_emptied(pre.pt_mp, pre.prc_mp),
-        process_pagetable_wf(pre.prc_mp, pre.pt_mp),
-        pre.prc_mp.spec_index(prc_ptr).view().state.view() is Creating || pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
-        post.pt_mp == pre.pt_mp,
-        post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
-        post.prc_mp.spec_index(prc_ptr).view().state.view() == ProcessState::Running,
-    ensures
-        pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp),
-{ reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf); }
-
 proof fn create_thread_from_staged_page_eof_allocator_quota_wf(
     pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize,
@@ -271,19 +241,6 @@ proof fn create_thread_from_staged_page_eof_page_object_owner_wf(
     reveal(create_thread_from_staged_page_eof_transition_framing); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); page_ptr_roundtrip(); page_index_roundtrip();
 }
 
-/// The new thread's page leaves Owned4k for a thread page, so no page enters or leaves the CPU-set pages.
-proof fn create_thread_from_staged_page_eof_cpu_set_pages_wf(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize,
-)
-    requires
-        pre.inv(),
-        page_ptr_valid(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
-    ensures cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
-{ reveal(create_thread_from_staged_page_eof_transition_framing); reveal(cpu_set_pages_wf); }
-
 proof fn create_thread_from_staged_page_eof_memory_management_inv(
     pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize,
@@ -344,7 +301,7 @@ proof fn create_thread_from_staged_page_eof_memory_management_inv(
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { iommu_table_pages_wf_preserved_for_page_state_eq(pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_pages_wf); page_ptr_roundtrip(); };
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { scheduler_pages_wf_preserved_for_page_state_eq(pre.sched_mp, post.sched_mp, pre.pg_arr, post.pg_arr); };
-    create_thread_from_staged_page_eof_cpu_set_pages_wf(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
+    assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); };
     assert(pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr)) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_2m_pages_wf); };
@@ -352,8 +309,10 @@ proof fn create_thread_from_staged_page_eof_memory_management_inv(
     assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_fields_unchanged_implies_process_pagetable_wf_preserved_forall(); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { process_iommu_table_fields_unchanged_implies_process_iommu_table_wf_preserved_forall(); };
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { create_thread_from_staged_page_eof_process_emptied_tables_wf(pre, post, pg_ptr, prc_ptr); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { create_thread_from_staged_page_eof_hidden_roots(pre, post, prc_ptr); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
+    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by {
+        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf);
+    };
     create_thread_from_staged_page_eof_allocator_quota_wf(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     create_thread_from_staged_page_eof_container_kill_retire_wf(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -361,19 +320,6 @@ proof fn create_thread_from_staged_page_eof_memory_management_inv(
     assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
-}
-
-proof fn create_thread_from_staged_page_eof_endpoint_ref_counter_wf(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize,
-)
-    requires
-        thread_endpoint_ref_counter_wf(pre.thrd_mp, pre.ep_mp),
-        create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
-    ensures
-        thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
-{
-    reveal(create_thread_from_staged_page_eof_transition_framing); reveal(thread_endpoint_ref_counter_wf);
 }
 
 proof fn create_thread_from_staged_page_eof_container_thread_wf(
@@ -456,10 +402,12 @@ proof fn create_thread_from_staged_page_eof_thread_endpoint_wf(
 {
     reveal(create_thread_from_staged_page_eof_transition_framing);
     assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); };
-    create_thread_from_staged_page_eof_endpoint_ref_counter_wf(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
+    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); };
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); reveal(container_thread_endpoint_wf); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
+        reveal(container_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); reveal(container_thread_endpoint_wf);
+    };
 }
 
 proof fn create_thread_from_staged_page_eof_thread_cpu_wf(

@@ -301,22 +301,6 @@ proof fn window_stale_cpus_update_eof_table_wf(pre: WholePageTable, post: WholeP
     };
 }
 
-/// EOF closure of `KernelK::replace_window_stale_cpus` for an update that keeps every listed CPU listed: the TLB
-/// invariant carries over to the new map.
-proof fn window_stale_cpus_update_eof_tlb_wf(
-    cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pre_lower: PageTableLowerMap, post_lower: PageTableLowerMap, root: RwLockPageTableRoot, cpu_arr: CpuLockedArray, needflush: PcidNeedFlushArray,
-)
-    requires
-        cpu_tlb_wf(cpu_tlb, pt_mp, pre_lower, cpu_arr, needflush),
-        post_lower =~= pre_lower.insert(root, PageTableLower { window_stale_cpus: post_lower.spec_index(root).window_stale_cpus, ..pre_lower.spec_index(root) }),
-        forall|k: (PageMapPtr, L2Index), c: CpuId|
-            #![trigger pre_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c)]
-            pre_lower.spec_index(root).window_stale_cpus.dom().contains(k) && pre_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c)
-                ==> post_lower.spec_index(root).window_stale_cpus.dom().contains(k) && post_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c),
-    ensures
-        cpu_tlb_wf(cpu_tlb, pt_mp, post_lower, cpu_arr, needflush),
-{ reveal(cpu_tlb_wf); }
-
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the TLB invariant over the new stale-CPU map.
 proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: WindowStaleUpdate, root_write_held: bool, thread_id: LockThreadId)
     requires
@@ -354,25 +338,9 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
     if update is RemoveCpu {
         assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); };
     } else if !cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
-        window_stale_cpus_update_eof_tlb_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), post.pt_lower.view(), root, pre.cpu_arr, pre.pcid_needflush);
+        assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     }
 }
-
-/// EOF closure of `KernelK::replace_window_stale_cpus` for an update that keeps every listed CPU listed: the
-/// paging-structure invariant carries over to the new map.
-proof fn window_stale_cpus_update_eof_structure_cache_wf(
-    cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pre_lower: PageTableLowerMap, post_lower: PageTableLowerMap, root: RwLockPageTableRoot, cpu_arr: CpuLockedArray, needflush: PcidNeedFlushArray,
-)
-    requires
-        structure_cache_wf(cpu_tlb, pt_mp, pre_lower, cpu_arr, needflush),
-        post_lower =~= pre_lower.insert(root, PageTableLower { window_stale_cpus: post_lower.spec_index(root).window_stale_cpus, ..pre_lower.spec_index(root) }),
-        forall|k: (PageMapPtr, L2Index), c: CpuId|
-            #![trigger pre_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c)]
-            pre_lower.spec_index(root).window_stale_cpus.dom().contains(k) && pre_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c)
-                ==> post_lower.spec_index(root).window_stale_cpus.dom().contains(k) && post_lower.spec_index(root).window_stale_cpus.spec_index(k).contains(c),
-    ensures
-        structure_cache_wf(cpu_tlb, pt_mp, post_lower, cpu_arr, needflush),
-{ reveal(structure_cache_wf); }
 
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the paging-structure invariant over the new stale-CPU map: a
 /// `RemoveCpu` drops only `cpu_id`, whose cached entries under the table's PCID are empty, exempt, kept for another table,
@@ -400,9 +368,11 @@ proof fn window_stale_cpus_update_eof_structure_cache_wf_new_map(pre: KernelK, p
 {
     reveal(window_stale_cpus_update_eof_transition_framing);
     if update is RemoveCpu {
-        assert(structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); };
+        assert(structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
+            reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+        };
     } else if !structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
-        window_stale_cpus_update_eof_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), post.pt_lower.view(), root, pre.cpu_arr, pre.pcid_needflush);
+        assert(structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(structure_cache_wf); };
     }
 }
 
@@ -423,8 +393,12 @@ proof fn window_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, r
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root);
     pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), root);
-    assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); };
+    assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+        reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
+    };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
+        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+    };
 }
 } // verus!

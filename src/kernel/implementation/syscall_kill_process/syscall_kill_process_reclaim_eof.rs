@@ -255,17 +255,6 @@ proof fn kill_tables_emptied_eof_process_thread_wf(pre: KernelK, post: KernelK, 
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_membership_fields_unchanged_implies_process_thread_wf_preserved_forall(); };
 }
 
-/// The reclaimed process owns no thread, so its emptied state lists no thread.
-proof fn kill_tables_emptied_eof_process_emptied_threads_wf(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr)
-    requires
-        process_emptied_threads_wf(pre.prc_mp, pre.thrd_mp),
-        kill_tables_emptied_eof_transition_framing(pre, post, prc_ptr),
-        pre.prc_mp.dom().contains(prc_ptr),
-        !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
-    ensures process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
-{ reveal(kill_tables_emptied_eof_transition_framing); reveal(process_emptied_threads_wf); }
-
 /// The process's state and lock fields close `process_state_lock_wf` as before.
 proof fn kill_tables_emptied_eof_process_state_lock_wf(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr)
     requires
@@ -298,7 +287,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     kill_tables_emptied_eof_process_thread_wf(pre, post, prc_ptr);
     kill_tables_emptied_eof_process_state_lock_wf(pre, post, prc_ptr);
-    kill_tables_emptied_eof_process_emptied_threads_wf(pre, post, prc_ptr);
+    assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
 
