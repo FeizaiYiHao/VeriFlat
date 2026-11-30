@@ -615,7 +615,6 @@ pub proof fn thread_quota_moved_to_process_implies_container_quota_fold_sums_unc
             member_remove_implies_thread_effective_quota_4k_fold_sum_minus_member(pre_direct, pre_thr, post_thr, old_t);
             member_remove_implies_thread_effective_quota_2m_fold_sum_minus_member(pre_direct, pre_thr, post_thr, old_t);
             member_remove_implies_thread_effective_quota_1g_fold_sum_minus_member(pre_direct, pre_thr, post_thr, old_t);
-            assert(pre_direct.remove(old_t).insert(old_t) =~= pre_direct);
             zero_member_insert_implies_thread_direct_pending_4k_fold_sum_unchanged(post_direct, post_thr, pre_thr, old_t);
             zero_member_insert_implies_thread_direct_pending_2m_fold_sum_unchanged(post_direct, post_thr, pre_thr, old_t);
             zero_member_insert_implies_thread_direct_pending_1g_fold_sum_unchanged(post_direct, post_thr, pre_thr, old_t);
@@ -637,7 +636,6 @@ pub proof fn thread_quota_moved_to_process_implies_container_quota_fold_sums_unc
                 &&& 0 <= depth < pre_thr.spec_index(old_t).view().indirect_free_quota_pending_1g.view().len()
                 &&& pre_indirect.contains(old_t)
             }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); };
-            assert(pre_indirect.remove(old_t).insert(old_t) =~= pre_indirect);
             zero_member_insert_implies_thread_indirect_pending_4k_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_2m_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_1g_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);

@@ -861,9 +861,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_process_map(
         reveal(kernel_new_thread_fields); reveal(kernel_pagetable_nonlock_fields_unchanged);
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p);
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, prc_ptr); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, prc_ptr);
-        assert(post.prc_mp.spec_index(prc_ptr).view().pagetable == pre.prc_mp.spec_index(prc_ptr).view().pagetable);
         if let Some(source) = release_source_process {
-            assert(post.prc_mp.spec_index(source).view().pagetable == pre.prc_mp.spec_index(source).view().pagetable);
             process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, source);
         }
     });

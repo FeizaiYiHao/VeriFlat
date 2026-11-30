@@ -142,7 +142,7 @@ proof fn table_stale_cpus_update_eof_higher_inv(pre: PageTableHigher, post: Page
     ensures
         post.inv(),
 {
-    assert(post.wf_l4()) by { reveal(PageTableHigher::wf_l4); assert(post.l4_table == pre.l4_table && post.l3_tables == pre.l3_tables); };
+    assert(post.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
     assert(post.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
     assert(post.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
     assert(post.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };

@@ -52,12 +52,8 @@ pub proof fn kernel_page_freed_to_owner_quota_implies_u_step(
     let b = kernel_k_to_kernel_u(*post);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_container_projection_at(pre, origin);
     let changed = a.container_map.dom().filter(|c: RwLockContainerPtr| a.container_map[c] != b.container_map[c]);
-    assert(b.container_map[owner] != a.container_map[owner]);
     assert(changed =~= set![owner]);
-    assert(changed.len() == 1);
     assert(b.container_map.dom() == a.container_map.dom());
-    assert(b.container_map[owner].quota_4k > a.container_map[owner].quota_4k);
-    assert(owner == origin || a.container_map[origin].uppertree_seq.contains(owner));
     assert(kernel_u_container_quota_4k_increased(a, b, origin)) by { reveal(kernel_u_container_quota_4k_increased); };
 }
 

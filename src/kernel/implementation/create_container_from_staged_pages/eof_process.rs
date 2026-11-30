@@ -243,8 +243,6 @@ pub(super) proof fn publish_staged_container_root_eof_process_thread_wf(
             && post.prc_mp.spec_index(p_ptr).view().owned_threads.map().spec_index(post.thrd_mp.spec_index(t_ptr).view().proc_linkedlist_node.addr()) == t_ptr
             && !post.thrd_mp.spec_index(t_ptr).view().proc_linkedlist_node.is_init() by {
         reveal(process_thread_wf);
-        if p_ptr == process_page { assert(post.prc_mp.spec_index(p_ptr).view().owned_threads.view().len() == 0); }
-        else { assert(pre.prc_mp.spec_index(p_ptr).view().owned_threads.view().contains(t_ptr)); }
     };
     assert forall|t_ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t_ptr).being_killed()] post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).being_killed() implies {
         let process = post.prc_mp.spec_index(post.thrd_mp.spec_index(t_ptr).view().owning_proc);
@@ -255,7 +253,7 @@ pub(super) proof fn publish_staged_container_root_eof_process_thread_wf(
             &&& process.locking_thread() is Write
             &&& post.thrd_mp.spec_index(t_ptr).locking_thread()->Write_thread_id == process.locking_thread()->Write_thread_id
         }
-    } by { reveal(process_thread_wf); assert(pre.thrd_mp.spec_index(t_ptr).being_killed()); };
+    } by { reveal(process_thread_wf); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
 }
 
@@ -524,27 +522,17 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
                 reveal(publish_staged_container_root_eof_preconditions); reveal(new_container_moved_pages); reveal(container_owned_pages_wf); page_ptr_roundtrip();
                 page_ptr_2m_valid_implies_page_index_2m_valid(container_page); page_ptr_2m_valid_implies_page_index_2m_valid(pcid_allocator_page);
                 page_2m_all_ptrs_contains_head(container_head); page_2m_all_ptrs_contains_head(pcid_allocator_head);
-                assert(pre.ctn_mp.dom().contains(c_ptr) && pre.ctn_mp.spec_index(c_ptr).view().owned_pages.view().contains(pg_ptr));
                 if page_2m_all_ptrs(container_head).contains(pg_ptr) {
                     page_2m_ptr_prefix_member_bounds(container_head, 512, pg_ptr);
                     if page_ptr2page_index(pg_ptr) != container_head {
-                        assert(spec_page_index_merge_2m_valid(container_head, page_ptr2page_index(pg_ptr)));
-                        assert(pre.ctn_mp.spec_index(c_ptr).view().owned_pages.view().contains(page_index2page_ptr(page_ptr2page_index(pg_ptr))));
-                        assert(pre.ctn_mp.spec_index(c_ptr).view().owned_pages.view().contains(page_index2page_ptr(container_head)));
                     }
-                    assert(pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(page_index2page_ptr(container_head)));
                 } else if page_2m_all_ptrs(pcid_allocator_head).contains(pg_ptr) {
                     page_2m_ptr_prefix_member_bounds(pcid_allocator_head, 512, pg_ptr);
                     if page_ptr2page_index(pg_ptr) != pcid_allocator_head {
-                        assert(spec_page_index_merge_2m_valid(pcid_allocator_head, page_ptr2page_index(pg_ptr)));
-                        assert(pre.ctn_mp.spec_index(c_ptr).view().owned_pages.view().contains(page_index2page_ptr(page_ptr2page_index(pg_ptr))));
                         assert(pre.ctn_mp.spec_index(c_ptr).view().owned_pages.view().contains(page_index2page_ptr(pcid_allocator_head)));
                     }
-                    assert(pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(page_index2page_ptr(pcid_allocator_head)));
                 } else {
                     reveal(new_container_bootstrap_4k_pages); reveal(thread_staged_4k_pages_wf);
-                    assert(pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(pg_ptr));
-                    assert(!pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_merged());
                 }
             }
         };
@@ -706,7 +694,6 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_owned_
         page_2m_all_ptrs_contains_head(p_i); page_2m_all_ptrs_contains_index(p_i, p_j);
         assert(moved_pages.contains(ptr_i) && moved_pages.contains(ptr_j)) by { reveal(new_container_moved_pages); };
         if c_ptr != container_page && c_ptr != parent_ctn_ptr {
-            assert(pre.pg_arr.spec_index(p_i).view().view().owning_container == parent_ctn_ptr);
         }
     } else {
         assert(!moved_pages.contains(ptr_i)) by {

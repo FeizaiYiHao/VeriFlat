@@ -95,7 +95,6 @@ pub fn pagetable_map_insert_4k(
     pagetable.higher.map_4k_page(Tracked(lower), indices.0, indices.1, indices.2, indices.3, target_l2_ptr, target_l1_ptr, target_entry, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va(indices);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_insert_4k_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, va, *target_entry)) by {
@@ -192,7 +191,6 @@ pub fn pagetable_map_insert_2m(
     pagetable.higher.map_2m_page(Tracked(lower), indices.0, indices.1, indices.2, target_l2_ptr, target_entry, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va((indices.0, indices.1, indices.2, 0));
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_insert_2m_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, va, *target_entry)) by {
@@ -308,7 +306,6 @@ pub fn pagetable_map_insert_4k_wlocked(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va(indices);
         assert(pagetable_map_insert_4k_wlocked_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, va, *target_entry)) by {
             reveal(pagetable_map_insert_4k_wlocked_eof_transition_framing);
@@ -530,7 +527,6 @@ pub fn pagetable_map_create_entry_l2(
     pagetable.higher.create_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, target_l2_ptr, page_map_ptr, Tracked(page_map_perm), Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(indices.0, indices.1);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_create_entry_l2_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr)) by {
@@ -652,7 +648,6 @@ pub fn pagetable_map_create_entry_l2_wlocked(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(indices.0, indices.1);
         assert(pagetable_map_create_entry_l2_wlocked_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_create_entry_l2_wlocked_eof_transition_framing);
@@ -768,7 +763,6 @@ pub fn pagetable_map_create_entry_l4(
     pagetable.higher.create_entry_l4(Tracked(lower), indices.0, indices.1, page_map_ptr, Tracked(page_map_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
@@ -933,7 +927,6 @@ pub fn pagetable_map_create_entry_l3(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_create_entry_l3_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, indices.0, indices.1, lo, hi,
             lctx.thread_id())) by {
             reveal(pagetable_map_create_entry_l3_eof_transition_framing);
@@ -1044,7 +1037,6 @@ pub fn pagetable_map_clear_4k_present(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va(indices);
         assert(pagetable_map_clear_4k_present_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, va)) by {
             reveal(pagetable_map_clear_4k_present_eof_transition_framing);
@@ -1152,7 +1144,6 @@ pub fn pagetable_map_clear_2m_present(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va((indices.0, indices.1, indices.2, 0));
         assert(pagetable_map_clear_2m_present_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, va)) by {
             reveal(pagetable_map_clear_2m_present_eof_transition_framing);
@@ -1257,7 +1248,6 @@ pub fn pagetable_map_unmap_4k_kernel(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va(indices);
         assert(pagetable_map_unmap_4k_kernel_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, va)) by {
             reveal(pagetable_map_unmap_4k_kernel_eof_transition_framing);
@@ -1358,7 +1348,6 @@ pub fn pagetable_map_unmap_2m_kernel(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         let va = spec_index2va((indices.0, indices.1, indices.2, 0));
         assert(pagetable_map_unmap_2m_kernel_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, va)) by {
             reveal(pagetable_map_unmap_2m_kernel_eof_transition_framing);
@@ -1453,7 +1442,6 @@ pub fn pagetable_map_clear_4k_present_rlocked(
         whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).wf_mapping_4k_at(indices.0, indices.1, indices.2, indices.3);
         whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq(indices.0, indices.1, indices.2, indices.3);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_clear_4k_present_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, spec_index2va(indices))) by {
             reveal(pagetable_map_clear_4k_present_rlocked_eof_transition_framing);
@@ -1546,7 +1534,6 @@ pub fn pagetable_map_clear_2m_present_rlocked(
     proof {
         whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).wf_mapping_2m_at(indices.0, indices.1, indices.2); whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq(indices.0, indices.1, indices.2);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_clear_2m_present_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, spec_index2va((indices.0, indices.1, indices.2, 0)))) by {
             reveal(pagetable_map_clear_2m_present_rlocked_eof_transition_framing);
@@ -1636,7 +1623,6 @@ pub fn pagetable_map_unmap_4k_kernel_rlocked(
     pagetable.higher.unmap_4k_page_kernel(Tracked(lower), indices.0, indices.1, indices.2, indices.3, target_l2_ptr, target_l1_ptr, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_unmap_4k_kernel_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, spec_index2va(indices))) by {
             reveal(pagetable_map_unmap_4k_kernel_rlocked_eof_transition_framing);
@@ -1723,7 +1709,6 @@ pub fn pagetable_map_unmap_2m_kernel_rlocked(
     pagetable.higher.unmap_2m_page_kernel(Tracked(lower), indices.0, indices.1, indices.2, target_l2_ptr, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_unmap_2m_kernel_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr, spec_index2va((indices.0, indices.1, indices.2, 0)))) by {
             reveal(pagetable_map_unmap_2m_kernel_rlocked_eof_transition_framing);
@@ -1826,7 +1811,6 @@ pub fn pagetable_map_hide_l1_page_rlocked(
     pagetable.higher.hide_l1_page(Tracked(lower), indices.0, indices.1, indices.2, target_l2_ptr, target_l1_ptr, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
         assert(pagetable_map_hide_l1_page_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_hide_l1_page_rlocked_eof_transition_framing);
@@ -1927,7 +1911,6 @@ pub fn pagetable_map_unlink_hidden_l1_page_rlocked(
     let ret = pagetable.higher.unlink_hidden_l1_page(Tracked(lower), indices.0, indices.1, indices.2, target_l2_ptr, target_l1_ptr, Tracked(window_perm), Tracked(&mut *lctx));
     proof {
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_unlink_hidden_l1_page_rlocked_eof_transition_framing(*pagetable_map, *old(pt_lower), *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_unlink_hidden_l1_page_rlocked_eof_transition_framing);
         };
@@ -2273,7 +2256,6 @@ pub fn pagetable_map_remove_table_page(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_remove_table_page_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_remove_table_page_eof_transition_framing);
         };
@@ -2395,7 +2377,6 @@ pub fn pagetable_map_hide_l4_entry(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_hide_l4_entry_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, l4i)) by {
             reveal(pagetable_map_hide_l4_entry_eof_transition_framing);
         };
@@ -2553,7 +2534,6 @@ pub fn pagetable_map_clear_nonempty_4k_leaf(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_clear_nonempty_4k_leaf_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_clear_nonempty_4k_leaf_eof_transition_framing);
         };
@@ -2658,7 +2638,6 @@ pub fn pagetable_map_clear_nonempty_2m_leaf(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_clear_nonempty_2m_leaf_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_clear_nonempty_2m_leaf_eof_transition_framing);
         };
@@ -2805,7 +2784,6 @@ pub fn pagetable_map_unlink_unresolvable_l1_page(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_unlink_unresolvable_l1_page_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_unlink_unresolvable_l1_page_eof_transition_framing);
         };
@@ -3321,7 +3299,6 @@ pub fn pagetable_map_hide_l3_entry(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(pagetable_map_hide_l3_entry_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr)) by {
             reveal(pagetable_map_hide_l3_entry_eof_transition_framing);
         };
