@@ -1,5 +1,6 @@
 //! TLB safety: every translation a cpu may use for a user access, every IOTLB translation, every pending user store and every
-//! pending DMA request names the head of a page mapped at that size, never a free, staged, or kernel-object page.
+//! pending DMA request names the head of a page mapped at that size, never a free, staged, or kernel-object page; every cached
+//! directory or context entry names a page-table page of the table it belongs to; a cpu in user mode runs a covered PCID.
 use vstd::prelude::*;
 use crate::*;
 
@@ -143,4 +144,212 @@ pub proof fn kernel_inv_implies_pending_dma_names_mapped_page_at(k: KernelK, r: 
         k.iommu_tlb.pending_dma().contains(r),
     ensures k.pg_arr.spec_index(page_ptr2page_index(r.frame)).view().view().state == PageState::Mapped4k,
 { pending_dma_covered_by_iotlb_at(k.iommu_tlb, r); kernel_inv_implies_iotlb_translation_names_mapped_page_at(k, r.did, r.iova); }
+
+/// A cpu that runs user code, or is on its trap path, has in CR3 the PCID of its live, non-zombie current process, never the
+/// kernel's, publishes that (cr3, pcid), keeps a dirty slot naming that process and table, and its cr3 is the root page of that table.
+pub proof fn kernel_inv_implies_user_mode_cpu_translates_under_current_process_pcid_at(k: KernelK, cpu_id: CpuId)
+    requires
+        k.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        k.cpu_op.view().view()[cpu_id as int] is User || k.cpu_op.view().view()[cpu_id as int] is Trap,
+    ensures
+        ({
+            let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+            let prc = cpu.current_process->Some_0;
+            let pt = k.prc_mp.spec_index(prc).view().pagetable;
+            let slot = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
+            let st = k.pg_arr.spec_index(page_ptr2page_index(cpu.current_cr3)).view().view().state;
+            &&& k.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
+            &&& pcid_valid(cpu.current_pcid) && cpu.current_pcid != KERNEL_DEFAULT_PCID
+            &&& cpu.current_process is Some && k.prc_mp.dom().contains(prc) && !k.prc_mp.spec_index(prc).view().zombie
+            &&& k.prc_mp.spec_index(prc).view().pcid == cpu.current_pcid
+            &&& cpu.current_pagetable == Some(pt) && k.pt_mp.dom().contains(pt) && cpu.current_cr3 == k.pt_mp.spec_index(pt).view().higher.cr3
+            &&& slot is Some && slot->Some_0.process_ptr == prc && slot->Some_0.pagetable_ptr == pt
+            &&& page_ptr_valid(cpu.current_cr3) && st is Allocated4k && st->Allocated4k_state is PageTable
+            &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+        }),
+{
+    let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+    let prc = cpu.current_process->Some_0;
+    let pt = k.prc_mp.spec_index(prc).view().pagetable;
+    cpu_op_wf_at(k.cpu_op.view().view(), k.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(k.thrd_mp, k.cpu_arr, cpu_id); process_cpu_wf_at(k.prc_mp, k.cpu_arr, cpu_id);
+    process_perms_wf_at(k.prc_mp, prc); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, prc);
+    cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), cpu_id);
+    pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).higher.wf_l4_cr3_at();
+    pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, cpu.current_cr3);
+}
+
+/// A directory entry that cpu `cpu_id` caches under a user PCID that is current or not marked for flush is a non-empty entry of the
+/// cpu's dirty table for that PCID and names an L3, L2 or L1 page of that table, a page-table page of that table and of no other.
+pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: KernelK, cpu_id: CpuId, pcid: Pcid, l4i: L4Index, l3i: L3Index,
+    l2i: L2Index, other: RwLockPageTableRoot)
+    requires
+        k.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        pcid_valid(pcid),
+        pcid != KERNEL_DEFAULT_PCID,
+        !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
+    ensures
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e[l4i];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e.dom().contains(l4i) ==> {
+                &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l4(l4i) is Some && c.spec_nonempty_l4(l4i)->0.addr == page && c.higher.l3_tables.view().dom().contains(page)
+                &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
+                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
+            }
+        }),
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte[(l4i, l3i)];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte.dom().contains((l4i, l3i)) ==> {
+                &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l3(l4i, l3i) is Some && c.spec_nonempty_l3(l4i, l3i)->0.addr == page && c.lower.l2_perms.dom().contains(page)
+                &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
+                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
+            }
+        }),
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pde[(l4i, l3i, l2i)];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).pde.dom().contains((l4i, l3i, l2i)) ==> {
+                &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l2(l4i, l3i, l2i) is Some && c.spec_nonempty_l2(l4i, l3i, l2i)->0.addr == page
+                    && c.lower.l1_rev_map.dom().contains(page)
+                &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
+                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
+            }
+        }),
+{
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+    let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+    let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
+    let oc = whole_pagetable(k.pt_mp, k.pt_lower.view(), other);
+    structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+    if !cache.is_empty() {
+        pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
+        if cache.pml4e.dom().contains(l4i) {
+            let page = cache.pml4e[l4i];
+            c.higher.wf_l4_at(l4i); pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
+            if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
+        }
+        if cache.pdpte.dom().contains((l4i, l3i)) {
+            let page = cache.pdpte[(l4i, l3i)];
+            c.higher.wf_l4_at(l4i); c.l3_links_l2_wf_at(c.spec_nonempty_l4(l4i)->0.addr, l3i); pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
+            if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
+        }
+        if cache.pde.dom().contains((l4i, l3i, l2i)) {
+            let page = cache.pde[(l4i, l3i, l2i)];
+            c.higher.wf_l4_at(l4i); c.l3_links_l2_wf_at(c.spec_nonempty_l4(l4i)->0.addr, l3i); c.wf_l2_at(c.spec_nonempty_l3(l4i, l3i)->0.addr, l2i);
+            pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
+            if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
+        }
+    }
+}
+
+/// A directory entry the remapping unit caches for domain `did` is a present, resolving non-leaf entry of the IOMMU table that carries
+/// `did` and names an L3, L2 or L1 page of that table, an IOMMU page-table page of that table.
+pub proof fn kernel_inv_implies_iommu_cached_directory_entry_names_table_page_at(k: KernelK, did: VtdDomainId, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        k.inv(),
+        vtd_domain_id_valid(did),
+    ensures
+        ({
+            let anchor = pci_bdf_of_did(did);
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let t = k.it_mp.spec_index(it).view();
+            let page = k.iommu_tlb.structure_cache(did).pml4e[l4i];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.iommu_tlb.structure_cache(did).pml4e.dom().contains(l4i) ==> {
+                &&& k.it_mp.dom().contains(it) && t.did == Some(did)
+                &&& t.spec_resolve_mapping_l4(l4i) is Some && t.spec_resolve_mapping_l4(l4i)->0.addr == page && t.l3_tables.view().dom().contains(page)
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
+            }
+        }),
+        ({
+            let anchor = pci_bdf_of_did(did);
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let t = k.it_mp.spec_index(it).view();
+            let page = k.iommu_tlb.structure_cache(did).pdpte[(l4i, l3i)];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.iommu_tlb.structure_cache(did).pdpte.dom().contains((l4i, l3i)) ==> {
+                &&& k.it_mp.dom().contains(it) && t.did == Some(did)
+                &&& t.spec_resolve_mapping_l3(l4i, l3i) is Some && t.spec_resolve_mapping_l3(l4i, l3i)->0.addr == page && t.l2_tables.view().dom().contains(page)
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
+            }
+        }),
+        ({
+            let anchor = pci_bdf_of_did(did);
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let t = k.it_mp.spec_index(it).view();
+            let page = k.iommu_tlb.structure_cache(did).pde[(l4i, l3i, l2i)];
+            let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
+            k.iommu_tlb.structure_cache(did).pde.dom().contains((l4i, l3i, l2i)) ==> {
+                &&& k.it_mp.dom().contains(it) && t.did == Some(did)
+                &&& t.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && t.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == page && t.l1_tables.view().dom().contains(page)
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
+            }
+        }),
+{
+    let irt = k.irt.view();
+    let anchor = pci_bdf_of_did(did);
+    let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+    let t = k.it_mp.spec_index(it).view();
+    let cache = k.iommu_tlb.structure_cache(did);
+    iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
+    if !cache.is_empty() {
+        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); iommu_root_table_process_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+        iommu_table_perms_wf_at(k.it_mp, it);
+        if cache.pml4e.dom().contains(l4i) {
+            t.wf_l4_at(l4i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pml4e[l4i]);
+        }
+        if cache.pdpte.dom().contains((l4i, l3i)) {
+            t.wf_l4_at(l4i); t.wf_l3_at(t.l4_entry(l4i).addr, l3i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pdpte[(l4i, l3i)]);
+        }
+        if cache.pde.dom().contains((l4i, l3i, l2i)) {
+            t.wf_l4_at(l4i); t.wf_l3_at(t.l4_entry(l4i).addr, l3i); t.wf_l2_at(t.l3_entry(t.l4_entry(l4i).addr, l3i).addr, l2i);
+            iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pde[(l4i, l3i, l2i)]);
+        }
+    }
+}
+
+/// A context entry the remapping unit caches for B/D/F `bdf` is the present context entry of `bdf`: its root is the root page of the
+/// IOMMU table of `bdf`'s owner process, which carries the cached DID, and that page is an IOMMU page-table page of that table.
+pub proof fn kernel_inv_implies_cached_context_entry_names_table_root_at(k: KernelK, bdf: PciBdf)
+    requires
+        k.inv(),
+        k.iommu_tlb.context_cache().dom().contains(bdf),
+    ensures
+        ({
+            let prc = k.irt.view().spec_index_owner(bdf.0, bdf.1, bdf.2)->Some_0;
+            let it = k.prc_mp.spec_index(prc).view().iommu_table->Some_0;
+            let root = k.iommu_tlb.context_cache()[bdf].0;
+            let st = k.pg_arr.spec_index(page_ptr2page_index(root)).view().view().state;
+            &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
+            &&& k.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(root) && k.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)
+            &&& k.prc_mp.dom().contains(prc) && k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().proc_ptr == prc
+            &&& k.it_mp.spec_index(it).view().cr3 == root && k.it_mp.spec_index(it).view().did == Some(k.iommu_tlb.context_cache()[bdf].1)
+            &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+            &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
+        }),
+{
+    let irt = k.irt.view();
+    let prc = irt.spec_index_owner(bdf.0, bdf.1, bdf.2)->Some_0;
+    let it = k.prc_mp.spec_index(prc).view().iommu_table->Some_0;
+    assert(pci_bdf_valid(bdf.0, bdf.1, bdf.2) && irt.spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].0)
+        && irt.spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
+    iommu_root_table_process_wf_function_at(irt, k.prc_mp, k.it_mp, bdf.0, bdf.1, bdf.2);
+    iommu_table_perms_wf_at(k.it_mp, it); k.it_mp.spec_index(it).view().wf_l4_at(0);
+    iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, k.iommu_tlb.context_cache()[bdf].0);
+}
 }
