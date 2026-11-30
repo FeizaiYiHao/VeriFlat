@@ -22,8 +22,8 @@ verus! {
 
 /// Per-call bound of `syscall_thread_exit`: its complete trace records at most the bound its exec contract fixes at entry,
 /// `thread_exit_step_bound(*old(krnl), cpu_id)`, whether or not the thread exits.
-pub proof fn thread_exit_syscall_trace_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, exited: bool, bound: nat)
-    requires thread_exit_syscall_trace(trace, pre, post, c, exited, bound),
+pub proof fn thread_exit_syscall_trace_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, bound: nat)
+    requires thread_exit_syscall_trace(trace, pre, post, c, bound),
     ensures trace.len() <= bound,
 { reveal(thread_exit_syscall_trace); }
 

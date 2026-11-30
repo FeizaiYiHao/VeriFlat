@@ -19,7 +19,7 @@ pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish
 }
 
-pub open spec fn exit_progress(p: SyscallProgress) -> bool { p is ThreadExit || p is ThreadExitReclaim || p is ThreadExitQuota || p is ThreadExitZombie }
+pub open spec fn exit_progress(p: SyscallProgress) -> bool { p is ThreadExit || p is ThreadExitReclaim || p is ThreadExitQuota || p is ThreadExitTablesEmptied }
 
 /// `c` is inside `thread_exit`: its cpu is write-locked and its running thread records exit progress.
 pub open spec fn in_exit(u: KernelU, c: CpuId) -> bool {
@@ -38,7 +38,7 @@ pub open spec fn exit_cleared(p: SyscallProgress) -> bool { p == (SyscallProgres
 
 /// The stage has returned the quota of `size`.
 pub open spec fn exit_returned(p: SyscallProgress, size: PageSize) -> bool {
-    ||| p is ThreadExitZombie
+    ||| p is ThreadExitTablesEmptied
     ||| p is ThreadExitQuota && (size is SZ4k || size is SZ2m && !(p->ThreadExitQuota_returned is SZ4k) || size is SZ1g && p->ThreadExitQuota_returned is SZ1g)
 }
 
@@ -229,7 +229,7 @@ pub open spec fn exit_wanted_free(u: KernelU, c: CpuId) -> bool {
     &&& prog is ThreadExit && i >= MAX_NUM_ENDPOINT_DESCRIPTORS && pr.owned_threads.len() == 1 ==> pr.pagetable->Some_0.lock_state is Unlocked
     &&& prog == (SyscallProgress::ThreadExitReclaim { flushed: true }) && !exit_unowned(u, c) ==> (pr.iommu_table is Some ==> pr.iommu_table->Some_0.lock_state is Unlocked)
     &&& prog == (SyscallProgress::ThreadExitReclaim { flushed: false }) ==> ctn.cpu_set_lock.read_held_by(c) || !(ctn.cpu_set_lock is WriteLocked)
-    &&& prog is ThreadExitZombie ==> ctn.pcid_allocator_lock is Unlocked || ctn.pcid_allocator_lock == (LockStateU::WriteLocked { writer: c })
+    &&& prog is ThreadExitTablesEmptied ==> ctn.pcid_allocator_lock is Unlocked || ctn.pcid_allocator_lock == (LockStateU::WriteLocked { writer: c })
 }
 
 /// The process of exiting cpu `c` has given up its PCI functions: its function array is empty and its IOMMU table, if any, is
@@ -493,7 +493,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
     } else if prog == (SyscallProgress::ThreadExitQuota { returned: PageSize::SZ1g }) {
         reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_unlock_table_step);
         let u2 = KernelU {
-            thread_map: u.thread_map.insert(td, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitZombie), ..t }),
+            thread_map: u.thread_map.insert(td, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..t }),
             process_map: u.process_map.insert(p, ProcessU {
                 pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..pr.pagetable->Some_0 }),
                 iommu_table: match pr.iommu_table { Some(x) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..x }), None => None },
@@ -502,7 +502,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
             ..u
         };
         assert(labeled_step(StepLabel::ThreadExitUnlockTable, u, u2, c));
-    } else if prog is ThreadExitZombie {
+    } else if prog is ThreadExitTablesEmptied {
         reveal(thread_exit_finish_step_pre);
         assert(forall|j: int| #![trigger t.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> t.endpoint_descriptors[j] is None);
         assert(thread_exit_finish_step_pre(u, c));
