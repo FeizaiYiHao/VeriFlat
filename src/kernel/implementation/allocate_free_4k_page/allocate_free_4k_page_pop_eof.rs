@@ -427,18 +427,10 @@ proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator:
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
-        reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf);
-    };
-    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
-        reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf);
-    };
-    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf);
-    };
-    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf);
-    };
+    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     if source is Some {
         pop_stage_4k_page_eof_global_pool_after_cache_pop(pre, post, allocator, thread, container, page, node, source);

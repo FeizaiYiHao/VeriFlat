@@ -386,12 +386,8 @@ proof fn kill_container_move_free_page_4k_eof_page_owners(
         container_owned_pages_wf(post.ctn_mp, post.pg_arr),
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
-    assert(container_owned_pages_forward_wf(post.ctn_mp, post.pg_arr)) by {
-        reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip();
-    };
-    assert(container_owned_pages_backward_wf(post.ctn_mp, post.pg_arr)) by {
-        reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip();
-    };
+    assert(container_owned_pages_forward_wf(post.ctn_mp, post.pg_arr)) by { reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); };
+    assert(container_owned_pages_backward_wf(post.ctn_mp, post.pg_arr)) by { reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); };
     kill_container_move_free_page_4k_eof_owned_pages_2m_1g_region(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
         reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(page_array_wf); reveal(page_object_owner_wf); reveal(container_owned_pages_wf);

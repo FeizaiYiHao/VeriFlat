@@ -52,15 +52,11 @@ impl WholePageTable {
         Self::unmap_2m_page_user_view_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
         Self::unmap_2m_page_user_view_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
         assert(post.user_only()) by { reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); reveal(WholePageTable::user_only); };
-        assert(post.rwx_upper_level_entries()) by {
-            reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); reveal(WholePageTable::rwx_upper_level_entries);
-        };
+        assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); reveal(WholePageTable::table_pages_wf); };
         Self::unmap_2m_page_user_view_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
         Self::unmap_2m_page_user_view_eof_wf_window_locks(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by {
-            reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing);
-        };
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); };
         assert(post.higher.inv() && post.page_closure() =~= pre.page_closure()) by { reveal(WholePageTable::unmap_2m_page_user_view_eof_transition_framing); };
     }
 

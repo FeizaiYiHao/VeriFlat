@@ -489,9 +489,7 @@ impl WholePageTable {
             post.higher.inv(),
     {
         Self::create_entry_l3_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        assert(post.higher.wf_mapping_1g()) by {
-            reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_mapping_1g); reveal(PageTableHigher::wf_l4);
-        };
+        assert(post.higher.wf_mapping_1g()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_mapping_1g); reveal(PageTableHigher::wf_l4); };
         assert(post.higher.wf_l3()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_l3); };
         Self::create_entry_l3_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);

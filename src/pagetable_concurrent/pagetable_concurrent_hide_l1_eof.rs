@@ -202,9 +202,7 @@ impl WholePageTable {
         Self::unlink_hidden_l1_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_hidden_l1_page_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::unlink_hidden_l1_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
-        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by {
-            reveal(WholePageTable::unlink_hidden_l1_page_eof_transition_framing);
-        };
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::unlink_hidden_l1_page_eof_transition_framing); };
     }
 
     /// EOF closure of `unlink_hidden_l1_page`: the leaves that read no walk, and the shrunk page closure.
@@ -232,9 +230,7 @@ impl WholePageTable {
         assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::l3_links_l2_wf); };
         assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
         assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-        assert(post.user_only()) by {
-            Self::unlink_hidden_l1_page_eof_l1_pages(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p); reveal(WholePageTable::user_only);
-        };
+        assert(post.user_only()) by { Self::unlink_hidden_l1_page_eof_l1_pages(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p); reveal(WholePageTable::user_only); };
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
         assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
@@ -484,9 +480,7 @@ impl WholePageTable {
         assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::l3_links_l2_wf); };
         assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
         assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-        assert(post.user_only()) by {
-            Self::unlink_unresolvable_l1_page_eof_l1_pages(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p); reveal(WholePageTable::user_only);
-        };
+        assert(post.user_only()) by { Self::unlink_unresolvable_l1_page_eof_l1_pages(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p); reveal(WholePageTable::user_only); };
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
         assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };

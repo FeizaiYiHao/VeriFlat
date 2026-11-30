@@ -66,9 +66,7 @@ impl WholePageTable {
         Self::map_4k_page_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         assert(post.wf_window_locks()) by { reveal(WholePageTable::map_4k_page_eof_transition_framing); reveal(WholePageTable::wf_window_locks); };
-        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by {
-            reveal(WholePageTable::map_4k_page_eof_transition_framing);
-        };
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::map_4k_page_eof_transition_framing); };
         assert(post.higher.inv()) by { reveal(WholePageTable::map_4k_page_eof_transition_framing); };
     }
 

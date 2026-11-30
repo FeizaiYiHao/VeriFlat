@@ -192,9 +192,7 @@ proof fn table_stale_cpus_update_eof_table_wf(pre: WholePageTable, post: WholePa
     assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
     assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
     assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-    assert(post.wf_mapping_4k()) by {
-        table_stale_cpus_update_eof_higher_inv(pre.higher, post.higher); table_stale_cpus_update_eof_resolve_4k(pre, post); reveal(WholePageTable::wf_mapping_4k);
-    };
+    assert(post.wf_mapping_4k()) by { table_stale_cpus_update_eof_higher_inv(pre.higher, post.higher); table_stale_cpus_update_eof_resolve_4k(pre, post); reveal(WholePageTable::wf_mapping_4k); };
     assert(post.wf_mapping_2m()) by { table_stale_cpus_update_eof_resolve_2m(pre, post); reveal(WholePageTable::wf_mapping_2m); };
     assert(post.user_only()) by { reveal(WholePageTable::user_only); };
     assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };

@@ -757,9 +757,7 @@ pub(crate) proof fn kill_retire_eof_memory(
     kill_retire_eof_page_object_owner(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
     kill_retire_eof_page_pagetable(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
     kill_retire_eof_bar_pages(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-        reveal(kill_retire_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
-    };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(kill_retire_eof_transition_framing); reveal(pagetable_pci_mappings_wf); };
     kill_retire_eof_container_process_mappings(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
     kill_retire_eof_iommu_mappings(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
     kill_retire_eof_table_matches(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);

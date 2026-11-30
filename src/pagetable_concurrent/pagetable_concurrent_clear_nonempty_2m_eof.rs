@@ -76,9 +76,7 @@ impl WholePageTable {
         assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
         assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
         assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-        assert(post.user_only()) by {
-            Self::clear_nonempty_2m_leaf_eof_l1_pages_unchanged(pre, post, target_l4i, target_l3i, target_l2i); reveal(WholePageTable::user_only);
-        };
+        assert(post.user_only()) by { Self::clear_nonempty_2m_leaf_eof_l1_pages_unchanged(pre, post, target_l4i, target_l3i, target_l2i); reveal(WholePageTable::user_only); };
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
         assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
