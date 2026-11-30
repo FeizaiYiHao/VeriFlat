@@ -83,8 +83,8 @@ pub fn clear_2m_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
     let l2_ptr = clear_2m_mapping_l2_ptr(krnl, pagetable, (indices.0, indices.1, indices.2), Tracked(&*lctx), pagetable_perm);
     pagetable_map_clear_2m_present(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (indices.0, indices.1, indices.2), l2_ptr, Tracked(&window_perm), Tracked(&mut *lctx), pagetable_perm);
     proof {
-        assert(clear_2m_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr, true)) by { reveal(clear_2m_mapping_present_eof_transition_framing); };
-        clear_2m_mapping_present_eof(locked, *krnl, pagetable, va, l2_ptr, true);
+        assert(clear_2m_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(clear_2m_mapping_present_eof_transition_framing); };
+        clear_2m_mapping_present_eof(locked, *krnl, pagetable, va, l2_ptr);
     }
     krnl.unlock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, pagetable_perm, Tracked(&mut *lctx), Tracked(window_perm));
     proof {
