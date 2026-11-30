@@ -127,7 +127,6 @@ pub(crate) proof fn kill_container_move_cpu_step_from_u(pre: KernelU, post: Kern
     let target = pre.container_map[ctn_ptr];
     let moved_set = Set::range(0usize, NUM_CPUS).filter(|i: CpuId| pre.cpu_array[i as int] != post.cpu_array[i as int]);
     assert(moved_set =~= set![moved]);
-    assert(moved_set.len() == 1);
     assert_seqs_equal!(target.cpu_offline_requests.update(moved as int, false) == Seq::new(NUM_CPUS as nat, |i: int| target.cpu_offline_requests[i] && !moved_set.contains(i as CpuId)));
     reveal(kill_container_move_cpu_step);
 }

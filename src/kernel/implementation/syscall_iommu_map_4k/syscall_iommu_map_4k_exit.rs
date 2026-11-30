@@ -132,7 +132,6 @@ pub(super) fn iommu_map_4k_exit(
     krnl.wunlock_iommu_table(iommu_table_ptr, Tracked(&mut *lctx), Tracked(iommu_table_lock_perm));
     let ghost pt_before_runlock = krnl.pt_mp.spec_index(pagetable_ptr).locking_thread();
     krnl.runlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
-    proof { assert(pt_before_runlock->Read_reader_map.remove(cpu_id).dom() =~= pt_before_runlock->Read_reader_map.dom().remove(cpu_id)); }
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));

@@ -110,6 +110,7 @@ impl CpuTLB {
     /// accessible across the write. Bit 63 requests retention of translations.
     /// The walker may refill a flushed `(cpu_id, pcid)` at once, but only with present leaves and present directory entries
     /// of `next_table`, the table of `k` that `cr3` roots; a write naming no tracked table leaves it empty.
+    // TCB: the hardware cr3 write; the walker may refill the new pcid only from `next_table`.
     #[verifier::external_body]
     pub(super) fn write_cr3_pcid(&mut self, cpu_id: CpuId, cr3: PageTableRoot, pcid: Pcid, flush: bool, hardware: &mut CpuCr3Pcid, Ghost(k): Ghost<KernelK>,
         Ghost(next_table): Ghost<Option<RwLockPageTableRoot>>, Tracked(lctx): Tracked<&LocalContext>)

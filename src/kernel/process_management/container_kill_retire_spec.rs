@@ -102,9 +102,7 @@ pub proof fn container_owns_no_thread_implies_shard_empty(k: KernelK, ctn_ptr: R
     container_scheduler_wf_container_at(k.ctn_mp, k.sched_mp, ctn_ptr);
     if k.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() > 0 {
         let thrd_ptr = k.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view()[0];
-        assert(k.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr));
         container_thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, sched_ptr, cpu_id, thrd_ptr); container_thread_wf_thread_at(k.ctn_mp, k.thrd_mp, thrd_ptr);
-        assert(k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr));
     }
 }
 } // verus!

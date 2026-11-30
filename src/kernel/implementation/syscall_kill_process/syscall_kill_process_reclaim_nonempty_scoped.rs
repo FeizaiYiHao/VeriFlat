@@ -293,7 +293,6 @@ fn kill_reclaim_nonempty_leaf_scoped(
                 mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable, next.0, next.1);
                 mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(pg_ptr), pagetable, va); page_index_valid_implies_page_ptr_valid();
                 spec_va_1g_valid_index_roundtrip(va); spec_index2va_injective();
-                assert(c.spec_nonempty_l3(next.0, next.1) is None);
             }
             kill_reclaim_nonempty_1g_page_scoped(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, pagetable, va, pg_ptr, Tracked(pagetable_perm),
                 Ghost(KillStage::Reclaim { flushed: true }), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
@@ -319,7 +318,6 @@ fn kill_reclaim_nonempty_leaf_scoped(
                     Ghost(KillStage::Reclaim { flushed: true }), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
             }
             proof {
-                assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_nonempty_2m_l2(next.0, next.1, next.2) is None);
                 pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             }
             (next.0, next.1, next.2, 512)

@@ -35,7 +35,7 @@ pub(super) proof fn ipc_entry_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep_id
     if krnl.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(krnl, thrd_ptr); }
     if ep_ptr is Some && krnl.ep_mp.dom().contains(ep_ptr->Some_0) {
         kernel_endpoint_projection_at(krnl, ep_ptr->Some_0);
-        if queue.len() > 0 { assert(queue.contains(queue[0])); endpoint_queue_member_implies_thread_waiting_on_endpoint(krnl, ep_ptr->Some_0, queue[0]); kernel_thread_projection_at(krnl, queue[0]); }
+        if queue.len() > 0 { endpoint_queue_member_implies_thread_waiting_on_endpoint(krnl, ep_ptr->Some_0, queue[0]); kernel_thread_projection_at(krnl, queue[0]); }
     }
 }
 

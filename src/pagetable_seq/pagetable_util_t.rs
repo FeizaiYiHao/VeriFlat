@@ -433,8 +433,6 @@ impl KernelK {
                 assert(whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_4k() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_4k()
                     && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_2m() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_2m()
                     && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_1g() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_1g());
-                assert(whole_pagetable(self.pt_mp, self.pt_lower.view(), root).page_closure() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).page_closure()
-                    && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).leaves_present() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).leaves_present());
                 reveal(window_stale_cpus_update_eof_transition_framing);
             };
             assert(typed_lock_maps_aligned(self, lctx)) by {
@@ -516,9 +514,6 @@ impl KernelK {
         pagetable.higher.table_stale_cpus = Ghost(table_stale_cpus_after(update, pagetable.higher.table_stale_cpus.view()));
         proof {
             assert(table_stale_cpus_update_eof_transition_framing(*old(self), *self, root)) by {
-                assert(whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_4k() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_4k()
-                    && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_2m() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_2m()
-                    && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_1g() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_1g());
                 reveal(table_stale_cpus_update_eof_transition_framing);
             };
             table_stale_cpus_update_eof(*old(self), *self, root, update);

@@ -711,7 +711,6 @@ pub(super) proof fn thread_exit_table_hidden_steps_implies_partial_trace(
         pagetable_user_roots_below_unresolved_implies_u_pagetable_keys_at_or_above(&h.1, pagetable, h.0);
         thread_exit_table_hidden_step_from_u(kernel_k_to_kernel_u(h.1), kernel_k_to_kernel_u(h.2), cpu_id, prc_ptr, thrd_ptr, h.0);
         reveal(thread_exit_partial_trace);
-        assert(steps.subrange(start, before_len + count) =~= steps.subrange(start, before_len + count - 1).push(steps[before_len + count - 1]));
     }
 }
 
@@ -776,7 +775,6 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_u(pre: KernelU, post: Kerne
     reveal(thread_exit_iommu_leaf_step);
     let mapping = pre.process_map[prc_ptr].iommu_table->Some_0.mapping_4k;
     let kept = post.process_map[prc_ptr].iommu_table->Some_0.mapping_4k.dom();
-    assert(kept =~= mapping.dom().remove(iova));
     assert(mapping.dom().difference(kept) =~= set![iova]);
     assert(mapping.remove(iova) =~= mapping.restrict(kept));
 }
@@ -818,7 +816,10 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
         pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova),
         pre.it_mp.spec_index(iommu_table).view().mapping_4k()[iova].present,
         pre.it_mp.spec_index(iommu_table).view().inv(),
-        pei_valid(indices.0), pei_valid(indices.1), pei_valid(indices.2), pei_valid(indices.3),
+        pei_valid(indices.0),
+        pei_valid(indices.1),
+        pei_valid(indices.2),
+        pei_valid(indices.3),
         iova == spec_index2va(indices),
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
@@ -1227,7 +1228,7 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
     let trace = steps.view().subrange(start, steps.view().len() as int);
     let old_trace = before.subrange(start, before.len() as int);
     assert forall|j: int| #![trigger trace[j]] 0 < j < trace.len()
-        implies thread_exit_middle_step(trace[j], cpu_id) by { if start + j < before.len() { assert(trace[j] == old_trace[j]); } else { assert(trace[j] == steps.view()[start + j]); } };
+        implies thread_exit_middle_step(trace[j], cpu_id) by { if start + j < before.len() { assert(trace[j] == old_trace[j]); } };
 }
 
 /// Quota refunds to the container chain of the running last thread after the flush is recorded, pushed after the
@@ -1271,7 +1272,7 @@ pub(super) proof fn thread_exit_trace_from_refund(
     let trace = steps.view().subrange(start, steps.view().len() as int);
     let old_trace = before.subrange(start, before.len() as int);
     assert forall|j: int| #![trigger trace[j]] 0 < j < trace.len()
-        implies thread_exit_middle_step(trace[j], cpu_id) by { if start + j < before.len() { assert(trace[j] == old_trace[j]); } else { assert(trace[j] == steps.view()[start + j]); } };
+        implies thread_exit_middle_step(trace[j], cpu_id) by { if start + j < before.len() { assert(trace[j] == old_trace[j]); } };
 }
 
 /// Growing the 4K, 2M, or 1G quota of the running thread's container or of one of its ancestors, and nothing else, is a refund step.
@@ -1298,7 +1299,6 @@ pub(super) proof fn thread_exit_trace_finish_step(steps: &KernelSteps, before: S
         thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, bound),
 {
     reveal(thread_exit_partial_trace); reveal(thread_exit_syscall_trace); reveal(thread_exit_enter_step_pre);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
     assert(steps.view().subrange(start, steps.view().len() as int).drop_last() =~= before.subrange(start, before.len() as int));
 }
 

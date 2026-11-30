@@ -324,10 +324,8 @@ pub proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_ste
     if let Some(e) = ep_ptr { if post.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(post, e); } if pre.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(pre, e); } }
     assert(lock == kernel_k_to_kernel_u(*pre).process_map[source].pagetable->Some_0.lock_state.without_reader(cpu_id)) by {
         reveal(kernel_new_thread_fields); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, source);
-        assert(post.prc_mp.spec_index(source).view().pagetable == pre.prc_mp.spec_index(source).view().pagetable);
         let table = pre.prc_mp.spec_index(source).view().pagetable;
         assert(table != pre.prc_mp.spec_index(prc_ptr).view().pagetable) by { reveal(process_pagetable_wf); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, prc_ptr); };
-        assert(pre.pt_mp.spec_index(table).locking_thread()->Read_reader_map.remove(cpu_id).dom() =~= pre.pt_mp.spec_index(table).lock_state_u().readers().remove(cpu_id));
     };
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_new_thread_fields); pre.irt.view().user_view_eq_owners_and_attached(); post.irt.view().user_view_eq_owners_and_attached(); };
     kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, source);
@@ -472,10 +470,8 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
     kernel_cpu_projection_at(pre, cpu_id); kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, source); kernel_process_projection_at(post, source); kernel_thread_projection_at(pre, thrd_ptr);
     assert(lock == kernel_k_to_kernel_u(*pre).process_map[source].pagetable->Some_0.lock_state.without_reader(cpu_id)) by {
         reveal(kernel_new_thread_fields); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, source);
-        assert(post.prc_mp.spec_index(source).view().pagetable == pre.prc_mp.spec_index(source).view().pagetable);
         let table = pre.prc_mp.spec_index(source).view().pagetable;
         assert(table != pre.prc_mp.spec_index(prc_ptr).view().pagetable) by { reveal(process_pagetable_wf); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, prc_ptr); };
-        assert(pre.pt_mp.spec_index(table).locking_thread()->Read_reader_map.remove(cpu_id).dom() =~= pre.pt_mp.spec_index(table).lock_state_u().readers().remove(cpu_id));
     };
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_new_thread_fields); pre.irt.view().user_view_eq_owners_and_attached(); post.irt.view().user_view_eq_owners_and_attached(); };
     assert(post_u.process_map.spec_index(prc_ptr).owned_threads.last() == new_thrd_ptr && old_u.process_map[prc_ptr].iommu_table is None
@@ -552,8 +548,6 @@ proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_process
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p);
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, prc_ptr); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, prc_ptr);
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, source);
-        assert(post.prc_mp.spec_index(prc_ptr).view().pagetable == pre.prc_mp.spec_index(prc_ptr).view().pagetable);
-        assert(post.prc_mp.spec_index(source).view().pagetable == pre.prc_mp.spec_index(source).view().pagetable);
     });
 }
 } // verus!

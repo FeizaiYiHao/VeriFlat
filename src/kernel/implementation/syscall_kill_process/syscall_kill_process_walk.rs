@@ -111,7 +111,6 @@ pub(crate) fn kill_mark_child(
     let ghost marked_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_scope_progress(scope, child_ptr, KillStage::Walk)), Tracked(&*lctx), Tracked(thread_perm));
     let ghost entered_k = *krnl;
-    let ghost entered_lctx = *lctx;
     proof {
         chain_perms.tracked_insert(child_ptr, child_perm);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);

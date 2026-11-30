@@ -115,8 +115,6 @@ pub(crate) fn kill_container_cpus(
 {
     let (set_ptr, Tracked(set_perm)) = kill_container_cpus_enter(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr,
         Ghost(killer_info), Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Ghost(start), Ghost(pre), Ghost(ctx));
-    let ghost entered_lctx = *lctx;
-    let ghost entered_k = *krnl;
     let mut i: usize = 0;
     while i < NUM_CPUS
         invariant
@@ -202,7 +200,6 @@ pub(crate) fn kill_container_cpus(
         i = i + 1;
     }
     proof { cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, set_ptr); }
-    assert(krnl.cpu_set_mp.spec_index(set_ptr).view().owned_cpus.view() =~= Set::<CpuId>::empty());
     kill_container_pages_enter(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, set_ptr, Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Tracked(&set_perm), Ghost(start), Ghost(pre), Ghost(ctx));
     (set_ptr, Tracked(set_perm))
@@ -563,9 +560,6 @@ fn kill_container_move_cpu(
         Tracked(owner_set_perm), Tracked(set_perm), Ghost(base));
     proof {
         let moved_k = *krnl;
-        assert(lctx.cpu_lock_map() =~= base_lctx.cpu_lock_map());
-        assert(lctx.cpu_set_lock_map() =~= base_lctx.cpu_set_lock_map());
-        assert(lctx.cpu_offline_flag_lock_map() =~= base_lctx.cpu_offline_flag_lock_map());
         kill_container_cpus_pre_from_k(&base, &base_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, ContainerKillStage::Cpus);
         kill_container_move_cpu_pre_from_k(&base, cpu_i, ctn_ptr);
         kernel_cpu_moved_to_container_implies_u_step(&base, &moved_k, cpu_i, ctn_ptr, owner_ptr);
@@ -804,8 +798,5 @@ fn kill_container_move_cpu_commit(
     krnl.wunlock_cpu_set(owner_set, Tracked(&mut *lctx), Tracked(owner_set_perm));
     krnl.wunlock_cpu_offline_flag(flags_ptr, cpu_i, Tracked(&mut *lctx), Tracked(flag_perm));
     krnl.wunlock_cpu(cpu_i, Tracked(&mut *lctx), Tracked(moved_perm));
-    proof {
-        assert(lctx.cpu_lock_map() =~= old(lctx).cpu_lock_map().remove(cpu_i));
-    }
 }
 }

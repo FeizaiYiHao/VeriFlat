@@ -209,11 +209,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_page_table_relations(
     create_process_with_iommu_from_staged_pages_eof_page_table_relations_iommu(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        assert(post.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().mappings());
-        assert(post.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().mappings());
-        assert(post.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().mappings());
-        assert(post.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().mappings());
-        assert(post.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().mappings());
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf);
     };
     assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf); };

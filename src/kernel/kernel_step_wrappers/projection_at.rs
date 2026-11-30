@@ -361,10 +361,8 @@ pub proof fn kernel_iommu_table_4k_unmapped_projection_at(krnl: &KernelK, proces
             let l3i = spec_v2l3index(iova);
             let l2i = spec_v2l2index(iova);
             let l1i = spec_v2l1index(iova);
-            assert(iova_4k_valid(iova));
             assert(iova_4k_valid(iova) && spec_v2l4index(iova) == l4i && spec_v2l3index(iova) == l3i && spec_v2l2index(iova) == l2i && spec_v2l1index(iova) == l1i
                 ==> pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && spec_index2va((l4i, l3i, l2i, l1i)) == iova) by (bit_vector);
-            assert(!table.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))));
         }
     };
     kernel_process_projection_at(krnl, process);

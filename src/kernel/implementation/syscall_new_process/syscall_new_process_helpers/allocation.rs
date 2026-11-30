@@ -111,7 +111,6 @@ pub(super) fn allocate_new_process_pages(
     let l4_pg_ptr = *pages.get(2);
     proof {
         assert(page_lock_perms.dom().contains(process_pg_ptr) && page_lock_perms.dom().contains(pagetable_pg_ptr) && page_lock_perms.dom().contains(l4_pg_ptr)) by { pages.view().to_set_ensures(); };
-        assert(process_pg_ptr != pagetable_pg_ptr && process_pg_ptr != l4_pg_ptr && pagetable_pg_ptr != l4_pg_ptr);
         assert(krnl.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() =~= set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr]) by {
             pages.view().to_set_ensures(); assert_sets_equal!(krnl.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr]);
         };

@@ -377,7 +377,10 @@ pub proof fn iommu_table_4k_unmapped_below_path_implies_u_iommu_keys_at_or_above
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).view().inv(),
-        pei_valid(indices.0), pei_valid(indices.1), pei_valid(indices.2), pei_valid(indices.3),
+        pei_valid(indices.0),
+        pei_valid(indices.1),
+        pei_valid(indices.2),
+        pei_valid(indices.3),
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && !spec_l4_index_path_le(indices, (l4i, l3i, l2i, l1i))

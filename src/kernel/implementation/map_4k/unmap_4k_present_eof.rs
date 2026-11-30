@@ -57,17 +57,6 @@ proof fn clear_4k_mapping_present_eof_pagetable_pci_mappings_wf(pre: KernelK, po
     reveal(pagetable_pci_mappings_wf);
 }
 
-/// `pci_function_ownership_wf`: the root table, the processes and every PCI function array are unchanged.
-proof fn clear_4k_mapping_present_eof_pci_function_ownership_wf(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        clear_4k_mapping_present_eof_transition_framing(pre, post, pagetable, va),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{
-    reveal(clear_4k_mapping_present_eof_transition_framing);
-    reveal(pci_function_ownership_wf);
-}
-
 /// Every 4K page record still names a non-empty leaf: the cleared leaf stays held with its frame.
 proof fn clear_4k_mapping_present_eof_mapped_4k_pages(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
     requires
@@ -153,6 +142,6 @@ pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pa
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { clear_4k_mapping_present_eof_cpu_tlb(pre, post, pagetable, va); };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
-    clear_4k_mapping_present_eof_pci_function_ownership_wf(pre, post, pagetable, va);
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 }

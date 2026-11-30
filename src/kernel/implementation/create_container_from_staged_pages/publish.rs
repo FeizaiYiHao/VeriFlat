@@ -434,7 +434,6 @@ pub(super) fn publish_staged_container_root_mutation(
         Ghost(cpu_set_page_locks), Tracked(&mut *lctx), Tracked(pcid_allocator_perm), Tracked(container_region_perm),
     );
     proof {
-        assert(lctx.container_lock_map().dom().contains(parent_ctn_ptr));
         assert({
             &&& moved_pages.subset_of(pre_krnl.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view())
             &&& !moved_pages.contains(thread_page)

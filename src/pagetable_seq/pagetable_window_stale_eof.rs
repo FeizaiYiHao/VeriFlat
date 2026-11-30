@@ -297,7 +297,6 @@ proof fn window_stale_cpus_update_eof_table_wf(pre: WholePageTable, post: WholeP
     assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
     assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); };
     assert(post.wf_window_locks()) by {
-        assert(post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks && post.lower.l2_perms == pre.lower.l2_perms);
         reveal(WholePageTable::wf_window_locks);
     };
 }

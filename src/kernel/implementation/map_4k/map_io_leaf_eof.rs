@@ -327,21 +327,8 @@ proof fn install_io_2m_mapping_eof_structure_cache(pre: KernelK, mid: KernelK, p
         pre.pt_mp.dom().contains(pagetable),
     ensures structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
-    install_io_2m_mapping_eof_resolve_l2(pre, mid, post, pagetable, va, f, entry);
     reveal(install_io_2m_mapping_eof_transition_framing);
     reveal(structure_cache_wf);
-}
-
-/// The L2 walks of `install_io_2m_mapping`: the new 2M leaf is huge, so no L2 entry resolves to an L1 page other than before.
-proof fn install_io_2m_mapping_eof_resolve_l2(pre: KernelK, mid: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, f: PciBdf, entry: MapEntry)
-    requires install_io_2m_mapping_eof_transition_framing(pre, mid, post, pagetable, va, f, entry),
-    ensures
-        forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).spec_resolve_mapping_l2(l4i, l3i, l2i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
-                ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).spec_resolve_mapping_l2(l4i, l3i, l2i)
-                    == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l2(l4i, l3i, l2i),
-{
-    reveal(install_io_2m_mapping_eof_transition_framing);
 }
 
 /// EOF closure of `install_io_2m_mapping`: the kernel invariant holds after the IO leaf joins the table and its BAR mapping is

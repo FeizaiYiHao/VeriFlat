@@ -494,15 +494,6 @@ pub(super) fn prepare_new_container_backing_pages(
     hide(Seq::contains);
     let container_head = page_ptr2page_index(container_page);
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
-    let allocator_4k_index = page_ptr2page_index(allocator_4k_page);
-    let allocator_2m_index = page_ptr2page_index(allocator_2m_page);
-    let allocator_1g_index = page_ptr2page_index(allocator_1g_page);
-    let scheduler_index = page_ptr2page_index(scheduler_page);
-    let cpu_set_index = page_ptr2page_index(cpu_set_page);
-    let process_index = page_ptr2page_index(process_page);
-    let pagetable_index = page_ptr2page_index(pagetable_page);
-    let l4_index = page_ptr2page_index(l4_page);
-    let thread_pg_idx = page_ptr2page_index(thread_page);
     let (global_pool, Ghost(pool_page_locks)) = build_staged_4k_global_pool(
         pages, funding_page_count, funding_page_head, Ghost(funding_pages), Ghost(funding_indices), child_allocator_4k_ptr, child_ctn_ptr, child_depth,
         Tracked(lctx), Tracked(funding_page_lock_perms),

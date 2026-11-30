@@ -16,8 +16,14 @@ pub open spec fn spec_l4_index_path_le(lhs: (L4Index, L3Index, L2Index, L1Index)
 /// An index path at or below another in `spec_l4_index_path_le` order names a 4K virtual address at or below the other's.
 pub broadcast proof fn spec_l4_index_path_le_implies_spec_index2va_le(lhs: (L4Index, L3Index, L2Index, L1Index), rhs: (L4Index, L3Index, L2Index, L1Index))
     requires
-        pei_valid(lhs.0), pei_valid(lhs.1), pei_valid(lhs.2), pei_valid(lhs.3),
-        pei_valid(rhs.0), pei_valid(rhs.1), pei_valid(rhs.2), pei_valid(rhs.3),
+        pei_valid(lhs.0),
+        pei_valid(lhs.1),
+        pei_valid(lhs.2),
+        pei_valid(lhs.3),
+        pei_valid(rhs.0),
+        pei_valid(rhs.1),
+        pei_valid(rhs.2),
+        pei_valid(rhs.3),
         #[trigger] spec_l4_index_path_le(lhs, rhs),
     ensures spec_index2va(lhs) <= spec_index2va(rhs),
 { if spec_index2va(rhs) < spec_index2va(lhs) { spec_index2va_le_implies_4k_indices_lex_le(rhs, lhs); } }

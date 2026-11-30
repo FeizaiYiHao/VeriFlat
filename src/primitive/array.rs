@@ -52,7 +52,6 @@ impl<A: Copy, const N: usize> Array<A, N> {
             ret.view() == Seq::new(N as nat, |i: int| { v }),
     {
         let ret = Self { ar: [v; N] };
-        assert(ret.view() =~= Seq::new(N as nat, |i: int| { v }));
         ret
     }
 }

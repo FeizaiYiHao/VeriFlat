@@ -48,7 +48,6 @@ pub proof fn kernel_pci_entry_updated_implies_u_step(pre: &KernelK, post: &Kerne
     let prc_ptr = pre.pt_mp.spec_index(root).view().higher.proc_ptr;
     let pci = pre.pt_mp.spec_index(root).view().higher.pci;
     let bdf = pci_entry_update_bdf(pci, index, update);
-    let owner = if update is Claim { Some(prc_ptr) } else { None };
     process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, root);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
     let p = a.process_map[prc_ptr];

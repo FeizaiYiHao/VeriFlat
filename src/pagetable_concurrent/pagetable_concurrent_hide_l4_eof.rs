@@ -72,7 +72,6 @@ impl WholePageTable {
         Self::hide_l4_entry_eof_wf_mapping_1g(pre, post, target_l4i);
         Self::hide_l4_entry_eof_l4_entries(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
-        assert(post.higher.va_addr_valid());
         assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };

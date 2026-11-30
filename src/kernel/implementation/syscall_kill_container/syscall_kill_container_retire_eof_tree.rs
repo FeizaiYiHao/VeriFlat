@@ -35,7 +35,6 @@ pub(crate) proof fn kill_container_retire_eof_container_tree(
     reveal(kill_container_retire_eof_transition_framing);
     let target = pre.ctn_mp.spec_index(ctn_ptr);
     container_perms_wf_at(pre.ctn_mp, ctn_ptr);
-    assert(target.view().uppertree_seq.view().len() > 0);
     container_root_wf_at(pre.rt_ctn, pre.ctn_mp, pre.rt_ctn);
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
     container_linkedlist_wf_at(pre.rt_ctn, pre.ctn_mp, ctn_ptr); container_perms_wf_at(pre.ctn_mp, parent_ptr);
@@ -70,7 +69,6 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
 {
     reveal(kill_container_retire_eof_transition_framing);
-    let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr);
     container_cpu_offline_flags_wf_container_at(pre.ctn_mp, pre.cpu_offline_mp, ctn_ptr); container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, ctn_ptr);
     assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
@@ -102,7 +100,6 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
-    let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr);
     assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); broadcast use kill_container_retire_eof_no_endpoint; };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
@@ -132,7 +129,6 @@ pub(crate) proof fn kill_container_retire_eof_container_processes(
         post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
 {
     reveal(kill_container_retire_eof_transition_framing);
-    let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     container_perms_wf_at(pre.ctn_mp, ctn_ptr);
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
     container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr);

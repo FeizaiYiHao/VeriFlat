@@ -774,7 +774,6 @@ fn ipc_endpoint_check_slots(
     let receiver_lock_perm = Tracked(if receiver_thrd_ptr == current_thrd_ptr { &current_thread_lock_perm } else { &peer_thread_lock_perm });
     let target_endpoint_option = *krnl.thrd_mp.borrow_typed(receiver_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), receiver_lock_perm).endpoint_descriptors.get(target_ep_idx);
     let ghost payload = IPCPayLoad::Endpoint { endpoint_index: if waiting_state is SENDING { source_ep_idx } else { target_ep_idx } };
-    let ghost payload_index = if waiting_state is SENDING { source_ep_idx } else { target_ep_idx };
     if source_endpoint_option.is_none() || target_endpoint_option.is_some() {
         let error = if source_endpoint_option.is_none() { RetValueType::ErrorIpcEndpointSourceInvalid } else { RetValueType::ErrorIpcEndpointTargetInUse };
         proof {

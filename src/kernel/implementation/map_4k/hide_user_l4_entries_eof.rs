@@ -59,14 +59,6 @@ proof fn hide_user_l4_entry_eof_pci_mappings(pre: KernelK, post: KernelK, pageta
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-/// The hide keeps every table's PCI function array and process, the processes, and the root table.
-proof fn hide_user_l4_entry_eof_pci_ownership(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        hide_user_l4_entry_eof_transition_framing(pre, post, pagetable, l4i),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{ reveal(hide_user_l4_entry_eof_transition_framing); reveal(pci_function_ownership_wf); }
-
 /// Every page record still names a non-empty leaf of the table with its frame: the hide removes mappings only under `l4i`.
 proof fn hide_user_l4_entry_eof_page_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
@@ -127,7 +119,7 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
     ensures post.inv(),
 {
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { hide_user_l4_entry_eof_pci_mappings(pre, post, pagetable, l4i); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { hide_user_l4_entry_eof_pci_ownership(pre, post, pagetable, l4i); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(hide_user_l4_entry_eof_transition_framing); reveal(pci_function_ownership_wf); };
     reveal(hide_user_l4_entry_eof_transition_framing);
     pre.default_pagetable_wf_at(pagetable);
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };

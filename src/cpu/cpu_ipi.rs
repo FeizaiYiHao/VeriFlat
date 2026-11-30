@@ -11,6 +11,7 @@ unsafe extern "C" {
 verus! {
 /// Platform wake-up IPI: releases remote cpu `target` from `wait_until_online` into its idle loop. Sending it uses
 /// the target's kernel-call permission; the target moves to `Idle`.
+// TCB: the platform wake-up IPI sent through the boot glue; the model moves the target to `Idle`.
 #[verifier::external_body]
 pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: Tracked<&KernelCallPerm>, Tracked(lctx): Tracked<&LocalContext>)
     requires
@@ -28,6 +29,7 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
 
 /// Platform halt: the calling cpu holds no locks and sleeps in a plain `hlt` with its interrupt flag set until an IPI
 /// arrives. No model effect.
+// TCB: the platform `hlt` with interrupts enabled, called through the boot glue; no model effect.
 #[verifier::external_body]
 pub fn halt_until_ipi(Tracked(lctx): Tracked<&LocalContext>)
     requires

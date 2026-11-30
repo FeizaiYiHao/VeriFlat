@@ -421,8 +421,6 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
     let filled = single_tlb_union(pre.iommu_tlb.spec_index(did), added);
     let cache = post.iommu_tlb.structure_cache(did);
     if pre.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) != Some(did) {
-        assert(filled.tlb_4k =~= pre.iommu_tlb.spec_index(did).tlb_4k);
-        assert(filled.tlb_2m =~= pre.iommu_tlb.spec_index(did).tlb_2m);
         assert(filled.tlb_1g =~= pre.iommu_tlb.spec_index(did).tlb_1g);
         assert(cache.pml4e.dom() =~= pre.iommu_tlb.structure_cache(did).pml4e.dom() && cache.pdpte.dom() =~= pre.iommu_tlb.structure_cache(did).pdpte.dom()
             && cache.pde.dom() =~= pre.iommu_tlb.structure_cache(did).pde.dom());

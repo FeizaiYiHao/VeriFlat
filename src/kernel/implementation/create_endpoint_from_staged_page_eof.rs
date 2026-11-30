@@ -186,7 +186,6 @@ proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
         reveal(page_iommu_table_wf);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        assert(post.pg_arr.spec_index(pg_idx).view().view().mappings() == pre.pg_arr.spec_index(pg_idx).view().view().mappings());
         reveal(process_emptied_tables_wf);
     };
     assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };

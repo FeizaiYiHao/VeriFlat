@@ -148,10 +148,6 @@ pub(crate) fn kill_reclaim_last_nonempty_4k_mapping_scoped(
     let ghost snap = *krnl;
     let ghost snap_lctx = *lctx;
     proof {
-        assert(held_lctx.page_lock_map().dom().contains(pg_idx) && held_lctx.pagetable_lock_map().dom().contains(pagetable) && held_lctx.process_lock_map().dom().contains(target));
-        assert(cache_lctx.page_lock_map().dom().contains(pg_idx) && cache_lctx.pagetable_lock_map().dom().contains(pagetable) && cache_lctx.process_lock_map().dom().contains(target));
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable));
-        assert(krnl.pg_arr.spec_index(pg_idx).view().view().mappings().contains((pagetable, va)) && krnl.pg_arr.spec_index(pg_idx).view().view().state is Mapped4k);
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         assert(krnl.ctn_mp.dom().contains(origin) && krnl.ctn_mp.dom().contains(owner));
@@ -294,7 +290,6 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
-        assert(held_lctx.page_lock_map().dom().contains(pg_idx) && krnl.ctn_mp.dom().contains(owner));
         container_perms_wf_at(krnl.ctn_mp, owner); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
@@ -303,13 +298,9 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped(
     let ghost snap = *krnl;
     let ghost snap_lctx = *lctx;
     proof {
-        assert(held_lctx.page_lock_map().dom().contains(pg_idx) && held_lctx.iommu_table_lock_map().dom().contains(iommu_table) && held_lctx.process_lock_map().dom().contains(target));
-        assert(cache_lctx.page_lock_map().dom().contains(pg_idx) && cache_lctx.iommu_table_lock_map().dom().contains(iommu_table) && cache_lctx.process_lock_map().dom().contains(target));
         page_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, iommu_table, iova);
-        assert(krnl.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table, iova)) && krnl.pg_arr.spec_index(pg_idx).view().view().state is Mapped4k);
         page_iommu_table_wf_page_owner_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table, iova);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
-        assert(krnl.ctn_mp.dom().contains(origin) && krnl.ctn_mp.dom().contains(owner));
         container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let ghost before = steps.view();

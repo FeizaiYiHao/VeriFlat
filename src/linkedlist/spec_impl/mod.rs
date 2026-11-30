@@ -313,9 +313,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
         } else {
             proof {
                 node_perm_disjoint(perm.borrow_mut(), self.perms.borrow_mut());
-                assert(!self.addr_list.view().contains(addr)) by {
-                    if self.addr_list.view().contains(addr) { self.wf_perms_at(addr); }
-                };
+                assert(!self.addr_list.view().contains(addr)) by { if self.addr_list.view().contains(addr) { self.wf_perms_at(addr); } };
             }
             self.length = self.length + 1;
             self.addr_list = Ghost(self.addr_list.view().push(addr));

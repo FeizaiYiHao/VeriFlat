@@ -8,6 +8,7 @@ use super::split_2m_metadata_eof::*;
 verus! {
 // The managed arena's aligned parent permission is consumed exactly once. The
 // child permissions retain its provenance and bytes; this does no physical write.
+// TCB: one aligned managed 2M permission becomes its 512 4K permissions.
 #[verifier::external_body]
 fn retype_managed_2m_region_to_4k(Ghost(head): Ghost<PageIndex>, Ghost(source): Ghost<PageLockedArray>,
     Tracked(perm): Tracked<PagePerm2m>) -> (ret: Tracked<Map<usize, PagePerm4k>>)

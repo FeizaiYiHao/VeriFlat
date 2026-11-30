@@ -218,7 +218,6 @@ pub fn release_killed_thread_caller(
 {
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
-        assert(lctx.cpu_lock_map().dom().contains(cpu_id));
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
         thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
@@ -344,7 +343,6 @@ pub fn reclaim_killed_thread_chain(
     let tracked mut cur_perm = thread_lock_perm;
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
-        assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(thrd_ptr).insert(thrd_ptr, lctx.thread_lock_map()[thrd_ptr]));
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
     }
     loop
@@ -445,7 +443,6 @@ pub fn reclaim_killed_thread_chain(
             cur = caller_ptr;
             proof {
                 cur_perm = next_perm.tracked_unwrap();
-                assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(thrd_ptr).insert(cur, lctx.thread_lock_map()[cur]));
             }
         } else {
             break;

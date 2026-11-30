@@ -455,10 +455,10 @@ fn mmap_1g_reclaim_slot(
             let ghost before = steps.view();
             let ret = mmap_1g_reclaim_table_page(krnl, pagetable, l4i, l3i, l2i, true, l2_ptr, word.addr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm);
             proof {
-                let ghost mid = ret.1@;
+                let ghost mid = ret.1.view();
                 process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_thread_wf_thread_at(mid.ctn_mp, mid.thrd_mp, thrd_ptr);
                 krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-                mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2@, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
+                mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
             }
         }
         l2i = l2i + 1;
@@ -467,10 +467,10 @@ fn mmap_1g_reclaim_slot(
     let ghost before = steps.view();
     let ret = mmap_1g_reclaim_table_page(krnl, pagetable, l4i, l3i, 0, false, l2_ptr, l2_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm);
     proof {
-        let ghost mid = ret.1@;
+        let ghost mid = ret.1.view();
         process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_thread_wf_thread_at(mid.ctn_mp, mid.thrd_mp, thrd_ptr);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-        mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2@, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
+        mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
     }
 }
 } // verus!

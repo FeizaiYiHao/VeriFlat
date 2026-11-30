@@ -217,14 +217,11 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
         krnl.allc_4k_mp.push_global_pool_page_typed(allc_ptr, node_addr, node_perm, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
             Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(pool_lock_perm));
         proof {
-            assert(cur_pool.view().insert(0, page_index2page_ptr(pg_idx)) =~= seq![page_index2page_ptr(pg_idx)] + cur_pool.view());
-            assert(seq![page_index2page_ptr(pg_idx)][0] == page_index2page_ptr(pg_idx));
             page_index_valid_implies_page_ptr_valid();
             assert(pages.view().subrange(0, k + 1) =~= pages.view().subrange(0, k as int).push(pg_idx));
         }
         k = k + 1;
     }
-    proof { assert(pages.view().subrange(0, pages.view().len() as int) =~= pages.view()); }
 }
 
 /// In a released view, returns the write-held `Allocated2m` head `head`, whose object was removed with `page_perm`, to the global pool of `owner_ptr`'s 2M allocator `allc_ptr`; the quota is left to the caller.

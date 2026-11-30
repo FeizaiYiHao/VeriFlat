@@ -173,7 +173,6 @@ pub(super) fn unmap_2m_unmap_and_finish(
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_2m_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
             unmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success);
-            assert(entered_k.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.dom() =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable).lock_state_u().readers().insert(cpu_id));
             kernel_cpu_thread_wlocked_pagetable_rlocked_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable);
             unmap_2m_enter_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(entered_k), cpu_id, prc_ptr, thrd_ptr, pagetable, va, len, *va_range,
                 whole_pagetable(entered_k.pt_mp, entered_k.pt_lower.view(), pagetable).lower.pagetable_window_locks);

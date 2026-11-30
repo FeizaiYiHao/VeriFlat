@@ -495,8 +495,6 @@ verus! {
             };
             if !write_held {
                 spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
-                assert(old(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, window_va)));
-                assert(old(lctx).pagetable_lock_map().dom().contains(pagetable_ptr));
             }
         }
         let windows = install_one_mmap_4k_directory_page_link_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), level, cpu_id, pg_ptr, quota_thrd_ptr, prc_ptr,

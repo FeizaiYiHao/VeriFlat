@@ -45,9 +45,10 @@ impl KernelK {
         proof {
             assert(old(self).allc_1g_mp.perms_wf() && old(self).allc_1g_mp.spec_index(alloc_ptr_1g).inv()) by { allocator_perms_wf_implies_map_perms_wf(old(self).allc_1g_mp); allocator_perms_wf_at(old(self).allc_1g_mp, alloc_ptr_1g); };
             assert(old(lctx).lock_id_acyclic(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id())) by {
+                held_global_pools_owned_below_implies_global_pool_lock_ids_lt(old(self).allc_1g_mp, old(lctx).allocator_global_pool_1g_lock_map(), old(lctx).thread_id(), alloc_ptr_1g);
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned);
-                reveal(UnLockedMap::typed_global_pool_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(allocator_perms_wf);
+                reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
             };
             assert(!self.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locked_by_thread(lctx.thread_id()) && wlock_requires(self.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, &*lctx)) by {
                 reveal(UnLockedMap::typed_global_pool_lock_map_aligned); assert(!lctx.allocator_global_pool_1g_lock_map().dom().contains(alloc_ptr_1g));

@@ -214,8 +214,8 @@ pub(super) fn unmap_1g_range(
         let ghost leaf_before = steps.view();
         let leaf = unmap_1g_hide_leaf(krnl, pagetable, va, thrd_ptr, Ghost(*range), Ghost(i), Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm);
         proof {
-            assert_maps_equal!(leaf.0@.pt_lower.view(), leaf_pre.pt_lower.view().insert(pagetable, leaf.0@.pt_lower.view().spec_index(pagetable)));
-            unmap_1g_leaf_range_steps_from_k(&*steps, leaf_before, start, &leaf_pre, &leaf.0@, &leaf_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, *range, i, va);
+            assert_maps_equal!(leaf.0.view().pt_lower.view(), leaf_pre.pt_lower.view().insert(pagetable, leaf.0.view().pt_lower.view().spec_index(pagetable)));
+            unmap_1g_leaf_range_steps_from_k(&*steps, leaf_before, start, &leaf_pre, &leaf.0.view(), &leaf_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, *range, i, va);
         }
         i = i + 1;
     }

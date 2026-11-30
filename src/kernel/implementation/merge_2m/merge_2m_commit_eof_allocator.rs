@@ -53,13 +53,8 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
     assert(allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_pages_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
-    assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by {
-        reveal(allocator_free_page_ptrs_wf);
-    };
-    assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by {
-        reveal(allocator_free_page_ptrs_wf);
-        page_index_valid_implies_page_ptr_valid();
-    };
+    assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { reveal(allocator_free_page_ptrs_wf); page_index_valid_implies_page_ptr_valid(); };
     assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
         reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
         reveal(allocator_free_page_ptrs_wf);

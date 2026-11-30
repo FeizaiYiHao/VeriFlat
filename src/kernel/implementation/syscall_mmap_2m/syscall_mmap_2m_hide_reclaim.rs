@@ -427,7 +427,6 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         mmap_2m_flushed_range_steps_from_k(&*steps, flushed_before, start, &flushed_snap, &flushed_pre, &flushed_post, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr,
             *va_range, phase);
     }
-    let ghost t1 = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let ghost reclaim_start = steps.view().len();
     let mut i: usize = 0;
     while i < va_range.len
@@ -535,10 +534,10 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
             let (owner, reclaim_entry, reclaim_lctx) = reclaim_hidden_l1_page_in_window(krnl, pagetable_ptr, va, l2_ptr, word.addr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps),
                 Tracked(pagetable_lock_perm), Tracked(window_perms.tracked_borrow(window_of(va))));
             proof {
-                process_thread_wf_thread_at(reclaim_entry@.prc_mp, reclaim_entry@.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(reclaim_entry@.prc_mp, reclaim_entry@.pt_mp, prc_ptr);
-                container_thread_wf_thread_at(reclaim_entry@.ctn_mp, reclaim_entry@.thrd_mp, thrd_ptr);
-                assert(owner == ctn_ptr) by { process_thread_wf_thread_at(reclaim_entry@.prc_mp, reclaim_entry@.thrd_mp, thrd_ptr); };
-                mmap_2m_l1_reclaim_range_steps_from_k(&*steps, before, start, &reclaim_entry@, &reclaim_lctx@, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
+                process_thread_wf_thread_at(reclaim_entry.view().prc_mp, reclaim_entry.view().thrd_mp, thrd_ptr); process_pagetable_wf_process_at(reclaim_entry.view().prc_mp, reclaim_entry.view().pt_mp, prc_ptr);
+                container_thread_wf_thread_at(reclaim_entry.view().ctn_mp, reclaim_entry.view().thrd_mp, thrd_ptr);
+                assert(owner == ctn_ptr) by { process_thread_wf_thread_at(reclaim_entry.view().prc_mp, reclaim_entry.view().thrd_mp, thrd_ptr); };
+                mmap_2m_l1_reclaim_range_steps_from_k(&*steps, before, start, &reclaim_entry.view(), &reclaim_lctx.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
             }
         }
         i = i + 1;

@@ -217,15 +217,15 @@ pub fn mmap_1g_reclaim_table_page(
     ensures
         final(steps).view().len() == old(steps).view().len() + 1,
         final(steps).view().drop_last() == old(steps).view(),
-        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1@),
+        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1.view()),
         kernel_u_container_quota_4k_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, ret.0),
-        ret.1@.inv(),
-        typed_lock_maps_aligned(&ret.1@, &ret.2@),
-        ret.2@.cpu_lock_map() == old(lctx).cpu_lock_map(),
-        ret.2@.thread_lock_map() == old(lctx).thread_lock_map(),
-        ret.2@.pagetable_lock_map() == old(lctx).pagetable_lock_map(),
-        held_cpus_unchanged(old(krnl).cpu_arr, ret.1@.cpu_arr, old(lctx)),
-        held_threads_unchanged(old(krnl).thrd_mp, ret.1@.thrd_mp, old(lctx)),
+        ret.1.view().inv(),
+        typed_lock_maps_aligned(&ret.1.view(), &ret.2.view()),
+        ret.2.view().cpu_lock_map() == old(lctx).cpu_lock_map(),
+        ret.2.view().thread_lock_map() == old(lctx).thread_lock_map(),
+        ret.2.view().pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        held_cpus_unchanged(old(krnl).cpu_arr, ret.1.view().cpu_arr, old(lctx)),
+        held_threads_unchanged(old(krnl).thrd_mp, ret.1.view().thrd_mp, old(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -312,7 +312,6 @@ pub fn mmap_1g_reclaim_table_page(
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
         steps.rebase_snapshot_k_if_unchanged(&*krnl);
     }
-    let ghost cache_pre = *krnl;
     let Tracked(cache_perm) = reclaim_last_lock_4k_cache_with_room(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps));
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
@@ -323,7 +322,6 @@ pub fn mmap_1g_reclaim_table_page(
     let ghost mid_lctx = *lctx;
     proof { page_array_wf_at(krnl.pg_arr, pg_idx); }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
-    let ghost helper_pre = *krnl;
     mmap_1g_reclaim_table_page_to_cache(krnl, Tracked(&mut *lctx), pagetable, l4i, l3i, l2i, l1, l2_ptr, pg_ptr, owner, allc_ptr, cpu_id, Tracked(pagetable_perm), Tracked(&page_perm),
         Tracked(&cache_perm), Tracked(&quota_perm));
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));

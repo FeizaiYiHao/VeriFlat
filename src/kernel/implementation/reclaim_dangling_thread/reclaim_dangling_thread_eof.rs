@@ -150,7 +150,6 @@ proof fn reclaim_dangling_thread_eof_thread_pages(
     };
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by {
-        assert(dangling.temp_alloc_cache_2m.view() == Set::<PagePtr>::empty());
         reveal(thread_staged_2m_pages_wf);
     };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_1g_pages_wf); };

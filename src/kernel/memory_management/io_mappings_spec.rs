@@ -113,7 +113,9 @@ pub proof fn pci_bar_table_wf_pair_at(bars: Seq<PciBarEntry>, i: int, j: int, p:
 
 /// Page `i` in the page envelope of some BAR is `Unavailable`.
 pub proof fn pci_bar_pages_unavailable_wf_at(bars: Seq<PciBarEntry>, pg_arr: PageLockedArray, i: PageIndex)
-    requires pci_bar_pages_unavailable_wf(bars, pg_arr), index_valid(NUM_PAGES, i),
+    requires
+        pci_bar_pages_unavailable_wf(bars, pg_arr),
+        index_valid(NUM_PAGES, i),
     ensures pci_bar_page(bars, page_index2page_ptr(i)) ==> pg_arr.spec_index(i).view().view().state is Unavailable,
 { reveal(pci_bar_pages_unavailable_wf); }
 

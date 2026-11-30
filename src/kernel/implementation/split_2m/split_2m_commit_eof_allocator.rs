@@ -333,13 +333,8 @@ pub proof fn split_2m_commit_eof_implies_allocator_free_page_ptrs_wf(pre: Kernel
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
 {
-    assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(split_2m_commit_eof_transition_framing);
-        reveal(allocator_free_page_ptrs_wf);
-    };
-    assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { reveal(split_2m_commit_eof_transition_framing);
-        reveal(allocator_free_page_ptrs_wf);
-        page_index_valid_implies_page_ptr_valid();
-    };
+    assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_free_page_ptrs_wf); page_index_valid_implies_page_ptr_valid(); };
 }
 
 pub proof fn split_2m_commit_eof_implies_allocator_page_representation_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,

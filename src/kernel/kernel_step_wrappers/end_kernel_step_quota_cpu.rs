@@ -454,7 +454,6 @@ impl KernelSteps {
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         let root = snap.prc_mp.spec_index(prc_ptr).view().pagetable;
-        let bdf = (bus, device, function);
         let update = PciEntryUpdate::Claim { bus, device, function };
         let mid = KernelK { irt: snap.irt, pt_mp: snap.pt_mp, ..*krnl };
         reveal(kernel_process_nonlock_fields_unchanged);

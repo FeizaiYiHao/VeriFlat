@@ -236,7 +236,6 @@ pub fn pagetable_map_remove_l3_entry(
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
             old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         };
-        assert(whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr) == post_c);
         assert(post_c.spec_resolve_mapping_l3(l4i, l3i) is None) by { broadcast use PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq; };
         assert(pagetable_map_remove_l3_entry_eof_transition_framing(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, l4i, l3i)) by {
             reveal(pagetable_map_remove_l3_entry_eof_transition_framing);

@@ -110,7 +110,6 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof_held_windows(
         old_c.higher.disjoint_l4_l3_implies_resolve_l3_addr_unique_at(l4w, l3w, vi.0, vi.1);
         old_c.higher.wf_l4_at(l4w);
         old_c.l3_links_l2_wf_at(old_c.spec_resolve_mapping_l4(l4w)->0.addr, l3w);
-        assert((old_c.window_l2_page(l4w, l3w), l2w) != (l2_ptr, vi.2));
     };
 }
 

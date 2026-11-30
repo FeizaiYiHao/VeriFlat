@@ -132,9 +132,7 @@ pub proof fn merge_2m_commit_eof_implies_scanner_wf(pre: KernelK, post: KernelK,
     page_ptr_roundtrip(); page_index_roundtrip();
     broadcast use merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchanged;
     assert_seqs_equal!(after_sets, before_sets);
-    assert(scanner.unscanned_pages(after_allocator) == scanner.unscanned_pages(before_allocator)) by {
-        reveal(Merge2mScanner::unscanned_pages);
-    };
+    assert(scanner.unscanned_pages(after_allocator) == scanner.unscanned_pages(before_allocator)) by { reveal(Merge2mScanner::unscanned_pages); };
     assert(scanner.wf(after_allocator)) by {
         broadcast use Seq::to_set_ensures;
         sequence_pointwise_subset_implies_union_fold_subset(Seq::new((NUM_CPUS + 1) as nat, |source: int| before_allocator.merge_2m_source_list(source as usize).view().to_set()),

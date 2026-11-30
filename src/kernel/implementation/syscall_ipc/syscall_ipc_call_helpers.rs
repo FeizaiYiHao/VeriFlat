@@ -63,25 +63,25 @@ pub(super) fn ipc_handoff_switch_to_thread(
         pcid_valid(old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pcid),
         ret.0 matches Some(pcid) ==> {
             &&& typed_lock_map_contains_mode(final(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
-            &&& ret.2@ matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
-            &&& ret.2@.unwrap().lock_id() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+            &&& ret.2.view() matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
+            &&& ret.2.view().unwrap().lock_id() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
         },
-        ret.1@.inv(),
-        ret.1@ == (KernelK { pcid_needflush: ret.1@.pcid_needflush, ..*old(krnl) }),
-        forall|c: CpuId, p: Pcid| #![trigger ret.1@.pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> {
-            &&& ret.1@.pcid_needflush.spec_index(c, p).view() == old(krnl).pcid_needflush.spec_index(c, p).view()
-            &&& ((c != cpu_id || ret.0 != Some(p)) ==> ret.1@.pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p))
+        ret.1.view().inv(),
+        ret.1.view() == (KernelK { pcid_needflush: ret.1.view().pcid_needflush, ..*old(krnl) }),
+        forall|c: CpuId, p: Pcid| #![trigger ret.1.view().pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> {
+            &&& ret.1.view().pcid_needflush.spec_index(c, p).view() == old(krnl).pcid_needflush.spec_index(c, p).view()
+            &&& ((c != cpu_id || ret.0 != Some(p)) ==> ret.1.view().pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p))
         },
-        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &ret.1@),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, ret.1@.ep_mp),
-        kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &ret.1@),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &ret.1.view()),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, ret.1.view().ep_mp),
+        kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &ret.1.view()),
         final(krnl).cpu_arr.inv(),
         final(krnl).cpu_tlb.inv(),
         final(krnl).pcid_needflush.inv(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].inv(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
         ({
-            let pre = ret.1@;
+            let pre = ret.1.view();
             let post = *final(krnl);
             let cpu_before = pre.cpu_arr.spec_index(cpu_id).view();
             let cpu_after = post.cpu_arr.spec_index(cpu_id).view();

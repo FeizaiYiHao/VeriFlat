@@ -83,7 +83,6 @@ pub(super) proof fn hide_empty_l1_in_window_eof_hidden_l1_empty(pre: KernelK, po
     assert forall|l1i: L1Index| #![trigger pei_valid(l1i)] pei_valid(l1i) implies !d.lower.l1_page(l2_ptr, l2i).spec_index(l1i).perm.kernel_present by {
         reveal(WholePageTable::wf_mapping_4k); c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
         assert(c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) && d.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i));
-        assert(d.spec_nonempty_l3(l4i, l3i) == c.spec_nonempty_l3(l4i, l3i) && d.spec_nonempty_l2(l4i, l3i, l2i) is Some);
     };
 }
 
@@ -235,7 +234,6 @@ pub(super) proof fn hide_empty_l1_in_window_eof_held_windows(pre: KernelK, post:
         old_c.higher.disjoint_l4_l3_implies_resolve_l3_addr_unique_at(l4w, l3w, vi.0, vi.1);
         old_c.higher.wf_l4_at(l4w);
         old_c.l3_links_l2_wf_at(old_c.spec_resolve_mapping_l4(l4w)->0.addr, l3w);
-        assert((old_c.window_l2_page(l4w, l3w), l2w) != (l2_ptr, vi.2));
     };
 }
 
@@ -350,14 +348,6 @@ proof fn hide_empty_l1_in_window_wlocked_eof_pci_mappings(pre: KernelK, post: Ke
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
 
-/// The PCI function ownership carries over from `pre`.
-proof fn hide_empty_l1_in_window_wlocked_eof_pci_ownership(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        hide_empty_l1_in_window_wlocked_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{ reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing); reveal(pci_function_ownership_wf); }
-
 /// Every 4K page record still names a non-empty leaf: the window held no 4K leaf and every other entry resolves as before.
 proof fn hide_empty_l1_in_window_wlocked_eof_mapped_4k_pages(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
     requires
@@ -443,7 +433,7 @@ pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: Kern
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { hide_empty_l1_in_window_wlocked_eof_cpu_tlb(pre, post, pagetable, va, l2_ptr); };
     hide_empty_l1_in_window_wlocked_eof_structure_cache(pre, post, pagetable, va, l2_ptr);
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { hide_empty_l1_in_window_wlocked_eof_pci_ownership(pre, post, pagetable, va, l2_ptr); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by {
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_iommu_table_nonlock_fields_unchanged);
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr);

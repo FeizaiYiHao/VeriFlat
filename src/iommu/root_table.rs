@@ -316,6 +316,7 @@ impl IommuRootTable {
     /// volatile 64-bit stores, `upper` (DID/AW) first and `lower` (root|P) last,
     /// so a remapping unit never observes P with a stale upper word, then writes
     /// the entry back to memory for a unit that does not snoop CPU caches.
+    // TCB: the ordered volatile stores and cache write-back of a VT-d context entry.
     #[verifier::external_body]
     fn publish_context_entry(&mut self, slot: usize, lower: usize, upper: usize)
         requires
@@ -337,6 +338,7 @@ impl IommuRootTable {
     /// Trusted store boundary: clears context entry `slot` with two aligned
     /// volatile 64-bit stores, the P-containing `lower` word first, then `upper`,
     /// then writes the entry back to memory before the caller's invalidation.
+    // TCB: the ordered volatile clears and cache write-back of a VT-d context entry.
     #[verifier::external_body]
     fn clear_context_entry(&mut self, slot: usize)
         requires

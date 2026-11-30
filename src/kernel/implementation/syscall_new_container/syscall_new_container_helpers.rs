@@ -155,10 +155,6 @@ pub(super) proof fn new_container_staged_pages_disjoint(
     assert(funding_page_set.intersect(moved_pages) =~= Set::<PagePtr>::empty()) by {
         assert_sets_equal!(funding_page_set.intersect(moved_pages) == Set::<PagePtr>::empty(), pg_ptr => {
             if funding_page_set.contains(pg_ptr) && moved_pages.contains(pg_ptr) {
-                assert({
-                    &&& page_ptr_valid(pg_ptr)
-                    &&& krnl.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Owned4k
-                });
                 owned_4k_page_not_in_2m_region(krnl, pg_ptr, page_ptr2page_index(container_page));
                 owned_4k_page_not_in_2m_region(krnl, pg_ptr, page_ptr2page_index(pcid_allocator_page));
                 if new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, child_sched_ptr, cpu_set_page, child_prc_ptr, child_pagetable_ptr, l4_page).contains(pg_ptr) {
