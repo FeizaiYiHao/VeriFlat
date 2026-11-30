@@ -1,0 +1,146 @@
+//! TLB safety: every translation a cpu may use for a user access, every IOTLB translation, every pending user store and every
+//! pending DMA request names the head of a page mapped at that size, never a free, staged, or kernel-object page.
+use vstd::prelude::*;
+use crate::*;
+
+verus! {
+/// A translation that cpu `cpu_id` caches under a user PCID that is current or not marked for flush is a non-empty leaf of the cpu's
+/// dirty table for that PCID. Its frame is the head of a `Mapped4k`, `Mapped2m` or `Mapped1g` page of the leaf's size that records the
+/// leaf, so it is not free, staged, or an object page; every page inside a cached 2M or 1G frame belongs to that mapped block. An I/O leaf
+/// names a BAR page, which is never a managed page.
+pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, j: PageIndex)
+    requires
+        k.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        pcid_valid(pcid),
+        pcid != KERNEL_DEFAULT_PCID,
+        !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
+    ensures
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k();
+            let leaf = c.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+            let idx = page_ptr2page_index(tlb[va].addr);
+            tlb.dom().contains(va) ==> {
+                &&& k.pt_mp.dom().contains(pt) && leaf is Some && leaf->0.addr == tlb[va].addr
+                &&& !leaf->0.perm.is_io ==> index_valid(NUM_PAGES, idx) && k.pg_arr.spec_index(idx).view().view().state == PageState::Mapped4k
+                    && k.pg_arr.spec_index(idx).view().view().mappings().contains((pt, va))
+                &&& leaf->0.perm.is_io ==> pci_bar_page(k.pci_bars.view(), tlb[va].addr)
+                    && (index_valid(NUM_PAGES, idx) ==> k.pg_arr.spec_index(idx).view().view().state is Unavailable)
+            }
+        }),
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m();
+            let leaf = c.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
+            let idx = page_ptr2page_index(tlb[va].addr);
+            tlb.dom().contains(va) ==> {
+                &&& k.pt_mp.dom().contains(pt) && leaf is Some && leaf->0.addr == tlb[va].addr
+                &&& !leaf->0.perm.is_io ==> index_valid(NUM_PAGES, idx) && k.pg_arr.spec_index(idx).view().view().state == PageState::Mapped2m
+                    && k.pg_arr.spec_index(idx).view().view().mappings().contains((pt, va))
+                    && (index_valid(NUM_PAGES, j) && spec_page_index_merge_2m_valid(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged2m)
+                &&& leaf->0.perm.is_io ==> pci_bar_2m_chunk(k.pci_bars.view(), tlb[va].addr)
+            }
+        }),
+        ({
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+            let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g();
+            let leaf = c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
+            let idx = page_ptr2page_index(tlb[va].addr);
+            tlb.dom().contains(va) ==> {
+                &&& k.pt_mp.dom().contains(pt) && leaf is Some && leaf->0.addr == tlb[va].addr
+                &&& index_valid(NUM_PAGES, idx) && k.pg_arr.spec_index(idx).view().view().state == PageState::Mapped1g
+                &&& k.pg_arr.spec_index(idx).view().view().mappings().contains((pt, va))
+                &&& index_valid(NUM_PAGES, j) && spec_page_index_merge_1g_valid(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged1g
+            }
+        }),
+{
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+    let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
+    let tlb = k.cpu_tlb.spec_index((cpu_id, pcid));
+    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+    cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+    if tlb.tlb_4k().dom().contains(va) {
+        let leaf = c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
+        let idx = page_ptr2page_index(leaf.addr);
+        spec_va_4k_valid_index_roundtrip(va); mapped_4k_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i, l1i);
+        pagetable_pci_mappings_wf_nonempty_4k_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
+        if leaf.perm.is_io && index_valid(NUM_PAGES, idx) {
+            let bars = k.pci_bars.view();
+            assert(page_index2page_ptr(idx) == leaf.addr) by {
+                assert(leaf.addr % 0x1000 == 0) by { assert(PAGE_SZ_4K == 0x1000) by (compute); };
+            };
+            pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, idx);
+        }
+    }
+    if tlb.tlb_2m().dom().contains(va) {
+        let leaf = c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
+        spec_va_2m_valid_index_roundtrip(va); mapped_2m_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i);
+        pagetable_pci_mappings_wf_nonempty_2m_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i);
+        hugepage_2m_wf_tail_forward_at(k.pg_arr, page_ptr2page_index(leaf.addr), j);
+    }
+    if tlb.tlb_1g().dom().contains(va) {
+        let leaf = c.spec_nonempty_1g_l3(l4i, l3i)->0;
+        spec_va_1g_valid_index_roundtrip(va); mapped_1g_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i);
+        hugepage_1g_wf_tail_forward_at(k.pg_arr, page_ptr2page_index(leaf.addr), j);
+    }
+}
+
+/// An IOTLB translation of domain `did` at `iova` is a 4K leaf of the IOMMU table that carries `did`, and its frame is a `Mapped4k` page
+/// that records that leaf.
+pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_page_at(k: KernelK, did: VtdDomainId, iova: VAddr)
+    requires
+        k.inv(),
+        vtd_domain_id_valid(did),
+        k.iommu_tlb.spec_index(did).tlb_4k().dom().contains(iova),
+    ensures
+        ({
+            let anchor = pci_bdf_of_did(did);
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let frame = k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr;
+            let page = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view();
+            &&& k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().did == Some(did)
+            &&& k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == frame
+            &&& page.state == PageState::Mapped4k && page.iommu_mappings().contains((it, iova))
+        }),
+{
+    let anchor = pci_bdf_of_did(did);
+    let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+    assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)) by { reveal(iommu_tlb_wf); };
+    k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2);
+    iommu_root_table_process_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+    assert(k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr)
+        by { reveal(iommu_tlb_wf); };
+    page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova);
+}
+
+/// A pending user store of cpu `c` targets the head of a `Mapped*` page of its size, or for a 4K or 2M store a BAR page or 2M BAR chunk.
+pub proof fn kernel_inv_implies_pending_store_names_mapped_page_at(k: KernelK, c: CpuId, s: PendingStore)
+    requires
+        k.inv(),
+        index_valid(NUM_CPUS, c),
+        k.cpu_op.store_buffer(c).contains(s),
+    ensures
+        ({
+            let page = k.pg_arr.spec_index(page_ptr2page_index(s.frame)).view().view();
+            &&& s.size is SZ4k ==> page.state == PageState::Mapped4k || pci_bar_page(k.pci_bars.view(), s.frame)
+            &&& s.size is SZ2m ==> page.state == PageState::Mapped2m || pci_bar_2m_chunk(k.pci_bars.view(), s.frame)
+            &&& s.size is SZ1g ==> page.state == PageState::Mapped1g
+        }),
+{
+    pending_stores_covered_by_tlb_at(k.cpu_op.view(), k.cpu_hw_cr3_pcid, k.cpu_tlb, c, s); store_buffers_empty_in_step_or_off_at(k.cpu_op.view(), c);
+    cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), c);
+    kernel_inv_implies_cached_translation_names_mapped_page_at(k, c, s.pcid, s.base_va, 0);
+}
+
+/// A pending DMA request targets a `Mapped4k` page.
+pub proof fn kernel_inv_implies_pending_dma_names_mapped_page_at(k: KernelK, r: PendingDma)
+    requires
+        k.inv(),
+        k.iommu_tlb.pending_dma().contains(r),
+    ensures k.pg_arr.spec_index(page_ptr2page_index(r.frame)).view().view().state == PageState::Mapped4k,
+{ pending_dma_covered_by_iotlb_at(k.iommu_tlb, r); kernel_inv_implies_iotlb_translation_names_mapped_page_at(k, r.did, r.iova); }
+}

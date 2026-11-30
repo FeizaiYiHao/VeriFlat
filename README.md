@@ -27,7 +27,8 @@ follow the dependency boundaries in the
   small `boot/dom0`, which says hello and runs one short self-test per syscall
   (`boot/run.sh`).
 - `proofs`: `main` plus the theorem crates `noninterference/`, `liveness/`,
-  and `deadlockfree/`.
+  `deadlockfree/`, and `pagesafety/` (page partition and TLB safety from the
+  kernel invariant, `pagesafety/verify-pagesafety.sh`).
 - `bench`: `main` plus the benchmark dom0 (`boot/dom0-bench`), the device
   drivers (`boot/ice`, `boot/ice-linux`), and the benchmark scripts
   (`boot/bench/`).
