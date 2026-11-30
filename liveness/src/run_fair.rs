@@ -254,12 +254,9 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
     assert(b(k0) == b(k0));
     let h0 = queue_of(b(k0).u, t)[0];
     // Every later index keeps `t` on `s0` at position `p`, with `h0` at the head.
-    assert forall|k: nat| #![trigger b(k)] k0 <= k implies on_shard(b, t, s0, k0, k) by {
-        assert forall|j: nat| #![trigger b(j)] k0 <= j <= k implies shard_of(b(j).u, t) == s0 by { assert(b(j) == b(j)); };
-    };
     assert forall|k: nat| #![trigger b(k)] k0 <= k implies pos(b(k).u, t) == p && queue_of(b(k).u, t).len() > 0 && queue_of(b(k).u, t)[0] == h0
         && queued(b(k).u, t) && shard_of(b(k).u, t) == s0 by {
-        assert(on_shard(b, t, s0, k0, k));
+        assert(on_shard(b, t, s0, k0, k)) by { assert forall|j: nat| #![trigger b(j)] k0 <= j <= k implies shard_of(b(j).u, t) == s0 by { assert(b(j) == b(j)); }; };
         stuck_on_shard_implies_pos_kept(b, t, c, a, m, k0, k);
         assert(!(pos(b(k).u, t) < p));
         queue_inv_implies_queued(b(k).u, t);

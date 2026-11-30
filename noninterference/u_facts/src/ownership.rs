@@ -249,6 +249,15 @@ pub open spec fn kernel_u_ipc_transit_wf(u: KernelU) -> bool {
     }
 }
 
+/// A zombie thread waits for the killer that reclaims it: its container is marked when its process is the container's root
+/// process, of depth 0, and its process is marked otherwise.
+#[verifier::opaque]
+pub open spec fn kernel_u_thread_zombie_wf(u: KernelU) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].state] u.thread_map.dom().contains(t) && u.thread_map[t].state is ZOMBIE
+        ==> if u.process_map[u.thread_map[t].owning_proc].depth == 0 { u.container_map[u.thread_map[t].owning_container].killed }
+            else { u.process_map[u.thread_map[t].owning_proc].killed }
+}
+
 /// Ownership, reference, and tree facts that hold in the user projection of every well-formed kernel.
 pub open spec fn kernel_u_ownership_wf(u: KernelU) -> bool {
     &&& kernel_u_container_tree_wf(u)
@@ -267,6 +276,7 @@ pub open spec fn kernel_u_ownership_wf(u: KernelU) -> bool {
     &&& kernel_u_object_page_owner_wf(u)
     &&& kernel_u_thread_caller_wf(u)
     &&& kernel_u_ipc_transit_wf(u)
+    &&& kernel_u_thread_zombie_wf(u)
     &&& kernel_u_io_leaf_wf(u)
     &&& kernel_u_container_root_wf(u)
 }
@@ -331,6 +341,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     };
     assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); };
     assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_perms_wf); reveal(thread_ipc_transit_wf); };
+    assert(kernel_u_thread_zombie_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_zombie_wf); reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
     kernel_wf_implies_u_io_leaf_wf(krnl);
     assert(kernel_u_container_root_wf(kernel_k_to_kernel_u(*krnl))) by {
         let u = kernel_k_to_kernel_u(*krnl);
