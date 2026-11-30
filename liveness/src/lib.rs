@@ -61,6 +61,11 @@
 //! blocked eventually runs, or is killed or gone.
 //! Round 16 (zombies): a refused exit (`ThreadExitZombie`, in `exit_label`) makes the running thread a zombie, which is
 //! blocked, and idles its cpu; a killer kills a zombie victim in place (`KillProcessZombieVictim`, in `kill_label`).
+//! Round 17 (zombie reclamation): a zombie of a process that is not its container's root process is reclaimed (killed or
+//! gone) once the `kill_process` call of the killer that write-holds its marked process has returned
+//! (`world_zombie_killer_returned_implies_zombie_reclaimed`). Root-process zombies wait for a `kill_container`, which
+//! the world leaves out, so they are out of scope; in world behaviours they arise only from a start state with a marked
+//! container.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -105,6 +110,7 @@ pub mod run_queue;
 pub mod run_steps;
 pub mod run_measure;
 pub mod run_fair;
+pub mod zombie_reclaim;
 
 pub use behavior::*;
 pub use pilot::*;
