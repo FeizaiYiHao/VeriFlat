@@ -2677,10 +2677,14 @@ children and no threads)
   no threads, `L.zombie`, `L` owns no function, `L.parent is Some`, and `C`
   present; effect: `L` leaves the process map, its parent's `children`, the
   `subtree_set` of every process in `L.uppertree_seq`, and
-  `C.owned_processes`; `C.quota_4k` grows by the number of 4K pages the step
-  frees: `L`'s process page, `PT(L)`'s object page and root table page, and,
-  when `L` has an IOMMU table, `IT(L)`'s object page and root table page (3
-  or 5); `prog = { L.parent, Walk }`. In K the step adds the root table
+  `C.owned_processes`; `C.quota_4k` grows by an amount the spec leaves open
+  (it states only `container.quota_4k < quota_4k`);
+  `prog = { L.parent, Walk }`. The K quota grows by exactly the 4K pages the
+  step frees (`kill_retire_pages`): `L`'s process page, `PT(L)`'s object
+  page and root table page, and, when `L` has an IOMMU table, `IT(L)`'s
+  object page and root table page (3 or 5); the spec cannot state the amount
+  because a zombie's tables project as `None`, so U does not show whether `L`
+  had an IOMMU table. In K the step adds the root table
   pages (10008) to the held pages and tables, then locks shard `cpu_id` of
   `C`'s 4K allocator cache (10012; pool 10015 only to drain a full cache)
   and `C`'s 4K quota (20002), retypes the table objects, their root tables,
@@ -2921,7 +2925,8 @@ noninterference coverage of those reused steps.
   unlocked; effect: `L` leaves
   the container map, its parent's `children`, and the `subtree_set` of every
   container in `L.uppertree_seq`; `C.owned_pages` gains `L.owned_pages`;
-  `C.quota_4k` and `C.quota_2m` grow by amounts the spec leaves open;
+  `C.quota_4k` grows by 5 and `C.quota_2m` by 2 (`owner.quota_4k + 5 ==
+  quota_4k`, `owner.quota_2m + 2 == quota_2m`);
   `prog = { L.parent, Walk }`. In K the step takes the locks above, unlinks
   `L` from its parent (which returns `L`'s list node), retires `L` with its
   request table, its PCID allocator, scheduler, `CS(L)`, and its 4K, 2M, and
@@ -2986,9 +2991,9 @@ Differences:
    R4): enter and mark child for the marked container, mark root for `R`,
    and the cpus step for `CS(L)`, besides the §18 cases. The move-cpu step
    does.
-2. The root retire and retire steps leave the quota increase open
-   (`quota_4k`, `quota_2m` only grow); §18's retire step states the exact
-   page count.
+2. The root retire step leaves the increase of `L.quota_4k` open
+   (`quota_4k` only grows); the retire step states it exactly (+5 4K and +2
+   2M to `C`). §18's retire step also leaves its increase open (3 or 5 in K).
 3. `kill_container_middle_step` admits a 1G move-page step that the code
    never takes.
 4. The killer's wait for the acknowledgement of a cpu forced to idle is not
