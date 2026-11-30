@@ -174,6 +174,7 @@ pub proof fn unmap_caller_4k_leaf_step_pre_from_k(
         krnl.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        krnl.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped, flushed: false }),
         unmapped < range.len,
@@ -189,7 +190,7 @@ pub proof fn unmap_caller_4k_leaf_step_pre_from_k(
 {
     reveal(unmap_caller_4k_leaf_step_pre);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, caller_ptr, None);
-    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr);
+    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, caller_ptr);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     } else {
@@ -243,6 +244,7 @@ pub proof fn unmap_caller_4k_flush_step_pre_from_k(
         krnl.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        krnl.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped: range.len, flushed: false }),
@@ -257,7 +259,7 @@ pub proof fn unmap_caller_4k_flush_step_pre_from_k(
 {
     reveal(unmap_caller_4k_flush_step_pre);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, caller_ptr, None);
-    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
+    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, caller_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     } else {
@@ -314,6 +316,7 @@ pub proof fn unmap_caller_4k_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, en
             &&& u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& u.thread_map.dom().contains(caller_ptr)
             &&& u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& u.process_map.dom().contains(prc_ptr)
@@ -397,6 +400,7 @@ pub proof fn unmap_caller_4k_tlb_va_flush_steps_from_k(steps: Seq<KernelStep>, s
             &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -475,6 +479,7 @@ pub proof fn unmap_caller_4k_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry
             &&& u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& u.thread_map.dom().contains(caller_ptr)
             &&& u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& u.process_map.dom().contains(prc_ptr)
@@ -578,6 +583,7 @@ pub proof fn unmap_caller_4k_tlb_flush_steps_from_k(steps: Seq<KernelStep>, star
             &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -664,6 +670,7 @@ pub proof fn unmap_caller_4k_range_steps_from_tlb_flush(
             &&& old_u.thread_map[thrd_ptr] == entry.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -736,6 +743,7 @@ pub proof fn unmap_caller_4k_thread_refund_range_steps_from_k(
         pre.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped: range.len, flushed: true }),
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*pre }),
@@ -786,6 +794,7 @@ pub proof fn unmap_caller_4k_leaf_range_steps_from_k(
         pre.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped, flushed: false }),
         unmapped < range.len,
@@ -848,6 +857,7 @@ pub proof fn unmap_caller_4k_tlb_flush_range_steps_from_k(
         entry.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        entry.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_container == entry.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped: range.len, flushed: false }),
@@ -863,6 +873,7 @@ pub proof fn unmap_caller_4k_tlb_flush_range_steps_from_k(
             &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -902,6 +913,7 @@ pub proof fn unmap_caller_4k_range_steps_from_tlb_va_flush(
             &&& old_u.thread_map[thrd_ptr] == entry.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -944,6 +956,7 @@ pub proof fn unmap_caller_4k_tlb_va_flush_range_steps_from_k(
         entry.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        entry.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_container == entry.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped: range.len, flushed: false }),
@@ -958,6 +971,7 @@ pub proof fn unmap_caller_4k_tlb_va_flush_range_steps_from_k(
             &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
             &&& old_u.thread_map.dom().contains(caller_ptr)
             &&& old_u.thread_map[caller_ptr].lock_state is WriteLocked
+            &&& old_u.thread_map[caller_ptr].state == entry_u.thread_map[caller_ptr].state
             &&& old_u.thread_map[caller_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[caller_ptr].owning_container == ctn_ptr
             &&& old_u.process_map.dom().contains(prc_ptr)
@@ -1000,6 +1014,7 @@ pub proof fn unmap_caller_4k_flushed_range_steps_from_k(
         pre.thrd_mp.dom().contains(caller_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range, unmapped: range.len, flushed: false }),
@@ -1039,8 +1054,9 @@ pub proof fn unmap_caller_4k_flushed_range_steps_from_k(
 
 /// The refund steps `steps[start + k]` started at `refunds[k]`, each keeping the `entry` objects of the held cpus and of the held
 /// threads other than the refunding running thread `thrd_ptr` under the typed lock maps of `held`, start a caller page-table operation
-/// of the running thread of `held`'s cpu, whose write-held recorded caller `caller_ptr` of the thread's container `ctn_ptr` has the
-/// process `prc_ptr`, whose page table `held` holds, as each refund step of the caller unmap requires, for the first `count` of them.
+/// of the running thread of `held`'s cpu, whose write-held recorded caller `caller_ptr` of the thread's container `ctn_ptr`, blocked
+/// by the page-fault entry, has the process `prc_ptr`, whose page table `held` holds, as each refund step of the caller unmap requires,
+/// for the first `count` of them.
 pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: int, refunds: Seq<KernelK>, entry: &KernelK, held: &LocalContext, thrd_ptr: RwLockThreadPtr,
     caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, count: int)
     requires
@@ -1057,8 +1073,8 @@ pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: 
         entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         entry.thrd_mp.dom().contains(caller_ptr),
-        !thread_is_dangling(entry.thrd_mp.spec_index(caller_ptr)),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        entry.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         entry.thrd_mp.spec_index(caller_ptr).view().owning_container == ctn_ptr,
         entry.thrd_mp.spec_index(caller_ptr).view().proc_pagetable_ptr == pagetable,
         entry.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
@@ -1087,7 +1103,7 @@ pub proof fn unmap_caller_4k_refund_steps_from_k(steps: Seq<KernelStep>, start: 
         } else {
             s.pt_mp.typed_lock_map_aligned_read_at(held.pagetable_lock_map(), held.thread_id(), pagetable);
         }
-        kernel_process_projection_at(&s, prc_ptr); kernel_thread_projection_at(&s, thrd_ptr);
+        kernel_process_projection_at(&s, prc_ptr); kernel_thread_projection_at(&s, thrd_ptr); kernel_thread_projection_at(&s, caller_ptr);
     }
 }
 } // verus!
