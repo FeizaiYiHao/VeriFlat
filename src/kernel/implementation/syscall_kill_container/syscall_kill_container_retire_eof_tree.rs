@@ -6,21 +6,6 @@ use super::syscall_kill_container_retire_eof::kill_container_retire_eof_transiti
 use super::syscall_kill_container_retire_eof_entry::*;
 
 verus! {
-/// Retiring the childless container keeps every remaining container's lock invariant and tree fields.
-pub(crate) proof fn kill_container_retire_eof_container_perms(
-    pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
-)
-    requires
-        pre.inv(),
-        kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
-        kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
-        post.ctn_mp.spec_index(parent_ptr).view().inv(),
-        post.ctn_mp.spec_index(parent_ptr).view().children.view().no_duplicates(),
-    ensures container_perms_wf(post.ctn_mp),
-{
-    reveal(kill_container_retire_eof_transition_framing); reveal(container_perms_wf); reveal(container_tree_fields_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>();
-}
-
 /// Retiring the childless container, a leaf below `parent_ptr` with an empty subtree, keeps the container tree well
 /// formed.
 pub(crate) proof fn kill_container_retire_eof_container_tree(

@@ -71,42 +71,6 @@ proof fn publish_staged_container_root_eof_container_uppertree_seq_prefixes(
     seq_push_implies_contains::<RwLockContainerPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockContainerPtr>();
 }
 
-#[verifier::spinoff_prover]
-pub(super) proof fn publish_staged_container_root_eof_container_uppertree_seq_wf(
-    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
-    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
-    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
-    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
-)
-    requires
-        pre.inv(),
-        container_perms_wf(post.ctn_mp),
-        publish_staged_container_root_eof_transition_framing(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-    ensures
-        container_uppertree_seq_wf(post.rt_ctn, post.ctn_mp),
-{
-    publish_staged_container_root_eof_container_uppertree_seq_positions(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
-    publish_staged_container_root_eof_container_uppertree_seq_prefixes(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
-    reveal(container_uppertree_seq_wf);
-}
-
 pub(super) proof fn publish_staged_container_root_eof_container_tree_wf(
     pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
     pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
@@ -136,40 +100,23 @@ pub(super) proof fn publish_staged_container_root_eof_container_tree_wf(
     assert(container_tree_fields_wf(pre.ctn_mp)) by { reveal(container_perms_wf); };
     assert(container_uppertree_seq_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_parent_wf); reveal(container_tree_fields_wf); seq_push_implies_contains::<RwLockContainerPtr>(); };
     assert(container_subtree_set_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf); seq_push_implies_contains::<RwLockContainerPtr>(); };
-    publish_staged_container_root_eof_container_uppertree_seq_wf(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
+    assert(container_uppertree_seq_wf(post.rt_ctn, post.ctn_mp)) by {
+        publish_staged_container_root_eof_container_uppertree_seq_positions(
+            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        );
+        publish_staged_container_root_eof_container_uppertree_seq_prefixes(
+            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        );
+        reveal(container_uppertree_seq_wf);
+    };
     assert(container_subtree_uppertree_agree_wf(post.rt_ctn, post.ctn_mp)) by {
         reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); reveal(container_subtree_uppertree_agree_wf);
         seq_push_implies_contains::<RwLockContainerPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockContainerPtr>();
     };
-}
-
-pub(super) proof fn publish_staged_container_root_eof_container_cpu_wf(
-    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
-    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
-    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
-    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
-)
-    requires
-        container_cpu_set_wf(pre.ctn_mp, pre.cpu_set_mp),
-        container_cpu_wf(pre.ctn_mp, pre.cpu_set_mp, pre.cpu_arr),
-        publish_staged_container_root_eof_transition_framing(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-    ensures
-        container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
-{
-    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions); reveal(container_cpu_set_wf); reveal(container_cpu_wf);
 }
 
 /// The new container owns no endpoint and no thread holds a descriptor into it; every other endpoint relation is unchanged.
@@ -303,11 +250,7 @@ pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(
     assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(per_container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall(); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
-    publish_staged_container_root_eof_container_cpu_wf(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { pcid_allocator_perms_wf_at(post.pcid_allc_mp, pcid_allocator_page); reveal(process_pcid_allocator_wf); };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp,)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(container_thread_scheduler_wf); };
@@ -938,96 +881,17 @@ pub(super) proof fn publish_staged_container_root_eof_memory_management_inv(
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k,
     );
-    publish_staged_container_root_eof_page_object_owner_wf(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_page_object_owner_at; reveal(page_object_owner_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         reveal(publish_staged_container_root_eof_preconditions); reveal(container_kill_retire_wf); reveal(container_uppertree_seq_wf);
         broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
     };
-    publish_staged_container_root_eof_pci_bar_pages_unavailable_wf(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
-    publish_staged_container_root_eof_pagetable_pci_mappings_wf(
-        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-        allocator_quota_4k, process_quota_4k,
-    );
-}
-
-/// `pagetable_pci_mappings_wf`: the BAR table, the IOMMU tables and every existing page table are unchanged, and the new page table is
-/// empty.
-pub(super) proof fn publish_staged_container_root_eof_pagetable_pci_mappings_wf(
-    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
-    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
-    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
-    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
-)
-    requires
-        pre.inv(),
-        publish_staged_container_root_eof_transition_framing(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-    ensures
-        pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
-{
-    broadcast use whole_pagetable_is_empty_implies_no_nonempty_4k, whole_pagetable_is_empty_implies_no_nonempty_2m, whole_pagetable_is_empty_implies_no_nonempty_1g;
-    reveal(publish_staged_container_root_eof_transition_framing);
-    reveal(pagetable_pci_mappings_wf);
-}
-
-/// `pci_bar_pages_unavailable_wf`: the BAR table is unchanged and every page the publish changes was owned by the current thread,
-/// so no BAR page changes state.
-pub(super) proof fn publish_staged_container_root_eof_pci_bar_pages_unavailable_wf(
-    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
-    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
-    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
-    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
-)
-    requires
-        pre.inv(),
-        page_ptr_2m_valid(container_page),
-        page_ptr_2m_valid(pcid_allocator_page),
-        container_page != pcid_allocator_page,
-        page_ptr_valid(allocator_4k_page),
-        page_ptr_valid(allocator_2m_page),
-        page_ptr_valid(allocator_1g_page),
-        page_ptr_valid(scheduler_page),
-        page_ptr_valid(cpu_set_page),
-        page_ptr_valid(process_page),
-        page_ptr_valid(pagetable_page),
-        page_ptr_valid(l4_page),
-        page_ptr_valid(thread_page),
-        new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).len() == 8,
-        !new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).contains(thread_page),
-        funding_pages.no_duplicates(),
-        !funding_pages.to_set().contains(thread_page),
-        funding_pages.to_set().disjoint(new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page)),
-        new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).disjoint(page_2m_all_ptrs(page_ptr2page_index(container_page))),
-        new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).disjoint(page_2m_all_ptrs(page_ptr2page_index(pcid_allocator_page))),
-        page_2m_all_ptrs(page_ptr2page_index(container_page)).disjoint(page_2m_all_ptrs(page_ptr2page_index(pcid_allocator_page))),
-        forall|pg_ptr: PagePtr| #![trigger funding_pages.to_set().contains(pg_ptr)] funding_pages.to_set().contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
-        publish_staged_container_root_eof_transition_framing(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-    ensures
-        pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr),
-{
-    broadcast use publish_staged_container_root_eof_pci_bar_page_unavailable_at;
-    reveal(pci_bar_pages_unavailable_wf);
+    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { broadcast use publish_staged_container_root_eof_pci_bar_page_unavailable_at; reveal(pci_bar_pages_unavailable_wf); };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
+        broadcast use whole_pagetable_is_empty_implies_no_nonempty_4k, whole_pagetable_is_empty_implies_no_nonempty_2m, whole_pagetable_is_empty_implies_no_nonempty_1g;
+        reveal(publish_staged_container_root_eof_transition_framing);
+        reveal(pagetable_pci_mappings_wf);
+    };
 }
 
 /// Page `pg_idx` of a BAR keeps its `Unavailable` state through the publish.
@@ -1129,44 +993,6 @@ pub(super) proof fn publish_staged_container_root_eof_process_kernel_pages_owner
     broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq;
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     reveal(process_object_pages_owner_wf); reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf);
-}
-
-/// The new container's object pages are named by the new container; every other object page keeps its state, its owner,
-/// and the owner's object fields.
-pub(super) proof fn publish_staged_container_root_eof_page_object_owner_wf(
-    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
-    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
-    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
-    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
-)
-    requires
-        pre.inv(),
-        page_ptr_2m_valid(container_page),
-        page_ptr_2m_valid(pcid_allocator_page),
-        page_ptr_valid(allocator_4k_page),
-        page_ptr_valid(allocator_2m_page),
-        page_ptr_valid(allocator_1g_page),
-        page_ptr_valid(scheduler_page),
-        page_ptr_valid(cpu_set_page),
-        page_ptr_valid(process_page),
-        page_ptr_valid(pagetable_page),
-        page_ptr_valid(l4_page),
-        publish_staged_container_root_eof_transition_framing(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        page_array_wf(post.pg_arr),
-    ensures
-        page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
-{
-    broadcast use publish_staged_container_root_eof_page_object_owner_at;
-    reveal(page_object_owner_wf);
 }
 
 pub(super) broadcast proof fn publish_staged_container_root_eof_page_object_owner_at(

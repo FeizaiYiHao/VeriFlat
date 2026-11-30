@@ -390,54 +390,6 @@ proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
     }
 }
 
-proof fn pop_stage_4k_page_eof_free_2m_global_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_2m_mp),
-        allocator_free_2m_pages_wf(pre.allc_2m_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_2m_mp == pre.allc_2m_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free4k,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned4k,
-    ensures allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-{ reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); }
-
-proof fn pop_stage_4k_page_eof_free_2m_cpu_cache_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_2m_mp),
-        allocator_free_2m_pages_wf(pre.allc_2m_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_2m_mp == pre.allc_2m_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free4k,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned4k,
-    ensures allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-{ reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); }
-
-proof fn pop_stage_4k_page_eof_free_1g_global_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_1g_mp),
-        allocator_free_1g_pages_wf(pre.allc_1g_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_1g_mp == pre.allc_1g_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free4k,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned4k,
-    ensures allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
-{ reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); }
-
-proof fn pop_stage_4k_page_eof_free_1g_cpu_cache_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_1g_mp),
-        allocator_free_1g_pages_wf(pre.allc_1g_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_1g_mp == pre.allc_1g_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free4k,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned4k,
-    ensures allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
-{ reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); }
-
 proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
         allocator_perms_wf(pre.allc_4k_mp),
@@ -475,10 +427,10 @@ proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator:
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
-    pop_stage_4k_page_eof_free_2m_global_pages(pre, post, page);
-    pop_stage_4k_page_eof_free_2m_cpu_cache_pages(pre, post, page);
-    pop_stage_4k_page_eof_free_1g_global_pages(pre, post, page);
-    pop_stage_4k_page_eof_free_1g_cpu_cache_pages(pre, post, page);
+    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     if source is Some {
         pop_stage_4k_page_eof_global_pool_after_cache_pop(pre, post, allocator, thread, container, page, node, source);

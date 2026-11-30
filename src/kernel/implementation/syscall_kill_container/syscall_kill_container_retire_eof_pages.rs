@@ -201,20 +201,6 @@ pub(crate) proof fn kill_container_retire_eof_hugepages(
     assert(hugepage_1g_wf(post.pg_arr)) by { reveal(hugepage_1g_wf); };
 }
 
-/// Retiring the container frees only its allocated object pages, none of which is a BAR page.
-pub(crate) proof fn kill_container_retire_eof_bar_pages(
-    pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
-)
-    requires
-        pre.inv(),
-        kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
-        kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
-    ensures pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr),
-{
-    kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    reveal(pci_bar_pages_unavailable_wf);
-}
-
 /// Retiring the container, which owns no mapped page, keeps every page-table mapping.
 pub(crate) proof fn kill_container_retire_eof_mappings_pagetable(
     pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,

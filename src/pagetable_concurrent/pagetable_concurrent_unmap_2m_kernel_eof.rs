@@ -41,80 +41,20 @@ impl WholePageTable {
             pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
     {
         pre.wf_l2_at(target_l2_p, target_l2i);
-        Self::unmap_2m_page_kernel_eof_va_addr_valid(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_l3_links_l2_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_wf_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_wf_l1(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
+        assert(post.va_addr_valid()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); };
+        assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::l3_links_l2_wf); };
+        assert(post.wf_l2()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::wf_l2); };
+        assert(post.wf_l1()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::wf_l1); };
+        assert(post.disjoint_l2()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::disjoint_l2); };
         Self::unmap_2m_page_kernel_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
         Self::unmap_2m_page_kernel_eof_wf_mapping_2m(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
+        assert(post.user_only()) by { Self::unmap_2m_page_kernel_eof_user_only_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p); reveal(WholePageTable::user_only); };
+        assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::rwx_upper_level_entries); };
+        assert(post.table_pages_wf()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); reveal(WholePageTable::table_pages_wf); };
         Self::unmap_2m_page_kernel_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
         Self::unmap_2m_page_kernel_eof_wf_window_locks(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        Self::unmap_2m_page_kernel_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); };
         assert(post.higher.inv() && post.page_closure() =~= pre.page_closure()) by { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); };
-    }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `va_addr_valid`.
-    proof fn unmap_2m_page_kernel_eof_va_addr_valid(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.va_addr_valid(),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.va_addr_valid(),
-    { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `l3_links_l2_wf`.
-    proof fn unmap_2m_page_kernel_eof_l3_links_l2_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.l3_links_l2_wf(),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.l3_links_l2_wf(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::l3_links_l2_wf);
-    }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `wf_l2`.
-    proof fn unmap_2m_page_kernel_eof_wf_l2(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.wf_l2(),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            pre.lower.l2_page(target_l2_p).entry_lock(target_l2i).l1() is None,
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.wf_l2(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::wf_l2);
-    }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `wf_l1`.
-    proof fn unmap_2m_page_kernel_eof_wf_l1(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.wf_l1(),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.wf_l1(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::wf_l1);
-    }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `disjoint_l2`.
-    proof fn unmap_2m_page_kernel_eof_disjoint_l2(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.disjoint_l2(),
-            pre.lower.l2_page(target_l2_p).entry_lock(target_l2i).l1() is None,
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.disjoint_l2(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::disjoint_l2);
     }
 
     /// EOF-only framing of `unmap_2m_page_kernel`: the L2 and 4K walks are unchanged, and so is every 2M walk except the
@@ -194,19 +134,6 @@ impl WholePageTable {
         spec_index2va_injective();
     }
 
-    /// EOF closure of `unmap_2m_page_kernel`: `user_only`.
-    proof fn unmap_2m_page_kernel_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.user_only(),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.user_only(),
-    {
-        Self::unmap_2m_page_kernel_eof_user_only_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p);
-        reveal(WholePageTable::user_only);
-    }
-
     /// EOF closure of `unmap_2m_page_kernel`: both halves of `user_only`; the cleared entry is not present and every L1 page stays.
     proof fn unmap_2m_page_kernel_eof_user_only_entries(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
         requires
@@ -249,30 +176,6 @@ impl WholePageTable {
         reveal(WholePageTable::user_only);
     }
 
-    /// EOF closure of `unmap_2m_page_kernel`: `rwx_upper_level_entries`.
-    proof fn unmap_2m_page_kernel_eof_rwx_upper_level_entries(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.rwx_upper_level_entries(),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.rwx_upper_level_entries(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::rwx_upper_level_entries);
-    }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `table_pages_wf`.
-    proof fn unmap_2m_page_kernel_eof_table_pages_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.table_pages_wf(),
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            post.table_pages_wf(),
-    {
-        reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
-        reveal(WholePageTable::table_pages_wf);
-    }
-
     /// EOF closure of `unmap_2m_page_kernel`: `tables_reachable_wf`.
     proof fn unmap_2m_page_kernel_eof_tables_reachable_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
         requires
@@ -303,15 +206,6 @@ impl WholePageTable {
         reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing);
         reveal(WholePageTable::wf_window_locks);
     }
-
-    /// EOF closure of `unmap_2m_page_kernel`: `hidden_l1_tables_in_locked_windows`. The target window stays write-locked.
-    proof fn unmap_2m_page_kernel_eof_hidden_l1_tables_in_locked_windows(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)
-        requires
-            pre.lower.l2_owner(target_l2_p, target_l2i) is Write,
-            Self::unmap_2m_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p),
-        ensures
-            pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
-    { reveal(WholePageTable::unmap_2m_page_kernel_eof_transition_framing); }
 
     /// EOF closure of `unmap_2m_page_kernel`: the target 2M leaf leaves the non-empty chain; the rest is unchanged.
     pub(super) proof fn unmap_2m_page_kernel_eof_nonempty_chain(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr)

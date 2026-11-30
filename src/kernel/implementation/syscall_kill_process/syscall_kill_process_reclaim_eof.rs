@@ -255,18 +255,6 @@ proof fn kill_tables_emptied_eof_process_thread_wf(pre: KernelK, post: KernelK, 
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_membership_fields_unchanged_implies_process_thread_wf_preserved_forall(); };
 }
 
-/// The process's state and lock fields close `process_state_lock_wf` as before.
-proof fn kill_tables_emptied_eof_process_state_lock_wf(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr)
-    requires
-        pre.inv(),
-        kill_tables_emptied_eof_transition_framing(pre, post, prc_ptr),
-        pre.prc_mp.dom().contains(prc_ptr),
-        !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
-        post.subsystems_inv(),
-    ensures process_state_lock_wf(post.prc_mp),
-{ reveal(kill_tables_emptied_eof_transition_framing); reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); }
-
 proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr)
     requires
         pre.inv(),
@@ -286,7 +274,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     kill_tables_emptied_eof_process_thread_wf(pre, post, prc_ptr);
-    kill_tables_emptied_eof_process_state_lock_wf(pre, post, prc_ptr);
+    assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
