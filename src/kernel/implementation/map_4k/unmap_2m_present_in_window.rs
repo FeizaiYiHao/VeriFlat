@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::unmap_2m_present_in_window_eof::*;
+use super::unmap_2m_present_eof::*;
 
 verus! {
 /// The L2 page that the 2M window `indices` of the read- or write-held `pagetable` links.
@@ -123,8 +123,8 @@ pub fn clear_2m_mapping_present_in_window(
     pagetable_map_clear_2m_present_rlocked(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (indices.0, indices.1, indices.2), l2_ptr, Tracked(window_perm), Tracked(&mut *lctx),
         pagetable_perm);
     proof {
-        assert(clear_2m_mapping_present_in_window_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(clear_2m_mapping_present_in_window_eof_transition_framing); };
-        clear_2m_mapping_present_in_window_eof(locked, *krnl, pagetable, va, l2_ptr);
+        assert(clear_2m_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr, false)) by { reveal(clear_2m_mapping_present_eof_transition_framing); };
+        clear_2m_mapping_present_eof(locked, *krnl, pagetable, va, l2_ptr, false);
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Unmap2m { range, unmapped: (unmapped + 1) as usize, flushed: false })), Tracked(&*lctx), thread_perm);
     let ghost leaf_k = *krnl;

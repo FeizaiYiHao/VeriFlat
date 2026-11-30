@@ -632,7 +632,7 @@ pub fn unmap_4k_range(
     let start = range.start;
     let mut i = 0usize;
     proof {
-        assert(unmap_4k_range_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, i, pagetable_perm.view().lock_id())) by {
+        assert(unmap_4k_range_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, i, pagetable_perm.view().lock_id(), false)) by {
             reveal(unmap_4k_range_eol_loop_framing);
         };
     }
@@ -686,7 +686,7 @@ pub fn unmap_4k_range(
             i <= range.len,
             old(steps).view().len() + range.len + 1 <= steps.view().len() <= old(steps).view().len() + range.len + NUM_CPUS + 1,
             forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w)) ==> pei_valid(spec_v2l2index(w.va)),
-            unmap_4k_range_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, i, pagetable_perm.view().lock_id()),
+            unmap_4k_range_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, i, pagetable_perm.view().lock_id(), false),
         decreases range.len - i,
     {
         let va = range.index(i);
@@ -699,10 +699,10 @@ pub fn unmap_4k_range(
         }
         reclaim_unmapped_4k_page_in_window(krnl, pagetable, va, thrd_ptr, cpu_id, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm,
             Tracked(window_perms.tracked_borrow(window_of(va))));
-        proof { unmap_4k_range_eol_step(*old(krnl), krnl_i, *krnl, old(lctx), &lctx_i, lctx, pagetable, thrd_ptr, cpu_id, *range, indirect_i, direct_i, indirect, direct, i, pagetable_perm.view().lock_id()); }
+        proof { unmap_4k_range_eol_step(*old(krnl), krnl_i, *krnl, old(lctx), &lctx_i, lctx, pagetable, thrd_ptr, cpu_id, *range, indirect_i, direct_i, indirect, direct, i, pagetable_perm.view().lock_id(), false); }
         i = i + 1;
     }
-    proof { unmap_4k_range_eol_exit(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, pagetable_perm.view().lock_id()); }
+    proof { unmap_4k_range_eol_exit(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, pagetable_perm.view().lock_id(), false); }
     let ghost refund_progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
     let ghost (credit_pre, credit_lctx, credit_before, amount) = (*krnl, *lctx, steps.view(), direct);
     proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }

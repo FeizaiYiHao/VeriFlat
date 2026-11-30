@@ -2,20 +2,26 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Clears the present bit of the 2M leaf `va` of the write-held `pagetable`, whose L2 page is `l2_ptr`: only that window's L2
-/// entry changes, keeping its address and staying the non-empty 2M leaf, and the payload backup follows the window half; the
+/// Clears the present bit of the 2M leaf `va` of `pagetable`, whose L2 page is `l2_ptr`, under a table write hold when
+/// `table_write_held` (`clear_2m_mapping_present`) and in the window half only otherwise (`clear_2m_mapping_present_in_window`):
+/// only that window's L2 entry changes, keeping its address and staying the non-empty 2M leaf; under a table write hold the table
+/// object changes only in its payload backup, which follows the window half, and otherwise the table map is unchanged; the
 /// stale-CPU map, every other mapping and non-empty entry, and every other table and kernel field are unchanged.
 #[verifier::opaque]
-pub(super) open spec fn clear_2m_mapping_present_eof_transition_framing(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr) -> bool {
+pub(super) open spec fn clear_2m_mapping_present_eof_transition_framing(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, table_write_held: bool) -> bool {
     let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let new_c = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
     let target = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
     &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre })
-    &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable)
-    &&& post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread()
-    &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
-    &&& post.pt_mp.spec_index(pagetable).view().higher == pre.pt_mp.spec_index(pagetable).view().higher
-    &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == post.pt_lower.view().spec_index(pagetable)
+    &&& if table_write_held {
+        &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable)
+        &&& post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread()
+        &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
+        &&& post.pt_mp.spec_index(pagetable).view().higher == pre.pt_mp.spec_index(pagetable).view().higher
+        &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == post.pt_lower.view().spec_index(pagetable)
+    } else {
+        post.pt_mp == pre.pt_mp
+    }
     &&& post.pt_lower.view() == pre.pt_lower.view().insert(pagetable, post.pt_lower.view().spec_index(pagetable))
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
@@ -37,10 +43,10 @@ pub(super) open spec fn clear_2m_mapping_present_eof_transition_framing(pre: Ker
 }
 
 /// The cleared leaf is still held with its address and access bits, so the TLBs stay inside the table.
-proof fn clear_2m_mapping_present_eof_tlb(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+proof fn clear_2m_mapping_present_eof_tlb(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, table_write_held: bool)
     requires
         pre.inv(),
-        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
+        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr, table_write_held),
         pre.pt_mp.dom().contains(pagetable),
         va_2m_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= spec_v2l4index(va),
@@ -61,10 +67,10 @@ proof fn clear_2m_mapping_present_eof_tlb(pre: KernelK, post: KernelK, pagetable
 }
 
 /// Clearing the present bit of a 2M leaf, which owns no L1 page, keeps every non-empty L2 entry; the window lists every CPU stale.
-proof fn clear_2m_mapping_present_eof_structure_cache(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+proof fn clear_2m_mapping_present_eof_structure_cache(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, table_write_held: bool)
     requires
         pre.inv(),
-        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
+        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr, table_write_held),
         pre.pt_mp.dom().contains(pagetable),
         va_2m_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= spec_v2l4index(va),
@@ -83,22 +89,29 @@ proof fn clear_2m_mapping_present_eof_structure_cache(pre: KernelK, post: Kernel
 }
 
 /// The PCI mapping records of every page table carry over from `pre`.
-proof fn clear_2m_mapping_present_eof_pci_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+proof fn clear_2m_mapping_present_eof_pci_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, table_write_held: bool)
     requires
         pagetable_pci_mappings_wf(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view()),
-        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
+        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr, table_write_held),
         pre.pt_mp.dom().contains(pagetable),
         va_2m_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= spec_v2l4index(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == l2_ptr,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m().dom().contains(va),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
-{ reveal(clear_2m_mapping_present_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
+{
+    let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+    let new_c = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
+    let (l4i, l3i, l2i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
+    assert(old_c.spec_nonempty_2m_l2(l4i, l3i, l2i) is Some ==> new_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr == old_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr
+        && new_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io == old_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io) by { reveal(clear_2m_mapping_present_eof_transition_framing); };
+    reveal(clear_2m_mapping_present_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+}
 
-pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, table_write_held: bool)
     requires
         pre.inv(),
-        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
+        clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr, table_write_held),
         pre.pt_mp.dom().contains(pagetable),
         va_2m_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= spec_v2l4index(va),
@@ -116,7 +129,7 @@ pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pa
     ensures post.inv(),
 {
     reveal(clear_2m_mapping_present_eof_transition_framing);
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { clear_2m_mapping_present_eof_pci_mappings(pre, post, pagetable, va, l2_ptr); };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { clear_2m_mapping_present_eof_pci_mappings(pre, post, pagetable, va, l2_ptr, table_write_held); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_write_locked); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
@@ -133,8 +146,8 @@ pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pa
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
-    clear_2m_mapping_present_eof_tlb(pre, post, pagetable, va, l2_ptr);
-    clear_2m_mapping_present_eof_structure_cache(pre, post, pagetable, va, l2_ptr);
+    clear_2m_mapping_present_eof_tlb(pre, post, pagetable, va, l2_ptr, table_write_held);
+    clear_2m_mapping_present_eof_structure_cache(pre, post, pagetable, va, l2_ptr, table_write_held);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 }
