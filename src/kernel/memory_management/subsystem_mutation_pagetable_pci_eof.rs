@@ -38,7 +38,7 @@ proof fn pagetable_map_update_pci_mapping_eof_higher_inv(pre: PageTableHigher, p
         post.inv(),
 {
     pagetable_map_update_pci_mapping_eof_entries(pre, post);
-    pagetable_map_update_pci_mapping_eof_wf_l4(pre, post);
+    assert(post.wf_l4()) by { pagetable_map_update_pci_mapping_eof_entries(pre, post); reveal(PageTableHigher::wf_l4); };
     assert(post.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
     assert(post.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
     assert(post.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
@@ -48,18 +48,6 @@ proof fn pagetable_map_update_pci_mapping_eof_higher_inv(pre: PageTableHigher, p
     assert(post.table_pages_wf()) by { reveal(PageTableHigher::table_pages_wf); };
     assert(post.tables_reachable_wf()) by { reveal(PageTableHigher::tables_reachable_wf); };
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
-}
-
-/// EOF closure of `pagetable_map_update_pci_mapping` for `wf_l4`: the root entries read as before.
-proof fn pagetable_map_update_pci_mapping_eof_wf_l4(pre: PageTableHigher, post: PageTableHigher)
-    requires
-        pre.inv(),
-        post == (PageTableHigher { pci: post.pci, ..pre }),
-    ensures
-        post.wf_l4(),
-{
-    pagetable_map_update_pci_mapping_eof_entries(pre, post);
-    reveal(PageTableHigher::wf_l4);
 }
 
 /// EOF closure of `pagetable_map_update_pci_mapping` for the root entries and the root and 1G walks, which do not read the PCI
@@ -92,26 +80,13 @@ proof fn pagetable_map_update_pci_mapping_eof_table_wf(pre: WholePageTable, post
     assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
     assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
     assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-    pagetable_map_update_pci_mapping_eof_wf_mapping_4k(pre, post);
+    assert(post.wf_mapping_4k()) by { pagetable_map_update_pci_mapping_eof_resolve_4k(pre, post); reveal(WholePageTable::wf_mapping_4k); };
     pagetable_map_update_pci_mapping_eof_resolve_2m(pre, post);
     assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
     assert(post.user_only()) by { reveal(WholePageTable::user_only); };
     assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
     assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
     assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
-}
-
-/// EOF closure of `pagetable_map_update_pci_mapping` for `wf_mapping_4k`: the leaves and mappings are unchanged.
-proof fn pagetable_map_update_pci_mapping_eof_wf_mapping_4k(pre: WholePageTable, post: WholePageTable)
-    requires
-        pre.wf(),
-        post.higher == (PageTableHigher { pci: post.higher.pci, ..pre.higher }),
-        post.higher.pci.wf(),
-        post.lower == pre.lower,
-    ensures post.wf_mapping_4k(),
-{
-    pagetable_map_update_pci_mapping_eof_resolve_4k(pre, post);
-    reveal(WholePageTable::wf_mapping_4k);
 }
 
 /// EOF closure of `pagetable_map_update_pci_mapping` for the 4K walks, which do not read the PCI function array: each resolves as

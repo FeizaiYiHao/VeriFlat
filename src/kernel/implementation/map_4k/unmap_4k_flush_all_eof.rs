@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use super::unmap_caller_4k_spec::*;
 
 verus! {
 /// A cpu outside the cpu set of the container `ctn_ptr` holds nothing for `pcid` of the process `prc_ptr` of
@@ -35,15 +37,15 @@ pub(super) proof fn cpu_outside_container_implies_no_tlb_of_container_pagetable(
     }
 }
 
-/// Loop state of `flush_pagetable_tlbs` after its first `flushed` cpus: the trace grew by at most one step per cpu, each
-/// read-locking the cpu set of container `ctn_ptr` and clearing at most one cpu's TLB for `pcid` while the thread
+/// Loop state of `flush_pagetable_tlbs` (`flush_caller_pagetable_tlbs` when `caller`) after its first `flushed` cpus: the trace
+/// grew by at most one step per cpu, each read-locking the cpu set of container `ctn_ptr` and clearing at most one cpu's TLB for `pcid` while the thread
 /// `thrd_ptr`, its process `pre` names, and the process and container locks `held` keeps stay as in `pre`; the containers,
 /// IOMMU tables, pages, and cpus `held` holds, and the lock and kill state of cpu `local_cpu`, are unchanged; table
 /// `pagetable` keeps its kill mark, the reader entry of `held`'s cpu, and, unless `table_write_held`, its higher half; every window
 /// of it that `held` holds keeps its lock state, L1 table, L2 entry, and 2M and 4K mappings.
 #[verifier::opaque]
 pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur: KernelK, held: &LocalContext, pre_steps: &KernelSteps, cur_steps: &KernelSteps, snaps: Seq<KernelK>, flushed: nat,
-    pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool) -> bool
+    pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool, caller: bool) -> bool
 {
     let old_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let new_table = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable);
@@ -54,7 +56,7 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
         let s = snaps[k];
         let step = cur_steps.view()[pre_steps.view().len() + k];
         &&& step.old_u == kernel_k_to_kernel_u(s)
-        &&& unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu)
+        &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
         &&& s.inv()
         &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
         &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -110,9 +112,9 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
 /// `flush_pagetable_tlb_on_cpu` on that cpu under the typed lock maps of `held`.
 pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: KernelK, post: KernelK, held: &LocalContext, mid_lctx: &LocalContext, pre_steps: &KernelSteps,
     mid_steps: &KernelSteps, post_steps: &KernelSteps, snaps: Seq<KernelK>, rec: Seq<KernelK>, cpu_id: usize, pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId,
-    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool)
+    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool, caller: bool)
     requires
-        flush_pagetable_tlbs_eol_loop_framing(pre, mid, held, pre_steps, mid_steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held),
+        flush_pagetable_tlbs_eol_loop_framing(pre, mid, held, pre_steps, mid_steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
         typed_lock_maps_unchanged(held, mid_lctx),
         mid_lctx.thread_id() == held.thread_id(),
         mid_steps.view().len() <= post_steps.view().len() <= mid_steps.view().len() + 1,
@@ -122,7 +124,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
             let s = rec[k];
             let step = post_steps.view()[mid_steps.view().len() + k];
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu)
+            &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -177,7 +179,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
                     ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k().spec_index(v) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), pagetable).mapping_4k().spec_index(v)
             },
     ensures
-        flush_pagetable_tlbs_eol_loop_framing(pre, post, held, pre_steps, post_steps, snaps + rec, (cpu_id + 1) as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held),
+        flush_pagetable_tlbs_eol_loop_framing(pre, post, held, pre_steps, post_steps, snaps + rec, (cpu_id + 1) as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
 {
     reveal(flush_pagetable_tlbs_eol_loop_framing);
 }
@@ -186,9 +188,9 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
 /// on that cpu under the typed lock maps of `held`; the trace is unchanged.
 pub(super) proof fn flush_pagetable_tlbs_eol_drop_step(pre: KernelK, mid: KernelK, post: KernelK, held: &LocalContext, lctx: &LocalContext, pre_steps: &KernelSteps,
     steps: &KernelSteps, snaps: Seq<KernelK>, cpu_id: usize, pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    table_write_held: bool)
+    table_write_held: bool, caller: bool)
     requires
-        flush_pagetable_tlbs_eol_loop_framing(pre, mid, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held),
+        flush_pagetable_tlbs_eol_loop_framing(pre, mid, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
         typed_lock_maps_unchanged(held, lctx),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..mid }),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower == (PageTableLower { window_stale_cpus: whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.window_stale_cpus,
@@ -204,7 +206,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_drop_step(pre: KernelK, mid: Kernel
                 || (cpu_id + 1 < NUM_CPUS && whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range((cpu_id + 1) as usize, NUM_CPUS)))
         },
     ensures
-        flush_pagetable_tlbs_eol_loop_framing(pre, post, held, pre_steps, steps, snaps, (cpu_id + 1) as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held),
+        flush_pagetable_tlbs_eol_loop_framing(pre, post, held, pre_steps, steps, snaps, (cpu_id + 1) as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
 {
     reveal(flush_pagetable_tlbs_eol_loop_framing);
 }
@@ -212,8 +214,8 @@ pub(super) proof fn flush_pagetable_tlbs_eol_drop_step(pre: KernelK, mid: Kernel
 /// The containers `held` holds and the lock of cpu `local_cpu` keep their `pre` state in the loop state `cur` of
 /// `flush_pagetable_tlbs`.
 pub(super) proof fn flush_pagetable_tlbs_eol_held_objects(pre: KernelK, cur: KernelK, held: &LocalContext, pre_steps: &KernelSteps, cur_steps: &KernelSteps, snaps: Seq<KernelK>,
-    flushed: nat, pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool)
-    requires flush_pagetable_tlbs_eol_loop_framing(pre, cur, held, pre_steps, cur_steps, snaps, flushed, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held),
+    flushed: nat, pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, table_write_held: bool, caller: bool)
+    requires flush_pagetable_tlbs_eol_loop_framing(pre, cur, held, pre_steps, cur_steps, snaps, flushed, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
     ensures
         held_containers_unchanged(pre.ctn_mp, cur.ctn_mp, held),
         cur.cpu_arr.spec_index(local_cpu).view().locking_thread() == pre.cpu_arr.spec_index(local_cpu).view().locking_thread(),
@@ -224,9 +226,9 @@ pub(super) proof fn flush_pagetable_tlbs_eol_held_objects(pre: KernelK, cur: Ker
 /// the release of the cpu-set read hold `cpu_set_entry` that `held` adds to `pre_lctx`, which changes only the cpu-set map.
 pub(super) proof fn flush_pagetable_tlbs_eol_exit(pre: KernelK, cur: KernelK, post: KernelK, pre_lctx: &LocalContext, held: &LocalContext, pre_steps: &KernelSteps,
     steps: &KernelSteps, snaps: Seq<KernelK>, cpu_id: usize, pagetable: RwLockPageTableRoot, pcid: Pcid, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, cpu_set_ptr: RwLockCpuSetPtr,
-    cpu_set_entry: TypedHeldLock, table_write_held: bool)
+    cpu_set_entry: TypedHeldLock, table_write_held: bool, caller: bool)
     requires
-        flush_pagetable_tlbs_eol_loop_framing(pre, cur, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, pre.thrd_mp.spec_index(thrd_ptr).view().owning_container, table_write_held),
+        flush_pagetable_tlbs_eol_loop_framing(pre, cur, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, pre.thrd_mp.spec_index(thrd_ptr).view().owning_container, table_write_held, caller),
         cpu_id == NUM_CPUS,
         typed_lock_maps_inserted(pre_lctx, held, KernelObjId::CpuSet(cpu_set_ptr), cpu_set_entry),
         held.thread_id() == pre_lctx.thread_id(),
@@ -245,7 +247,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_exit(pre: KernelK, cur: KernelK, po
             let step = steps.view()[pre_steps.view().len() + k];
             let ctn_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_container;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu)
+            &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, pre_lctx)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, pre_lctx)

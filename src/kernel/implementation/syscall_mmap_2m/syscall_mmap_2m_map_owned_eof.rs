@@ -196,46 +196,6 @@ proof fn map_owned_2m_page_eof_page_mappings_2m(pre: KernelK, post: KernelK, pg_
     reveal(pagetable_lower_wf); reveal(mapped_2m_page_pagetable_wf);
 }
 
-/// Mapped 1G pages and the 1G leaves still agree: neither changes.
-proof fn map_owned_2m_page_eof_page_mappings_1g(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
-    requires
-        pre.inv(),
-        map_owned_2m_page_eof_transition_framing(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).wf(),
-        page_ptr_valid(pg_ptr),
-        va_2m_valid(va),
-        pre.thrd_mp.dom().contains(thrd_ptr),
-        !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
-        !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va),
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
-        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
-        pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
-        pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-        pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
-        pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view()),
-        pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
-        post.pg_arr.inv(),
-        post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() is Write,
-        post.thrd_mp.perms_wf(),
-        post.thrd_mp.spec_index(thrd_ptr).inv(),
-        post.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-    ensures mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
-{
-    reveal(map_owned_2m_page_eof_transition_framing);
-    broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip};
-    page_ptr_valid_implies_page_index_valid(); reveal(KernelK::default_pagetable_wf);
-    reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
-}
-
 /// The published leaf, the consumed staged page and the charged quota keep every memory-management predicate.
 proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
     requires
@@ -285,7 +245,10 @@ proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK
     };
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         map_owned_2m_page_eof_page_mappings_4k(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va); map_owned_2m_page_eof_page_mappings_2m(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
-        map_owned_2m_page_eof_page_mappings_1g(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
+        assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+            broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip};
+            page_ptr_valid_implies_page_index_valid(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
+        };
     };
     assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
     assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {

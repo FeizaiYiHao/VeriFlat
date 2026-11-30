@@ -33,34 +33,6 @@ pub(super) open spec fn return_free_quota_1g_eof_transition_framing(pre: KernelK
     &&& new_allocator.quota.being_killed() == old_allocator.quota.being_killed()
 }
 
-/// EOF closure leaf: the 1g allocator quota invariant after the pending quota returns to the allocator.
-proof fn return_free_quota_1g_eof_memory_quota_1g(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr, amount: usize)
-    requires
-        pre.inv(),
-        return_free_quota_1g_eof_transition_framing(pre, post, thrd_ptr, depth, allc_ptr, amount),
-        pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.ctn_mp.dom().contains(owner),
-        pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth,
-        pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr,
-        depth <= pre.thrd_mp.spec_index(thrd_ptr).view().container_depth,
-        if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { owner == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container }
-            else { pre.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
-        amount == pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth),
-        pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value + amount <= pre.allc_1g_mp.spec_index(allc_ptr).total_free_pages.view(),
-        thread_perms_wf(post.thrd_mp),
-        post.thrd_mp.spec_index(thrd_ptr).inv(),
-        post.allc_1g_mp.perms_wf(),
-        post.subsystems_inv(),
-    ensures
-        container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
-{
-    reveal(return_free_quota_1g_eof_transition_framing);
-    reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf);
-    unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
-    thread_pending_1g_change_at_one_thread_implies_folds_change_by(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { -(amount as int) } else { 0int },
-        depth as int, if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { -(amount as int) } else { 0int });
-}
-
 proof fn return_free_quota_1g_eof_memory(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr, amount: usize)
     requires
         pre.inv(),
@@ -104,7 +76,12 @@ proof fn return_free_quota_1g_eof_memory(pre: KernelK, post: KernelK, thrd_ptr: 
             thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
             thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         };
-        return_free_quota_1g_eof_memory_quota_1g(pre, post, thrd_ptr, owner, depth, allc_ptr, amount);
+        assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
+            reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf);
+            unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
+            thread_pending_1g_change_at_one_thread_implies_folds_change_by(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { -(amount as int) } else { 0int },
+                depth as int, if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { -(amount as int) } else { 0int });
+        };
         assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp))
             by { container_process_allocator_quota_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp); };
         assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp))

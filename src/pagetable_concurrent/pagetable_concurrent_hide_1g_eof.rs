@@ -73,19 +73,6 @@ impl WholePageTable {
         reveal(PageTableHigher::wf_l4);
     }
 
-    /// EOF closure of `hide_1g_leaf`: `wf_l4`.
-    proof fn hide_1g_leaf_eof_wf_l4(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr)
-        requires
-            pre.higher.wf_l4(),
-            Self::hide_1g_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p),
-        ensures
-            post.higher.wf_l4(),
-    {
-        Self::hide_1g_leaf_eof_wf_l4_root(pre, post, target_l4i, target_l3i, target_l3_p);
-        Self::hide_1g_leaf_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p);
-        reveal(PageTableHigher::wf_l4);
-    }
-
     /// EOF closure of `hide_1g_leaf`: the big-lock invariant.
     proof fn hide_1g_leaf_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr)
         requires
@@ -102,7 +89,10 @@ impl WholePageTable {
         Self::hide_1g_leaf_eof_resolve(pre, post, target_l4i, target_l3i, target_l3_p);
         reveal(WholePageTable::hide_1g_leaf_eof_transition_framing);
         assert(post.higher.va_addr_valid()) by { pre.higher.wf_mapping_1g_at(target_l4i, target_l3i); };
-        Self::hide_1g_leaf_eof_wf_l4(pre, post, target_l4i, target_l3i, target_l3_p);
+        assert(post.higher.wf_l4()) by {
+            Self::hide_1g_leaf_eof_wf_l4_root(pre, post, target_l4i, target_l3i, target_l3_p);
+            Self::hide_1g_leaf_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p); reveal(PageTableHigher::wf_l4);
+        };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
