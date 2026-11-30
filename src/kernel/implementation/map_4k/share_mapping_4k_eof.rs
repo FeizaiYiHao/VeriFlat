@@ -431,9 +431,6 @@ pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
             whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).user_view(LockStateU::Unlocked).mapping_4k, source_range, target_range, (i + 1) as nat)
             && (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).leaves_present()
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).leaves_present())) by {
-            assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).user_view(LockStateU::Unlocked).mapping_4k
-                =~= whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).user_view(LockStateU::Unlocked).mapping_4k.insert(target_va,
-                    whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).user_view(LockStateU::Unlocked).mapping_4k.spec_index(source_va)));
             reveal(share_mapping_4k_target_map_with_shared_prefix);
         };
     }

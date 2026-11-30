@@ -325,7 +325,6 @@ proof fn install_staged_4k_page_table_page_eof_process_tables(
     page_ptr_roundtrip(); page_ptr2page_index_injective();
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_match_preserved_for_pagetable_fields_eq(post.prc_mp, pre.pt_mp, post.pt_mp); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        assert(post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings());
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
@@ -458,7 +457,6 @@ proof fn install_staged_4k_page_table_page_eof_process_management_inv(
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(thread_caller_callee_wf(post.thrd_mp)) by {
-        assert(thread_process_management_fields_unchanged(pre.thrd_mp, post.thrd_mp));
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
     };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };

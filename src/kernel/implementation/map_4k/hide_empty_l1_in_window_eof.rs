@@ -83,7 +83,6 @@ pub(super) proof fn hide_empty_l1_in_window_eof_hidden_l1_empty(pre: KernelK, po
     assert forall|l1i: L1Index| #![trigger pei_valid(l1i)] pei_valid(l1i) implies !d.lower.l1_page(l2_ptr, l2i).spec_index(l1i).perm.kernel_present by {
         reveal(WholePageTable::wf_mapping_4k); c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
         assert(c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) && d.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i));
-        assert(d.spec_nonempty_l3(l4i, l3i) == c.spec_nonempty_l3(l4i, l3i) && d.spec_nonempty_l2(l4i, l3i, l2i) is Some);
     };
 }
 
@@ -235,7 +234,6 @@ pub(super) proof fn hide_empty_l1_in_window_eof_held_windows(pre: KernelK, post:
         old_c.higher.disjoint_l4_l3_implies_resolve_l3_addr_unique_at(l4w, l3w, vi.0, vi.1);
         old_c.higher.wf_l4_at(l4w);
         old_c.l3_links_l2_wf_at(old_c.spec_resolve_mapping_l4(l4w)->0.addr, l3w);
-        assert((old_c.window_l2_page(l4w, l3w), l2w) != (l2_ptr, vi.2));
     };
 }
 

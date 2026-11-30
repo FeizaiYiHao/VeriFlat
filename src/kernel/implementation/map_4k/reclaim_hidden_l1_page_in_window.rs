@@ -548,10 +548,7 @@ pub fn reclaim_hidden_l1_page_in_window_wlocked(
         };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert_maps_equal!(krnl.pt_lower.view(), steps.snapshot_k().pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
-        assert(whole_pagetable(cache_pre.pt_mp, cache_pre.pt_lower.view(), pagetable) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable));
-        assert(page_lctx.pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map() && locked_lctx.pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map());
         kernel_page_freed_to_owner_quota_implies_u_step(&steps.snapshot_k(), &*krnl, false, pagetable, owner, allc_ptr, owner);
-        assert(steps.snapshot_k() == mid);
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
     }
     (owner, Ghost(mid), Ghost(mid_lctx))

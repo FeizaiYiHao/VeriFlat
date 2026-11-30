@@ -73,7 +73,6 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
             hide_user_l4_entries_hide_step_pre_from_k(&pre, &mid, pagetable, l4i);
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         }
-        assert(kernel_step_boundary_framing(mid, *krnl, mid_lctx));
     }
     Ghost(mid)
 }
@@ -281,7 +280,6 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
         if root.is_some() {
             let ghost before = steps.view();
             let ghost pre = *krnl;
-            proof { assert(typed_lock_maps_aligned(&pre, old(lctx))); }
             let Ghost(post) = hide_user_l4_entry_and_end_step(krnl, pagetable, l4i, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm);
             proof {
                 reveal(hide_user_l4_entry_eof_transition_framing);

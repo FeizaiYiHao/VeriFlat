@@ -444,8 +444,6 @@ verus! {
             };
             if !write_held {
                 spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
-                assert(directory_lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, window_va)));
-                assert(directory_lctx.pagetable_lock_map().dom().contains(pagetable_ptr));
             }
             assert(krnl.pt_mp.spec_index(pagetable_ptr).inv() && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).wf()) by {
                 pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -975,15 +973,9 @@ verus! {
             let before_lctx = *lctx;
             assert(kernel_thread_quota_4k_changed(&pre, &before, quota_thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
             mid.thrd_mp.typed_lock_map_aligned_held_in_dom(before_lctx.thread_lock_map(), before_lctx.thread_id());
-            assert({
-                let a = mid.thrd_mp.spec_index(progress_thread).view();
-                let b = before.thrd_mp.spec_index(progress_thread).view();
-                &&& b.owning_container == a.owning_container && b.upper_container_seq == a.upper_container_seq && b.owning_proc == a.owning_proc
-                &&& thread_is_dangling(before.thrd_mp.spec_index(progress_thread)) == thread_is_dangling(mid.thrd_mp.spec_index(progress_thread))
-            });
             krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, quota_thrd_ptr, -1);
             assert(write_held ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr) == whole_pagetable(before.pt_mp, before.pt_lower.view(), pagetable_ptr)) by {
-                if write_held { assert(before_lctx.pagetable_lock_map().dom().contains(pagetable_ptr)); }
+                if write_held { }
             };
             if mmap_guard {
                 mmap_4k_directory_step_from_k(&pre, &before, &before_lctx, cpu_id, quota_thrd_ptr, prc_ptr, pagetable_ptr, level, write_held, indices.0, indices.1, lo, hi);

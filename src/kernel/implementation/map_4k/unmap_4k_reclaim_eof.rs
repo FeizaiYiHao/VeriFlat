@@ -330,7 +330,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_memory_management_inv(
         reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
         if depth < thread.container_depth {
-            container_perms_wf_at(pre.ctn_mp, thread.owning_container); assert(thread.upper_container_seq.view().contains(owner));
+            container_perms_wf_at(pre.ctn_mp, thread.owning_container);
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
         }
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
