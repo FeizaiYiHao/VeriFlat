@@ -122,6 +122,30 @@ pub proof fn pci_function_ownership_wf_preserved_for_process_fields_except_quota
             pci_function_ownership_wf(root_table, pre, pt_mp) && process_invariant_fields_except_quota_unchanged(pre, post) ==> pci_function_ownership_wf(root_table, post, pt_mp),
 { reveal(pci_function_ownership_wf); }
 
+/// `pci_function_ownership_wf` reads only each page table's PCI function array and owning process.
+pub proof fn pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(
+    irt: IommuRootTable, prc_mp: ProcessLockedMap, pre_pt: PageTableLockedMap, post_pt: PageTableLockedMap,
+)
+    requires
+        pci_function_ownership_wf(irt, prc_mp, pre_pt),
+        post_pt.dom() == pre_pt.dom(),
+        forall|r: RwLockPageTableRoot| #![trigger post_pt.spec_index(r)]
+            pre_pt.dom().contains(r) ==> post_pt.spec_index(r).view().higher.pci == pre_pt.spec_index(r).view().higher.pci
+                && post_pt.spec_index(r).view().higher.proc_ptr == pre_pt.spec_index(r).view().higher.proc_ptr,
+    ensures pci_function_ownership_wf(irt, prc_mp, post_pt),
+{ reveal(pci_function_ownership_wf); }
+
+/// `pci_bar_pages_unavailable_wf` holds while every `Unavailable` page stays `Unavailable`.
+pub proof fn unavailable_pages_stay_unavailable_implies_pci_bar_pages_unavailable_wf_preserved(
+    bars: Seq<PciBarEntry>, pre_pg: PageLockedArray, post_pg: PageLockedArray,
+)
+    requires
+        pci_bar_pages_unavailable_wf(bars, pre_pg),
+        forall|i: PageIndex| #![trigger post_pg.spec_index(i).view().view().state]
+            index_valid(NUM_PAGES, i) && pre_pg.spec_index(i).view().view().state is Unavailable ==> post_pg.spec_index(i).view().view().state is Unavailable,
+    ensures pci_bar_pages_unavailable_wf(bars, post_pg),
+{ reveal(pci_bar_pages_unavailable_wf); }
+
 pub proof fn iommu_tlb_wf_spec_preserved_for_process_fields_except_quota()
     ensures
         forall|iommu_tlb: IommuTLB, root_table: IommuRootTable, pre: ProcessLockedMap, post: ProcessLockedMap, iommu_table_map: IommuTableLockedMap|
