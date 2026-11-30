@@ -153,6 +153,7 @@ pub(super) proof fn unmap_caller_4k_exit_step_from_u(
         krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == prc_ptr,
+        krnl.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
         krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
