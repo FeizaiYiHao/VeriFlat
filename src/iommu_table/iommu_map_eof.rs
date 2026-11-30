@@ -45,16 +45,17 @@ impl IommuTable {
                 && pre.spec_resolve_mapping_l2(i, j, k) is Some ==> post.spec_resolve_mapping_l2(i, j, k) == pre.spec_resolve_mapping_l2(i, j, k),
     {
         Self::map_4k_page_eof_resolved_paths_kept(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_wf_l4(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_wf_l3(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
+        assert(post.cr3 == pre.cr3 && post.l4_table == pre.l4_table && post.l3_tables == pre.l3_tables && post.l2_tables == pre.l2_tables) by { reveal(IommuTable::map_4k_page_eof_transition_framing); };
+        Self::cr3_l4_and_l3_tables_unchanged_implies_wf_l4_preserved(pre, post);
+        Self::l3_and_l2_tables_unchanged_implies_wf_l3_preserved(pre, post);
         Self::map_4k_page_eof_wf_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_wf_l1(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_disjoint_l4(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
+        Self::cr3_and_l4_table_unchanged_implies_disjoint_l4_preserved(pre, post);
+        Self::l3_tables_unchanged_implies_disjoint_l3_preserved(pre, post);
+        Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::map_4k_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
+        Self::upper_tables_unchanged_implies_rwx_upper_level_entries_preserved(pre, post);
         Self::map_4k_page_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::map_4k_page_eof_transition_framing); };
@@ -84,52 +85,6 @@ impl IommuTable {
                 && pre.spec_resolve_mapping_l2(i, j, k) is Some ==> post.spec_resolve_mapping_l2(i, j, k) == pre.spec_resolve_mapping_l2(i, j, k),
     {
         reveal(IommuTable::map_4k_page_eof_transition_framing);
-    }
-
-    /// EOF closure of `map_4k_page`: `wf_l4`.
-    proof fn map_4k_page_eof_wf_l4(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.wf_l4(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.wf_l4()) by { reveal(IommuTable::wf_l4); };
-    }
-
-    /// EOF closure of `map_4k_page`: `wf_l3`.
-    proof fn map_4k_page_eof_wf_l3(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.wf_l3(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.wf_l3()) by { reveal(IommuTable::wf_l3); };
     }
 
     /// EOF closure of `map_4k_page`: `wf_l2`.
@@ -176,75 +131,6 @@ impl IommuTable {
     {
         reveal(IommuTable::map_4k_page_eof_transition_framing);
         assert(post.wf_l1()) by { reveal(IommuTable::wf_l1); };
-    }
-
-    /// EOF closure of `map_4k_page`: `disjoint_l4`.
-    proof fn map_4k_page_eof_disjoint_l4(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.disjoint_l4(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.disjoint_l4()) by { reveal(IommuTable::disjoint_l4); };
-    }
-
-    /// EOF closure of `map_4k_page`: `disjoint_l3`.
-    proof fn map_4k_page_eof_disjoint_l3(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.disjoint_l3(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
-    }
-
-    /// EOF closure of `map_4k_page`: `disjoint_l2`.
-    proof fn map_4k_page_eof_disjoint_l2(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.disjoint_l2(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
     }
 
     /// EOF closure of `map_4k_page`: `wf_mapping_4k`.
@@ -303,29 +189,6 @@ impl IommuTable {
     {
         reveal(IommuTable::map_4k_page_eof_transition_framing);
         assert(post.user_only()) by { reveal(IommuTable::user_only); };
-    }
-
-    /// EOF closure of `map_4k_page`: `rwx_upper_level_entries`.
-    proof fn map_4k_page_eof_rwx_upper_level_entries(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.rwx_upper_level_entries(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.rwx_upper_level_entries()) by { reveal(IommuTable::rwx_upper_level_entries); };
     }
 
     /// EOF closure of `map_4k_page`: `table_pages_wf`.

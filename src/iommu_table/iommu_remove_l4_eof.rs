@@ -39,11 +39,12 @@ impl IommuTable {
     {
         Self::remove_l4_entry_eof_wf_l4(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_wf_l3(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_wf_l2(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_wf_l1(pre, post, target_l4i, target_l3_p);
+        assert(post.l2_tables == pre.l2_tables && post.l1_tables == pre.l1_tables) by { reveal(IommuTable::remove_l4_entry_eof_transition_framing); };
+        Self::l2_and_l1_tables_unchanged_implies_wf_l2_preserved(pre, post);
+        Self::l1_tables_unchanged_implies_wf_l1_preserved(pre, post);
         Self::remove_l4_entry_eof_disjoint_l4(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_disjoint_l3(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_disjoint_l2(pre, post, target_l4i, target_l3_p);
+        Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::remove_l4_entry_eof_wf_mapping_4k(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_user_only(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3_p);
@@ -85,38 +86,6 @@ impl IommuTable {
         assert(post.wf_l3()) by { reveal(IommuTable::wf_l3); };
     }
 
-    /// EOF closure of `remove_l4_entry`: `wf_l2`.
-    proof fn remove_l4_entry_eof_wf_l2(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            forall|i: L3Index| #![auto] pei_valid(i) ==> pre.spec_resolve_mapping_l3(target_l4i, i) is None,
-            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
-        ensures
-            post.wf_l2(),
-    {
-        reveal(IommuTable::remove_l4_entry_eof_transition_framing);
-        assert(post.wf_l2()) by { reveal(IommuTable::wf_l2); };
-    }
-
-    /// EOF closure of `remove_l4_entry`: `wf_l1`.
-    proof fn remove_l4_entry_eof_wf_l1(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            forall|i: L3Index| #![auto] pei_valid(i) ==> pre.spec_resolve_mapping_l3(target_l4i, i) is None,
-            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
-        ensures
-            post.wf_l1(),
-    {
-        reveal(IommuTable::remove_l4_entry_eof_transition_framing);
-        assert(post.wf_l1()) by { reveal(IommuTable::wf_l1); };
-    }
-
     /// EOF closure of `remove_l4_entry`: `disjoint_l4`.
     proof fn remove_l4_entry_eof_disjoint_l4(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
@@ -147,22 +116,6 @@ impl IommuTable {
     {
         reveal(IommuTable::remove_l4_entry_eof_transition_framing);
         assert(post.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
-    }
-
-    /// EOF closure of `remove_l4_entry`: `disjoint_l2`.
-    proof fn remove_l4_entry_eof_disjoint_l2(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            forall|i: L3Index| #![auto] pei_valid(i) ==> pre.spec_resolve_mapping_l3(target_l4i, i) is None,
-            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
-        ensures
-            post.disjoint_l2(),
-    {
-        reveal(IommuTable::remove_l4_entry_eof_transition_framing);
-        assert(post.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
     }
 
     /// EOF closure of `remove_l4_entry`: `wf_mapping_4k`.
