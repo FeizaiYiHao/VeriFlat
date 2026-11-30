@@ -1230,9 +1230,34 @@ const PAR_MMAP_STRIDE: usize = 1 << 24;
 /// In the mmap-only modes worker k maps and touches a fresh 4K page each round, upwards from
 /// `PAR_ONLY_VA + k * PAR_ONLY_STRIDE` (four 2M windows, their L2 entries in a cache line of their own),
 /// and unmaps the whole region, untimed, once it is full or the container runs out of quota.
+/// The region is `VERIFLAT_MMAP_ONLY_PAGES` pages of the build (decimal), 2048 when unset; regions start
+/// 16M apart, or the region rounded up to 2M apart when it is larger.
 const PAR_ONLY_VA: usize = 0xc0_c000_0000;
-const PAR_ONLY_STRIDE: usize = 1 << 24;
-const PAR_ONLY_PAGES: usize = 2048;
+const PAR_ONLY_PAGES: usize = env_decimal(option_env!("VERIFLAT_MMAP_ONLY_PAGES"), 2048);
+const PAR_ONLY_STRIDE: usize = if PAR_ONLY_PAGES * 4096 > 1 << 24 { (PAR_ONLY_PAGES * 4096).div_ceil(1 << 21) << 21 } else { 1 << 24 };
+const _: () = assert!(PAR_ONLY_PAGES > 0 && PAR_ONLY_STRIDE * MAX_PAIRS <= 1 << 30, "VERIFLAT_MMAP_ONLY_PAGES: the regions must fit one GiB");
+/// Whether a round of the mmap-only modes (cached mode included) writes and reads back its page:
+/// `VERIFLAT_MMAP_ONLY_TOUCH=off` of the build leaves the page untouched from user space (the kernel
+/// still zeroes it in mmap_4k). The map+unmap modes always touch it.
+const PAR_ONLY_TOUCH: bool = match option_env!("VERIFLAT_MMAP_ONLY_TOUCH") {
+    Some(v) => !matches!(v.as_bytes(), b"off"),
+    None => true,
+};
+
+/// The decimal number `v` of a build variable, `default` when unset; a build with another value fails.
+const fn env_decimal(v: Option<&str>, default: usize) -> usize {
+    let b = match v {
+        Some(s) => s.as_bytes(),
+        None => return default,
+    };
+    let (mut i, mut n) = (0, 0usize);
+    while i < b.len() {
+        assert!(b[i].is_ascii_digit() && n < usize::MAX / 100, "not a decimal number");
+        n = n * 10 + (b[i] - b'0') as usize;
+        i += 1;
+    }
+    n
+}
 /// The cross-process cached mode is the mmap-only mode with a region small enough that, after the first
 /// region unmap, the pages it maps and unmaps stay in the per-CPU page cache: the cache gives pages to the
 /// global pool only once it holds `ALLOCATOR_MAX_WATERMARK` (4096) and takes them from it only when empty,
@@ -1274,6 +1299,8 @@ fn time_parallel_mmap(n: usize) {
         quiet("unmap_4k (parallel mmap page directory)", unsafe { sys_unmap_4k(va, 1) });
     }
     let in_dom0 = |phase: usize| time_mmap(0, phase);
+    let touch = if PAR_ONLY_TOUCH { "on" } else { "off" };
+    log::info!("parallel_mmap_only config: region {} pages, stride {:#x}, touch {}", PAR_ONLY_PAGES, PAR_ONLY_STRIDE, touch);
     time_pairs(n, [PHASE_MMAP_ALONE, PHASE_MMAP_CONCURRENT], "parallel_mmap_same", false, &in_dom0);
     time_pairs(n, [PHASE_MMAP_ONLY_ALONE, PHASE_MMAP_ONLY_CONCURRENT], "parallel_mmap_only_same", false, &in_dom0);
     report_quota_short("parallel_mmap_only_same", n, PAR_ONLY_PAGES);
@@ -1402,13 +1429,26 @@ impl MmapWorker {
             self.untimed += unsafe { core::arch::x86_64::_rdtsc() } - start;
         }
         let va = self.base + self.mapped * 4096;
-        quiet("parallel mmap_4k", unsafe { sys_mmap_4k(va, 1) });
+        let mut ret = unsafe { sys_mmap_4k(va, 1) };
+        // A region above half the refund cap can go back to the container on its unmap, its freed page
+        // tables too, so the count can pass the thread's real quota: then the worker funds again, untimed
+        // (the failed mmap_4k, once in a while, stays in the round).
+        if PAR_ONLY_PAGES > THREAD_QUOTA_4K_REFUND_CAP / 2 && !self.unmaps && error_name(ret) == "ErrorNoQuota" {
+            let start = unsafe { core::arch::x86_64::_rdtsc() };
+            self.quota = 0;
+            self.make_room();
+            self.untimed += unsafe { core::arch::x86_64::_rdtsc() } - start;
+            ret = unsafe { sys_mmap_4k(va, 1) };
+        }
+        quiet("parallel mmap_4k", ret);
         self.quota -= 1;
-        let (p, value) = (va as *mut u64, PAGE_MAGIC ^ va as u64);
-        unsafe { p.write_volatile(value) };
-        if unsafe { p.read_volatile() } != value {
-            log::error!("parallel mmap: the page at {:#x} does not hold what was written", va);
-            unsafe { sys_debug_exit(1) };
+        if self.unmaps || PAR_ONLY_TOUCH {
+            let (p, value) = (va as *mut u64, PAGE_MAGIC ^ va as u64);
+            unsafe { p.write_volatile(value) };
+            if unsafe { p.read_volatile() } != value {
+                log::error!("parallel mmap: the page at {:#x} does not hold what was written", va);
+                unsafe { sys_debug_exit(1) };
+            }
         }
         if self.unmaps {
             quiet("parallel unmap_4k", retry_lock_order(|| unsafe { sys_unmap_4k(va, 1) }));

@@ -99,6 +99,17 @@ region unmaps for want of container quota` after each mmap-only mode. In the sam
 alone value already contains what the other CPUs cost: each unmap flushes the TLB of every CPU that
 runs dom0, the spinning workers included; `vs smp1` compares with an SMP=1 run instead.
 
+Two dom0 build variables change the mmap-only modes, for diagnosis; unset they leave the timed path as
+above. `VERIFLAT_MMAP_ONLY_PAGES=n` (decimal, default 2048) sets the region of `parallel_mmap_only_same`
+and `_xproc` to n pages (regions 16M apart, or n pages rounded up to 2M apart when larger; all must fit
+the GiB); above 2048 pages a worker whose count passed the thread's real quota (a region unmap that went
+to the container, page tables included) funds again when mmap_4k says ErrorNoQuota, untimed except the
+failed call. `VERIFLAT_MMAP_ONLY_TOUCH=off` leaves each page untouched from user space in all three
+mmap-only modes (the kernel still zeroes it). A line `parallel_mmap_only config: region .., stride ..,
+touch ..` comes before the modes. A region of at most 4096 pages minus its page tables stays in the
+per-CPU page cache after its first unmap, so only its memory footprint changes; for a larger one the
+pages beyond the cache's 4096 are refilled from and drained to the global pool 64 at a time.
+
 Run: `PARALLEL=mmap boot/bench/build-parallel-call-image.sh boot/bench/out/image-mmap`, then
 `IMAGE=boot/bench/out/image-mmap OUT=boot/bench/out/results-mmap boot/bench/run-parallel-call.sh 7 1 4 8 16 32`
 (every run boots each SMP count in turn), then
