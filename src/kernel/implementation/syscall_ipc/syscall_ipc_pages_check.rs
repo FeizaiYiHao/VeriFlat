@@ -8,7 +8,7 @@ use super::syscall_ipc_pages_helpers::ipc_share_pages_source_owners_in_target_up
 verus! {
 /// Checks under the target page table's lock that no target page has a 4K, 2M, or 1G leaf; an interval known to hold a 4K leaf
 /// is scanned for its first leaf, which is returned as the witness.
-fn ipc_pages_target_free(
+pub(super) fn ipc_pages_target_free(
     krnl: &KernelK, target_range: &VaRange4K, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(target_pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: (bool, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>))

@@ -78,12 +78,12 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_ipc_call_handoff(
         tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-        ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
+        ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
     )
         requires
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
-            kernel_ipc_call_handoff_fields(&old(self).snapshot_k(), krnl, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid),
+            kernel_ipc_call_handoff_fields(&old(self).snapshot_k(), krnl, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -91,7 +91,7 @@ impl KernelSteps {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
-            kernel_u_ipc_call_handoff_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid),
+            kernel_u_ipc_call_handoff_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
             final(self).snapshot_k() == *krnl,
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -148,8 +148,8 @@ impl KernelSteps {
             reveal(kernel_ipc_call_handoff_fields); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&self.snapshot_k()); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id);
             kernel_thread_projection_at(&self.snapshot_k(), caller_ptr); kernel_thread_projection_at(&self.snapshot_k(), callee_ptr); kernel_endpoint_projection_at(&self.snapshot_k(), ep_ptr);
         };
-        assert(kernel_u_ipc_call_handoff_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid)) by {
-            kernel_ipc_call_handoff_fields_implies_u_step(&self.snapshot_k(), krnl, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid);
+        assert(kernel_u_ipc_call_handoff_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid)) by {
+            kernel_ipc_call_handoff_fields_implies_u_step(&self.snapshot_k(), krnl, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid);
             reveal(kernel_k_to_kernel_u);
         };
         self.end_kernel_step_raw(krnl, lctx);

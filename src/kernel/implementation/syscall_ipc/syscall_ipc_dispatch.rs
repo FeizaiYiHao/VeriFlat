@@ -42,7 +42,7 @@ verus! {
     /// Locks the endpoint `ep_ptr` of the locked current thread and reads its queue length and direction,
     /// rejecting a non-blocking call with no opposite waiter with every lock released. Results are stated against the
     /// syscall-entry state `steps.snapshot_k()`, from which only the cpu and current-thread locks were taken.
-    fn ipc_lock_entry_endpoint(
+    pub(super) fn ipc_lock_entry_endpoint(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool, expect_caller: bool,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
@@ -269,7 +269,7 @@ verus! {
         let endpoint_ref = krnl.ep_mp.borrow_typed(ep_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
         let queue_len = endpoint_ref.queue.len();
         let queue_is_send = endpoint_ref.queue_state.is_send();
-        let waiting_is_send = match waiting_state { ThreadState::SENDING | ThreadState::CALLING => true, _ => false };
+        let waiting_is_send = match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => true, _ => false };
         proof {
             running_thread_not_in_endpoint_queue(krnl, ep_ptr, current_thrd_ptr);
             assert({
@@ -984,13 +984,27 @@ verus! {
             },
             (ThreadState::SENDING, IPCPayLoad::Empty, ThreadState::RECEIVING, IPCPayLoad::Empty) => RetValueType::Success,
             (ThreadState::RECEIVING, IPCPayLoad::Empty, ThreadState::SENDING, IPCPayLoad::Empty) => RetValueType::Success,
-            _ => RetValueType::ErrorIpcTypeMismatch,
+            (_, _, peer_state, _) => {
+                let error = RetValueType::ErrorIpcTypeMismatch;
+                let peer_result = match peer_state { ThreadState::CALLING { in_interrupt: true } => RetValueType::EndThread, _ => error };
+                proof { ipc_rendezvous_result_from_k(&steps.snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, error); }
+                ipc_schedule_waiting_peer_and_finish(
+                    krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx), Ghost(waiting_state), Ghost(payload),
+                    peer_thrd_ptr, Ghost(error), peer_result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm),
+                    Tracked(peer_thread_lock_perm),
+                );
+                proof {
+                    ipc_rendezvous_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state,
+                        payload, error);
+                }
+                return error;
+            },
         };
         proof { ipc_rendezvous_result_from_k(&steps.snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, rendezvous_result); }
 
         let step_result = ipc_schedule_waiting_peer_and_finish(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx), Ghost(waiting_state), Ghost(payload),
-            peer_thrd_ptr, rendezvous_result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm),
+            peer_thrd_ptr, Ghost(rendezvous_result), rendezvous_result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm),
             Tracked(peer_thread_lock_perm),
         );
         proof { ipc_rendezvous_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, payload, step_result); }

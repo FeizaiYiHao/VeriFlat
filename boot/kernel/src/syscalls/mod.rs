@@ -20,16 +20,14 @@
 //! ring 3) on the way in, [`restore_frame`], the only exit to ring 3, on the way out. The NMI handler
 //! and the fatal-exception path may run with either base and use [`cpu::cpu_id_without_gs`] instead.
 //!
-//! Interrupts are off exactly while this CPU holds its own CPU lock inside a kernel step: the
-//! verified kernel's own-CPU lock executes `cli` when it is granted and `sti` after its release
-//! (`platform::veriflat_disable_interrupts`, `platform::veriflat_enable_interrupts`). Everywhere
-//! else (ring 3, the trampolines, the idle loop, an Off CPU) they are on. `syscall` and the
-//! interrupt gates clear IF in hardware; `sys_entry` and the interrupt trampolines (for frames from
-//! ring 3) execute `sti` once the frame is saved in the thread's slot and `rsp` is on the kernel
-//! stack, and [`resume_current_frame`] and [`restore_frame`] execute `cli` first (the former then
-//! enters the latter just after its `cli`), so `rsp` never
-//! points into a thread page while interrupts are on, and the last check and the return to ring 3
-//! are one step. An interrupt taken in the kernel keeps IF
+//! Interrupts are off while this CPU holds its own CPU lock inside a kernel step: the verified kernel's own-CPU lock executes `cli`
+//! when it is granted and `sti` after its release (`platform::veriflat_disable_interrupts`, `platform::veriflat_enable_interrupts`).
+//! Elsewhere (ring 3, the trampolines on the kernel stack, the idle loop, an Off CPU) they are on, except from a gate to the save of
+//! the frame: `syscall` and the interrupt gates clear IF in hardware, and `sys_entry`, the IRQ trampolines (for frames from ring 3),
+//! and the exception paths of a ring-3 frame ([`exit_faulting_thread`], [`forward_page_fault`]) execute `sti` only once the frame is
+//! in the thread's slot and `rsp` is on the kernel stack; a ring-3 breakpoint returns with them off. [`resume_current_frame`] and
+//! [`restore_frame`] execute `cli` first (the former then enters the latter just after its `cli`), so `rsp` never points into a thread
+//! page while interrupts are on, and the last check and the return to ring 3 are one step. An interrupt taken in the kernel keeps IF
 //! clear in its handler, which only acknowledges, re-arms the timer, or sets a flag.
 //!
 //! A running-to-idle IPI (`platform::veriflat_ipi_running_to_idle`) makes this CPU abandon its
@@ -43,6 +41,13 @@
 //! Until then the requester holds this CPU's lock, so every glue path reaches the idle loop without
 //! a step: through [`restore_frame`], or from a syscall or tick whose step found this CPU marked.
 //!
+//! A page fault in ring 3 is forwarded to the verified kernel as a call on the faulting thread's pager endpoint ([`forward_page_fault`]).
+//! A pager's reply resumes the thread with its registers unchanged (ResumeUnchanged: nothing is written into the frame) or ends it
+//! (EndThread). A fault the kernel cannot hand to a pager, including one whose pager queue head is being killed, and every other ring-3
+//! exception end the faulting thread. A thread ends with one `thread_exit` call ([`exit_current_thread`]): the kernel ends it, or makes it
+//! a zombie while a killer reclaims its process or container, and the CPU goes idle; a thread its killer has already marked goes back to
+//! ring 3, where the killer's running-to-idle IPI takes the CPU.
+//!
 //! User mode has no floating point: every CPU enters ring 3 with CR0.TS set (see
 //! [`cpu::disable_user_fp`]), so x87/MMX instructions raise #NM and SSE/AVX raise #UD, and the
 //! faulting thread exits.
@@ -53,6 +58,7 @@
 
 use core::arch::naked_asm;
 use core::mem::{offset_of, size_of};
+use core::sync::atomic::Ordering;
 
 use veriflat_monolith::kernel::implementation::rebalance_pull::rebalance_pull::{rebalance_pull, RebalanceResult};
 use veriflat_monolith::kernel::implementation::rebalance_pull::rebalance_pull_orphan::rebalance_orphan_pull;
@@ -173,7 +179,7 @@ pub unsafe fn init_cpu() {
 /// - Idle: the [`run_idle`] loop and its `hlt`, interrupts on.
 /// - User: ring 3, interrupts on.
 /// - Trap: the trampoline without this CPU's own lock, interrupts on. User to Trap at `sys_entry`
-///   and the interrupt gates, which clear IF until the trampoline's `sti` after the frame is saved in
+///   and the interrupt gates, which clear IF until the `sti` that follows the save of the frame in
 ///   the running thread's slot (the trap entry: the user registers become that frame);
 ///   Trap to User at the `sysretq`/`iretq` of [`restore_frame`], whose `cli` (on the path from
 ///   [`resume_current_frame`], that function's `cli`) makes its check and the return one step; Trap to Idle when [`restore_frame`] diverts on `running_to_idle_pending`,
@@ -367,11 +373,10 @@ fn running_frame() -> *mut Registers {
     }
 }
 
-/// Ends the current thread after a fault in ring 3, exactly as if it had made the `thread_exit`
-/// syscall. The exception trampoline has done what `sys_entry` does (`swapgs`, `cld`, the complete
-/// frame, interrupts on), but the frame lies on the exception IST stack, which the next exception
-/// reuses: it moves unchanged into the faulting thread's own slot, where `sys_entry` would have
-/// saved it (the trap entry), and [`fault_exit_on_kernel_stack`] continues on the kernel stack.
+/// Ends the current thread after a fault in ring 3, exactly as if it had made the `thread_exit` syscall. The exception trampoline has
+/// done what `sys_entry` does except the save (`swapgs`, `cld`, the complete frame) and left interrupts off; the frame lies on the
+/// exception IST stack, which the next exception reuses: it moves unchanged into the faulting thread's own slot, where `sys_entry` would
+/// have saved it (the trap entry), before any interrupt, and [`fault_exit_on_kernel_stack`] continues on the kernel stack.
 pub(crate) fn exit_faulting_thread(name: &str, regs: &Registers) -> ! {
     log::warn!("CPU {}: {} in ring 3 at rip {:#x}; the thread exits", cpu::get_cpu_id(), name, regs.rip);
     unsafe {
@@ -380,12 +385,13 @@ pub(crate) fn exit_faulting_thread(name: &str, regs: &Registers) -> ! {
     }
 }
 
-/// Runs [`fault_exit`] on the current CPU's kernel stack and returns to the thread the CPU then runs,
-/// like the tail of `sys_entry`.
+/// Runs [`fault_exit`] on the current CPU's kernel stack and returns to the thread the CPU then runs, like the tail of `sys_entry`.
+/// Interrupts go on only once `rsp` has left the IST stack.
 #[unsafe(naked)]
 unsafe extern "C" fn fault_exit_on_kernel_stack() -> ! {
     naked_asm!(
         "mov rsp, gs:{kernel_sp_offset}",
+        "sti",
         "call {fault_exit}",
         "jmp {resume}",
         kernel_sp_offset = const offset_of!(Cpu, kernel_sp),
@@ -394,16 +400,84 @@ unsafe extern "C" fn fault_exit_on_kernel_stack() -> ! {
     );
 }
 
-/// The `thread_exit` of a faulting thread. On `CpuIdle` the thread is gone and the idle loop picks
-/// the next thread, as `syscall_dispatch` does. Any other result (a kill or lock-order conflict in
-/// progress) leaves the saved frame untouched: the thread re-runs the faulting instruction with its
-/// own registers, faults again, and retries.
+/// The `thread_exit` of a faulting thread: one call ([`exit_current_thread`]). When the thread is gone or a zombie the idle loop picks the
+/// next thread; when its killer has already marked it, the saved frame stays untouched and the thread re-runs the faulting instruction,
+/// faults again, and meets the killer's running-to-idle IPI.
 extern "C" fn fault_exit() {
-    let ret = syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id());
-    if let RetValueType::CpuIdle = ret {
+    if !exit_current_thread() {
         run_idle();
     }
     running_frame();
+}
+
+/// Forwards a page fault in ring 3 to the verified kernel (`syscall_page_fault`). The page-fault trampoline has done what `sys_entry`
+/// does except the save (`swapgs`, `cld`, the complete frame) and left interrupts off; the frame lies on the exception IST stack, which
+/// the next exception reuses. It moves unchanged into the faulting thread's own slot, where `sys_entry` would have saved it (the trap
+/// entry), and [`page_fault_call_on_kernel_stack`] continues on the kernel stack.
+pub(crate) fn forward_page_fault(addr: u64, regs: &Registers) -> ! {
+    let (error_code, rip) = (regs.error_code as usize, regs.rip as usize);
+    unsafe {
+        cpu::current_frame().write(*regs);
+        page_fault_call_on_kernel_stack(error_code, addr as usize, rip)
+    }
+}
+
+/// Runs [`page_fault_call`]`(error_code, addr, rip)` on the current CPU's kernel stack and returns to the thread the CPU then runs,
+/// like the tail of `sys_entry`. The arguments stay in `rdi`, `rsi`, `rdx`; interrupts go on only once `rsp` has left the IST stack.
+#[unsafe(naked)]
+unsafe extern "C" fn page_fault_call_on_kernel_stack(error_code: usize, addr: usize, rip: usize) -> ! {
+    naked_asm!(
+        "mov rsp, gs:{kernel_sp_offset}",
+        "sti",
+        "call {page_fault_call}",
+        "jmp {resume}",
+        kernel_sp_offset = const offset_of!(Cpu, kernel_sp),
+        page_fault_call = sym page_fault_call,
+        resume = sym resume_current_frame,
+    );
+}
+
+/// The page-fault call of the thread this CPU runs, then the delivery of its result, with one call: no result is retried in the kernel.
+extern "C" fn page_fault_call(error_code: usize, addr: usize, rip: usize) {
+    let cpu_id = cpu::get_cpu_id();
+    match syscall_page_fault(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id, error_code as u32, addr, rip) {
+        // Blocked until the pager replies, or this CPU was marked by a killer.
+        RetValueType::CpuIdle => run_idle(),
+        // Handed off: the pager now runs on this CPU and receives the fault.
+        ret @ RetValueType::SuccessThreeUsize { .. } => encode(running_frame(), ret),
+        // A killer marked this thread: back to ring 3 with the frame unchanged, where it faults again until the killer's running-to-idle
+        // IPI takes this CPU.
+        RetValueType::ErrorThreadKilled => {
+            running_frame();
+        }
+        // No pager endpoint, an empty descriptor slot, an endpoint a plain receiver or another container's server waits on, or a queue head
+        // a killer is reclaiming: the fault is not handled and the thread ends.
+        RetValueType::ErrorNoPager | RetValueType::ErrorInvalidEndpoint | RetValueType::ErrorIpcTypeMismatch | RetValueType::ErrorCallAcrossContainers
+            | RetValueType::ErrorIpcPeerKilled => {
+            log::warn!("CPU {}: page fault (error code {:#x}) at {:#x}, rip {:#x}, unhandled; the thread exits", cpu_id, error_code, addr, rip);
+            if exit_current_thread() {
+                running_frame();
+            } else {
+                run_idle();
+            }
+        }
+        other => panic!("syscall_page_fault returned result {}", error_index(other)),
+    }
+}
+
+/// Ends the thread this CPU runs with one `thread_exit` call, as its own `thread_exit` syscall would, and returns whether the thread still
+/// runs here. Otherwise the thread is gone, or a killer is reclaiming its process or container and it became a zombie, and the CPU runs
+/// no thread of its own. A thread still runs only when its killer has already marked it (ErrorThreadKilled): it goes back to ring 3, and
+/// the killer's running-to-idle IPI takes this CPU there or at the thread's next kernel entry.
+fn exit_current_thread() -> bool {
+    match syscall_thread_exit(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu::get_cpu_id()) {
+        RetValueType::ErrorThreadKilled => true,
+        RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => {
+            platform::ZOMBIE_THREADS.fetch_add(1, Ordering::Relaxed);
+            false
+        }
+        _ => false,
+    }
 }
 
 /// Abandons the current thread for the idle loop: restarts at the top of this CPU's kernel stack,
@@ -533,6 +607,21 @@ fn encode(regs: *mut Registers, ret: RetValueType) {
     }
 }
 
+/// Delivers the verified result `ret` to the thread this CPU runs, whose frame is `frame`: ResumeUnchanged writes nothing (the thread
+/// re-executes its faulting instruction), EndThread ends the thread with one call ([`exit_current_thread`]), any other result is written
+/// into the frame ([`encode`]). Returns whether the thread still runs: after EndThread only when its killer has already marked it, and it
+/// then re-executes its faulting instruction. On false the CPU runs no thread of its own and the caller enters the idle loop.
+fn deliver(frame: *mut Registers, ret: RetValueType) -> bool {
+    match ret {
+        RetValueType::ResumeUnchanged => true,
+        RetValueType::EndThread => exit_current_thread(),
+        other => {
+            encode(frame, other);
+            true
+        }
+    }
+}
+
 /// The position of an error variant in `RetValueType`; `vsys::error_name` mirrors it.
 fn error_index(ret: RetValueType) -> usize {
     use RetValueType::*;
@@ -595,6 +684,10 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorPciFunctionArrayFull => 55,
         ErrorPciBarSlotInvalid => 56,
         ErrorPciBarNotMapped => 57,
+        ErrorNoPager => 58,
+        ErrorNoPageFaultCaller => 59,
+        ResumeUnchanged => 60,
+        EndThread => 61,
     }
 }
 
@@ -754,13 +847,23 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(endpoint_ok(a1));
             syscall_new_endpoint(k, t!(), t!(), cpu_id, a1)
         }
-        vsys::NR_THREAD_EXIT => syscall_thread_exit(k, t!(), t!(), cpu_id),
+        vsys::NR_THREAD_EXIT => match syscall_thread_exit(k, t!(), t!(), cpu_id) {
+            // The thread became a zombie: it never returns, and the CPU runs no thread of its own, as after an exit.
+            RetValueType::ErrorContainerKilled | RetValueType::ErrorProcessKilled => {
+                platform::ZOMBIE_THREADS.fetch_add(1, Ordering::Relaxed);
+                RetValueType::CpuIdle
+            }
+            // CpuIdle: the thread is gone. ErrorThreadKilled: its killer marked it; the common tail returns the error to ring 3.
+            ret => ret,
+        },
         vsys::NR_KILL_PROCESS => syscall_kill_process(k, t!(), t!(), cpu_id, a1),
         vsys::NR_KILL_CONTAINER => syscall_kill_container(k, t!(), t!(), cpu_id, a1),
         vsys::NR_MMAP_4K => syscall_mmap_4k(k, t!(), t!(), cpu_id, a1, a2).0,
         vsys::NR_MERGE_2M => syscall_merge_2m(k, t!(), t!(), cpu_id, a1).0,
         vsys::NR_SPLIT_2M => syscall_split_2m(k, t!(), t!(), cpu_id, a1),
         vsys::NR_UNMAP_4K => syscall_unmap_4k(k, t!(), t!(), cpu_id, a1, a2),
+        vsys::NR_SHARE_CALLER_4K => syscall_share_caller_4k(k, t!(), t!(), cpu_id, a1, a2, a3).0,
+        vsys::NR_UNMAP_CALLER_4K => syscall_unmap_caller_4k(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_MMAP_2M => syscall_mmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
         vsys::NR_UNMAP_2M => syscall_unmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
         vsys::NR_MMAP_1G => syscall_mmap_1g(k, t!(), t!(), cpu_id, a1, a2).0,
@@ -830,6 +933,13 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(endpoint_ok(a1));
             syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Usize { value: a2 })
         }
+        vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Empty),
+        vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Usize { value: a1 }),
+        vsys::NR_SET_PAGER => {
+            require!(a1 == vsys::NO_PAGER || endpoint_ok(a1));
+            syscall_set_pager(k, t!(), t!(), cpu_id, if a1 == vsys::NO_PAGER { None } else { Some(a1) })
+        }
+        vsys::NR_CALLER_PCID => syscall_caller_pcid(k, t!(), t!(), cpu_id),
         vsys::NR_SEND_CPU => {
             require!(endpoint_ok(a1) && a2 < NUM_CPUS);
             syscall_send_cpu(k, t!(), t!(), cpu_id, a1, a2)
@@ -884,8 +994,9 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
     if let RetValueType::CpuIdle = ret {
         // The caller blocked (its frame stays in its thread) or exited (its thread is gone). Pick the next thread.
         run_idle();
-    } else {
-        encode(running_frame(), ret);
+    } else if !deliver(running_frame(), ret) {
+        // A reply handed the CPU to a caller blocked by a page fault and ended it: it is gone. Pick the next thread.
+        run_idle();
     }
 }
 
@@ -971,7 +1082,9 @@ fn schedule_from_running() {
         ScheduleResult::Switched { syscall_return, .. } => {
             let frame = running_frame();
             if let Some(ret) = syscall_return {
-                encode(frame, ret);
+                if !deliver(frame, ret) {
+                    run_idle();
+                }
             }
         }
         ScheduleResult::Continue => {
@@ -1010,7 +1123,10 @@ fn run_idle() {
                 // No acknowledgement can have happened since the step, so the thread it chose is still current.
                 let frame = sync_current_frame().expect("switched to no thread");
                 if let Some(ret) = syscall_return {
-                    encode(frame, ret);
+                    if !deliver(frame, ret) {
+                        // The thread was a caller blocked by a page fault that its pager or the pager's end ended; it is gone. Look again.
+                        continue;
+                    }
                 }
                 return;
             }

@@ -13,6 +13,8 @@ pub open spec fn update_pci_entry_eof_transition_framing(pre: KernelK, post: Ker
     let after = post.pt_mp.spec_index(root);
     &&& post == (KernelK { irt: post.irt, pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
+    &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
+        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
     &&& after.is_init()
     &&& after.locking_thread() == before.locking_thread()
     &&& after.view_rodata() == before.view_rodata()

@@ -361,7 +361,7 @@ proof fn kill_container_retire_eof_allocator_global_pool_2m_pages(
     kill_container_retire_eof_pool_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     broadcast use kill_container_retire_eof_owned_page;
-    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
 }
 
 /// Retiring the container keeps every free 2M page on the free list of its allocator in that allocator's pools:

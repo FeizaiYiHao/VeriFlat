@@ -59,27 +59,33 @@ pub enum ThreadState {
     IPC_TRANSIT { partner: RwLockThreadPtr, wait: IpcWait },
     SENDING,
     RECEIVING,
-    CALLING,
+    /// Queued on an endpoint as a caller; `in_interrupt` marks a call the page-fault entry made for the thread.
+    CALLING { in_interrupt: bool },
     RECEIVING_CALL,
-    WAITING_REPLY,
+    /// Waiting for its callee's reply; `in_interrupt` marks a call the page-fault entry made for the thread, which a reply resumes or ends.
+    WAITING_REPLY { in_interrupt: bool },
     RUNNING { cpu_id: CpuId },
     /// Write-held by a killer, or by the callee reclaiming a killed caller's dangling thread, until the thread is destroyed or left dangling.
     KILLED,
     /// Dangling thread of a killed caller: detached from its process, and left in its container's thread sets until its callee reclaims it.
     DANGLING,
+    /// Its exit was refused while a killer reclaims its process, or its container for the container's root process: on no cpu, no run
+    /// queue and no endpoint queue, it keeps its descriptors, its caller, its quota, and its places in its process and container until
+    /// that killer reclaims it.
+    ZOMBIE,
 }
 
 impl ThreadState {
     pub open spec fn is_endpoint_waiting(&self) -> bool {
         match self {
-            ThreadState::SENDING | ThreadState::RECEIVING | ThreadState::CALLING | ThreadState::RECEIVING_CALL => true,
+            ThreadState::SENDING | ThreadState::RECEIVING | ThreadState::CALLING { .. } | ThreadState::RECEIVING_CALL => true,
             _ => false,
         }
     }
 
     pub open spec fn is_endpoint_send_waiting(&self) -> bool {
         match self {
-            ThreadState::SENDING | ThreadState::CALLING => true,
+            ThreadState::SENDING | ThreadState::CALLING { .. } => true,
             _ => false,
         }
     }
@@ -94,7 +100,7 @@ impl ThreadState {
     /// The thread has a callee that still owes it a reply (a live caller or a killed caller's dangling thread).
     pub open spec fn is_reply_waiting(&self) -> bool {
         match self {
-            ThreadState::WAITING_REPLY | ThreadState::DANGLING => true,
+            ThreadState::WAITING_REPLY { .. } | ThreadState::DANGLING => true,
             _ => false,
         }
     }
@@ -290,6 +296,14 @@ pub enum RetValueType {
     ErrorPciBarSlotInvalid,
     /// The leaf at `va` is absent or is not an IO leaf.
     ErrorPciBarNotMapped,
+    /// A page fault of a thread without a pager endpoint (`pager_endpoint_index` None); the trap glue ends the thread.
+    ErrorNoPager,
+    /// The running thread has no recorded caller blocked by the page-fault entry.
+    ErrorNoPageFaultCaller,
+    /// The thread resumes at its faulting instruction with all registers unchanged: the trap glue writes nothing into its frame.
+    ResumeUnchanged,
+    /// The trap glue ends the thread before it returns to ring 3, as its own `thread_exit` would.
+    EndThread,
 }
 pub type PTType = bool;
 

@@ -39,6 +39,8 @@ pub ghost enum Share4kOrigin {
     NewProcess(NewProcessProgress),
     NewContainer(NewContainerProgress),
     IpcPages { peer: RwLockThreadPtr },
+    /// `share_caller_4k`: from the running thread's process into the process of its recorded caller, which pays for directories.
+    ShareCaller4k,
 }
 
 /// Where a kill stands at the marked process it works on.
@@ -77,6 +79,9 @@ pub ghost enum ContainerKillStage {
 pub ghost enum SyscallProgress {
     Mmap4k { range: VaRange4K, mapped: usize, directory: Mmap4kDirectory, phase: Mmap4kPhase },
     Unmap4k { range: VaRange4K, unmapped: usize, flushed: bool },
+    /// Unmapping of the 4K pages of `range` in the process of the running thread's recorded caller; the first `unmapped` leaves are
+    /// cleared, and `flushed` records the TLB flush.
+    UnmapCaller4k { range: VaRange4K, unmapped: usize, flushed: bool },
     /// Anonymous 2M mapping of `range`; the first `mapped` pages are done, `directory` is the level installed for the next one, and
     /// `flushed` records that the hidden empty L1 tables of the range were flushed from every cpu, so reclaiming them may proceed.
     Mmap2m { range: VaRange2M, mapped: usize, directory: Mmap2mDirectory, phase: Mmap2mPhase, flushed: bool },
@@ -131,7 +136,7 @@ pub ghost enum SyscallProgress {
     ThreadExitQuota { returned: PageSize },
 
     /// Exit of a process's last thread after its page table is empty and unlocked, before the thread is destroyed.
-    ThreadExitZombie,
+    ThreadExitTablesEmptied,
     /// Kill of a child's subtree while the killer works on the marked process `process`.
     KillProcess { process: RwLockProcessPtr, stage: KillStage },
     /// Kill of a child container's subtree while the killer works on the marked container `container`.
@@ -187,6 +192,9 @@ pub struct Thread {
     pub blocking_endpoint_index: Option<EndpointIdx>,
     pub endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>,
     pub ipc_payload: IPCPayLoad,
+    /// The descriptor slot whose endpoint receives this thread's page faults as calls; None ends the thread at a page fault.
+    /// Written only by the thread itself (`set_pager`) under its own lock.
+    pub pager_endpoint_index: Option<EndpointIdx>,
 
     pub error_code: Option<RetValueType>,  //this will only be set when it comes out of endpoint and goes to scheduler.
     /// The saved user registers; the permission is parked here whenever the thread is not RUNNING.
@@ -233,6 +241,7 @@ pub ghost struct ThreadU {
     pub endpoint_descriptors: Seq<Option<RwLockEndpointPtr>>,
     pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
     pub ipc_payload: IPCPayLoad,
+    pub pager_endpoint_index: Option<EndpointIdx>,
     pub error_code: Option<RetValueType>,
     pub regs: Registers,
     pub syscall_progress: Option<SyscallProgress>,
@@ -269,6 +278,7 @@ impl Thread {
             ret.endpoint_descriptors.spec_index(0) == Some(ep_ptr),
             forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) && ep_idx != 0 ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
             ret.ipc_payload is Empty,
+            ret.pager_endpoint_index is None,
             ret.error_code is None,
             ret.caller is None,
             ret.callee is None,
@@ -315,6 +325,7 @@ impl Thread {
         &&& self.temp_alloc_cache_2m == other.temp_alloc_cache_2m
         &&& self.temp_alloc_cache_1g == other.temp_alloc_cache_1g
         &&& self.endpoint_descriptors == other.endpoint_descriptors
+        &&& self.pager_endpoint_index == other.pager_endpoint_index
         &&& self.endpoint_linkedlist_node.addr() == other.endpoint_linkedlist_node.addr()
         &&& self.upper_container_seq == other.upper_container_seq
         &&& self.free_quota_pending_fields_unchanged(other)
@@ -391,6 +402,7 @@ impl Thread {
             forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
             ret.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None),
             ret.ipc_payload is Empty,
+            ret.pager_endpoint_index is None,
             ret.error_code is None,
             ret.trap_frame.is_none(),
             ret.trap_frame.addr() == trap_frame.addr(),
@@ -409,7 +421,7 @@ impl Thread {
             scheduler_linkedlist_node, last_cpu: 0, owning_proc, process_depth, proc_pagetable_ptr,
             proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_alloc_cache_4k: Ghost(Set::empty()),
             temp_alloc_cache_2m: Ghost(Set::empty()), temp_alloc_cache_1g: Ghost(Set::empty()), endpoint_descriptors, blocking_endpoint_ptr: None,
-            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IPCPayLoad::Empty, error_code: None,
+            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None,
             trap_frame, upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
@@ -705,8 +717,8 @@ impl Thread {
         (node_addr, node_perm)
     }
 
-    /// A queued caller has met a receive-call thread. It leaves the endpoint
-    /// but stays blocked until its callee replies.
+    /// A queued caller has met a receive-call thread. It leaves the endpoint but stays blocked until its callee replies, keeping
+    /// the page-fault mark of its call.
     pub fn endpoint_caller_to_waiting_reply(&mut self, thrd_ptr: RwLockThreadPtr, callee_ptr: RwLockThreadPtr, endpoint_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
         requires
             old(self).inv(),
@@ -719,17 +731,18 @@ impl Thread {
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
-                state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), blocking_endpoint_ptr: None, blocking_endpoint_index: None,
-                endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
+                state: ThreadState::WAITING_REPLY { in_interrupt: old(self).state->CALLING_in_interrupt }, callee: Some(callee_ptr), blocking_endpoint_ptr: None,
+                blocking_endpoint_index: None, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
             }),
             final(self).endpoint_linkedlist_node.is_init(),
             final(self).endpoint_linkedlist_node.addr() == old(self).endpoint_linkedlist_node.addr(),
     {
+        let in_interrupt = match self.state { ThreadState::CALLING { in_interrupt } => in_interrupt, _ => false };
         self.endpoint_linkedlist_node.put(endpoint_node_perm);
         self.blocking_endpoint_ptr = None;
         self.blocking_endpoint_index = None;
         self.callee = Some(callee_ptr);
-        self.state = ThreadState::WAITING_REPLY;
+        self.state = ThreadState::WAITING_REPLY { in_interrupt };
     }
 
     /// The currently running receive-call thread accepts a queued caller.
@@ -748,9 +761,9 @@ impl Thread {
         self.call_depth = Ghost(caller_depth.view() + 1);
     }
 
-    /// The running caller waits for a reply while a previously blocked
-    /// receive-call thread takes over its CPU.
-    pub fn running_caller_to_waiting_reply(&mut self, callee_ptr: RwLockThreadPtr, self_ptr: RwLockThreadPtr, frame: Tracked<TrapFramePerm>)
+    /// The running caller waits for a reply, marked `in_interrupt` when the page-fault entry made the call, while a previously
+    /// blocked receive-call thread takes over its CPU.
+    pub fn running_caller_to_waiting_reply(&mut self, callee_ptr: RwLockThreadPtr, self_ptr: RwLockThreadPtr, in_interrupt: bool, frame: Tracked<TrapFramePerm>)
         requires
             old(self).inv(),
             old(self).state is RUNNING,
@@ -759,13 +772,13 @@ impl Thread {
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), trap_frame: final(self).trap_frame, ..*old(self) }),
+            *final(self) == (Thread { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
     {
         self.trap_frame.put(frame);
         self.callee = Some(callee_ptr);
-        self.state = ThreadState::WAITING_REPLY;
+        self.state = ThreadState::WAITING_REPLY { in_interrupt };
     }
 
     /// A blocked receive-call thread becomes the running callee and restores
@@ -925,6 +938,32 @@ impl Thread {
         self.state = ThreadState::KILLED;
     }
 
+    /// The running thread becomes a zombie: its frame goes back into its page, and it keeps everything else until a killer reclaims it.
+    pub fn running_to_zombie(&mut self, frame: Tracked<TrapFramePerm>)
+        requires
+            old(self).inv(),
+            old(self).state is RUNNING,
+            frame.view().addr() == old(self).trap_frame.addr(),
+        ensures
+            final(self).inv(),
+            *final(self) == (Thread { state: ThreadState::ZOMBIE, trap_frame: final(self).trap_frame, ..*old(self) }),
+            final(self).trap_frame.view() == Some(frame.view().value()),
+            final(self).trap_frame.addr() == old(self).trap_frame.addr(),
+    {
+        self.trap_frame.put(frame);
+        self.state = ThreadState::ZOMBIE;
+    }
+
+    /// A killer kills a zombie, which no cpu runs and no queue holds.
+    pub fn zombie_to_killed(&mut self)
+        requires
+            old(self).inv(),
+            old(self).state is ZOMBIE,
+        ensures
+            final(self).inv(),
+            *final(self) == (Thread { state: ThreadState::KILLED, ..*old(self) }),
+    { self.state = ThreadState::KILLED; }
+
     /// A killed thread waiting for a reply leaves its process as a dangling thread that its callee reclaims: its quota went back
     /// to the process and its process node returns to the thread page; it keeps its descriptors and its caller.
     pub fn waiting_reply_to_dangling(&mut self, proc_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
@@ -1046,6 +1085,8 @@ impl LockInvTrait for Thread {
         &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.proc_linkedlist_node.is_init()
         // A thread waiting for a call serves no caller.
         &&& self.state is RECEIVING_CALL ==> self.caller is None
+        // The pager endpoint names a valid descriptor slot, which may be empty.
+        &&& self.pager_endpoint_index matches Some(i) ==> edp_idx_valid(i)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
         &&& self.upper_container_seq.view().len() == self.container_depth
         &&& self.upper_container_seq.view().len() == self.indirect_free_quota_pending_4k.view().len()
@@ -1104,7 +1145,9 @@ pub enum IPCPayLoad {
     ReceiveCpu,
     Pci { bus: u8, dev: u8, fun: u8 },
     Usize { value: usize },
-    // TODO @Xiangdong add a `PageFault { vaddr: VAddr }` payload when adding demand paging
+    /// A page fault of a thread in ring 3, given by the trap glue as untrusted values: the CPU's `error_code`, the fault address
+    /// `addr` (CR2) and the faulting instruction `rip`.
+    PageFault { error_code: u32, addr: VAddr, rip: VAddr },
     Empty,
 }
 
@@ -1119,6 +1162,19 @@ impl IPCPayLoad {
         }
     }
 }
+
+/// The value a caller in state `caller_state` receives when its callee exits or is killed before replying: a caller blocked by the
+/// page-fault entry ends; any other caller fails with ErrorIpcCalleeExited.
+pub open spec fn callee_exited_result(caller_state: ThreadState) -> RetValueType {
+    if caller_state == (ThreadState::WAITING_REPLY { in_interrupt: true }) { RetValueType::EndThread } else { RetValueType::ErrorIpcCalleeExited }
+}
+
+/// The value a waiter in state `waiter_state` receives when a rendezvous dequeues and schedules it with `result`: a caller blocked by
+/// the page-fault entry ends; any other waiter receives `result`.
+pub open spec fn ipc_rendezvous_waiter_result(waiter_state: ThreadState, result: RetValueType) -> RetValueType {
+    if waiter_state == (ThreadState::CALLING { in_interrupt: true }) { RetValueType::EndThread } else { result }
+}
+
 impl LockMajorTrait for Thread {
     open spec fn lock_major_1(&self) -> LockMajorId { THREAD_LOCK_MAJOR }
     open spec fn lock_major_2(&self) -> LockMajorId { THREAD_BLOCKED_LOCK_MAJOR }
@@ -1127,7 +1183,7 @@ impl LockMajorTrait for Thread {
     open spec fn lock_major_1_predicate(&self) -> bool { self.state is RUNNING }
     open spec fn lock_major_2_predicate(&self) -> bool { self.state.is_endpoint_waiting() || self.state.is_reply_waiting() }
     open spec fn lock_major_3_predicate(&self) -> bool { self.state is SCHEDULED }
-    open spec fn lock_major_default_predicate(&self) -> bool { self.state is IPC_TRANSIT || self.state is KILLED }
+    open spec fn lock_major_default_predicate(&self) -> bool { self.state is IPC_TRANSIT || self.state is KILLED || self.state is ZOMBIE }
 }
 
 impl LockOwnerIdTrait for Thread {

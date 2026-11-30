@@ -126,8 +126,8 @@ pub(crate) fn kill_mark_child(
 }
 
 /// Work on the first thread of the childless target. A thread waiting for a reply leaves the target as an unlocked
-/// dangling thread. Any other thread is marked, taken off the scheduler shard, endpoint queue, or remote cpu it occupies, releases
-/// its caller, is unlinked from the target, and is reclaimed.
+/// dangling thread. Any other thread is marked, taken off the scheduler shard, endpoint queue, or remote cpu it occupies (a zombie
+/// is killed in place), releases its caller, is unlinked from the target, and is reclaimed.
 pub(crate) fn kill_first_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>,
@@ -219,7 +219,7 @@ pub(crate) fn kill_first_thread(
         };
     }
     let waiting_reply = match krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&victim_perm)).state {
-        ThreadState::WAITING_REPLY => true,
+        ThreadState::WAITING_REPLY { .. } => true,
         _ => false,
     };
     proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
@@ -294,7 +294,7 @@ pub(crate) fn kill_finish_marked_victim(
         old(krnl).thrd_mp.spec_index(victim_ptr).view().process_depth == old(krnl).prc_mp.spec_index(target).view_rodata().view().depth,
         ({
             let state = old(krnl).thrd_mp.spec_index(victim_ptr).view().state;
-            state is SCHEDULED || state.is_endpoint_waiting() || state is RUNNING
+            state is SCHEDULED || state.is_endpoint_waiting() || state is RUNNING || state is ZOMBIE
         }),
     ensures
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
@@ -346,7 +346,7 @@ pub(crate) fn kill_finish_marked_victim(
 }
 
 /// Take the marked first thread `victim_ptr` of the target off the scheduler shard or endpoint queue it waits in, or
-/// force the remote cpu it runs on from running to idle, and kill it.
+/// force the remote cpu it runs on from running to idle, and kill it; a zombie is killed in place.
 pub(crate) fn kill_victim_off_cpu_or_queue(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>,
@@ -376,7 +376,7 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
         old(krnl).thrd_mp.spec_index(victim_ptr).view().process_depth == old(krnl).prc_mp.spec_index(target).view_rodata().view().depth,
         ({
             let state = old(krnl).thrd_mp.spec_index(victim_ptr).view().state;
-            state is SCHEDULED || state.is_endpoint_waiting() || state is RUNNING
+            state is SCHEDULED || state.is_endpoint_waiting() || state is RUNNING || state is ZOMBIE
         }),
     ensures
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
@@ -439,10 +439,11 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
     proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, victim_ptr); }
-    let (scheduled, running) = match krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_perm)).state {
-        ThreadState::SCHEDULED { .. } => (true, false),
-        ThreadState::RUNNING { .. } => (false, true),
-        _ => (false, false),
+    let (scheduled, running, zombie) = match krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_perm)).state {
+        ThreadState::SCHEDULED { .. } => (true, false, false),
+        ThreadState::RUNNING { .. } => (false, true, false),
+        ThreadState::ZOMBIE => (false, false, true),
+        _ => (false, false, false),
     };
     proof { kill_step_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thread: victim_ptr }, scope); }
     if scheduled {
@@ -471,6 +472,18 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
             assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             kill_cpu_to_idle_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, remote);
+            kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
+        }
+    } else if zombie {
+        kill_zombie_victim(krnl, Tracked(&mut *lctx), victim_ptr, Tracked(victim_perm));
+        let ghost killed_k = *krnl;
+        proof {
+            let victim = before.thrd_mp.spec_index(victim_ptr).view();
+            kill_victim_pre_from_k(&before, &before_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_container, victim.blocking_endpoint_ptr);
+            kernel_zombie_thread_killed_implies_u_step(&before, &killed_k, victim_ptr);
+            assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+            krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+            kill_zombie_victim_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr);
             kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
         }
     } else {

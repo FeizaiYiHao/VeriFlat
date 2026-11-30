@@ -141,7 +141,7 @@ pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
             post_u.endpoint_map == pre_u.endpoint_map.insert(ep_ptr, EndpointU {
                 queue: endpoint.queue.push(thrd_ptr),
                 queue_state: if endpoint.queue.len() == 0 {
-                    match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+                    match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
                 } else { endpoint.queue_state },
                 ..endpoint
             })
@@ -156,7 +156,7 @@ pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
     assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map.insert(ep_ptr, EndpointU {
         queue: endpoint.queue.push(thrd_ptr),
         queue_state: if endpoint.queue.len() == 0 {
-            match waiting_state { ThreadState::SENDING | ThreadState::CALLING => EndpointState::SEND, _ => EndpointState::RECEIVE }
+            match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
         } else { endpoint.queue_state },
         ..endpoint
     }), e => { if pre.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
@@ -165,8 +165,8 @@ pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
 /// The call-handoff fields project to the cpu array with only `cpu_id` switched to the callee.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_cpu_array(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>, )
-    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid),
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
+    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
     ensures
         ({
             let pre_u = kernel_k_user_projection(*pre);
@@ -190,9 +190,9 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_cpu_array(
 /// The call-handoff fields project to the thread map with the caller waiting for the reply and the callee running.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>, )
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
     requires
-        kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid),
+        kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
     ensures
         ({
@@ -200,7 +200,7 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
             let post_u = kernel_k_user_projection(*post);
             let caller = pre_u.thread_map.spec_index(caller_ptr);
             let callee = pre_u.thread_map.spec_index(callee_ptr);
-            post_u.thread_map == pre_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), ..caller })
+            post_u.thread_map == pre_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), ..caller })
                 .insert(callee_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), last_cpu: cpu_id, blocking_endpoint_ptr: None, ..callee })
         }),
 {
@@ -211,7 +211,7 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
     let post_u = kernel_k_user_projection(*post);
     let caller = pre_u.thread_map.spec_index(caller_ptr);
     let callee = pre_u.thread_map.spec_index(callee_ptr);
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY, callee: Some(callee_ptr), ..caller })
+    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(caller_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), ..caller })
         .insert(callee_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), last_cpu: cpu_id, blocking_endpoint_ptr: None, ..callee }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); }
         if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); }
@@ -224,8 +224,8 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
 /// The call-handoff fields project to the endpoint map with only the callee dequeued from the endpoint.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_endpoint_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    callee_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>, )
-    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, flushed_pcid),
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
+    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
     ensures
         ({
             let pre_u = kernel_k_user_projection(*pre);

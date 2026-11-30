@@ -26,6 +26,7 @@ proof fn thread_exit_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
 }
 
 /// Marking the write-held, live exiting thread `thrd_ptr` as exited keeps the kernel invariant on the entry state with only the thread map replaced by its final one.

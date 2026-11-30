@@ -676,6 +676,7 @@ pub proof fn kernel_container_root_published_implies_u_step(
         after.thrd_mp.spec_index(thread).view().endpoint_descriptors.view() == before.thrd_mp.spec_index(thread).view().endpoint_descriptors.view(),
         after.thrd_mp.spec_index(thread).view().blocking_endpoint_ptr == before.thrd_mp.spec_index(thread).view().blocking_endpoint_ptr,
         after.thrd_mp.spec_index(thread).view().ipc_payload == before.thrd_mp.spec_index(thread).view().ipc_payload,
+        after.thrd_mp.spec_index(thread).view().pager_endpoint_index == before.thrd_mp.spec_index(thread).view().pager_endpoint_index,
         after.thrd_mp.spec_index(thread).view().error_code == before.thrd_mp.spec_index(thread).view().error_code,
         after.thrd_mp.spec_index(thread).view().trap_frame == before.thrd_mp.spec_index(thread).view().trap_frame,
         after.thrd_mp.spec_index(thread).view().syscall_progress.view() == progress,
@@ -825,6 +826,7 @@ proof fn kernel_container_root_published_implies_u_thread_map(before: &KernelK, 
         after.thrd_mp.spec_index(thread).view().endpoint_descriptors.view() == before.thrd_mp.spec_index(thread).view().endpoint_descriptors.view(),
         after.thrd_mp.spec_index(thread).view().blocking_endpoint_ptr == before.thrd_mp.spec_index(thread).view().blocking_endpoint_ptr,
         after.thrd_mp.spec_index(thread).view().ipc_payload == before.thrd_mp.spec_index(thread).view().ipc_payload,
+        after.thrd_mp.spec_index(thread).view().pager_endpoint_index == before.thrd_mp.spec_index(thread).view().pager_endpoint_index,
         after.thrd_mp.spec_index(thread).view().error_code == before.thrd_mp.spec_index(thread).view().error_code,
         after.thrd_mp.spec_index(thread).view().trap_frame == before.thrd_mp.spec_index(thread).view().trap_frame,
         after.thrd_mp.spec_index(thread).view().syscall_progress.view() == progress,
@@ -1124,6 +1126,7 @@ pub proof fn kernel_peer_scheduled_and_locks_released_implies_u_step(
             } else { before.thrd_mp.spec_index(t).view().endpoint_descriptors.view() }
             &&& after.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == if t == peer { None } else { before.thrd_mp.spec_index(t).view().blocking_endpoint_ptr }
             &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IPCPayLoad::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
+            &&& after.thrd_mp.spec_index(t).view().pager_endpoint_index == before.thrd_mp.spec_index(t).view().pager_endpoint_index
             &&& after.thrd_mp.spec_index(t).view().error_code == if t == peer { Some(result) } else { before.thrd_mp.spec_index(t).view().error_code }
             &&& after.thrd_mp.spec_index(t).view().trap_frame == before.thrd_mp.spec_index(t).view().trap_frame
             &&& t != caller ==> after.thrd_mp.spec_index(t).view().syscall_progress == before.thrd_mp.spec_index(t).view().syscall_progress
@@ -1305,6 +1308,7 @@ proof fn kernel_peer_scheduled_and_locks_released_implies_u_thread_map(
             } else { before.thrd_mp.spec_index(t).view().endpoint_descriptors.view() }
             &&& after.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == if t == peer { None } else { before.thrd_mp.spec_index(t).view().blocking_endpoint_ptr }
             &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IPCPayLoad::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
+            &&& after.thrd_mp.spec_index(t).view().pager_endpoint_index == before.thrd_mp.spec_index(t).view().pager_endpoint_index
             &&& after.thrd_mp.spec_index(t).view().error_code == if t == peer { Some(result) } else { before.thrd_mp.spec_index(t).view().error_code }
             &&& after.thrd_mp.spec_index(t).view().trap_frame == before.thrd_mp.spec_index(t).view().trap_frame
             &&& t != caller ==> after.thrd_mp.spec_index(t).view().syscall_progress == before.thrd_mp.spec_index(t).view().syscall_progress

@@ -178,7 +178,7 @@ pub(super) proof fn retype_page_to_pagetable_and_insert_eof(
     retype_page_to_pagetable_and_insert_eof_perms(old_k, new_k, old_lctx, new_lctx, pg_ptr, higher, lower, lock_perm);
     assert(pagetable_window_typed_lock_map_aligned(old_k.pt_mp, old_k.pt_lower.view(), old_lctx.pagetable_window_lock_map(), old_lctx.pagetable_lock_map(), old_lctx.thread_id())
         ==> pagetable_window_typed_lock_map_aligned(new_k.pt_mp, new_k.pt_lower.view(), new_lctx.pagetable_window_lock_map(), new_lctx.pagetable_lock_map(), new_lctx.thread_id())) by {
-        reveal(pagetable_window_typed_lock_map_aligned); reveal(PageTableHigher::wf_l4);
+        reveal(pagetable_window_typed_lock_map_aligned); reveal(PageTableHigher::wf_l4); retype_page_to_pagetable_and_insert_eof_new_table_windows(new_k, pg_ptr, higher, lower);
     };
 }
 

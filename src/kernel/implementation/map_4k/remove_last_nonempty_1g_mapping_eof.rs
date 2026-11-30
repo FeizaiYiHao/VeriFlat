@@ -24,6 +24,8 @@ pub(super) open spec fn remove_last_nonempty_1g_mapping_to_allocator_eof_transit
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable)
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
+    &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p).higher.pci.view()]
+        pre.pt_mp.dom().contains(p) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p).higher.pci.view() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).higher.pci.view()
     &&& post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread()
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == pre.pt_mp.spec_index(pagetable).view().lower_backup.view()
@@ -114,6 +116,9 @@ pub(super) open spec fn remove_last_nonempty_1g_mapping_to_allocator_eof_transit
         }
     &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom()
     &&& post.allc_1g_mp.unchanged_except(&pre.allc_1g_mp, allc_ptr)
+    &&& forall|a: RwLockPageAllocatorPtr, p: PagePtr| #![trigger post.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p)]
+        pre.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p)
+            == (pre.allc_1g_mp.spec_index(a).global_pool.view().view().contains(p) || (a == allc_ptr && p == pg_ptr))
     &&& new_allocator.quota == old_allocator.quota
     &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
     &&& new_allocator.global_pool.view().view() == old_allocator.global_pool.view().view().insert(0, pg_ptr)
@@ -143,6 +148,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_process_management_inv
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
 }

@@ -745,6 +745,7 @@ pub open spec fn boot_kernel_state(
     &&& krnl.ctn_mp.spec_index(layout.root_container).inv()
     &&& !krnl.ctn_mp.spec_index(layout.root_container).being_killed()
     &&& krnl.ctn_mp.spec_index(layout.root_container).locking_thread() is None
+    &&& krnl.ctn_mp.spec_index(layout.root_container).control() == LockControl::Clear
     &&& krnl.ctn_mp.spec_index(layout.root_container).view().inv()
     &&& krnl.ctn_mp.spec_index(layout.root_container).view().parent_linkedlist_node.is_init()
     &&& krnl.ctn_mp.spec_index(layout.root_container).view().parent_linkedlist_node.addr() == container_parent_node_addr(layout.root_container)

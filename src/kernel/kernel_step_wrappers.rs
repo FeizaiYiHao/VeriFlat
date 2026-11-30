@@ -88,6 +88,8 @@ pub mod thread_quota_exchange;
 pub mod pci_bar_mapping;
 /// K->U lemmas that an owned 4K, 2M or 1G frame is named by no translation a cpu may use right now and by no IOTLB translation.
 pub mod current_translation_frame;
+/// K->U lemma of a section that changes one thread's lock mode, one page table's lock mode and window locks, and another thread's progress.
+pub mod thread_pagetable_lock_modes;
 
 pub use projection::*;
 pub use projection_at::*;
@@ -129,6 +131,7 @@ pub use killed_owner_sets_empty::*;
 pub use thread_quota_exchange::*;
 pub use pci_bar_mapping::*;
 pub use current_translation_frame::*;
+pub use thread_pagetable_lock_modes::*;
 
 verus! {
 /// Each boundary refreshes both stored snapshots after recording its own section.
@@ -630,6 +633,27 @@ impl KernelSteps {
         assert(self.snapshot_u().thread_map.spec_index(thrd_ptr).syscall_progress != kernel_k_to_kernel_u(*krnl).thread_map.spec_index(thrd_ptr).syscall_progress) by {
             kernel_thread_projection_at(&self.snapshot_k(), thrd_ptr); kernel_thread_projection_at(krnl, thrd_ptr);
         };
+        self.end_kernel_step_raw(krnl, lctx);
+    }
+
+    /// Records the step of `set_pager`: the running thread `thrd_ptr` now names `pager_endpoint` as its pager endpoint, which
+    /// changes the user view unless it named it already.
+    pub proof fn thread_pager_endpoint_written_implies_user_view_change_recorded(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, pager_endpoint: Option<EndpointIdx>)
+        requires
+            krnl.inv(),
+            lctx.kernel_view_locking_state() is Release,
+            old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
+            krnl.thrd_mp.dom().contains(thrd_ptr),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == pager_endpoint,
+        ensures
+            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
+            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
+            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
+            final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
+            final(self).snapshot_k() == *krnl,
+    {
+        use_type_invariant(&*self);
         self.end_kernel_step_raw(krnl, lctx);
     }
 

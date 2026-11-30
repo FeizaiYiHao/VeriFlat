@@ -379,4 +379,104 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
     kernel_container_maps_unchanged_implies_u_container_map(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
+
+/// The running thread `thrd_ptr` of `cpu_id` becomes a zombie with its frame back in its page, and `cpu_id` goes idle, with every lock as
+/// at `before`; at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed, when `flushed_default_pcid`.
+pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        thread_cpu_wf(before.thrd_mp, before.cpu_arr),
+        before.cpu_op.view().view().len() == NUM_CPUS,
+        before.thrd_mp.dom().contains(thrd_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
+        before.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        !(before.cpu_op.view().view()[cpu_id as int] is User),
+        *after == (KernelK {
+            cpu_arr: after.cpu_arr, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, cpu_tlb: after.cpu_tlb, pcid_needflush: after.pcid_needflush,
+            cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp, prc_mp: after.prc_mp, ..*before
+        }),
+        after.ctn_mp.dom() == before.ctn_mp.dom(),
+        forall|c: RwLockContainerPtr| #![trigger after.ctn_mp.spec_index(c)] before.ctn_mp.dom().contains(c) ==> after.ctn_mp.spec_index(c) == before.ctn_mp.spec_index(c),
+        after.prc_mp.dom() == before.prc_mp.dom(),
+        forall|p: RwLockProcessPtr| #![trigger after.prc_mp.spec_index(p)] before.prc_mp.dom().contains(p) ==> after.prc_mp.spec_index(p) == before.prc_mp.spec_index(p),
+        after.cpu_op.view().view() == before.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle),
+        after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view().remove(cpu_id),
+        forall|i: CpuId| #![trigger after.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id ==> after.cpu_arr.spec_index(i) == before.cpu_arr.spec_index(i),
+        after.cpu_arr.spec_index(cpu_id).value.lock_state_u() == before.cpu_arr.spec_index(cpu_id).value.lock_state_u(),
+        after.cpu_arr.spec_index(cpu_id).value.being_killed() == before.cpu_arr.spec_index(cpu_id).value.being_killed(),
+        ({
+            let a = before.cpu_arr.spec_index(cpu_id).value.view().view();
+            let b = after.cpu_arr.spec_index(cpu_id).value.view().view();
+            &&& b.owning_container == a.owning_container
+            &&& b.state == CpuState::Idle
+            &&& b.current_process is None
+            &&& b.current_thread is None
+        }),
+        after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::ZOMBIE, trap_frame: after.thrd_mp.spec_index(thrd_ptr).view().trap_frame, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).view().trap_frame.view() == Some(before.cpu_trap_frame.view().view()[cpu_id].value()),
+        after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        after.cpu_tlb.view() == if flushed_default_pcid {
+            before.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { before.cpu_tlb.view() },
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            kernel_k_to_kernel_u(*after) == (KernelU {
+                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }),
+                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }),
+                cpu_tlb: if flushed_default_pcid {
+                    pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+                } else { pre.cpu_tlb },
+                ..pre
+            })
+        }),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    kernel_thread_projection_at(before, thrd_ptr);
+    assert_seqs_equal!(post.cpu_array == pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }), i => {
+        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
+    });
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }), t => {
+        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t); }
+    });
+    assert_maps_equal!(post.container_map, pre.container_map, c => {
+        if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
+    });
+    assert_maps_equal!(post.process_map, pre.process_map, p => { if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); } });
+    kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
+
+/// The zombie `thrd_ptr`, which no cpu runs and no queue holds, becomes killed, and changes the projection.
+pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr)
+    requires
+        *after == (KernelK { thrd_mp: after.thrd_mp, ..*before }),
+        before.thrd_mp.dom().contains(thrd_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().state is ZOMBIE,
+        after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::KILLED, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
+    ensures
+        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*after) == (KernelU {
+            thread_map: kernel_k_to_kernel_u(*before).thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..kernel_k_to_kernel_u(*before).thread_map[thrd_ptr] }),
+            ..kernel_k_to_kernel_u(*before)
+        }),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[thrd_ptr] }), t => {
+        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
+    kernel_process_maps_unchanged_implies_u_process_map(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
 } // verus!

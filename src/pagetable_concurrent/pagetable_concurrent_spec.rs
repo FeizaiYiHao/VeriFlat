@@ -451,8 +451,8 @@ impl WholePageTable {
 
     pub open spec fn is_empty(&self) -> bool {
         &&& forall|i: L4Index|
-            #![trigger self.higher.l4_table.view().spec_index(self.cr3()).value().spec_index(i).perm.present]
-            self.kernel_l4_end() <= i && pei_valid(i) ==> self.higher.l4_table.view().spec_index(self.cr3()).value().spec_index(i).is_empty()
+            #![trigger self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(i).perm.present]
+            self.kernel_l4_end() <= i && pei_valid(i) ==> self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(i).is_empty()
         &&& self.higher.l3_tables.view().dom() == Set::<PageMapPtr>::empty()
         &&& self.lower.l2_perms.dom() == Set::<PageMapPtr>::empty()
         &&& self.lower.l1_rev_map.dom() == Set::<PageMapPtr>::empty()

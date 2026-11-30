@@ -607,6 +607,17 @@ pub(crate) proof fn kill_cpu_to_idle_step_from_u(pre: KernelU, post: KernelU, cp
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_cpu_to_idle_step); }
 
+/// The recorded victim, a zombie, becoming killed is a middle step.
+pub(crate) proof fn kill_zombie_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr)
+    requires
+        kill_process_step_pre(pre, cpu_id),
+        kill_process_victim_marked(pre, cpu_id),
+        kill_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
+        pre.thread_map[victim_ptr].state is ZOMBIE,
+        post == (KernelU { thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[victim_ptr] }), ..pre }),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_zombie_victim_step); }
+
 /// The killed recorded victim leaving the target, which absorbs its quota, and the kill walking the target again is a
 /// middle step.
 pub(crate) proof fn kill_unlink_step_from_u(

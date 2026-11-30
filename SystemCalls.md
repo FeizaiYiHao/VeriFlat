@@ -155,7 +155,7 @@ A killed container reports ContainerKilled first. Otherwise a holder owner
 holder with `h >= r` is waited for. The result specs place this branch right
 after ContainerKilled: alloc_quota_4k/2m, cpu_offline_request_child,
 cpu_online_child, new_endpoint, unmap_4k, iommu_unmap_4k, new_container and
-its endpoint variant, thread_exit, and kill_container. A killer marking a
+its endpoint variant, and kill_container. A killer marking a
 deeper container requests `High`; a published child container is write-held
 with owner `Some(0)`.
 
@@ -1130,7 +1130,10 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   takes no step here and enters §12 or §13; otherwise the syscall returns
   this result.
 - Effect: `kernel_u_ipc_rendezvous_changed`: `peer` is dequeued and scheduled
-  with `ipc_peer_result` on the wake shard `w`: `cpu_id` when `peer` is in
+  with `ipc_peer_result` (for TypeMismatch and CallAcrossContainers, the only
+  errors that dequeue a caller, the waiter result
+  `ipc_rendezvous_waiter_result`: EndThread for a caller blocked by the
+  page-fault entry, else the error) on the wake shard `w`: `cpu_id` when `peer` is in
   `T`'s container, otherwise `peer.last_cpu`; it becomes `SCHEDULED { w }` at
   the tail of `scheduler[w]` of its container. The same wake shard rule
   applies to the §12 and §13 finish steps. For a CPU payload whose checks pass, the Off CPU
@@ -1155,36 +1158,51 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   releases the function and a free entry of the receiver claims it
   (`update_pci_entry`). Every lock is released in the step.
 
-## 11a. IPC call: call, call_usize, receive_call, reply_and_receive, reply_and_receive_usize — one step
+## 11a. IPC call: call, call_usize, receive_call, reply_and_receive, reply_and_receive_usize, reply, reply_usize — one step
 
-Status: conforms (focused runs #28796–#28804; handoff: workspace #28805, monolith #28806, noninterference #28807, all 0 errors).
+Status: conforms (focused runs #28796–#28804; handoff: workspace #28805, monolith #28806, noninterference #28807, all 0 errors; page-fault
+results: focused runs #41100–#41109, workspace #41110, monolith #41129).
 
 Synchronous call/reply over an endpoint between threads of one container,
 with the CPU handed directly between caller and callee. `call` enters `E(i)`
 in the CALLING direction, `receive_call` and `reply_and_receive` in the
 RECEIVING_CALL direction (`is_endpoint_send_waiting`: CALLING sends,
 RECEIVING_CALL receives; the queue direction is SEND for queued senders and
-callers, RECEIVE for queued receivers and receive-callers).
+callers, RECEIVE for queued receivers and receive-callers). `reply` takes no
+endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 
-- Arguments: `endpoint_index`, the payload (`Empty` for `call`,
-  `receive_call`, and `reply_and_receive`; `Usize { value }` for the
-  `_usize` entries); K-internal label `flushed_pcid`, as §4.
+- Arguments: `endpoint_index` (none for `reply`), the payload (`Empty` for
+  `call`, `receive_call`, `reply_and_receive`, and `reply`; `Usize { value }`
+  for the `_usize` entries); K-internal label `flushed_pcid`, as §4.
 - Payloads are not type-checked between a call and its acceptance: a
   `call` and a `call_usize` are both accepted by `receive_call`. A delivered
-  `Empty` returns Success and `Usize { value }` returns
-  `SuccessUsize { value }` (`ipc_call_result`). A reply value is never
-  queued: it is written into the caller's frame by the trap layer when the
-  CPU is handed back.
+  `Empty` returns Success, `Usize { value }` returns
+  `SuccessUsize { value }`, and the `PageFault { error_code, addr, rip }`
+  payload of a page-fault call returns
+  `SuccessThreeUsize { error_code, addr, rip }` (`ipc_call_result`). A
+  `reply_and_receive` value is written into the caller's frame by the trap
+  layer when the CPU is handed back; a `reply` value is recorded in the
+  caller's `error_code` and reaches its frame when the scheduler resumes it.
+- CALLING and WAITING_REPLY carry `in_interrupt`, true for a call the
+  page-fault entry made (§11c). A reply delivers `ipc_reply_result` of the
+  caller's state and the payload: to a caller blocked by the page-fault entry
+  ResumeUnchanged for `Empty` (the trap layer writes nothing into its frame,
+  so it re-executes the faulting instruction) and EndThread for `Usize` (the
+  trap layer ends it with `thread_exit`), to any other caller
+  `ipc_call_result` of the payload.
 - Entry (`ipc_entry_result` with the call directions, and
   `ipc_reply_entry_result` for `reply_and_receive`): ThreadKilled;
   ReplyOutOfPhase when a RECEIVING_CALL entry already records a caller, or a
   `reply_and_receive` records none; InvalidEndpoint; then block for `call`
   and `receive_call`, and SameDirection for `reply_and_receive` when
   `E(i).queue` holds senders or callers; PeerKilled (the killed head, or the
-  killed recorded caller, stays where it is).
-- Five user entries share three exec functions: `syscall_call` (`call`,
-  `call_usize`), `syscall_receive_call`, and `syscall_reply_and_receive`
-  (`reply_and_receive`, `reply_and_receive_usize`).
+  killed recorded caller, stays where it is). `reply`
+  (`ipc_reply_wake_entry_result`): CpuIdle, ThreadKilled, ReplyOutOfPhase
+  when no caller is recorded, PeerKilled for a killed recorded caller.
+- Seven user entries share four exec functions: `syscall_call` (`call`,
+  `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive`
+  (`reply_and_receive`, `reply_and_receive_usize`), and `syscall_reply`
+  (`reply`, `reply_usize`; syscalls 62 and 63).
 
 **Block** (`call`, `receive_call`)
 
@@ -1197,7 +1215,9 @@ callers, RECEIVE for queued receivers and receive-callers).
 - Result (`ipc_rendezvous_result`): a `call` meeting a RECEIVING_CALL head,
   or a `receive_call` meeting a CALLING head, returns CallAcrossContainers
   (the handoff below applies when the head is of the caller's container);
-  any other head returns TypeMismatch. Both sides get the result.
+  any other head returns TypeMismatch. Both sides get the result, except that
+  a queued caller blocked by the page-fault entry gets EndThread
+  (`ipc_peer_result`, §11).
 - Effect: `kernel_u_ipc_rendezvous_changed`, as §11.
 
 **IpcCallHandoff** (`call`)
@@ -1210,7 +1230,7 @@ callers, RECEIVE for queued receivers and receive-callers).
 - Effect: `kernel_u_ipc_call_handoff_changed`: `S` is dequeued, becomes
   `RUNNING { cpu_id }` with `caller = Some(T)`, `last_cpu = cpu_id`, and no
   blocking endpoint; `T` becomes
-  WAITING_REPLY with `callee = Some(S)`; the CPU's current process and
+  WAITING_REPLY with `callee = Some(S)` and the `in_interrupt` of its call; the CPU's current process and
   thread become `S`'s; the `(cpu_id, pcid)` TLB entry is flushed when
   `flushed_pcid` is `Some(pcid)`. The syscall returns `ipc_call_result` of
   the call payload, delivered to `S`.
@@ -1223,8 +1243,8 @@ callers, RECEIVE for queued receivers and receive-callers).
   `T.state is CALLING`, `T.callee is None`, `T` blocks on `E(i)`, and `T` is
   of `S`'s container.
 - Effect: `kernel_u_ipc_accept_call_changed`: `T` is dequeued, becomes
-  WAITING_REPLY with `callee = Some(S)` and no blocking endpoint, and is not
-  scheduled; `S` records `caller = Some(T)` and keeps running. The syscall
+  WAITING_REPLY with `callee = Some(S)`, the `in_interrupt` of its CALLING
+  state, and no blocking endpoint, and is not scheduled; `S` records `caller = Some(T)` and keeps running. The syscall
   returns `ipc_accept_call_result`: `ipc_call_result` of `T`'s payload.
 
 **IpcReplyHandoff** (`reply_and_receive`)
@@ -1241,13 +1261,211 @@ callers, RECEIVE for queued receivers and receive-callers).
   `E(i)`, whose direction becomes RECEIVE when it was empty; the CPU's
   current process and thread become `T`'s; the `(cpu_id, pcid)` TLB entry
   is flushed when `flushed_pcid` is `Some(pcid)`. The syscall returns
-  `ipc_call_result` of the reply payload, delivered to `T`.
+  `ipc_reply_result(T.state, payload)`, delivered to `T`.
+
+**IpcReplyWake** (`reply`)
+
+- Pre (`ipc_reply_wake_step_pre`): `cpu_runs_live_thread_at_entry`, the CPU
+  and `S` unlocked, `S`'s container present, `S.caller == Some(T)`,
+  `S.callee is None`, `T` differs from `S`, is present and unlocked,
+  `!T.killed`, `T.state is WAITING_REPLY`, `T.callee == Some(S)`, and `T` is
+  of `S`'s container.
+- Effect (`ipc_reply_wake_step`): `T` becomes `SCHEDULED { cpu_id }` with
+  `callee = None` and `error_code = Some(ipc_reply_result(T.state, payload))` and is
+  pushed on shard `cpu_id` of its container's scheduler; `S` drops `caller`
+  and keeps the CPU. The syscall returns Success to `S`.
+- A DANGLING recorded caller (`ipc_reply_wake_dangling_caller_step_pre`) is
+  taken over, reclaimed, and released with the dangling-caller steps of
+  `reply_and_receive`, without an endpoint; the syscall returns
+  ErrorIpcCallerKilled.
 
 Locks: `cpu`, then the current thread, then `E(i)`, then the peer (the head
 or the recorded caller; a WAITING_REPLY caller is locked under its callee's
 thread lock), then `pcid_needflush` for a handoff to another process (a
 handoff within the cpu's current process takes no needflush lock and flushes
-nothing). No process lock.
+nothing). `reply` takes no endpoint lock: `cpu`, the current thread, the
+recorded caller, then shard `cpu_id` of the caller's scheduler. No process
+lock.
+
+## 11b. set_pager — one step
+
+Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolith #41099, all 0 errors).
+
+- Arguments: `pager_endpoint`, a descriptor slot or none (syscall 64; the trap
+  layer passes `NO_PAGER` as none and rejects any other value that is
+  not a valid descriptor index). The slot need not hold an endpoint.
+- U locks acquired and released in the step: `cpu`, thread `cpu.current_thread`.
+  No endpoint, process, or container lock.
+- Every new thread starts without a pager endpoint (`pager_endpoint_index` is
+  None); only the thread itself names its own.
+
+**Step**
+
+- Pre (`set_pager_step_pre`): `cpu_runs_live_thread_at_entry`, and
+  the CPU and the running thread unlocked.
+- Effect (`set_pager_step`): the running thread's
+  `pager_endpoint_index` becomes `pager_endpoint`; nothing else changes.
+  Naming the slot the thread already names records no step
+  (`set_pager_syscall_trace`).
+
+Stutters (`set_pager_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
+
+## 11c. page fault — the call of a faulting thread
+
+Status: conforms (focused runs #41111–#41114, #41116–#41118; workspace #41115, #41119, #41130; monolith #41129, all 0 errors;
+dom0's page-fault cases pass under KVM at SMP 4, SMP 16 and without the timer).
+
+A page fault in ring 3 is forwarded by the trap layer to `syscall_page_fault`
+(trap-layer entry, no syscall number) with the CPU's error code, the fault
+address (CR2) and the faulting instruction, three untrusted values. It is a
+`call` of the running thread `T` on its pager endpoint slot
+`i = T.pager_endpoint_index` (§11b) with the payload
+`PageFault { error_code, addr, rip }` in the state
+`CALLING { in_interrupt: true }`; the pager receives the three values as
+`SuccessThreeUsize` (rax, rdx, rsi), by handoff or when its `receive_call`
+accepts the queued call.
+
+- Entry (`page_fault_entry_result`): CpuIdle (cpu not Running or killed),
+  ThreadKilled, NoPager when `T.pager_endpoint_index` is None, then
+  `ipc_entry_result` of a blocking call on slot `i` (InvalidEndpoint, block,
+  PeerKilled). A rejection stutters.
+- Steps (`page_fault_syscall_trace`): the steps of `call` on slot `i`
+  (`ipc_call_syscall_trace` with `in_interrupt` true): Block, the rendezvous
+  error against a plain receiver or another container's receive-call waiter
+  (TypeMismatch, CallAcrossContainers), or IpcCallHandoff, which leaves `T`
+  `WAITING_REPLY { in_interrupt: true }`. No new step spec.
+- Delivery to `T`: a reply delivers ResumeUnchanged for `Empty` and EndThread
+  for `Usize` (`ipc_reply_result`, §11a); the exit or kill of the pager while
+  it serves the call delivers EndThread (`callee_exited_result`, §17, §18).
+  The trap layer writes nothing into `T`'s frame for ResumeUnchanged, so `T`
+  re-executes the faulting instruction, and ends `T` with one
+  `thread_exit` call for EndThread.
+- Trap-layer handling of the results: CpuIdle runs the idle loop;
+  SuccessThreeUsize is written into the pager's frame; ThreadKilled returns
+  to ring 3 with the frame unchanged, where `T` faults again until the
+  killer's running-to-idle IPI takes the CPU; NoPager, InvalidEndpoint,
+  TypeMismatch, CallAcrossContainers, and PeerKilled end `T` as an unhandled
+  page fault, with one `thread_exit` call: `T` returns to ring 3 only when
+  that call returns ErrorThreadKilled, and otherwise the CPU runs
+  `run_idle`. The page-fault gate
+  keeps interrupts off until the frame is in `T`'s slot and `rsp` is on the
+  kernel stack (the trap entry), so no running-to-idle IPI is taken before the
+  trap entry.
+
+Locks: those of `call`: `cpu`, the current thread, `E(i)`, the queue head,
+then the head's scheduler shard (rendezvous error) or `pcid_needflush`
+(handoff to another process).
+
+## 11d. share_caller_4k — enter (or hold, enter), directory/downgrade/leaf steps, exit (or hold, release)
+
+Status: conforms (focused runs #41394–#41406, #41465, #41467, #41479; ipc package runs #41407, #41464; monolith runs #41413, #41477, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+A pager thread `T` shares 4K pages of its own process into the process of
+its recorded caller `F`, a thread of another process of its container
+blocked by the page-fault entry (§11c), which stays blocked until `T`
+replies.
+
+- Arguments: `source_va`, `target_va`, `range` (syscall 65);
+  `S = spec_va_range_4k(source_va, range)` in `T`'s process,
+  `R = spec_va_range_4k(target_va, range)` in `F`'s process.
+- Entry (`page_fault_caller_entry_result`, shared with §11e and §11f),
+  decided under `cpu`, `T` and `F` in this order: CpuIdle (cpu not Running
+  or killed), ThreadKilled, ErrorNoPageFaultCaller (`T.caller` is None),
+  ErrorIpcPeerKilled (`F` marked by a killer), ErrorIpcCallerKilled (`F`
+  DANGLING; nothing is reclaimed), ErrorNoPageFaultCaller (`F` not
+  `WAITING_REPLY { in_interrupt: true }`), ErrorIpcSameProcess. Malformed
+  arguments (`ipc_pages_args_invalid` of either range) give Error first. A
+  rejection at entry records no step.
+- Table checks (`share_caller_4k_tables_result`), under both page tables in
+  this order: ErrorIpcRangeNotUser, ErrorIpcSourceUnmapped (a source page is
+  not a present 4K leaf), ErrorIpcPageOwnerMismatch (a source page maps
+  device memory), ErrorVaInUse (a target page has a 4K, 2M or 1G leaf).
+- U locks: `cpu`, `T` and `F` are write-locked once and kept from the first
+  section to exit or release, across the read-miss → fill retry; `T`'s page
+  table is read-locked; `F`'s is read-locked to read, or write-locked to fill
+  and then downgraded. Non-U: the existing 2M windows of both ranges, and in
+  directory steps the allocator of the container and the new pages.
+- Progress: `Share4k { source_range: S, target_range: R, shared, directory,
+  origin: ShareCaller4k }` on `T` from enter to exit.
+- Quota: `F` pays the missing page-table pages of its own table, one 4K
+  quota per page installed. Its quota is checked only on the fill attempt,
+  and only when that attempt still finds a page-table page missing: then
+  `F.quota_4k >= 3 * range` or ErrorNoQuota. A share whose target pages all
+  have their L3, L2 and L1 pages succeeds with zero quota, on either attempt.
+  The shared data page keeps its owner; its reference count grows by one.
+
+**Read attempt** (no step before it): with both tables read-held, a failed
+table check stutters with that result. When every target page has its L3,
+L2 and L1 pages and the checks pass: **Enter** (`share_caller_4k_enter_step`,
+phase Read), one leaf step per page (`share_4k_range_step`, §8), **Exit**
+(`share_caller_4k_exit_step`), which clears the progress and unlocks `cpu`,
+`T`, `F` and the windows and drops this cpu's read holds on both tables.
+When a target page lacks a page-table page, both tables and the windows are
+released and **Hold** (`share_caller_4k_hold_step`) records the write locks
+on `cpu`, `T` and `F`.
+
+**Fill attempt** (after Hold), `F`'s table write-locked: the table checks,
+then a second scan, then, only if a page-table page is still missing, the
+quota check. A rejection records **Release** (`share_caller_4k_release_step`),
+which unlocks `cpu`, `T` and `F`; the result is the fill-phase
+`share_caller_4k_syscall_result` of the state after Hold. Otherwise
+**Enter** (phase Fill), the directory steps when a page-table page was
+missing (none when the second scan found every page present),
+**Downgrade** (`share_caller_4k_downgrade_step`), one leaf step per page,
+and **Exit**. A first step after entering that installs a page-table page
+shows that `F` had three 4K quota per page when the fill attempt started.
+
+Traces: `share_caller_4k_syscall_trace` (success, phase Read or Fill) and
+`share_caller_4k_syscall_failure_trace` (Hold, Release). U decides the fill
+attempt's outcome except when every target 2M window exists and `F` is short
+of quota: L1 pages are not in U.
+
+## 11e. unmap_caller_4k — enter, leaf/flush/flushed/refund steps, exit
+
+Status: conforms (ipc package run #41464; monolith run #41413, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+- Arguments: `va`, `range` (syscall 66); `R = spec_va_range_4k(va, range)`
+  in the process of `T`'s recorded caller `F`.
+- Result (`unmap_caller_4k_syscall_result`), decided at entry in one
+  attempt: Error for malformed arguments (unmap_4k's clause), the
+  rejections of `page_fault_caller_entry_result` (§11d), then Error when
+  `R` lies below the user bound or has a page with no 4K leaf in `F`'s table
+  (unmapped, or covered by a 2M or 1G leaf) or mapping device memory; the
+  range is refused as a whole. A rejection records no step.
+- U locks retained from enter to exit: `cpu`, `T` and `F` write-locked,
+  `F`'s page table read-locked. Non-U: the existing 2M windows of `R`, the
+  cpu set of the container (read, during the flush steps), the PCID
+  needflush entries, the page locks and the allocator quota for reclaim and
+  refund.
+- Progress: `UnmapCaller4k { range: R, unmapped, flushed }` on `T`.
+- Quota: the quota of each freed page comes back to `T`, the unmapping
+  thread, up to 4096, else to the container chain (`unmap_4k_refund_step`).
+  A page that another mapping still references is not freed.
+
+**Steps** (`unmap_caller_4k_syscall_trace`): **Enter**
+(`unmap_caller_4k_enter_step`), one leaf step per page
+(`unmap_caller_4k_leaf_step`), at most one TLB flush step per cpu for the
+PCID of `F`'s process, or per-address flushes for a short range
+(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`), the
+flushed step, the refund steps, and **Exit** (`unmap_caller_4k_exit_step`),
+which clears the progress, unlocks `cpu`, `T`, `F` and the windows and drops
+this cpu's read hold on `F`'s table. `F` stays blocked until `T` replies.
+
+## 11f. caller_pcid — no step
+
+Status: conforms (focused runs #41363–#41365, #41368; ipc package runs #41366, #41464; monolith run #41413, all 0 errors; dom0's `test_pager` passes under KVM at SMP 4 and SMP 16).
+
+- Arguments: none (syscall 67).
+- U locks acquired and released within the syscall: `cpu`, thread
+  `cpu.current_thread`, and its recorded caller. No process lock: the PCID
+  is read from the caller's process's read-only data.
+- Result (`caller_pcid_result`): the rejections of
+  `page_fault_caller_entry_result` (§11d), else `SuccessUsize { value: pcid }`,
+  the PCID of the caller's process.
+- No step: the user view is unchanged.
+- The PCID is unique among the live processes of the container, and a
+  process created after the caller's process ends may get it again; a pager
+  that keys records by it must not bind secret content to it.
 
 ## 12. IPC endpoint — transit, finish
 
@@ -1555,7 +1773,12 @@ function that share a 4K page are mapped together.
 | `syscall_send_endpoint`, `syscall_receive_endpoint` | §11, §12 |
 | `syscall_send_pages`, `syscall_receive_pages` | §11, §13 |
 | `syscall_send_pci`, `syscall_receive_pci` | §11 |
-| `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`) | §11a |
+| `syscall_call` (`call`, `call_usize`), `syscall_receive_call`, `syscall_reply_and_receive` (`reply_and_receive`, `reply_and_receive_usize`), `syscall_reply` (`reply`, `reply_usize`; syscalls 62, 63) | §11a |
+| `syscall_set_pager` (syscall 64) | §11b |
+| `syscall_page_fault` (trap-layer entry of a page fault in ring 3) | §11c |
+| `syscall_share_caller_4k` (syscall 65) | §11d |
+| `syscall_unmap_caller_4k` (syscall 66) | §11e |
+| `syscall_caller_pcid` (syscall 67) | §11f |
 | `syscall_pci_attach_dma` | §4d |
 | `syscall_pci_claim` (syscall 57) | §4e |
 | `syscall_map_pci_bar_4k` (syscall 58), `syscall_map_pci_bar_2m` (59), `syscall_unmap_pci_bar_4k` (60), `syscall_unmap_pci_bar_2m` (61) | §13a |
@@ -1588,6 +1811,12 @@ CPU-set lock mode; new_container (§10) and IPC Cpu (§11) state it.
 `ContainerU.pcid_allocator_lock` projects the lock mode of the container's PCID
 allocator; new_process (§9), new_container (§10), thread_exit (§17),
 kill_process zombify (§18), and kill_container retire (§19) state it.
+
+`ThreadState::ZOMBIE` (2026-11-28) is the state of a thread whose exit was
+refused while a killer reclaims its process, or its container for the
+container's root process. thread_exit's zombie step (§17) produces it, and
+kill_process's zombie victim step (§18), also run by kill_container (§19),
+makes it `KILLED`. A zombie keeps the default lock major (10000).
 
 `ContainerU.cpu_offline_requests: Seq<bool>` (approved 2026-10-03 with the cpu
 hotplug plan) projects the container's per-cpu offline request table
@@ -1927,13 +2156,16 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
    `reply_and_receive` hand the CPU directly between a caller and a callee of
    one container (§11a); a cross-container call meets a rendezvous error
    (CallAcrossContainers) rather than a handoff. Payloads are `Empty` or one
-   usize, not type-checked between call and acceptance; the reply value goes
-   straight into the caller's frame. `reply_and_receive` with no recorded
-   caller stutters with ReplyOutOfPhase, with queued senders or callers with
-   SameDirection (keeping its caller), and with a killed caller with
-   PeerKilled. There is no plain reply: a server leaves its receive-call wait
-   only by being called or by a rendezvous error. The call entries hold no
-   process lock; a WAITING_REPLY caller is locked under its callee's lock.
+   usize, not type-checked between call and acceptance; the
+   `reply_and_receive` value goes straight into the caller's frame.
+   `reply_and_receive` with no recorded caller stutters with ReplyOutOfPhase,
+   with queued senders or callers with SameDirection (keeping its caller), and
+   with a killed caller with PeerKilled. The plain `reply` (2026-11-28) answers
+   the recorded caller without receiving: it schedules the caller on shard
+   `cpu_id` with the reply value in its `error_code` and keeps the CPU (§11a).
+   A server leaves its receive-call wait only by being called or by a
+   rendezvous error. The call entries hold no process lock; a WAITING_REPLY
+   caller is locked under its callee's lock.
 10. Thread exit and zombie semantics (2026-10-12): `syscall_thread_exit`
     removes the running thread (§17). When a process's last thread exits,
     the same call first reclaims the process's user memory: it hides every
@@ -1953,10 +2185,14 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
     Only the seven container-locking syscalls (alloc_quota_4k,
     alloc_quota_2m, unmap_4k, new_endpoint, new_container with its endpoint
     variant, cpu_offline_request_child, cpu_online_child) stutter with
-    ContainerZombie; exit locks its container but does not stutter on a
-    zombie. A callee that exits while serving a call wakes its caller with
+    ContainerZombie; the exit of a root process's thread locks its container
+    but does not stutter on a zombie, and a thread of any other process does
+    not lock its container. A callee that exits while serving a call wakes its caller with
     the new `ErrorIpcCalleeExited` on shard `cpu_id` of the container's
-    scheduler, and a killed caller makes the exit stutter with PeerKilled.
+    scheduler, and takes over and reclaims the dangling thread of a killed
+    caller. An exit refused because a killer has marked the container of a
+    root process, or the process otherwise, makes the thread a `ZOMBIE`,
+    which the killer reclaims (§17, §18).
     The caller is locked after the callee because a blocked caller's lock
     major (THREAD_BLOCKED, 10003) is above a running callee's (106). Each
     descriptor that holds an endpoint is released in its own step, and the
@@ -1973,18 +2209,28 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 
 - Arguments: none; the running thread `T` of `cpu_id` exits. The trap layer
   checks nothing.
-- Result: CpuIdle unless the call stutters (`thread_exit_syscall_result`).
-  The idle cpu then runs the trap layer's `run_idle` (offline check,
-  schedule, rebalance_pull), as after an IPC block.
-- U locks retained from enter to finish: `cpu` (major 1), `C` (101), `P`
-  (105), and `T` (106). When `T` is `P`'s last thread, reclaim also holds
+- Root process: `P` is `C`'s root process when its depth is 0. Exec reads
+  the depth from the write-held cpu (`process_depth`), so it decides before
+  it locks `C` or `P`; only a root process's thread locks `C`.
+- Result (`thread_exit_syscall_result`): CpuIdle when the cpu is no longer
+  Running or is marked, and when `T` exits. The exit is refused
+  (`thread_exit_refused`) when a killer has marked `C` for a root process,
+  or `P` otherwise: a `T` the killer has already marked stays on its cpu and
+  the call returns ErrorThreadKilled with no step; any other `T` becomes a
+  zombie (zombie step below) and the call returns ErrorContainerKilled for a
+  root process, else ErrorProcessKilled. The trap layer maps both zombie
+  results to CpuIdle; the idle cpu then runs the trap layer's `run_idle`
+  (offline check, schedule, rebalance_pull), as after an IPC block.
+- U locks retained from enter to finish: `cpu` (major 1), `C` (101, owner
+  `Some(0)`) only for a root process, `P` (105), and `T` (106). When `T` is
+  `P`'s last thread, reclaim also holds
   `PT(P)` (10004) from its lock-table step and, when `P` has one, its IOMMU
   table `IT(P)` (10006) from its unown step, both to its unlock-table step.
   Each TLB flush step read-holds `CS(C)` until the flushed step releases it.
   For `P`'s last thread, `PA(C)`
   (107) is taken first in finish, or in the lock-PCID-allocator step when
   finish first drains a full cache, and finish releases it. Finish releases
-  `cpu`, `C`, and `P`; `T`'s lock goes with `T`. Enter acquires and
+  `cpu`, `C` (root process), and `P`; `T`'s lock goes with `T`. Enter acquires and
   releases the caller `R` (blocked-thread major 10003), and each drop step
   acquires and releases `E(index)` (10001).
 - Non-U: in enter, when `R` exists, shard `cpu_id` of `C`'s scheduler
@@ -2005,7 +2251,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   moves the woken `R` to the scheduled-thread major (20001), the page to the
   free-page major (30000) once it is `Free4k`, and the idle cpu to major 2;
   each is then released under its new id and not re-acquired.
-- Lock order: `cpu`, `C`, `P`, `T`; then `R` and the shard in enter,
+- Lock order: `cpu`, `C` (root process only), `P`, `T`; then `R` and the shard in enter,
   `E(index)` in a drop step, `PT(P)`, `CS(C)` and the needflush cells, the
   root table, `IT(P)`, and the per-page, cache, pool, and quota locks in
   reclaim, and the PCID allocator,
@@ -2015,7 +2261,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   descriptor below `next` is empty. Enter records `next = 0`. For `P`'s last
   thread, reclaim records `ThreadExitReclaim { flushed }`, then
   `ThreadExitQuota { returned }` after each size of quota, then
-  `ThreadExitZombie` once `PT(P)` and `IT(P)` are unlocked.
+  `ThreadExitTablesEmptied` once `PT(P)` and `IT(P)` are unlocked.
 - Derivation: every step reads `C` as `cpu.owning_container`, `P` as
   `cpu.current_process->Some_0`, and `T` as `cpu.current_thread->Some_0`;
   `W(cpu)` keeps them stable until finish. `R = thr.caller->Some_0` and
@@ -2025,17 +2271,23 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 
 - Pre: `Caller`, `prog is None`, `cpu.current_process == Some(P)`,
   `thr.owning_proc == P`, `thr.owning_container == C`,
-  `thr.state == RUNNING { cpu_id }`, `!C.killed`, `!P.killed`, `!thr.killed`;
-  `Unlocked` for `cpu`, `C`, `P`, and `T`; when `thr.caller == Some(R)`: `R`
-  present, `Unlocked(R)`, `!R.killed`, and `R.state is WAITING_REPLY`. The
+  `thr.state == RUNNING { cpu_id }`, `!P.killed`, `!thr.killed`, and, for a
+  root process, `!C.killed`; `Unlocked` for `cpu`, `P`, `T`, and, for a root
+  process, `C`; when `thr.caller == Some(R)`: `R`
+  present, `Unlocked(R)`, `!R.killed`, and `R.state.is_reply_waiting()`
+  (`WAITING_REPLY`, or `DANGLING` when `R`'s own caller was killed). The
   invariant `thread_caller_callee_wf` gives `thr.callee is None`,
   `R.callee == Some(T)`, and `R.owning_container == C`; the pre does not
   state them. `C.zombie` is not checked.
-- Effect: write-locks `cpu`, `C`, `P`, and `T`. When `R` exists, `R` becomes
+- Effect: write-locks `cpu`, `C` (root process only, owner `Some(0)`), `P`,
+  and `T`. When `R` exists, `R` becomes
   `SCHEDULED { cpu_id }` with `callee = None` and
-  `error_code = Some(ErrorIpcCalleeExited)` (its call returns it when `R`
-  next runs) and joins the tail of `scheduler[cpu_id]` of its container `C`,
-  and `thr.caller = None`. `prog = ThreadExit { next: 0 }`.
+  `error_code = Some(callee_exited_result(R.state))` (its call returns it when `R`
+  next runs: EndThread for a caller blocked by the page-fault entry, which the
+  trap layer ends, else ErrorIpcCalleeExited) and joins the tail of `scheduler[cpu_id]` of its container `C`,
+  and `thr.caller = None`; a `DANGLING` `R` is instead taken over as a write-locked `KILLED` thread without callee, and
+  the exit then reclaims it and every killed caller it takes over with the
+  killed-thread reclaim steps (§18). `prog = ThreadExit { next: 0 }`.
 
 **Drop** (`thread_exit_drop_step_pre`, `thread_exit_drop_step`)
 
@@ -2053,12 +2305,12 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   container that owns its page.
 
 **Reclaim** (only when `P.owned_threads.len() == 1`; `reclaim(prog)` means
-`thread_exit_reclaim_step_pre`: `W` for `cpu`, `T`, `P`, `PT(P)`, and `C`, and
-`T`'s progress is `prog`)
+`thread_exit_reclaim_step_pre`: `W` for `cpu`, `T`, `P`, `PT(P)`, and, for a
+root process, `C`, and `T`'s progress is `prog`)
 
 - Lock table (`thread_exit_lock_table_step_pre`, `thread_exit_lock_table_step`):
   pre `prog is ThreadExit`, `thr.caller is None`, every descriptor `None`,
-  `W` for `cpu`, `C`, `P`, and `T`, `P.owned_threads.len() == 1`, and
+  `W` for `cpu`, `C` (root process), `P`, and `T`, `P.owned_threads.len() == 1`, and
   `PT(P)` `Unlocked`; effect: write-locks `PT(P)` only and sets
   `prog = ThreadExitReclaim { flushed: false }`. In K the table's stale-CPU
   set becomes every cpu.
@@ -2116,7 +2368,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   `thread_exit_unlock_table_step`): pre `reclaim(ThreadExitQuota { returned:
   1G })`, `PT(P)` with no 4K, 2M, or 1G mapping, no window lock, and no PCI
   function; effect: unlocks `PT(P)` and `IT(P)` and sets
-  `prog = ThreadExitZombie`.
+  `prog = ThreadExitTablesEmptied`.
 
 **Lock PCID allocator** (`thread_exit_lock_pcid_allocator_step_pre`,
 `thread_exit_lock_pcid_allocator_step`)
@@ -2130,13 +2382,13 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 
 **Finish** (`thread_exit_finish_step_pre`, `thread_exit_finish_step`)
 
-- Pre: `W` for `cpu`, `C`, `P`, and `T`; `thr.caller is None`; every
+- Pre: `W` for `cpu`, `C` (root process), `P`, and `T`; `thr.caller is None`; every
   descriptor is `None`. A thread with siblings finishes with
   `prog is ThreadExit`; `P`'s last thread finishes with
-  `prog == ThreadExitZombie`, no quota of any size left in `T` or `P`, and
+  `prog == ThreadExitTablesEmptied`, no quota of any size left in `T` or `P`, and
   `PA(C)` either unlocked or write-held by `cpu_id`.
-- Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `C`, and
-  `P` unlocked, and `PA(C)` unlocked when `T` was `P`'s last thread: `cpu` becomes Idle with no current process or thread; `T`
+- Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `P`, and,
+  for a root process, `C` unlocked, and `PA(C)` unlocked when `T` was `P`'s last thread: `cpu` becomes Idle with no current process or thread; `T`
   leaves the thread map, `P.owned_threads`, and `C.owned_threads`; `P`
   absorbs `T`'s `quota_4k`, `quota_2m`, and `quota_1g`; the container whose
   `owned_pages` holds `T`'s page gains one `quota_4k`. If `T` was `P`'s last
@@ -2153,15 +2405,43 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   atomic section that changes no U state and stutters; the page and cache
   stay locked across it.
 
-Trace (`thread_exit_syscall_trace`): enter, the middle steps (one drop step
-per descriptor that holds an endpoint, then, for `P`'s last thread, the
-reclaim steps in the order above), then finish; `2 <= len`, with no
-numeric upper bound. A stutter leaves an empty trace, `post == pre`, and no
-lock held.
+**Zombie** (`thread_exit_zombie_step_pre`, `thread_exit_zombie_step`)
 
-Stutters (in this order): CpuIdle (cpu not Running or killed), ContainerKilled,
-ContainerLockOrderConflict (R9), ProcessKilled, ThreadKilled, PeerKilled (a killed `R`, met when
-its lock is tried after `T`'s).
+- Pre: `Caller`, `prog is None`, the cpu Running with `T` live
+  (`cpu_runs_live_thread_at_entry`), `Unlocked` for `cpu` and `T`, `C`
+  present, and the exit refused (`thread_exit_refused`).
+- Effect: `T` becomes `ZOMBIE`; `cpu` becomes Idle with `op` Idle and no
+  current process or thread. The `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is
+  emptied or kept: the step is the disjunction, and in K it is emptied
+  exactly when that needflush bit was set. The zombie is on no cpu, no run
+  queue, and no endpoint queue; it keeps its descriptors, its caller, its
+  quota, its page, and its places in `P.owned_threads` and `C`'s thread set,
+  and only the killer reclaims it (the zombie victim step, §18). The
+  invariant `thread_zombie_wf` states that the zombie's container is being
+  killed when its process has depth 0, its process otherwise.
+- In K (`thread_exit_running_to_zombie`): the refusal is met with `cpu`
+  write-held, when the attempt on `C` (root process) or on `P` finds it
+  marked and leaves it unlocked. `T` is then write-locked unless marked (106);
+  a marked `T` makes the call return ErrorThreadKilled with every lock
+  released and no step. Otherwise the `(cpu_id, KERNEL_DEFAULT_PCID)`
+  needflush cell (30001) is taken, the cpu's frame goes back into `T`'s page
+  (`Thread::running_to_zombie`), the cpu idles on the default page table
+  (`block_current`), and the needflush cell, `T`, and `cpu` are released; the
+  whole sequence is one recorded step.
+
+Trace (`thread_exit_syscall_trace`): an exit is enter, the middle steps (one drop step
+per descriptor that holds an endpoint, then, for `P`'s last thread, the
+reclaim steps in the order above), then finish; `2 <= len`, at most
+`thread_exit_step_bound`. A refused exit of an unmarked `T` is the zombie
+step alone. A stutter leaves an empty trace, `post == pre`, and no lock
+held.
+
+Stutters: CpuIdle (cpu not Running or killed), ThreadKilled (a refused exit
+of a `T` its killer has already marked). The other refusals of the entry are
+unreachable and the code proves them dead: a lock-order conflict on `C`
+(only a root process locks `C`, with owner `Some(0)`), a marked root process
+under its held unmarked `C`, a marked `T` under its held `P`, and a killed
+`R`.
 
 Trusted primitive: `retype_thread_rwlock_to_4k_page_perm` (external_body;
 authorized TCB), the inverse of the `retype_thread_region_and_insert` mint that
@@ -2171,7 +2451,7 @@ its page as a raw 4K page permission, and drops `T`'s lock from `lctx`.
 ## 18. kill_process — enter, walk, thread, reclaim, retire steps, finish
 
 Status: implemented, including the thread kill (dangling, mark, dequeue, cpu to
-idle, unlink, killed-thread reclaim), PCI release (unown), live reclaim, zombie
+idle, zombie victim, unlink, killed-thread reclaim), PCI release (unown), live reclaim, zombie
 reap, and table-structure retirement.
 Verified with anchor DIDs (§15; Batch 3): workspace run #34166, noninterference run #34165, monolith run #34167; the IOMMU leaf
 steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 (§15).
@@ -2258,9 +2538,9 @@ steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 
 - Mark thread (`kill_process_mark_thread_step`): pre as for dangling with
   `!V.state.is_reply_waiting()`; effect: `V.killed`, `W(V)`, and
   `prog = { L, Thread { V } }`. In K, `V` is locked at the major of its state
-  (running 106, scheduled 20001, blocked 10003; a TRANSIT or KILLED thread is
-  write-held elsewhere and is waited for), and `mark_thread_kill` marks it
-  and sinks its id.
+  (running 106, scheduled 20001, blocked 10003, a `ZOMBIE` at the default
+  major 10000; a TRANSIT or KILLED thread is write-held elsewhere and is
+  waited for), and `mark_thread_kill` marks it and sinks its id.
 
 **Thread** (stage `Thread { V }`; `kill_process_victim_step_pre`: `V`
 present, `W(V)`, `V.killed`)
@@ -2291,6 +2571,10 @@ present, `W(V)`, `V.killed`)
   waits. `update_lock_id` moves `R` to the idle
   major (2), and `R` is released inside the step. The mark is U-visible as
   `cpu.killed` but cleared within the step.
+- Zombie victim (`kill_process_zombie_victim_step`): `V.state is ZOMBIE` (its
+  exit was refused, §17); `V`, on no cpu and no queue, becomes `KILLED` and
+  keeps everything else. In K `Thread::zombie_to_killed` runs under the held
+  `W(V)` (`kill_zombie_victim`); no other lock is taken.
 - Unlink (`kill_process_unlink_step`): `V.state is KILLED`; `V` leaves
   `L.owned_threads`, `L` absorbs its quota of every size, `V` keeps none, and
   `prog = { L, Walk }`. `V` stays write-held.
@@ -2301,8 +2585,9 @@ present, `W(V)`, `V.killed`)
     unlocked endpoint drops `(V, index)` (`kernel_u_killed_descriptor_dropped`;
     the endpoint, 10001, is locked inside the step);
   - when `V` serves a call from `X`: a waiting `X` becomes
-    `SCHEDULED { cpu_id }` with `ErrorIpcCalleeExited` on shard `cpu_id` of
-    its container (`kernel_u_killed_caller_woken`), or a `DANGLING` `X` is
+    `SCHEDULED { cpu_id }` with `callee_exited_result(X.state)` (EndThread for a
+    caller blocked by the page-fault entry, else ErrorIpcCalleeExited) on shard
+    `cpu_id` of its container (`kernel_u_killed_caller_woken`), or a `DANGLING` `X` is
     taken over as a write-locked `KILLED` thread without callee
     (`kernel_u_killed_caller_taken_over`); in K, `X` is locked at the blocked
     major (10003) and a taken-over `X` moves to the killed-thread major (108);

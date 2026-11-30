@@ -90,11 +90,12 @@ pub fn get_raw_command_line() -> &'static str {
 /// `ns16550a::ramlog::REASON_*`) and `code` there and resets the machine instead.
 pub unsafe fn exit_qemu(reason: u32, code: u32) -> ! {
     use core::sync::atomic::Ordering::Relaxed;
-    use crate::platform::{REMOTE_RUNNING_TO_IDLE_IPIS, WAKE_IPIS};
+    use crate::platform::{REMOTE_RUNNING_TO_IDLE_IPIS, WAKE_IPIS, ZOMBIE_THREADS};
     let high_water = (0..crate::cpu::present_cpus()).map(crate::cpu::kernel_stack_high_water).max().unwrap_or(0);
     log::info!(
-        "exit({}): kernel stack high-water {} KiB; remote flushes {} (served {}), running-to-idle IPIs {}, wake IPIs {}",
+        "exit({}): kernel stack high-water {} KiB; remote flushes {} (served {}), running-to-idle IPIs {}, wake IPIs {}, zombie threads {}",
         code, high_water / 1024, crate::cpu::remote_flushes(), crate::platform::nmi_flushes(), REMOTE_RUNNING_TO_IDLE_IPIS.load(Relaxed), WAKE_IPIS.load(Relaxed),
+        ZOMBIE_THREADS.load(Relaxed),
     );
     crate::power::log_frequency();
     if ns16550a::ramlog::base() != 0 {

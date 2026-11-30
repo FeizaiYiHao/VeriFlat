@@ -6,12 +6,12 @@ use super::syscall_thread_exit_destroy_spec::thread_exit_destroy_eof_transition_
 verus! {
 proof fn thread_exit_destroy_eof_subsystems_inv(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) is None,
         page_array_wf(post.pg_arr),
@@ -47,11 +47,11 @@ proof fn thread_exit_destroy_eof_subsystems_inv(
 
 proof fn thread_exit_destroy_eof_staged_pages(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
@@ -68,11 +68,11 @@ proof fn thread_exit_destroy_eof_staged_pages(
 
 proof fn thread_exit_destroy_eof_allocator_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -142,11 +142,11 @@ proof fn thread_exit_destroy_eof_allocator_relations(
 
 proof fn thread_exit_destroy_eof_page_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -235,11 +235,11 @@ proof fn thread_exit_destroy_eof_page_relations(
 
 proof fn thread_exit_destroy_eof_allocator_quota_wf(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -284,11 +284,12 @@ proof fn thread_exit_destroy_eof_allocator_quota_wf(
 
 proof fn thread_exit_destroy_eof_process_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_process == prc_ptr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -371,11 +372,11 @@ proof fn thread_exit_destroy_eof_process_relations(
 
 proof fn thread_exit_destroy_eof_thread_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -417,6 +418,7 @@ proof fn thread_exit_destroy_eof_thread_relations(
         thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
         thread_caller_callee_wf(post.thrd_mp),
         thread_dangling_chain_end_wf(post.thrd_mp),
+        thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         container_thread_wf(post.ctn_mp, post.thrd_mp),
@@ -435,6 +437,7 @@ proof fn thread_exit_destroy_eof_thread_relations(
     assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_perms_wf); reveal(thread_endpoint_ref_counter_wf); };
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
         thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, thrd_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(thrd_ptr).view().call_depth.view());
         reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
@@ -462,11 +465,11 @@ proof fn thread_exit_destroy_eof_thread_relations(
 
 proof fn thread_exit_destroy_eof_cpu_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
@@ -494,11 +497,11 @@ proof fn thread_exit_destroy_eof_cpu_relations(
 /// The exiting thread's process keeps its PCI functions and IOMMU tables, so every IOMMU relation survives the destroy step.
 proof fn thread_exit_destroy_eof_iommu_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
     ensures
         iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
@@ -512,12 +515,13 @@ proof fn thread_exit_destroy_eof_iommu_relations(
 
 pub(super) proof fn thread_exit_destroy_eof(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         pre.inv(),
+        root == (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
-        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -569,17 +573,21 @@ pub(super) proof fn thread_exit_destroy_eof(
         pcid_allocator_perms_wf(post.pcid_allc_mp),
     ensures post.inv(),
 {
-    thread_exit_destroy_eof_subsystems_inv(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_allocator_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_page_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_allocator_quota_wf(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_process_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_thread_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_cpu_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
-    thread_exit_destroy_eof_iommu_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
+    assert(root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_process == prc_ptr)) by {
+        process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, prc_ptr); per_container_process_tree_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr);
+        process_root_wf_at(pre.ctn_mp.spec_index(ctn_ptr).view().root_process, pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view(), pre.prc_mp, prc_ptr);
+    };
+    thread_exit_destroy_eof_subsystems_inv(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_allocator_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_page_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_allocator_quota_wf(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_process_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_thread_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_cpu_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_iommu_relations(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
     reveal(thread_exit_destroy_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
-    thread_exit_destroy_eof_staged_pages(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr);
+    thread_exit_destroy_eof_staged_pages(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
         reveal(container_cpu_wf);
@@ -595,17 +603,19 @@ pub(super) proof fn thread_exit_destroy_eof(
 /// step, gives the thread-exit fields from `start`.
 pub(super) proof fn thread_exit_destroy_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, proc_node_addr: usize, cache_node_addr: usize,
+    thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
 )
     requires
         entry.inv(),
+        root == (entry.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, pcid_needflush: entry.pcid_needflush, pcid_allc_mp: entry.pcid_allc_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..entry }),
-        entry.pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator),
-        entry.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view() == start.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view(),
-        entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1
-            ==> entry.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).locking_thread() == start.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).locking_thread(),
-        thread_exit_destroy_eof_transition_framing(entry, mid, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, proc_node_addr, cache_node_addr),
+        if entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 {
+            let pcid_allc_ptr = entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+            &&& entry.pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, pcid_allc_ptr)
+            &&& entry.pcid_allc_mp.spec_index(pcid_allc_ptr).view() == start.pcid_allc_mp.spec_index(pcid_allc_ptr).view()
+        } else { entry.pcid_allc_mp == start.pcid_allc_mp },
+        thread_exit_destroy_eof_transition_framing(entry, mid, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(thrd_ptr),
         entry.thrd_mp.dom().contains(thrd_ptr),
@@ -663,6 +673,10 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
             == if entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { RwLockState::None } else { mid.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).locking_thread() },
     ensures kernel_thread_exit_fields(&start, &post, cpu_id, thrd_ptr, entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush),
 {
+    assert(root == (entry.ctn_mp.spec_index(ctn_ptr).view().root_process == prc_ptr)) by {
+        process_thread_wf_thread_at(entry.prc_mp, entry.thrd_mp, thrd_ptr); container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, prc_ptr); per_container_process_tree_wf_at(entry.ctn_mp, entry.prc_mp, ctn_ptr);
+        process_root_wf_at(entry.ctn_mp.spec_index(ctn_ptr).view().root_process, entry.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view(), entry.prc_mp, prc_ptr);
+    };
     reveal(thread_exit_destroy_eof_transition_framing); reveal(kernel_thread_exit_fields); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
     process_thread_wf_thread_at(entry.prc_mp, entry.thrd_mp, thrd_ptr);
     let masked_entry = KernelK { pcid_allc_mp: start.pcid_allc_mp, ..entry };

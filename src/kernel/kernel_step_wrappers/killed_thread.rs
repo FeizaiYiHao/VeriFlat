@@ -74,7 +74,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(RetValueType::ErrorIpcCalleeExited),
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(before.thrd_mp.spec_index(caller_ptr).view().state)),
             scheduler_linkedlist_node: after.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..before.thrd_mp.spec_index(caller_ptr).view()
         }),
         after.thrd_mp.spec_index(caller_ptr).locking_thread() == before.thrd_mp.spec_index(caller_ptr).locking_thread(),
@@ -94,7 +94,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr);
+    kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr, callee_exited_result(before.thrd_mp.spec_index(caller_ptr).view().state));
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(before, caller_ptr); kernel_thread_projection_at(after, caller_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
@@ -285,6 +285,7 @@ pub broadcast proof fn kernel_process_lock_state_projection_at(krnl: &KernelK, p
         (#[trigger] kernel_k_to_kernel_u(*krnl).process_map[ptr]).lock_state == krnl.prc_mp.spec_index(ptr).lock_state_u(),
         kernel_k_to_kernel_u(*krnl).process_map[ptr].killed == krnl.prc_mp.spec_index(ptr).being_killed(),
         kernel_k_to_kernel_u(*krnl).process_map[ptr].owning_container == krnl.prc_mp.spec_index(ptr).view_rodata().view().owning_container,
+        kernel_k_to_kernel_u(*krnl).process_map[ptr].depth == krnl.prc_mp.spec_index(ptr).view_rodata().view().depth,
 { kernel_process_projection_at(krnl, ptr); }
 
 /// The lock mode and upper tree of container `ptr` in the user projection, without unfolding the rest of its entry.
@@ -306,6 +307,7 @@ pub proof fn kernel_process_container_lock_states_equal_implies_projected_lock_s
             &&& a.prc_mp.spec_index(p).locking_thread() == b.prc_mp.spec_index(p).locking_thread()
             &&& a.prc_mp.spec_index(p).being_killed() == b.prc_mp.spec_index(p).being_killed()
             &&& a.prc_mp.spec_index(p).view_rodata().view().owning_container == b.prc_mp.spec_index(p).view_rodata().view().owning_container
+            &&& a.prc_mp.spec_index(p).view_rodata().view().depth == b.prc_mp.spec_index(p).view_rodata().view().depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
             &&& a.ctn_mp.dom().contains(c)
@@ -319,6 +321,7 @@ pub proof fn kernel_process_container_lock_states_equal_implies_projected_lock_s
             &&& kernel_k_to_kernel_u(*a).process_map[p].lock_state == kernel_k_to_kernel_u(*b).process_map[p].lock_state
             &&& kernel_k_to_kernel_u(*a).process_map[p].killed == kernel_k_to_kernel_u(*b).process_map[p].killed
             &&& kernel_k_to_kernel_u(*a).process_map[p].owning_container == kernel_k_to_kernel_u(*b).process_map[p].owning_container
+            &&& kernel_k_to_kernel_u(*a).process_map[p].depth == kernel_k_to_kernel_u(*b).process_map[p].depth
         },
         forall|c: RwLockContainerPtr| #![trigger containers.contains(c)] containers.contains(c) ==> {
             &&& kernel_k_to_kernel_u(*a).container_map.dom().contains(c)

@@ -123,6 +123,22 @@ pub(crate) open spec fn kill_dequeue_endpoint_eof_transition_framing(pre: Kernel
     &&& after.view() == (Endpoint { queue: after.view().queue, ..before.view() })
 }
 
+/// The write-held marked zombie `victim_ptr`, which no cpu runs and no queue holds, becomes killed.
+#[verifier::opaque]
+pub(crate) open spec fn kill_zombie_victim_eof_transition_framing(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr) -> bool {
+    let victim = pre.thrd_mp.spec_index(victim_ptr);
+    let after_victim = post.thrd_mp.spec_index(victim_ptr);
+    &&& post == (KernelK { thrd_mp: post.thrd_mp, ..pre })
+    &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, victim_ptr)
+    &&& after_victim.is_init() == victim.is_init()
+    &&& after_victim.view_rodata() == victim.view_rodata()
+    &&& after_victim.view_ghost() == victim.view_ghost()
+    &&& after_victim.being_killed() == victim.being_killed()
+    &&& after_victim.killer_info() == victim.killer_info()
+    &&& after_victim.locking_thread() == victim.locking_thread()
+    &&& after_victim.view() == (Thread { state: ThreadState::KILLED, ..victim.view() })
+}
+
 /// The write-held remote cpu `remote` running the write-held marked thread `victim_ptr` is forced from running to idle:
 /// the cpu loads the default page table with the default PCID and goes idle, its running state becomes Idle, its
 /// trap-frame slot is emptied, and the thread becomes killed with that slot's frame (the hardware registers if the cpu was

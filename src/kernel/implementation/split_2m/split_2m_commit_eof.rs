@@ -172,6 +172,7 @@ pub proof fn split_2m_commit_eof_implies_process_management_inv(pre: KernelK, po
         post.process_management_inv(),
 {
     assert(post.process_management_inv()) by { reveal(split_2m_commit_eof_transition_framing);
+        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
         thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
         thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);

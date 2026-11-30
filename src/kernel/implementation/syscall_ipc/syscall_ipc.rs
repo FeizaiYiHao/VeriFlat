@@ -2,6 +2,12 @@ use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_dispatch::syscall_ipc_ordinary;
 pub use super::syscall_ipc_call::{syscall_call, syscall_receive_call, syscall_reply_and_receive};
+pub use super::syscall_ipc_reply::syscall_reply;
+pub use super::syscall_ipc_set_pager::syscall_set_pager;
+pub use super::syscall_ipc_page_fault::syscall_page_fault;
+pub use super::syscall_ipc_share_caller_4k::syscall_share_caller_4k;
+pub use super::syscall_ipc_unmap_caller_4k::syscall_unmap_caller_4k;
+pub use super::syscall_ipc_caller_pcid::syscall_caller_pcid;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 verus! {
