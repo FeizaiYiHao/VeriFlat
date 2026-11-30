@@ -246,20 +246,6 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_pagetable_pci_mappings_wf(
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-/// `pci_function_ownership_wf`: the root table, the processes, and the higher part of every page table are unchanged.
-proof fn kill_reclaim_nonempty_2m_page_scoped_eof_pci_function_ownership_wf(
-    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize,
-)
-    requires
-        pre.inv(),
-        kill_reclaim_nonempty_2m_page_scoped_eof_transition_framing(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr),
-        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{
-    reveal(kill_reclaim_nonempty_2m_page_scoped_eof_transition_framing);
-    reveal(pci_function_ownership_wf);
-}
-
 /// Every invariant holds after the last mapping of the 2M page `pg_ptr`, a non-empty leaf of `pagetable` whose user root entries
 /// no longer resolve, is cleared and the page returns to shard `cpu_id` of its owner's 2M allocator `allc_ptr`, whose quota
 /// grows by one.
@@ -319,7 +305,7 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     kill_reclaim_nonempty_2m_page_scoped_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr);
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
-    kill_reclaim_nonempty_2m_page_scoped_eof_pci_function_ownership_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr);
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pre.default_pagetable_wf_at(pagetable); reveal(cpu_tlb_wf); broadcast use spec_va_4k_valid_index_roundtrip,
         spec_va_2m_valid_index_roundtrip; };

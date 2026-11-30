@@ -54,7 +54,7 @@ impl WholePageTable {
         Self::unmap_4k_page_user_view_eof_l1(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::unmap_4k_page_user_view_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::unmap_4k_page_user_view_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
-        Self::unmap_4k_page_user_view_eof_hidden_l1_tables_in_locked_windows(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
+        assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::unmap_4k_page_user_view_eof_transition_framing); };
     }
 
     /// EOF closure of `unmap_4k_page_user_view`: the leaves that read no L1 entry and no 4K mapping value.
@@ -261,15 +261,6 @@ impl WholePageTable {
         reveal(WholePageTable::unmap_4k_page_user_view_eof_transition_framing);
         assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); };
     }
-
-    /// EOF closure of `unmap_4k_page_user_view`: `hidden_l1_tables_in_locked_windows`. The target entry and its lock are unchanged.
-    proof fn unmap_4k_page_user_view_eof_hidden_l1_tables_in_locked_windows(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index,
-        target_l1i: L1Index, target_l1_p: PageMapPtr)
-        requires
-            Self::unmap_4k_page_user_view_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p),
-        ensures
-            pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
-    { reveal(WholePageTable::unmap_4k_page_user_view_eof_transition_framing); }
 
     /// EOF closure of `unmap_4k_page_user_view`: the target 4K leaf stays held with its present bit clear; the rest of the non-empty chain is unchanged.
     pub(super) proof fn unmap_4k_page_user_view_eof_nonempty_chain(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L1Index, target_l2_p: PageMapPtr, target_l1_p: PageMapPtr)

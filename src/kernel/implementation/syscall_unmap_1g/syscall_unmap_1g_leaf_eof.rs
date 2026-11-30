@@ -64,14 +64,6 @@ proof fn unmap_1g_hide_leaf_eof_pci_mappings(pre: KernelK, post: KernelK, pageta
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(unmap_1g_hide_leaf_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
 
-/// The PCI function ownership carries over from `pre`.
-proof fn unmap_1g_hide_leaf_eof_pci_ownership(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        unmap_1g_hide_leaf_eof_transition_framing(pre, post, pagetable, va),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{ reveal(unmap_1g_hide_leaf_eof_transition_framing); reveal(pci_function_ownership_wf); }
-
 /// Every 4K page record still names a non-empty leaf: the hide changes no 4K mapping.
 proof fn unmap_1g_hide_leaf_eof_mapped_4k_pages(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
     requires
@@ -230,6 +222,6 @@ pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetabl
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { unmap_1g_hide_leaf_eof_cpu_tlb(pre, post, pagetable, va); };
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { unmap_1g_hide_leaf_eof_pci_ownership(pre, post, pagetable, va); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(unmap_1g_hide_leaf_eof_transition_framing); reveal(pci_function_ownership_wf); };
 }
 } // verus!

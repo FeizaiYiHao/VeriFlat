@@ -340,7 +340,9 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { update_pci_entry_eof_pci_mappings(pre, post, root, index, update); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
+        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+    };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_cpu_tlb(pre, post, root, index, update); };
@@ -361,19 +363,6 @@ pub(super) proof fn update_pci_entry_eof_released_function_detached(pre: KernelK
     pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, root, f);
     assert(pre.irt.view().spec_index_iommu_root(f.0, f.1, f.2) is None) by { reveal(iommu_root_table_process_wf); };
 }
-
-/// The PCI function arrays of `KernelK::update_pci_entry`: every other table keeps its big-lock payload, and table `root` holds a
-/// function exactly when it held it before, except the updated one, which it holds after a `Claim` and not after a `Release`.
-proof fn update_pci_entry_eof_pci_functions(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
-    requires update_pci_entry_eof_transition_framing(pre, post, root, index, update),
-    ensures
-        forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
-            pre.pt_mp.dom().contains(r) && r != root ==> post.pt_mp.spec_index(r).view().higher == pre.pt_mp.spec_index(r).view().higher,
-        forall|r: RwLockPageTableRoot, f: PciBdf| #![trigger post.pt_mp.spec_index(r).view().higher.pci.view().dom().contains(f)]
-            pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher.pci.view().dom().contains(f)
-                == if r == root && f == pci_entry_update_bdf(pre.pt_mp.spec_index(root).view().higher.pci, index, update) { update is Claim }
-                else { pre.pt_mp.spec_index(r).view().higher.pci.view().dom().contains(f) },
-{ reveal(update_pci_entry_eof_transition_framing); }
 
 /// EOF closure of `KernelK::update_pci_entry` for the root-table invariants: a claimed function was unowned, hence detached, and
 /// a released one is detached, so no context entry or DID anchor changes its owner; the owner and the array of the updated
@@ -414,7 +403,7 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
     }
     assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
-        update_pci_entry_eof_pci_functions(pre, post, root, index, update); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf);
+        reveal(update_pci_entry_eof_transition_framing); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf);
     };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); };
 }

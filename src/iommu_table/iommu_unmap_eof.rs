@@ -57,7 +57,7 @@ impl IommuTable {
         Self::unmap_4k_page_user_view_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::unmap_4k_page_user_view_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::unmap_4k_page_user_view_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
-        Self::unmap_4k_page_user_view_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::unmap_4k_page_user_view_eof_transition_framing); };
         reveal(IommuTable::unmap_4k_page_user_view_eof_transition_framing);
         post.wf_mapping_4k_at(target_l4i, target_l3i, target_l2i, target_l1i);
     }
@@ -323,23 +323,5 @@ impl IommuTable {
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); post.resolve_l2_unchanged(&pre); };
     }
 
-    /// EOF closure of `unmap_4k_page_user_view`: `va_addr_valid` and `did_wf`.
-    proof fn unmap_4k_page_user_view_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            Self::unmap_4k_page_user_view_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::unmap_4k_page_user_view_eof_transition_framing);
-    }
 }
 } // verus!

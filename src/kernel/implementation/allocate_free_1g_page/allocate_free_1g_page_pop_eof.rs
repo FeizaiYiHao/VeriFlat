@@ -546,17 +546,6 @@ proof fn pop_stage_1g_page_eof_memory_management_inv(pre: KernelK, post: KernelK
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(pop_stage_1g_page_eof_transition_framing); reveal(container_kill_retire_wf); };
 }
 
-proof fn pop_stage_1g_page_eof_thread_endpoint_ref_counter(pre: KernelK, post: KernelK, thread: RwLockThreadPtr)
-    requires
-        thread_endpoint_ref_counter_wf(pre.thrd_mp, pre.ep_mp),
-        post.ep_mp == pre.ep_mp,
-        post.thrd_mp.unchanged_except(&pre.thrd_mp, thread),
-        forall|t: RwLockThreadPtr, i: EndpointIdx| #![trigger post.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int)]
-            pre.thrd_mp.dom().contains(t) ==>
-                post.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int) == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int),
-    ensures thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
-{ reveal(thread_endpoint_ref_counter_wf); }
-
 proof fn pop_stage_1g_page_eof_process_management_inv(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
     requires
         pre.inv(),
@@ -566,7 +555,7 @@ proof fn pop_stage_1g_page_eof_process_management_inv(pre: KernelK, post: Kernel
     ensures post.process_management_inv(),
 {
     reveal(pop_stage_1g_page_eof_transition_framing);
-    pop_stage_1g_page_eof_thread_endpoint_ref_counter(pre, post, thread);
+    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); };
     assert(post.process_management_inv()) by {
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
