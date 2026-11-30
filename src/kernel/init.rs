@@ -263,6 +263,7 @@ pub open spec fn boot_page_array_ready(
 /// that links an L3 page is present, so no root is hidden and no CPU is listed
 /// as stale for the whole table, and every L3 entry under a user root entry
 /// that links an L2 page is present.
+// TCB: adopts the dom0 page table that the boot glue built in the shape this contract states.
 #[verifier::external_body]
 pub fn adopt_boot_dom0_pagetable(
     raw_cr3: PageTableRoot, pagetable_ptr: RwLockPageTableRoot, prc_ptr: RwLockProcessPtr, kernel_l4_end: usize,

@@ -115,8 +115,6 @@ pub(crate) fn kill_container_cpus(
 {
     let (set_ptr, Tracked(set_perm)) = kill_container_cpus_enter(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr,
         Ghost(killer_info), Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Ghost(start), Ghost(pre), Ghost(ctx));
-    let ghost entered_lctx = *lctx;
-    let ghost entered_k = *krnl;
     let mut i: usize = 0;
     while i < NUM_CPUS
         invariant

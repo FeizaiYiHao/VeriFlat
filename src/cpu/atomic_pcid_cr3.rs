@@ -67,6 +67,7 @@ impl AtomicPcidCr3 {
     /// rests in `Idle` afterwards. The target's slot of `cpu_trap_frame`, the permission to the trap frame of the thread it
     /// ran, returns to this cpu: the target acknowledges only in its idle loop and no longer touches that frame, which holds
     /// the target's hardware registers if it was in user mode and its saved frame otherwise.
+    // TCB: the parking IPI and the store of the target's hardware cr3/pcid word, which hands back the target's sealed `TrapFramePerm`.
     #[verifier::external_body]
     pub(super) fn ipi_remote_running_to_idle_raw(
         &mut self, hardware: &mut CpuCr3Pcid, cpu_id: CpuId, cr3: PageTableRoot, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: Tracked<&KernelCallPerm>,

@@ -75,6 +75,7 @@ impl<T> ExternalNode<T> {
     }
 }
 
+// TCB: two held node permissions name distinct addresses.
 #[verifier(external_body)]
 pub proof fn node_perm_disjoint<T, K, V>(tracked this: &mut PointsTo<Node<T>>, tracked others: &Map<K, PointsTo<Node<V>>>)
     ensures
@@ -83,6 +84,7 @@ pub proof fn node_perm_disjoint<T, K, V>(tracked this: &mut PointsTo<Node<T>>, t
 {
 }
 
+// TCB: raw write of the node's `value` field through its permission.
 #[verifier(external_body)]
 pub fn node_update_value<T>(addr: usize, perm: &mut Tracked<PointsTo<Node<T>>>, value: T)
     requires
@@ -101,6 +103,7 @@ pub fn node_update_value<T>(addr: usize, perm: &mut Tracked<PointsTo<Node<T>>>, 
     }
 }
 
+// TCB: raw write of the node's `prev` field through its permission.
 #[verifier(external_body)]
 pub fn node_update_prev<T>(addr: usize, perm: &mut Tracked<PointsTo<Node<T>>>, prev: Option<usize>)
     requires
@@ -119,6 +122,7 @@ pub fn node_update_prev<T>(addr: usize, perm: &mut Tracked<PointsTo<Node<T>>>, p
     }
 }
 
+// TCB: raw write of the node's `next` field through its permission.
 #[verifier(external_body)]
 pub fn node_update_next<T>(addr: usize, perm: &mut Tracked<PointsTo<Node<T>>>, next: Option<usize>)
     requires

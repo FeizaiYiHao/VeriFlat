@@ -121,9 +121,7 @@ pub(super) proof fn wunlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: Rw
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
     };
-    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-        reveal(thread_dangling_chain_end_wf); reveal(thread_perms_wf);
-    };
+    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); reveal(thread_perms_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_thread_invariant_fields(pre, post); };
 }

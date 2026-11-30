@@ -109,7 +109,7 @@ pub(super) fn mmap_1g_clear_range(
         final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info(),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden: hidden@, flushed: hidden@ }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden: hidden.view(), flushed: hidden.view() }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -405,7 +405,7 @@ fn mmap_1g_hide_range_slot(
     proof {
         let ghost old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
         let ghost removed = old_c.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i);
-        mmap_1g_hide_range_steps_from_k(&*steps, before, start, &pre, &ret.0@, &pre_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, *range, i as int, removed, hidden);
+        mmap_1g_hide_range_steps_from_k(&*steps, before, start, &pre, &ret.0.view(), &pre_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, *range, i as int, removed, hidden);
     }
 }
 

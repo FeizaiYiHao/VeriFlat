@@ -439,11 +439,8 @@ pub proof fn zero_quota_thread_insert_implies_container_quota_fold_sums_unchange
         reveal(container_process_wf);
         reveal(container_thread_wf);
         let pre_processes = pre_ctn.spec_index(c).view_ghost().owned_processes.view();
-        let post_processes = post_ctn.spec_index(c).view_ghost().owned_processes.view();
         let pre_direct = pre_ctn.spec_index(c).view_ghost().owned_threads.view();
-        let post_direct = post_ctn.spec_index(c).view_ghost().owned_threads.view();
         let pre_indirect = pre_ctn.spec_index(c).view_ghost().owned_indirect_threads.view();
-        let post_indirect = post_ctn.spec_index(c).view_ghost().owned_indirect_threads.view();
         let depth = post_ctn.spec_index(c).view_rodata().view().depth as int;
         unchanged_members_implies_process_effective_quota_4k_fold_sum_eq(pre_processes, pre_prc, post_prc);
         unchanged_members_implies_process_effective_quota_2m_fold_sum_eq(pre_processes, pre_prc, post_prc);

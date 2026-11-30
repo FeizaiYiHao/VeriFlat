@@ -76,6 +76,7 @@ impl IommuTLB {
     /// unit may refill the domain, its paging-structure caches, and the context entries tagged `did` at once with what `k`,
     /// the kernel state whose IOTLB this is, presents. The IOTLB invalidation drains the domain's pending DMA requests (DR and
     /// DW set, VT-d 5.20, 6.5.4).
+    // TCB: the VT-d context-cache and domain-selective IOTLB invalidation through the unit's registers.
     #[verifier::external_body]
     pub fn invalidate_domain(&mut self, did: VtdDomainId, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>)
         requires
@@ -108,6 +109,7 @@ impl IommuTLB {
     /// at once with what `k`, the kernel state whose IOTLB this is, presents.
     /// A held IOMMU-table lock serializes it with the leaf update that makes it necessary. The invalidation drains the domain's
     /// pending DMA requests (DR and DW set, VT-d 5.20, 6.5.4).
+    // TCB: the VT-d domain-selective IOTLB invalidation through the unit's registers.
     #[verifier::external_body]
     pub fn invalidate_iotlb_domain(&mut self, did: VtdDomainId, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>)
         requires

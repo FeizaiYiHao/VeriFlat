@@ -134,9 +134,7 @@ broadcast proof fn kernel_owned_1g_page_implies_u_2m_mapping_outside_its_frame_a
         let a = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr;
         let idx = page_ptr2page_index(a);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io && addr <= a < addr + 0x40000000 {
-            assert(pci_bar_page(k.pci_bars.view(), a)) by {
-                kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v);
-            };
+            assert(pci_bar_page(k.pci_bars.view(), a)) by { kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v); };
             hugepage_1g_wf_head_at(k.pg_arr, head);
             assert(head <= idx < head + 0x40000 && idx < NUM_PAGES) by (nonlinear_arith)
                 requires addr % 0x1000 == 0, head == addr / 4096, idx == a / 4096, addr <= a < addr + 0x40000000, head % 0x40000 == 0, head < NUM_PAGES, NUM_PAGES % 0x40000 == 0;
@@ -180,9 +178,7 @@ broadcast proof fn kernel_owned_1g_page_implies_u_4k_mapping_outside_its_frame_a
         let a = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_4k().spec_index(v).addr;
         let idx = page_ptr2page_index(a);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_4k().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_4k().spec_index(v).is_io && addr <= a < addr + 0x40000000 {
-            assert(pci_bar_page(k.pci_bars.view(), a)) by {
-                kernel_io_4k_mapping_implies_pci_bar_page_at(k, pt, v);
-            };
+            assert(pci_bar_page(k.pci_bars.view(), a)) by { kernel_io_4k_mapping_implies_pci_bar_page_at(k, pt, v); };
             hugepage_1g_wf_head_at(k.pg_arr, head);
             assert(head <= idx < head + 0x40000 && idx < NUM_PAGES) by (nonlinear_arith)
                 requires addr % 0x1000 == 0, head == addr / 4096, idx == a / 4096, addr <= a < addr + 0x40000000, head % 0x40000 == 0, head < NUM_PAGES, NUM_PAGES % 0x40000 == 0;

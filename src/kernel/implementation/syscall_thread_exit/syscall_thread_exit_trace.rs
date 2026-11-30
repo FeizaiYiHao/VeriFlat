@@ -818,7 +818,10 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
         pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova),
         pre.it_mp.spec_index(iommu_table).view().mapping_4k()[iova].present,
         pre.it_mp.spec_index(iommu_table).view().inv(),
-        pei_valid(indices.0), pei_valid(indices.1), pei_valid(indices.2), pei_valid(indices.3),
+        pei_valid(indices.0),
+        pei_valid(indices.1),
+        pei_valid(indices.2),
+        pei_valid(indices.3),
         iova == spec_index2va(indices),
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]

@@ -28,16 +28,16 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
         },
         !ret.0 ==> {
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
-            let at_va = range.view()[ret.1@];
+            let at_va = range.view()[ret.1.view()];
             let idx = spec_va2index(at_va);
-            &&& 0 <= ret.1@ < range.len
-            &&& ret.2@ is Some ==> pei_valid(ret.2@->Some_0) && table.mapping_2m().dom().contains(spec_index2va((idx.0, idx.1, ret.2@->Some_0, 0)))
-            &&& ret.3@ is Some ==> {
-                let f = ret.3@->Some_0;
+            &&& 0 <= ret.1.view() < range.len
+            &&& ret.2.view() is Some ==> pei_valid(ret.2.view()->Some_0) && table.mapping_2m().dom().contains(spec_index2va((idx.0, idx.1, ret.2.view()->Some_0, 0)))
+            &&& ret.3.view() is Some ==> {
+                let f = ret.3.view()->Some_0;
                 &&& f.0 == idx.0 && f.1 == idx.1 && pei_valid(f.2) && pei_valid(f.3)
                 &&& table.mapping_4k().dom().contains(spec_index2va(f))
             }
-            &&& ret.2@ is None && ret.3@ is None ==> table.mapping_1g().dom().contains(at_va)
+            &&& ret.2.view() is None && ret.3.view() is None ==> table.mapping_1g().dom().contains(at_va)
         },
 {
     proof {

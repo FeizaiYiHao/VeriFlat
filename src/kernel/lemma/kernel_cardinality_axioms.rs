@@ -133,6 +133,7 @@ pub proof fn pci_function_mapping_count_lt_usize_max(
 
 /// A duplicate-free sequence drawn from the process/thread object maps is
 /// bounded by the finite physical-page domain backing both object families.
+// TCB: cardinality axiom: distinct process or thread pages number at most `NUM_PAGES`.
 #[verifier::external_body]
 pub proof fn distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl: &KernelK, ptrs: Seq<PagePtr>)
     requires
@@ -145,6 +146,7 @@ pub proof fn distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl: 
 
 /// The reference set is drawn from the finite product of thread pages and
 /// per-thread endpoint descriptor slots.
+// TCB: cardinality axiom: references come from thread pages times descriptor slots.
 #[verifier::external_body]
 pub proof fn endpoint_ref_counter_bounded(krnl: &KernelK, ep_ptr: RwLockEndpointPtr)
     requires
@@ -155,6 +157,7 @@ pub proof fn endpoint_ref_counter_bounded(krnl: &KernelK, ep_ptr: RwLockEndpoint
 {}
 
 /// A well-formed endpoint queue contains distinct pointers to thread pages.
+// TCB: cardinality axiom: a queue of distinct thread pages has at most `NUM_PAGES` entries.
 #[verifier::external_body]
 pub proof fn endpoint_queue_len_bounded(krnl: &KernelK, ep_ptr: RwLockEndpointPtr)
     requires
@@ -165,6 +168,7 @@ pub proof fn endpoint_queue_len_bounded(krnl: &KernelK, ep_ptr: RwLockEndpointPt
 {}
 
 /// A well-formed scheduler shard queue contains distinct pointers to thread pages.
+// TCB: cardinality axiom: a queue of distinct thread pages has at most `NUM_PAGES` entries.
 #[verifier::external_body]
 pub proof fn scheduler_queue_len_bounded(krnl: &KernelK, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId)
     requires

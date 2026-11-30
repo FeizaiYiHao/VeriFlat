@@ -268,7 +268,6 @@ fn reclaim_last_2m_mapping_in_window(
         container_subtree_set_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, thread_owner);
         assert(krnl.allc_2m_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); };
     }
-    let ghost drained_pre = *krnl;
     let ghost cache_lctx = *lctx;
     let Tracked(cache_perm) = reclaim_last_lock_2m_cache_with_room(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps));
     proof { assert(cache_lctx.pagetable_window_lock_map().dom().contains((pagetable, window_of(va)))); assert(cache_lctx.pagetable_lock_map().dom().contains(pagetable)); }

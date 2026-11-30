@@ -1079,7 +1079,6 @@ verus! {
             }
         }
         let ghost before_l2 = *krnl;
-        let ghost lctx_l2 = *lctx;
         if !l2_present {
             let tracked window_perm = if l3_present { window_perms.tracked_borrow(window_va) } else { windows.tracked_borrow(indices.2) };
             let _ = install_one_mmap_4k_directory_page(

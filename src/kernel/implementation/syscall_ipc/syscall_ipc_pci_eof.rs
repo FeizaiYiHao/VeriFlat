@@ -87,7 +87,6 @@ proof fn ipc_pci_detach_eof_root_table(
     ensures iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
 {
     let t = pre.it_mp.spec_index(table).view();
-    let old_did = pre.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2);
     assert(pci_bdf_of_did(pci_bdf_did(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
     assert(pci_bdf_valid(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2)
         && pci_bdf_did(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)

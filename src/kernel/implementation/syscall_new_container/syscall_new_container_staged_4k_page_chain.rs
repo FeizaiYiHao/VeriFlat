@@ -261,7 +261,6 @@ pub(super) fn cleanup_published_4k_page_chain(
                     pg_idx => {
                         if held_indices.contains(pg_idx) && staged_indices.contains(pg_idx) {
                             mapped.to_set_ensures(); mapped.index_of_first_ensures(pg_idx);
-                            let i = mapped.index_of_first(pg_idx).unwrap();
                             assert(krnl.pg_arr.spec_index(pg_idx).view().view().free_list == 0) by { page_ptrs.to_set_ensures(); };
                         }
                     }

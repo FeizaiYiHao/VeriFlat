@@ -206,7 +206,6 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         }
         c = c + 1;
     }
-    let ghost flags_k = *krnl;
     let ret = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
