@@ -53,7 +53,7 @@ impl KernelK {
             };
             assert(!self.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.spec_index(cache_cpu).view().locked_by_thread(lctx.thread_id())
                 && wlock_requires(self.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.spec_index(cache_cpu).view(), &*lctx)) by {
-                reveal(UnLockedMap::typed_cache_lock_map_aligned);
+                reveal(UnLockedMap::typed_cache_lock_map_aligned); assert(!lctx.allocator_cache_1g_lock_map().dom().contains((alloc_ptr_1g, cache_cpu)));
             };
         }
         let ret = self.allc_1g_mp.wlock_cache(alloc_ptr_1g, cache_cpu, Tracked(&mut *lctx), Ghost(PageSize::SZ1g));
