@@ -65,9 +65,9 @@ pub(super) fn unmap_1g_hide_leaf(
                 old_c.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) ==> new_c.spec_nonempty_l3(i4, i3) == old_c.spec_nonempty_l3(i4, i3)
         }),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable) == whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable),
-        kernel_step_boundary_framing(ret.0.view(), *final(krnl), ret.1@),
-        typed_lock_maps_unchanged(old(lctx), &ret.1@),
-        ret.1@.cpu_id() == old(lctx).cpu_id() && ret.1@.thread_id() == old(lctx).thread_id(),
+        kernel_step_boundary_framing(ret.0.view(), *final(krnl), ret.1.view()),
+        typed_lock_maps_unchanged(old(lctx), &ret.1.view()),
+        ret.1.view().cpu_id() == old(lctx).cpu_id() && ret.1.view().thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),

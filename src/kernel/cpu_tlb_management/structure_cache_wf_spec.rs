@@ -188,7 +188,6 @@ verus! {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
-        let t = whole_pagetable(k.pt_mp, k.pt_lower.view(), table);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
         structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
@@ -234,7 +233,6 @@ verus! {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
-        let t = whole_pagetable(k.pt_mp, k.pt_lower.view(), table);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
         structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);

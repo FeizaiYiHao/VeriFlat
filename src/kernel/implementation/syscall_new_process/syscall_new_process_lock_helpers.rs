@@ -203,7 +203,6 @@ pub(super) fn new_process_lock_cpu_owner(
     if process_res.is_none() {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), None, None, None, None);
             new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
                 kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, ep_idx, with_iommu, RetValueType::ErrorProcessKilled);
@@ -217,7 +216,6 @@ pub(super) fn new_process_lock_cpu_owner(
         krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, None, None);
             new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, ep_idx, with_iommu, RetValueType::ErrorThreadKilled);
             new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::ErrorThreadKilled, 0);
@@ -376,8 +374,6 @@ pub(super) fn new_process_unlock_and_stutter(
             let entry = steps.snapshot_k().pt_mp.spec_index(source_pagetable->Some_0);
             if entry.locking_thread() is Read {
                 assert(entry.locking_thread()->Read_reader_map.insert(lctx.thread_id(), perm.lock_id()).remove(lctx.thread_id()) =~= entry.locking_thread()->Read_reader_map);
-            } else {
-                assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
             }
         }
         krnl.runlock_pagetable(cpu_id, source_pagetable.unwrap(), Tracked(&mut *lctx), Tracked(perm));
@@ -391,7 +387,6 @@ pub(super) fn new_process_unlock_and_stutter(
     krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(pcid_allocator_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
-        assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view());
         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), endpoint, source_pagetable, Some(pcid_allc_ptr));
         new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, ep_idx, with_iommu, error);
     }
@@ -506,7 +501,6 @@ pub(super) fn new_process_lock_endpoint_and_source(
     let source_pagetable_lock_perm = krnl.rlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx));
     proof {
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
-        assert(krnl.pt_mp.spec_index(pagetable_ptr).lock_state_u().readers() =~= old(krnl).pt_mp.spec_index(pagetable_ptr).lock_state_u().readers().insert(cpu_id));
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }

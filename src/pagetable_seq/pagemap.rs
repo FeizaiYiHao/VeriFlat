@@ -27,7 +27,9 @@ impl PageMap {
     }
 
     pub proof fn wf_at(&self, index: usize)
-        requires self.wf(), pei_valid(index),
+        requires
+            self.wf(),
+            pei_valid(index),
         ensures usize2page_entry(self.ar.view().spec_index(index as int)) =~= self.spec_seq.view().spec_index(index as int),
     {
     }

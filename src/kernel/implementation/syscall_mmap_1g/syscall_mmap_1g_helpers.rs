@@ -156,7 +156,6 @@ pub(super) fn mmap_1g_map_and_finish(
         };
     }
     let ghost entered = steps.view();
-    let ghost cpu_view = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     let Ghost(hidden) = mmap_1g_clear_range(krnl, va_range, pagetable, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, cr3, pcid, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&cpu_perm),
         Tracked(&thread_perm), Tracked(&pagetable_perm));
     mmap_1g_map_range(krnl, va_range, pagetable, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, Ghost(cr3), Ghost(pcid), Ghost(hidden), Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm),

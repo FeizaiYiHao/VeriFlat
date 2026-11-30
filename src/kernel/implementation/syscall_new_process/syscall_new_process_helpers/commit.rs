@@ -221,7 +221,6 @@ pub(in super::super) fn commit_new_process(
             *source_range, *initial_regs, endpoint_index_opt, false)) by {
             new_process_trace_publish_step(&*steps, publish_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, endpoint_index_opt, false);
         };
-        assert(held_pagetable_windows_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), old(lctx)));
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
     let new_thrd_ptr = share_and_finish_new_process(

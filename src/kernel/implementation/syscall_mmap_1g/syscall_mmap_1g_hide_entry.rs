@@ -43,25 +43,25 @@ pub(super) fn mmap_1g_hide_l3_entry(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(progress),
         progress is Mmap1g,
     ensures
-        final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(ret.0@) }),
+        final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(ret.0.view()) }),
         final(steps).snapshot_k() == *final(krnl),
-        ret.0@.inv(),
-        ret.0@ == (KernelK { pt_mp: ret.0@.pt_mp, pt_lower: ret.0@.pt_lower, thrd_mp: ret.0@.thrd_mp, ..*old(krnl) }),
-        ret.0@.pt_mp.unchanged_except(&old(krnl).pt_mp, pagetable),
-        ret.0@.pt_lower.view() == old(krnl).pt_lower.view().insert(pagetable, ret.0@.pt_lower.view().spec_index(pagetable)),
-        ret.0@.pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread(),
-        ret.0@.pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.proc_ptr == old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr,
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.pci == old(krnl).pt_mp.spec_index(pagetable).view().higher.pci,
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.cr3 == old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3,
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.pcid == old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid,
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end,
-        ret.0@.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
-        ret.0@.thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
-        ret.0@.thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
-        ret.0@.thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
-        ret.0@.thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
-        ret.0@.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
+        ret.0.view().inv(),
+        ret.0.view() == (KernelK { pt_mp: ret.0.view().pt_mp, pt_lower: ret.0.view().pt_lower, thrd_mp: ret.0.view().thrd_mp, ..*old(krnl) }),
+        ret.0.view().pt_mp.unchanged_except(&old(krnl).pt_mp, pagetable),
+        ret.0.view().pt_lower.view() == old(krnl).pt_lower.view().insert(pagetable, ret.0.view().pt_lower.view().spec_index(pagetable)),
+        ret.0.view().pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread(),
+        ret.0.view().pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.proc_ptr == old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr,
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.pci == old(krnl).pt_mp.spec_index(pagetable).view().higher.pci,
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.cr3 == old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3,
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.pcid == old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid,
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end,
+        ret.0.view().pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
+        ret.0.view().thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
+        ret.0.view().thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        ret.0.view().thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        ret.0.view().thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
+        ret.0.view().thrd_mp.spec_index(thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::Mmap1g {
                 range: progress->Mmap1g_range, mapped: progress->Mmap1g_mapped, directory: progress->Mmap1g_directory, hidden: true, flushed: progress->Mmap1g_flushed,
             })),
@@ -69,7 +69,7 @@ pub(super) fn mmap_1g_hide_l3_entry(
         }),
         ({
             let old_c = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
-            let new_c = whole_pagetable(ret.0@.pt_mp, ret.0@.pt_lower.view(), pagetable);
+            let new_c = whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable);
             &&& new_c.page_closure() == old_c.page_closure()
             &&& new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m() && new_c.mapping_1g() == old_c.mapping_1g()
             &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks.remove_keys(old_c.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i))
@@ -95,10 +95,10 @@ pub(super) fn mmap_1g_hide_l3_entry(
             &&& forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger new_c.spec_nonempty_4k_l1(i4, i3, i2, i1)]
                 old_c.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1) ==> new_c.spec_nonempty_4k_l1(i4, i3, i2, i1) == old_c.spec_nonempty_4k_l1(i4, i3, i2, i1)
         }),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable) == whole_pagetable(ret.0@.pt_mp, ret.0@.pt_lower.view(), pagetable),
-        kernel_step_boundary_framing(ret.0@, *final(krnl), ret.1@),
-        typed_lock_maps_unchanged(old(lctx), &ret.1@),
-        ret.1@.cpu_id() == old(lctx).cpu_id() && ret.1@.thread_id() == old(lctx).thread_id(),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable) == whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable),
+        kernel_step_boundary_framing(ret.0.view(), *final(krnl), ret.1.view()),
+        typed_lock_maps_unchanged(old(lctx), &ret.1.view()),
+        ret.1.view().cpu_id() == old(lctx).cpu_id() && ret.1.view().thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),

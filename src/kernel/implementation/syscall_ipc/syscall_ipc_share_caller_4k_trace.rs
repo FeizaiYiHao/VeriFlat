@@ -173,7 +173,6 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
     kernel_l4_end_projection_at(krnl, source_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     if ret is ErrorVaInUse {
-        let u_table = kernel_k_to_kernel_u(*krnl).process_map[target_process].pagetable->Some_0;
         pagetable_hidden_leaves_only_when_locked_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         target_range.wf_implies_view_index_is_start_plus_offset();
         if found is Some {

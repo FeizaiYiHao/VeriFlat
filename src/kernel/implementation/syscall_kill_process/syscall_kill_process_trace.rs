@@ -403,7 +403,6 @@ pub(crate) proof fn kill_table_unmapped_pre_from_k(krnl: &KernelK, target: RwLoc
 {
     kernel_process_projection_at(krnl, target);
     let pagetable = kernel_k_to_kernel_u(*krnl).process_map[target].pagetable->Some_0;
-    assert(pagetable.mapping_4k =~= Map::empty() && pagetable.mapping_2m =~= Map::empty() && pagetable.mapping_1g =~= Map::empty() && pagetable.pagetable_window_locks =~= Map::empty());
 }
 
 /// With no 4K leaf in the live target's IOMMU table on `krnl`, its projected IOMMU table has no 4K mapping.
@@ -1173,7 +1172,6 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
     if step_pre == step_post { assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
-        assert(steps.view()[before.len() as int] == KernelStep { old_u: step_pre, new_u: step_post });
         assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
     }
 }
@@ -1238,7 +1236,6 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
         pagetable_user_roots_below_unresolved_implies_u_pagetable_keys_at_or_above(&h.1, pagetable, h.0);
         kill_table_hidden_step_from_u(kernel_k_to_kernel_u(h.1), kernel_k_to_kernel_u(h.2), cpu_id, target, h.0);
         reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
-        assert(steps.subrange(start, before.len() + count) =~= steps.subrange(start, before.len() + count - 1).push(steps[before.len() + count - 1]));
     }
 }
 
@@ -1345,7 +1342,6 @@ pub(crate) proof fn kill_trace_finish_step(steps: &KernelSteps, before: Seq<Kern
     ensures kill_process_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_index, true),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_process_syscall_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
     assert(steps.view().subrange(start, steps.view().len() as int).drop_last() =~= before.subrange(start, before.len() as int));
 }
 
@@ -1421,7 +1417,6 @@ pub(crate) proof fn steps_extended_implies_kill_process_retire_count_monotone(be
     if after.len() == before.len() { assert(after.subrange(start, after.len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
         let shorter = after.drop_last();
-        assert(shorter.subrange(0, before.len() as int) =~= before);
         steps_extended_implies_kill_process_retire_count_monotone(before, shorter, start, cpu_id);
         reveal(kill_process_retire_count);
         assert(after.subrange(start, after.len() as int).drop_last() =~= shorter.subrange(start, shorter.len() as int));

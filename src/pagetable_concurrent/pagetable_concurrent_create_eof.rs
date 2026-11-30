@@ -1290,7 +1290,6 @@ impl WholePageTable {
     {
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
         reveal(PageTableHigher::wf_l4);
-        assert(pre.spec_nonempty_1g_l3(target_l4i, target_l3i) is None);
     }
 
     /// EOF closure of `create_entry_l2`: the new L2 entry holds the empty L1 page; the rest of the non-empty chain is unchanged.

@@ -336,12 +336,6 @@ verus! {
         proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
 
         let indices = va2index(va);
-        assert({
-            &&& pei_valid(spec_v2l4index(va))
-            &&& pei_valid(spec_v2l3index(va))
-            &&& pei_valid(spec_v2l2index(va))
-            &&& pei_valid(spec_v2l1index(va))
-        });
         proof {
             assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(pagetable_ptr).inv()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); };
             pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -1075,11 +1069,9 @@ verus! {
                 broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
                 windows = minted;
                 spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
-                assert(lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, window_va)));
             }
         }
         let ghost before_l2 = *krnl;
-        let ghost lctx_l2 = *lctx;
         if !l2_present {
             let tracked window_perm = if l3_present { window_perms.tracked_borrow(window_va) } else { windows.tracked_borrow(indices.2) };
             let _ = install_one_mmap_4k_directory_page(
@@ -1094,24 +1086,15 @@ verus! {
             held_kernel_objects_unchanged_reflexive(old(krnl), old(lctx));
             if !l3_present {
                 if transfer_source is None {
-                    assert(held_containers_unchanged(before_l2.ctn_mp, krnl.ctn_mp, old(lctx)));
                     held_containers_unchanged_transitive(old(krnl).ctn_mp, before_l2.ctn_mp, krnl.ctn_mp, old(lctx), old(lctx));
                 }
-                assert(held_processes_unchanged(before_l2.prc_mp, krnl.prc_mp, old(lctx)));
                 held_processes_unchanged_transitive(old(krnl).prc_mp, before_l2.prc_mp, krnl.prc_mp, old(lctx), old(lctx));
-                assert(held_endpoints_unchanged(before_l2.ep_mp, krnl.ep_mp, old(lctx)));
                 held_endpoints_unchanged_transitive(old(krnl).ep_mp, before_l2.ep_mp, krnl.ep_mp, old(lctx), old(lctx));
-                assert(held_schedulers_unchanged(before_l2.sched_mp, krnl.sched_mp, old(lctx)));
                 held_schedulers_unchanged_transitive(old(krnl).sched_mp, before_l2.sched_mp, krnl.sched_mp, old(lctx), old(lctx));
-                assert(held_pcid_allocators_unchanged(before_l2.pcid_allc_mp, krnl.pcid_allc_mp, old(lctx)));
                 held_pcid_allocators_unchanged_transitive(old(krnl).pcid_allc_mp, before_l2.pcid_allc_mp, krnl.pcid_allc_mp, old(lctx), old(lctx));
-                assert(held_iommu_tables_unchanged(before_l2.it_mp, krnl.it_mp, old(lctx)));
                 held_iommu_tables_unchanged_transitive(old(krnl).it_mp, before_l2.it_mp, krnl.it_mp, old(lctx), old(lctx));
-                assert(held_cpus_unchanged(before_l2.cpu_arr, krnl.cpu_arr, old(lctx)));
                 held_cpus_unchanged_transitive(old(krnl).cpu_arr, before_l2.cpu_arr, krnl.cpu_arr, old(lctx), old(lctx));
-                assert(held_threads_unchanged_except(before_l2.thrd_mp, krnl.thrd_mp, old(lctx), set![quota_thrd_ptr, progress_thread]));
                 held_threads_unchanged_except_transitive(old(krnl).thrd_mp, before_l2.thrd_mp, krnl.thrd_mp, old(lctx), old(lctx), set![quota_thrd_ptr, progress_thread]);
-                assert(held_pagetables_unchanged_except(before_l2.pt_mp, krnl.pt_mp, old(lctx), set![pagetable_ptr]));
                 held_pagetables_unchanged_except_transitive(old(krnl).pt_mp, before_l2.pt_mp, krnl.pt_mp, old(lctx), old(lctx), set![pagetable_ptr]);
             }
         }

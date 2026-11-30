@@ -273,9 +273,6 @@ pub(crate) fn kill_container_pages_unlock(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_quota_4k_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty() && lctx.allocator_global_pool_4k_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty());
-        assert(lctx.allocator_quota_2m_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty() && lctx.allocator_global_pool_2m_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty());
-        assert(lctx.allocator_quota_1g_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty() && lctx.allocator_global_pool_1g_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty());
     }
     let mut c: usize = 0;
     while c < NUM_CPUS
@@ -340,10 +337,6 @@ pub(crate) fn kill_container_pages_unlock(
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
-    }
-    proof {
-        assert(lctx.allocator_cache_4k_lock_map().dom() =~= Set::<(RwLockPageAllocatorPtr, CpuId)>::empty());
-        assert(lctx.allocator_cache_2m_lock_map().dom() =~= Set::<(RwLockPageAllocatorPtr, CpuId)>::empty());
     }
 }
 } // verus!

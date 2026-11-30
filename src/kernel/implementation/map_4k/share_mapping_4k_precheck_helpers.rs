@@ -179,7 +179,7 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
         assert({
             &&& krnl.ctn_mp.dom().contains(target_container)
             &&& krnl.ctn_mp.spec_index(target_container).view().uppertree_seq == old(krnl).ctn_mp.spec_index(target_container).view().uppertree_seq
-        }) by { assert(boundary_lctx.thread_lock_map().dom().contains(target_thread)); container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, target_thread); };
+        }) by { container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, target_thread); };
         assert({
             &&& krnl.prc_mp.dom().contains(target_process)
             &&& krnl.prc_mp.spec_index(target_process).view_rodata().view().owning_container == target_container

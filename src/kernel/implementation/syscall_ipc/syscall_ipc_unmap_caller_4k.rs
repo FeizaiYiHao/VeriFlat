@@ -221,8 +221,6 @@ fn unmap_caller_4k_unlock_all_rejected(
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread() is Read {
             assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_perm.lock_id()).remove(lctx.thread_id())
                 =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map);
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), pagetable_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
     }
     krnl.runlock_pagetable(cpu_id, pagetable, Tracked(&mut *lctx), Tracked(pagetable_perm));
@@ -414,7 +412,6 @@ fn unmap_caller_4k_unmap_and_finish(
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_caller_4k_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
             unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success);
-            assert(entered_k.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.dom() =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable).lock_state_u().readers().insert(cpu_id));
             kernel_cpu_thread_lock_states_changed_implies_u_step(&old(steps).snapshot_k(), &held, &entry_lctx, cpu_id, thrd_ptr, None);
             kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies_u_step(&held, &entered_k, caller_ptr, prc_ptr, pagetable, thrd_ptr);
             unmap_caller_4k_enter_step_from_u(&old(steps).snapshot_k(), &held, &entered_k, cpu_id, thrd_ptr, thrd_prc, caller_ptr, prc_ptr, pagetable, va, range, *va_range);

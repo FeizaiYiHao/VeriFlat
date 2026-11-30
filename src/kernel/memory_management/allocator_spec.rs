@@ -23,6 +23,30 @@ pub proof fn allocator_perms_wf_implies_map_perms_wf<const SIZE: usize>(allc_mp:
     ensures allc_mp.perms_wf()
 { reveal(allocator_perms_wf); }
 
+/// A quota lock held in `allc_mp` whose allocator's owner is below `allc_ptr`'s owner has a lock id below `allc_ptr`'s quota lock id.
+pub proof fn held_quotas_owned_below_implies_quota_lock_ids_lt<const SIZE: usize>(
+    allc_mp: PageAllocatorUnLockedMap<SIZE>, held: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId, allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        allocator_perms_wf(allc_mp),
+        allc_mp.dom().contains(allc_ptr),
+        allc_mp.typed_quota_lock_map_aligned(held, thread_id),
+        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_container < allc_mp.spec_index(allc_ptr).owning_container,
+    ensures typed_lock_map_ids_lt(held, allc_mp.spec_index(allc_ptr).quota.lock_id()),
+{ reveal(allocator_perms_wf); reveal(UnLockedMap::typed_quota_lock_map_aligned); }
+
+/// A global-pool lock held in `allc_mp` whose allocator's owner is below `allc_ptr`'s owner has a lock id below `allc_ptr`'s global-pool lock id.
+pub proof fn held_global_pools_owned_below_implies_global_pool_lock_ids_lt<const SIZE: usize>(
+    allc_mp: PageAllocatorUnLockedMap<SIZE>, held: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId, allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        allocator_perms_wf(allc_mp),
+        allc_mp.dom().contains(allc_ptr),
+        allc_mp.typed_global_pool_lock_map_aligned(held, thread_id),
+        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_container < allc_mp.spec_index(allc_ptr).owning_container,
+    ensures typed_lock_map_ids_lt(held, allc_mp.spec_index(allc_ptr).global_pool.lock_id()),
+{ reveal(allocator_perms_wf); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); }
+
 /// A page in an allocator's global pool or in one of its CPU caches has a valid page pointer.
 #[verifier::opaque]
 pub open spec fn allocator_free_page_ptrs_wf<const SIZE: usize>(allc_mp: PageAllocatorUnLockedMap<SIZE>) -> bool {

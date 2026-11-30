@@ -182,7 +182,6 @@ pub proof fn unmap_4k_tlb_flush_step_pre_from_k(
     kernel_l4_end_projection_at(krnl, pagetable); kernel_l4_end_projection_at(entry, pagetable);
     if typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-        assert(pagetable_map_user_view(krnl.pt_mp, krnl.pt_lower.view()).spec_index(pagetable) =~~= pagetable_map_user_view(entry.pt_mp, entry.pt_lower.view()).spec_index(pagetable));
     } else {
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
@@ -448,7 +447,6 @@ pub proof fn unmap_4k_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry: &Kern
     kernel_l4_end_projection_at(snap, pagetable); kernel_l4_end_projection_at(entry, pagetable);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         entry.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-        assert(pagetable_map_user_view(snap.pt_mp, snap.pt_lower.view()).spec_index(pagetable) =~~= pagetable_map_user_view(entry.pt_mp, entry.pt_lower.view()).spec_index(pagetable));
     }
     kernel_pagetable_mappings_projection_at(snap, prc_ptr);
 }

@@ -16,6 +16,7 @@ verus! {
 impl CpuTLB {
     /// The remote cpu may refill the TLB and paging-structure cache of `(cpu_id, pcid)` at once with what it may cache in `k`,
     /// the kernel state whose TLB this is. The remote cpu takes the flush in its NMI handler, which drains its store buffer.
+    // TCB: the remote INVPCID single-context flush, run in the target cpu's NMI handler.
     #[verifier::external_body]
     pub fn flush_remote_pcid(&mut self, cpu_id: CpuId, pcid: Pcid, Ghost(k): Ghost<KernelK>, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
         requires
@@ -46,6 +47,7 @@ impl CpuTLB {
     /// INVPCID individual-address invalidations on this cpu of the `count` addresses, 4K or 2M apart by `stride_2m`, from
     /// `va` under `pcid`: they drop the translations of those addresses and every paging-structure-cache entry of `pcid`,
     /// and the walker may refill at once what this cpu may cache in `k`, the kernel state whose TLB this is.
+    // TCB: the local INVPCID individual-address invalidations of the range.
     #[verifier::external_body]
     pub fn flush_local_va_range(&mut self, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>)
         requires
@@ -81,6 +83,7 @@ impl CpuTLB {
 
     /// The remote form of `flush_local_va_range`: cpu `cpu_id` runs the invalidations in its NMI handler, which drains its
     /// store buffer.
+    // TCB: the remote INVPCID individual-address invalidations, run in the target cpu's NMI handler.
     #[verifier::external_body]
     pub fn flush_remote_va_range(&mut self, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, Ghost(k): Ghost<KernelK>, Tracked(cpu_op): Tracked<&mut CpuOpArray>,
         Tracked(lctx): Tracked<&LocalContext>)
@@ -119,6 +122,7 @@ impl CpuTLB {
 
     /// Invalidate every non-default PCID of the calling cpu before it goes Off; each may hold at once what the cpu may cache
     /// under it in `k`, the kernel state whose TLB this is.
+    // TCB: the local INVPCID of every non-default PCID before the cpu goes Off.
     #[verifier::external_body]
     pub fn flush_all_local_pcids(&mut self, cpu_id: CpuId, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>)
         requires

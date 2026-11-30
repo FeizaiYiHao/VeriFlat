@@ -742,7 +742,7 @@ pub(crate) fn kill_reclaim_zombify(
     }
     let Tracked(pcid_allocator_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
     let ghost locked = *krnl;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); assert(entry_k.pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() is None); }
+    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); }
     pcid_allocator_map_release(&mut krnl.pcid_allc_mp, pcid_allc_ptr, target, pcid, Tracked(&*lctx), Tracked(&pcid_allocator_perm));
     {
         let tracked target_perm = chain_perms.tracked_borrow(target);

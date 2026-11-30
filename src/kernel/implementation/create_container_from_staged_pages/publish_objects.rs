@@ -177,11 +177,6 @@ pub(super) fn publish_new_container_process_and_pagetable(
     let l4_index = page_ptr2page_index(l4_page);
     proof {
         page_ptr_valid_implies_page_index_valid();
-        assert({
-            &&& process_index != pagetable_index
-            &&& process_index != l4_index
-            &&& pagetable_index != l4_index
-        });
         assert(krnl.prc_mp.perms_wf() && krnl.pt_mp.perms_wf()) by { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); };
     }
     let default_pt = krnl.dflt_pt.borrow();

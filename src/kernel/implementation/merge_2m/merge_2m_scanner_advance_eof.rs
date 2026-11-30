@@ -208,9 +208,7 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_sources(pre: Merge2mScanner, 
         if next.node is None { assert_seqs_equal!(list.view().skip(position + 1), Seq::<PagePtr>::empty()); }
     };
     seq![cursor.page].lemma_index_contains(0);
-    assert(seq![cursor.page].to_set() =~= Set::<PagePtr>::empty().insert(cursor.page)) by {
-        seq![cursor.page].to_set_ensures();
-    };
+    assert(seq![cursor.page].to_set() =~= Set::<PagePtr>::empty().insert(cursor.page)) by { seq![cursor.page].to_set_ensures(); };
     vstd::seq_lib::seq_to_set_distributes_over_add(seq![cursor.page], list.view().skip(position + 1));
     assert(old_suffix == next_suffix.insert(cursor.page)) by {
         assert_seqs_equal!(list.view().skip(position), seq![cursor.page] + list.view().skip(position + 1));

@@ -106,10 +106,6 @@ pub fn wake_waiting_reply_caller(
         wake_waiting_reply_caller_eof(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     }
     krnl.wunlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx), Tracked(scheduler_lock_perm));
-    proof {
-        assert(lctx.thread_lock_map().dom() =~= old(lctx).thread_lock_map().dom());
-        assert(krnl.thrd_mp.spec_index(caller_ptr).view().call_depth.view() < krnl.thrd_mp.spec_index(thrd_ptr).view().call_depth.view());
-    }
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
     proof {
         assert(lctx.scheduler_lock_map() =~= old(lctx).scheduler_lock_map());

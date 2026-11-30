@@ -9,6 +9,7 @@ verus! {
 // The managed physical arena supplies one provenance for each aligned 2M region.
 // The exact tokens recorded in its 512 free 4K metadata cells are consumed here;
 // this boundary neither joins arbitrary heap allocations nor touches the bytes.
+// TCB: the 512 free 4K permissions of an aligned managed region become one 2M permission.
 #[verifier::external_body]
 fn retype_managed_4k_region_to_2m(Ghost(head): Ghost<PageIndex>, Ghost(source): Ghost<PageLockedArray>,
     Tracked(perms): Tracked<Map<usize, PagePerm4k>>) -> (ret: Tracked<PagePerm2m>)

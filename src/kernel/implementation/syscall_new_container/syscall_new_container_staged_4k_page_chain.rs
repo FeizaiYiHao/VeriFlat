@@ -245,8 +245,7 @@ pub(super) fn cleanup_published_4k_page_chain(
                     candidate => { page_ptrs.subrange(0, remaining as int).to_set_ensures(); page_ptrs.subrange(0, (remaining + 1) as int).to_set_ensures(); }
                 );
             };
-            assert forall|i: int| remaining < i < count implies page_ptr_valid(page_ptrs.spec_index(i)) by { assert(page_ptrs.to_set().contains(page_ptrs.spec_index(i))) by { page_ptrs.to_set_ensures(); }; };
-            assert forall|i: int| remaining < i < count implies page_ptr2page_index(page_ptrs.spec_index(i)) != pg_idx by {};
+            broadcast use page_ptr_sequence_index_in_equal_set; page_ptr2page_index_injective();
         }
     }
     proof {
@@ -261,7 +260,6 @@ pub(super) fn cleanup_published_4k_page_chain(
                     pg_idx => {
                         if held_indices.contains(pg_idx) && staged_indices.contains(pg_idx) {
                             mapped.to_set_ensures(); mapped.index_of_first_ensures(pg_idx);
-                            let i = mapped.index_of_first(pg_idx).unwrap();
                             assert(krnl.pg_arr.spec_index(pg_idx).view().view().free_list == 0) by { page_ptrs.to_set_ensures(); };
                         }
                     }

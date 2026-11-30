@@ -272,7 +272,6 @@ fn reclaim_nonempty_leaf(
             proof {
                 if c.spec_nonempty_l4(next.0) is Some { c.l3_links_l2_wf_at(c.spec_nonempty_l4(next.0)->0.addr, next.1); }
                 spec_index2va_2m_valid(next.0, next.1, 0);
-                assert(c.spec_nonempty_l3(next.0, next.1) is None);
             }
             proof {
                 mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable, next.0, next.1);
@@ -294,7 +293,6 @@ fn reclaim_nonempty_leaf(
             proof {
                 c.l3_links_l2_wf_at(c.spec_nonempty_l4(next.0)->0.addr, next.1); c.wf_l2_at(c.spec_nonempty_l3(next.0, next.1)->0.addr, next.2);
                 spec_index2va_2m_valid(next.0, next.1, next.2); spec_va_2m_valid_index_roundtrip(va);
-                assert(c.spec_nonempty_1g_l3(next.0, next.1) is None);
             }
             if is_io {
                 proof { assert(krnl.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty()) by { reveal(reclaim_nonempty_leaves_eol_loop_framing); }; }
@@ -321,7 +319,6 @@ fn reclaim_nonempty_leaf(
             proof {
                 c.l3_links_l2_wf_at(c.spec_nonempty_l4(next.0)->0.addr, next.1); c.wf_l2_at(c.spec_nonempty_l3(next.0, next.1)->0.addr, next.2);
                 assert(va_4k_valid(va) && spec_va2index(va) == next) by { spec_va_4k_index_roundtrip_at(va, next.0, next.1, next.2, next.3); };
-                assert(c.spec_nonempty_1g_l3(next.0, next.1) is None);
             }
             if is_io {
                 proof { assert(krnl.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty()) by { reveal(reclaim_nonempty_leaves_eol_loop_framing); }; }

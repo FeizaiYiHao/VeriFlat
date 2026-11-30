@@ -133,7 +133,6 @@ pub(super) fn mmap_1g_map_one_leaf(
     }
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_1g_page(krnl, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     let pg_idx = page_ptr2page_index(pg_ptr);
-    let ghost staged_lctx = *lctx;
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     let ghost section_start = *krnl;
     proof {

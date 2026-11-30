@@ -87,7 +87,6 @@ proof fn ipc_pci_detach_eof_root_table(
     ensures iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
 {
     let t = pre.it_mp.spec_index(table).view();
-    let old_did = pre.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2);
     assert(pci_bdf_of_did(pci_bdf_did(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
     assert(pci_bdf_valid(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2)
         && pci_bdf_did(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)
@@ -95,10 +94,6 @@ proof fn ipc_pci_detach_eof_root_table(
     if let Some(a) = anchor {
         assert(pci_bdf_of_did(pci_bdf_did(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_did(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
     }
-    assert({
-        &&& post.it_mp.spec_index(table).view().page_closure() == t.page_closure()
-        &&& post.it_mp.spec_index(table).view().mapping_4k() == t.mapping_4k()
-    });
     reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf); reveal(pci_function_ownership_wf);
 }
 
@@ -144,10 +139,6 @@ proof fn ipc_pci_detach_eof_iotlb(
         assert(pci_bdf_of_did(pci_bdf_did(a.0, a.1, a.2)) == a) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
         assert(vtd_domain_id_valid(pci_bdf_did(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
     }
-    assert({
-        &&& post.it_mp.spec_index(table).view().page_closure() == t.page_closure()
-        &&& post.it_mp.spec_index(table).view().mapping_4k() == t.mapping_4k()
-    });
     if old_did is Some {
         let did = old_did->Some_0;
         assert(post.iommu_tlb.context_cache() =~= Map::new(pre.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf])

@@ -180,7 +180,6 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
     let windows = pre_c.lower.pagetable_window_locks;
     pagetable_lower_wf_at(pre_pt, pre_lower, pagetable_ptr);
     assert(windows.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i) =~= Set::<WindowVa>::empty()) by { reveal(WholePageTable::wf_window_locks); };
-    assert(windows.remove_keys(Set::<WindowVa>::empty()) =~= windows);
     assert(page_mappings_pagetable_wf(post_pt, post_lower, page_array)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
         reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);

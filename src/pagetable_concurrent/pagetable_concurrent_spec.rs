@@ -898,11 +898,7 @@ pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_4k(wpt: Whol
         pei_valid(l4i),
     ensures
         #[trigger] wpt.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is None,
-{
-    assert(wpt.higher.l4_table.view().spec_index(wpt.cr3()).value().spec_index(l4i).is_empty());
-    assert(wpt.spec_nonempty_l3(l4i, l3i) is None);
-    assert(wpt.spec_nonempty_l2(l4i, l3i, l2i) is None);
-}
+{}
 
 /// An empty table (`is_empty`) has no non-empty 2M leaf at or above `kernel_l4_end`.
 pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_2m(wpt: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
@@ -912,10 +908,7 @@ pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_2m(wpt: Whol
         pei_valid(l4i),
     ensures
         #[trigger] wpt.spec_nonempty_2m_l2(l4i, l3i, l2i) is None,
-{
-    assert(wpt.higher.l4_table.view().spec_index(wpt.cr3()).value().spec_index(l4i).is_empty());
-    assert(wpt.spec_nonempty_l3(l4i, l3i) is None);
-}
+{}
 
 /// An empty table (`is_empty`) has no non-empty 1G leaf at or above `kernel_l4_end`.
 pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_1g(wpt: WholePageTable, l4i: L4Index, l3i: L3Index)
@@ -925,5 +918,5 @@ pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_1g(wpt: Whol
         pei_valid(l4i),
     ensures
         #[trigger] wpt.spec_nonempty_1g_l3(l4i, l3i) is None,
-{ assert(wpt.higher.l4_table.view().spec_index(wpt.cr3()).value().spec_index(l4i).is_empty()); }
+{}
 } // verus!

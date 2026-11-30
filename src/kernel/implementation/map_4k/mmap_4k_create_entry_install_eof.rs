@@ -325,7 +325,6 @@ proof fn install_staged_4k_page_table_page_eof_process_tables(
     page_ptr_roundtrip(); page_ptr2page_index_injective();
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_match_preserved_for_pagetable_fields_eq(post.prc_mp, pre.pt_mp, post.pt_mp); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        assert(post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings() == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings());
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
@@ -376,16 +375,6 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv_pci_mapping
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(install_staged_4k_page_table_page_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
 
-/// The BAR pages stay unavailable.
-proof fn install_staged_4k_page_table_page_eof_memory_management_inv_pci_bar_pages(pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot)
-    requires
-        pci_bar_pages_unavailable_wf(pre.pci_bars.view(), pre.pg_arr),
-        install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
-        page_ptr_valid(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Owned4k,
-    ensures pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr),
-{ reveal(install_staged_4k_page_table_page_eof_transition_framing); reveal(pci_bar_pages_unavailable_wf); }
-
 proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     pagetable_ptr: RwLockPageTableRoot,
@@ -409,7 +398,7 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
     ensures post.memory_management_inv(),
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
-    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { install_staged_4k_page_table_page_eof_memory_management_inv_pci_bar_pages(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr); };
+    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { install_staged_4k_page_table_page_eof_memory_management_inv_pci_mappings(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr); };
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
@@ -458,7 +447,6 @@ proof fn install_staged_4k_page_table_page_eof_process_management_inv(
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(thread_caller_callee_wf(post.thrd_mp)) by {
-        assert(thread_process_management_fields_unchanged(pre.thrd_mp, post.thrd_mp));
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
     };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
@@ -504,7 +492,8 @@ broadcast proof fn install_staged_4k_page_table_page_eof_structure_cache_at(
         structure_cache_wf_at(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush, cpu_id, pcid);
         if post.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr == pagetable_ptr {
             install_staged_4k_page_table_page_eof_structure_cache_subset_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
-            install_staged_4k_page_table_page_eof_structure_cache_present_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
+            install_staged_4k_page_table_page_eof_structure_cache_present_roots_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
+            install_staged_4k_page_table_page_eof_structure_cache_present_windows_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
         }
     }
 }
@@ -530,26 +519,6 @@ proof fn install_staged_4k_page_table_page_eof_structure_cache_subset_at(
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable_ptr);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq;
-}
-
-/// EOF closure of `install_staged_4k_page_table_page` for the paging-structure cache of `(cpu_id, pcid)` when it is dirty for
-/// the table that received the new page: the new page adds no present walk entry, so every cached entry stays present or stale.
-proof fn install_staged_4k_page_table_page_eof_structure_cache_present_at(
-    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, cpu_id: CpuId, pcid: Pcid,
-)
-    requires
-        pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view()),
-        install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
-        pre.pt_mp.dom().contains(pagetable_ptr),
-        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
-        post.cpu_tlb.structure_cache((cpu_id, pcid)) == pre.cpu_tlb.structure_cache((cpu_id, pcid)),
-        single_structure_cache_subset_of_whole_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)),
-        single_structure_cache_present_or_stale(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr), cpu_id),
-    ensures
-        single_structure_cache_present_or_stale(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr), cpu_id),
-{
-    install_staged_4k_page_table_page_eof_structure_cache_present_roots_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
-    install_staged_4k_page_table_page_eof_structure_cache_present_windows_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
 }
 
 /// EOF closure of `install_staged_4k_page_table_page` for cached root and L3 entries of the receiving table: every one that no longer

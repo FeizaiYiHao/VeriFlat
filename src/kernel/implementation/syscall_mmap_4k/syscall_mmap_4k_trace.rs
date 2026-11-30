@@ -117,7 +117,6 @@ pub(super) proof fn mmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAd
                     va_range_2m_windows_contains_window_of_every_va_in_range(va_range);
                     spec_va_4k_index_roundtrip_at(va, spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
                     spec_va_4k_index_roundtrip_at(fv, f.0, f.1, f.2, f.3);
-                    assert(checked.mapping_4k().spec_index(fv).present);
                     assert(u_table.mapping_4k.dom().contains(fv));
                 } else { reveal(WholePageTable::spec_mapping_4k_va_range_empty); va_range_2m_windows_contains_window_of_first_n_pages(va_range, range as int); }
             }

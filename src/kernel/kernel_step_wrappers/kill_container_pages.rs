@@ -71,7 +71,6 @@ pub proof fn kernel_container_free_4k_page_moved_implies_u_step(pre: &KernelK, p
     });
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post);
     kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
-    assert(b.container_map[src].quota_4k != a.container_map[src].quota_4k);
 }
 
 /// Moving a free 2M page, which spans the pages `moved` of the container `src`, from `src` to the container `dst`
@@ -142,7 +141,6 @@ pub proof fn kernel_container_free_2m_page_moved_implies_u_step(pre: &KernelK, p
     });
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post);
     kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
-    assert(b.container_map[src].quota_2m != a.container_map[src].quota_2m);
 }
 
 /// Moving a free 1G page, which spans the pages `moved` of the container `src`, from `src` to the container `dst` while one page of 1G quota moves from the 1G allocator of `src` to that of `dst` changes only those two containers' pages and 1G quota in the projection. Pages and allocators

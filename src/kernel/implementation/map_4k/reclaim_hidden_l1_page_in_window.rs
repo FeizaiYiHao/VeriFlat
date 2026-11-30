@@ -162,15 +162,15 @@ pub fn reclaim_hidden_l1_page_in_window(
     ensures
         final(steps).view().len() == old(steps).view().len() + 1,
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
-        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1@),
+        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1.view()),
         kernel_u_container_quota_4k_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, ret.0),
-        ret.1@.inv(),
-        typed_lock_maps_aligned(&ret.1@, &ret.2@),
-        ret.2@.cpu_lock_map() == old(lctx).cpu_lock_map(),
-        ret.2@.thread_lock_map() == old(lctx).thread_lock_map(),
-        ret.2@.pagetable_lock_map() == old(lctx).pagetable_lock_map(),
-        held_cpus_unchanged(old(krnl).cpu_arr, ret.1@.cpu_arr, old(lctx)),
-        held_threads_unchanged(old(krnl).thrd_mp, ret.1@.thrd_mp, old(lctx)),
+        ret.1.view().inv(),
+        typed_lock_maps_aligned(&ret.1.view(), &ret.2.view()),
+        ret.2.view().cpu_lock_map() == old(lctx).cpu_lock_map(),
+        ret.2.view().thread_lock_map() == old(lctx).thread_lock_map(),
+        ret.2.view().pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        held_cpus_unchanged(old(krnl).cpu_arr, ret.1.view().cpu_arr, old(lctx)),
+        held_threads_unchanged(old(krnl).thrd_mp, ret.1.view().thrd_mp, old(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -439,15 +439,15 @@ pub fn reclaim_hidden_l1_page_in_window_wlocked(
     ensures
         final(steps).view().len() == old(steps).view().len() + 1,
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
-        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1@),
+        final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1.view()),
         kernel_u_container_quota_4k_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, ret.0),
-        ret.1@.inv(),
-        typed_lock_maps_aligned(&ret.1@, &ret.2@),
-        ret.2@.cpu_lock_map() == old(lctx).cpu_lock_map(),
-        ret.2@.thread_lock_map() == old(lctx).thread_lock_map(),
-        ret.2@.pagetable_lock_map() == old(lctx).pagetable_lock_map(),
-        held_cpus_unchanged(old(krnl).cpu_arr, ret.1@.cpu_arr, old(lctx)),
-        held_threads_unchanged(old(krnl).thrd_mp, ret.1@.thrd_mp, old(lctx)),
+        ret.1.view().inv(),
+        typed_lock_maps_aligned(&ret.1.view(), &ret.2.view()),
+        ret.2.view().cpu_lock_map() == old(lctx).cpu_lock_map(),
+        ret.2.view().thread_lock_map() == old(lctx).thread_lock_map(),
+        ret.2.view().pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        held_cpus_unchanged(old(krnl).cpu_arr, ret.1.view().cpu_arr, old(lctx)),
+        held_threads_unchanged(old(krnl).thrd_mp, ret.1.view().thrd_mp, old(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -548,10 +548,7 @@ pub fn reclaim_hidden_l1_page_in_window_wlocked(
         };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert_maps_equal!(krnl.pt_lower.view(), steps.snapshot_k().pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
-        assert(whole_pagetable(cache_pre.pt_mp, cache_pre.pt_lower.view(), pagetable) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable));
-        assert(page_lctx.pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map() && locked_lctx.pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map());
         kernel_page_freed_to_owner_quota_implies_u_step(&steps.snapshot_k(), &*krnl, false, pagetable, owner, allc_ptr, owner);
-        assert(steps.snapshot_k() == mid);
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
     }
     (owner, Ghost(mid), Ghost(mid_lctx))

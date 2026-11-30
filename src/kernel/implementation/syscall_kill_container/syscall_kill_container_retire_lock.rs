@@ -206,12 +206,10 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         }
         c = c + 1;
     }
-    let ghost flags_k = *krnl;
     let ret = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-        assert(lctx.pcid_allocator_lock_map().dom() =~= set![pcid_ptr]);
     }
     ret
 }
@@ -326,12 +324,10 @@ pub(crate) fn kill_container_retire_lock_object_pages(
         let heads = kill_container_retire_heads(ctn_ptr, ro);
         assert(pages.view() =~= kill_container_retire_pages_4k(ro).push(heads[0]).push(heads[1]));
         kill_container_retire_pages_4k(ro).lemma_push_to_set_commute(heads[0]); kill_container_retire_pages_4k(ro).push(heads[0]).lemma_push_to_set_commute(heads[1]);
-        assert(pages.view().no_duplicates());
-        assert(lctx.page_lock_map().dom() =~= Map::<PageIndex, LockPerm>::empty().dom());
     }
     let sorted = kill_retire_sort_pages(&pages);
     let ret = wlock_kill_retire_pages(krnl, &sorted, Ghost(ALLOCATED_PAGE_MAJOR), Tracked(&mut *lctx), Tracked(Map::<PageIndex, LockPerm>::tracked_empty()));
-    proof { assert(lctx.page_lock_map().dom() =~= sorted.view().to_set()); kill_container_retire_pages_4k(ro).to_set_ensures(); }
+    proof { kill_container_retire_pages_4k(ro).to_set_ensures(); }
     ret
 }
 
@@ -1077,7 +1073,6 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_global_pool_1g_lock_map().dom() =~= set![a1] && lctx.allocator_quota_1g_lock_map().dom() =~= set![a1]);
     }
     (pool_1g, quota_1g)
 }

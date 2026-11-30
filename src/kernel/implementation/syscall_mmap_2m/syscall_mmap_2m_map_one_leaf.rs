@@ -131,14 +131,12 @@ pub(super) fn mmap_2m_page(
                     ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(u) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(u)
             },
 {
-    let ghost entry_steps = steps.view();
     proof {
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
         thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); spec_va_2m_valid_index_roundtrip(va);
     }
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_2m_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
     let pg_idx = page_ptr2page_index(pg_ptr);
-    let ghost staged_lctx = *lctx;
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     let ghost section_start = *krnl;
     proof {

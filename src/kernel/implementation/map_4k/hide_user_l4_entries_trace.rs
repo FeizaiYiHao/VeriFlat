@@ -24,9 +24,6 @@ pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &Ker
     process_perms_wf_at(pre.prc_mp, prc_ptr);
     process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, prc_ptr);
     kernel_process_projection_at(post, prc_ptr);
-    if pre.prc_mp.spec_index(prc_ptr).view().zombie {
-        assert(new_c.mapping_4k() =~= old_c.mapping_4k()); assert(new_c.mapping_2m() =~= old_c.mapping_2m()); assert(new_c.mapping_1g() =~= old_c.mapping_1g());
-    }
     assert(kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post) || pre.prc_mp.spec_index(prc_ptr).view().zombie
         ==> kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view())) by { reveal(kernel_pagetable_nonlock_fields_unchanged); };
 }

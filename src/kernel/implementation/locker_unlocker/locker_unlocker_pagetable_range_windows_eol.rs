@@ -259,8 +259,6 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
             },
 {
     reveal(lock_pagetable_range_windows_eol_loop_framing);
-    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-        =~= pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range, post_lctx.thread_id()));
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
@@ -525,8 +523,6 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
             },
 {
     reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
-    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-        =~= pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range, post_lctx.thread_id()));
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
@@ -974,8 +970,6 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
             pre_lctx.pagetable_window_lock_map().dom().contains((p, w)) ==> p == root && perms.dom().contains(w)) ==> post_lctx.pagetable_window_lock_map().dom().is_empty(),
 {
     reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
-    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-        =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range));
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }

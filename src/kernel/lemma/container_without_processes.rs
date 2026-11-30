@@ -66,8 +66,6 @@ proof fn container_indirect_thread_child_at(k: KernelK, c_ptr: RwLockContainerPt
         container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, child);
         container_perms_wf_at(k.ctn_mp, child);
     }
-    assert(k.ctn_mp.dom().contains(child) && k.ctn_mp.spec_index(child).view_rodata().view().depth == depth + 1
-        && k.ctn_mp.spec_index(child).view().uppertree_seq.view()[depth as int] == c_ptr);
     container_root_wf_at(k.rt_ctn, k.ctn_mp, child);
     container_uppertree_seq_parent_wf_at(k.rt_ctn, k.ctn_mp, child);
     container_linkedlist_wf_at(k.rt_ctn, k.ctn_mp, child);
@@ -106,7 +104,6 @@ pub proof fn container_without_children_and_processes_owns_no_threads(k: KernelK
         let queue = k.sched_mp.spec_index(s_ptr).shards.spec_index(i).view().view().queue.view();
         if queue.len() > 0 {
             let t = queue[0];
-            assert(queue.contains(t));
             container_thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, s_ptr, i, t);
             container_thread_wf_thread_at(k.ctn_mp, k.thrd_mp, t);
         }
