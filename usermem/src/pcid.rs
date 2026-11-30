@@ -378,8 +378,8 @@ pub open spec fn kill_process_label(l: StepLabel) -> bool {
     ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint
     ||| l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed
     ||| l is KillProcessEndpointReleased || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions
-    ||| l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire
-    ||| l is KillProcessFinish
+    ||| l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim
+    ||| l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
 }
 
 /// A step of the `kill_process` family keeps the PCID of every process alive before and after it.
@@ -413,6 +413,7 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessQuota => { reveal(kill_process_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
+        StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
         StepLabel::KillProcessZombieRetire => { reveal(kill_process_zombie_retire_step); },
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
         StepLabel::KillProcessFinish => { reveal(kill_process_finish_step); },
@@ -425,6 +426,7 @@ pub open spec fn thread_exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDescriptorDropped || l is ThreadExitCallerWoken || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
     ||| l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown
     ||| l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish
+    ||| l is ThreadExitZombie
 }
 
 /// A step of the `thread_exit` family keeps the PCID of every process alive before and after it.
@@ -454,6 +456,7 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_unlock_table_step); },
         StepLabel::ThreadExitLockPcidAllocator => { reveal(thread_exit_lock_pcid_allocator_step); },
         StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_finish_step); },
+        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombie_step); },
         _ => {},
     }
 }

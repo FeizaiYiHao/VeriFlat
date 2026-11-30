@@ -527,6 +527,7 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
         StepLabel::KillProcessQuota => { reveal(kill_process_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
+        StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
         StepLabel::KillProcessZombieRetire => { reveal(kill_process_zombie_retire_step); },
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
         StepLabel::KillProcessFinish => { reveal(kill_process_finish_step); },
@@ -562,6 +563,7 @@ pub proof fn thread_exit_step_implies_remote_cpu_views_within_domain(l: StepLabe
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_unlock_table_step); },
         StepLabel::ThreadExitLockPcidAllocator => { reveal(thread_exit_lock_pcid_allocator_step); },
         StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_finish_step); },
+        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombie_step); },
         _ => {},
     }
 }
