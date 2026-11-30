@@ -157,10 +157,12 @@ pub proof fn aligned_frames_sharing_byte_implies_nested(fx: int, sx: int, fy: in
         assert(fy <= fx) by (nonlinear_arith) requires fx % 0x200000 == 0, fy % 0x40000000 == 0, fx <= a < fx + 0x200000, fy <= a, {
             assert(fy % 0x200000 == 0) by (nonlinear_arith) requires fy % 0x40000000 == 0, { assert(fy == 0x40000000 * (fy / 0x40000000)); assert(fy == 0x200000 * (0x200 * (fy / 0x40000000))); };
         };
+    } else if sx == 0x1000 {
+        assert(fx == fy) by (nonlinear_arith) requires fx % 0x1000 == 0, fy % 0x1000 == 0, fx <= a < fx + 0x1000, fy <= a < fy + 0x1000, {};
+    } else if sx == 0x200000 {
+        assert(fx == fy) by (nonlinear_arith) requires fx % 0x200000 == 0, fy % 0x200000 == 0, fx <= a < fx + 0x200000, fy <= a < fy + 0x200000, {};
     } else {
-        assert(fx == fy) by (nonlinear_arith) requires fx % sx == 0, fy % sx == 0, sx > 0, fx <= a < fx + sx, fy <= a < fy + sx, {
-            assert(fx == sx * (fx / sx)); assert(fy == sx * (fy / sx));
-        };
+        assert(fx == fy) by (nonlinear_arith) requires fx % 0x40000000 == 0, fy % 0x40000000 == 0, fx <= a < fx + 0x40000000, fy <= a < fy + 0x40000000, {};
     }
 }
 

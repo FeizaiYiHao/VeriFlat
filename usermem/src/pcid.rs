@@ -14,7 +14,8 @@ use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_chec
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
 use veriflat_syscall_kill_process::{syscall_kill_container::syscall_kill_container_spec::*, syscall_kill_process::syscall_kill_process_spec::*};
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_share_caller_4k_spec::*, syscall_ipc_spec::*,
+    syscall_ipc_unmap_caller_4k_spec::*};
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -349,6 +350,33 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
     }
 }
 
+/// The labels of the pager family: `share_caller_4k` and `unmap_caller_4k`, which act on the page table of the running thread's
+/// recorded caller.
+pub open spec fn pager_label(l: StepLabel) -> bool {
+    ||| l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter
+    ||| l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund
+}
+
+/// A step of the pager family keeps the PCID of every process alive before and after it.
+pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires pager_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
+        StepLabel::ShareCaller4kHold { .. } => { reveal(share_caller_4k_hold_step); },
+        StepLabel::ShareCaller4kEnter { .. } => { reveal(share_caller_4k_enter_step); },
+        StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step); },
+        StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step); },
+        StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step); },
+        StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_caller_4k_tlb_flush_step); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flushed_step); },
+        StepLabel::UnmapCaller4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
+        _ => {},
+    }
+}
+
 /// The labels of the `kill_container` family.
 pub open spec fn kill_container_label(l: StepLabel) -> bool {
     ||| l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu || l is KillContainerPages
@@ -477,6 +505,7 @@ pub proof fn kernel_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
     else if pci_bar_label(l) { pci_bar_step_implies_process_pcids_kept(l, u, u2, d); }
     else if create_label(l) { create_step_implies_process_pcids_kept(l, u, u2, d); }
     else if ipc_label(l) { ipc_step_implies_process_pcids_kept(l, u, u2, d); }
+    else if pager_label(l) { pager_step_implies_process_pcids_kept(l, u, u2, d); }
     else if kill_container_label(l) { kill_container_step_implies_process_pcids_kept(l, u, u2, d); }
     else if kill_process_label(l) { kill_process_step_implies_process_pcids_kept(l, u, u2, d); }
     else { thread_exit_step_implies_process_pcids_kept(l, u, u2, d); }

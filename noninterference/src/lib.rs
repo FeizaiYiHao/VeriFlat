@@ -66,6 +66,8 @@ pub mod ni_set_pager;
 pub mod ni_new_process;
 pub mod ni_new_container;
 pub mod ni_share_4k;
+pub mod ni_share_caller_4k;
+pub mod ni_unmap_caller_4k;
 pub mod ni_pci;
 pub mod ni_pci_bar;
 pub mod ni_kill_container;

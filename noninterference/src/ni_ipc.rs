@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 
 verus! {
 /// Blocking a running thread of `a` on an endpoint it holds leaves the view of `b` unchanged.
@@ -775,6 +775,31 @@ pub proof fn ipc_reply_entry_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, 
         &&& v1.threads.dom().contains(thrd_ptr) && v1.threads[thrd_ptr] == v2.threads[thrd_ptr]
         &&& v1.held_endpoints.dom().contains(thrd_ptr) && v1.held_endpoints[thrd_ptr][ep_idx as int] == v2.held_endpoints[thrd_ptr][ep_idx as int]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// The caller PCID result of a running cpu of `b` reads only the view of `b`: the recorded caller shares the running thread's
+/// container, and so does its process while it waits for the reply.
+pub proof fn caller_pcid_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1),
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_array[cpu_id as int].state is Running,
+        domain_view(u1, b) =~~= domain_view(u2, b),
+    ensures caller_pcid_result(u1, cpu_id) == caller_pcid_result(u2, cpu_id),
+{
+    reveal(page_fault_caller_entry_result);
+    assert({
+        let v1 = domain_view(u1, b);
+        let v2 = domain_view(u2, b);
+        let cpu = u1.cpu_array[cpu_id as int];
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let caller_ptr = u1.thread_map[thrd_ptr].caller->Some_0;
+        let prc_ptr = u1.thread_map[caller_ptr].owning_proc;
+        &&& v1.cpus[cpu_id as int] == Some(cpu)
+        &&& v1.threads.dom().contains(thrd_ptr) && v1.threads[thrd_ptr] == v2.threads[thrd_ptr]
+        &&& u1.thread_map[thrd_ptr].caller is Some ==> v1.threads.dom().contains(caller_ptr) && v1.threads[caller_ptr] == v2.threads[caller_ptr]
+        &&& page_fault_caller_entry_result(u1, cpu_id) is None ==> v1.processes.dom().contains(prc_ptr) && v1.processes[prc_ptr] == v2.processes[prc_ptr]
+    }) by { reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); reveal(kernel_u_thread_ownership_wf); };
 }
 
 /// The acceptance result of a cpu of `b` reads only the view of `b` and the payload of the calling head.

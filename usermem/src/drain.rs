@@ -18,7 +18,8 @@ use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_chec
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
 use veriflat_syscall_kill_process::{syscall_kill_container::syscall_kill_container_spec::*, syscall_kill_process::syscall_kill_process_spec::*};
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_share_caller_4k_spec::*, syscall_ipc_spec::*,
+    syscall_ipc_unmap_caller_4k_spec::*};
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -126,6 +127,51 @@ pub proof fn unmap_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     reveal(unmap_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
+    let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
+    let locked = KernelU {
+        container_map: u.container_map.insert(thread.owning_container,
+            ContainerU { cpu_set_lock: u.container_map[thread.owning_container].cpu_set_lock.with_reader(d), ..u.container_map[thread.owning_container] }),
+        ..u
+    };
+    if u2 == locked { cpus_kept_implies_remote_cpu_views_within_domain(u, u2, d, x); } else {
+        assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] index_valid(NUM_CPUS, c) && c != d && !cpu_view_kept(u, u2, c)
+            implies u.cpu_array[c as int].op is InStep || u.cpu_array[c as int].op is Off || in_domain(u, x, u.cpu_array[c as int].owning_container) by {
+            if !in_domain(u, x, u.cpu_array[c as int].owning_container) {
+                assert forall|p: Pcid| #![trigger u2.cpu_tlb.dom().contains((c, p))] #![trigger u.cpu_tlb.dom().contains((c, p))]
+                    u2.cpu_tlb.dom().contains((c, p)) == u.cpu_tlb.dom().contains((c, p)) && (u.cpu_tlb.dom().contains((c, p)) ==> u2.cpu_tlb[(c, p)] == u.cpu_tlb[(c, p)]) by {
+                    if u2.cpu_tlb.dom().contains((c, p)) && !(u.cpu_tlb.dom().contains((c, p)) && u2.cpu_tlb[(c, p)] == u.cpu_tlb[(c, p)]) { assert(u2.cpu_tlb.dom().contains((c, p))); }
+                };
+            }
+        };
+    }
+}
+
+/// A caller-unmap TLB flush step of the thread on cpu `d` of the domain rooted at `x` flushes the PCID of the caller's process, but only
+/// on cpus of the thread's container, so it changes the view of no cpu outside `x`.
+pub proof fn unmap_caller_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires unmap_caller_4k_tlb_flush_step(u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.cpu_array[d as int].current_thread is Some,
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_ownership_wf);
+    let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
+    let locked = KernelU {
+        container_map: u.container_map.insert(thread.owning_container,
+            ContainerU { cpu_set_lock: u.container_map[thread.owning_container].cpu_set_lock.with_reader(d), ..u.container_map[thread.owning_container] }),
+        ..u
+    };
+    if u2 == locked { cpus_kept_implies_remote_cpu_views_within_domain(u, u2, d, x); } else {
+        cpu_tlb_cleared_in_domain_implies_remote_cpu_views_within_domain(u, locked, u2, u.process_map[u.thread_map[thread.caller->Some_0].owning_proc].pcid, thread.owning_container, d, x);
+    }
+}
+
+/// A caller-unmap per-address TLB flush step of the thread on cpu `d` of the domain rooted at `x` changes only TLBs of cpus of the
+/// thread's container, so it changes the view of no cpu outside `x`.
+pub proof fn unmap_caller_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, va: VAddr, count: usize, stride_2m: bool,
+    x: RwLockContainerPtr)
+    requires unmap_caller_4k_tlb_va_flush_step(u, u2, d, va, count, stride_2m), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.cpu_array[d as int].current_thread is Some,
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(unmap_caller_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
     let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
     let locked = KernelU {
         container_map: u.container_map.insert(thread.owning_container,
@@ -476,6 +522,30 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
     }
 }
 
+/// A step of the pager family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own that is
+/// neither inside a kernel step nor off.
+pub proof fn pager_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires pager_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.container_map.dom().contains(x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    match l {
+        StepLabel::ShareCaller4kHold { .. } => { reveal(share_caller_4k_hold_step); },
+        StepLabel::ShareCaller4kEnter { .. } => { reveal(share_caller_4k_enter_step); },
+        StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step); },
+        StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step); },
+        StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step); },
+        StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); unmap_caller_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
+        StepLabel::UnmapCaller4kTlbVaFlush => {
+            let range = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
+            reveal(unmap_caller_4k_flush_step_pre); unmap_caller_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, range.start, range.len, false, x);
+        },
+        StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flushed_step); },
+        StepLabel::UnmapCaller4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
+        _ => {},
+    }
+}
+
 /// A step of the `kill_container` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
 /// that is neither inside a kernel step nor off.
 pub proof fn kill_container_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
@@ -586,6 +656,7 @@ pub proof fn kernel_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
     else if pci_bar_label(l) { pci_bar_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if create_label(l) { create_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if ipc_label(l) { ipc_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
+    else if pager_label(l) { pager_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if kill_container_label(l) { kill_container_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if kill_process_label(l) { kill_process_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else { thread_exit_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }

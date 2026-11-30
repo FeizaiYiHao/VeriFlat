@@ -3,14 +3,16 @@ use crate::*;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use crate::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
-    ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*};
+    ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*,
+    ni_share_caller_4k::*, ni_unmap_caller_4k::*};
 use veriflat_map_4k::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_check_spec::*, syscall_cpu_hotplug_spec::*};
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
 use veriflat_syscall_kill_process::{syscall_kill_container::syscall_kill_container_spec::*, syscall_kill_process::syscall_kill_process_spec::*};
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_share_caller_4k_spec::*, syscall_ipc_spec::*,
+    syscall_ipc_unmap_caller_4k_spec::*};
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -62,6 +64,10 @@ pub ghost enum StepLabel {
     IpcReplyHandoff { channel_index: EndpointIdx, flushed_pcid: Option<Pcid> }, IpcReplyDanglingCallerTakenOver { channel_index: EndpointIdx },
     IpcReplyDanglingReclaimed, IpcReplyDanglingCallerReleased, IpcReplyWake { payload: IPCPayLoad }, IpcReplyWakeDanglingCallerTakenOver,
     SetPager { pager_endpoint: Option<EndpointIdx> },
+    ShareCaller4kHold { source_range: VaRange4K, target_range: VaRange4K },
+    ShareCaller4kEnter { source_range: VaRange4K, target_range: VaRange4K, phase: Mmap4kPhase }, ShareCaller4kDowngrade,
+    ShareCaller4kExit, ShareCaller4kRelease,
+    UnmapCaller4kEnter { range: VaRange4K }, UnmapCaller4kTlbFlush, UnmapCaller4kTlbVaFlush, UnmapCaller4kFlushed, UnmapCaller4kRefund,
     IpcEndpointTransit { channel_index: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx }, IpcEndpointFinish,
     IpcPagesEnter { channel_index: EndpointIdx, waiting_state: ThreadState, range: VaRange4K }, IpcPagesLockTables { channel_index: EndpointIdx, tables: IpcPagesTables },
     IpcPagesCheck { channel_index: EndpointIdx }, IpcPagesDowngrade, IpcPagesUnlockTables, IpcPagesFinish { channel_index: EndpointIdx },
@@ -238,6 +244,24 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::IpcReplyWake { payload } => ipc_reply_wake_step_pre(old_u, cpu_id) && ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
         StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_dangling_caller_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
         StepLabel::SetPager { pager_endpoint } => set_pager_step_pre(old_u, cpu_id) && set_pager_step(old_u, new_u, cpu_id, pager_endpoint),
+        StepLabel::ShareCaller4kHold { source_range, target_range } => share_caller_4k_hold_step_pre(old_u, cpu_id, source_range, target_range) && share_caller_4k_hold_step(old_u, new_u, cpu_id),
+        StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => share_caller_4k_enter_step_pre(old_u, cpu_id, source_range, target_range, phase)
+            && share_caller_4k_enter_step(old_u, new_u, cpu_id, source_range, target_range, phase),
+        StepLabel::ShareCaller4kDowngrade => share_caller_4k_downgrade_step_pre(old_u, cpu_id) && share_caller_4k_downgrade_step(old_u, new_u, cpu_id),
+        StepLabel::ShareCaller4kExit => share_caller_4k_exit_step_pre(old_u, cpu_id) && share_caller_4k_exit_step(old_u, new_u, cpu_id),
+        StepLabel::ShareCaller4kRelease => share_caller_4k_release_step_pre(old_u, cpu_id) && share_caller_4k_release_step(old_u, new_u, cpu_id),
+        StepLabel::UnmapCaller4kEnter { range } => unmap_caller_4k_enter_step_pre(old_u, cpu_id, range) && unmap_caller_4k_enter_step(old_u, new_u, cpu_id, range),
+        StepLabel::UnmapCaller4kTlbFlush => unmap_caller_4k_flush_step_pre(old_u, cpu_id)
+            && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range.len
+            && unmap_caller_4k_tlb_flush_step(old_u, new_u, cpu_id),
+        StepLabel::UnmapCaller4kTlbVaFlush => {
+            let range = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
+            &&& unmap_caller_4k_flush_step_pre(old_u, cpu_id)
+            &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
+            &&& unmap_caller_4k_tlb_va_flush_step(old_u, new_u, cpu_id, range.start, range.len, false)
+        },
+        StepLabel::UnmapCaller4kFlushed => unmap_caller_4k_flush_step_pre(old_u, cpu_id) && unmap_caller_4k_flushed_step(old_u, new_u, cpu_id),
+        StepLabel::UnmapCaller4kRefund => unmap_caller_4k_refund_step_pre(old_u, cpu_id) && unmap_4k_refund_step(old_u, new_u, cpu_id),
         StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } =>
             ipc_endpoint_transit_step_pre(old_u, cpu_id, channel_index, waiting_state, payload_index)
             && ipc_endpoint_transit_step(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index),
@@ -558,6 +582,24 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
                 ipc_reply_wake_dangling_caller_taken_over_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_wake_dangling_caller_taken_over_step_iso(old_u, new_u, cpu_id, x, y);
             },
             StepLabel::SetPager { pager_endpoint } => { set_pager_step_lr(old_u, new_u, cpu_id, pager_endpoint, x, y); set_pager_step_iso(old_u, new_u, cpu_id, pager_endpoint, x, y); },
+            StepLabel::ShareCaller4kHold { source_range, target_range } => {
+                share_caller_4k_hold_step_lr(old_u, new_u, cpu_id, source_range, target_range, x, y); share_caller_4k_hold_step_iso(old_u, new_u, cpu_id, source_range, target_range, x, y);
+            },
+            StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => {
+                share_caller_4k_enter_step_lr(old_u, new_u, cpu_id, source_range, target_range, phase, x, y);
+                share_caller_4k_enter_step_iso(old_u, new_u, cpu_id, source_range, target_range, phase, x, y);
+            },
+            StepLabel::ShareCaller4kDowngrade => { share_caller_4k_downgrade_step_lr(old_u, new_u, cpu_id, x, y); share_caller_4k_downgrade_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ShareCaller4kExit => { share_caller_4k_exit_step_lr(old_u, new_u, cpu_id, x, y); share_caller_4k_exit_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ShareCaller4kRelease => { share_caller_4k_release_step_lr(old_u, new_u, cpu_id, x, y); share_caller_4k_release_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::UnmapCaller4kEnter { range } => { unmap_caller_4k_enter_step_lr(old_u, new_u, cpu_id, range, x, y); unmap_caller_4k_enter_step_iso(old_u, new_u, cpu_id, range, x, y); },
+            StepLabel::UnmapCaller4kTlbFlush => { unmap_caller_4k_tlb_flush_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_tlb_flush_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::UnmapCaller4kTlbVaFlush => {
+                unmap_caller_4k_tlb_va_flush_step_lr(old_u, new_u, cpu_id, progress->UnmapCaller4k_range.start, progress->UnmapCaller4k_range.len, x, y);
+                unmap_caller_4k_tlb_va_flush_step_iso(old_u, new_u, cpu_id, progress->UnmapCaller4k_range.start, progress->UnmapCaller4k_range.len, x, y);
+            },
+            StepLabel::UnmapCaller4kFlushed => { unmap_caller_4k_flushed_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_flushed_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::UnmapCaller4kRefund => { unmap_caller_4k_refund_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_refund_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
                 ipc_endpoint_transit_step_lr(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index, x, y);
                 ipc_endpoint_transit_step_iso(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index, x, y);
