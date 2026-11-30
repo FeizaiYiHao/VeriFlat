@@ -67,8 +67,8 @@ pub open spec fn proc_new_ok(u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool
     &&& proc_wf_at(u2, p)
 }
 
-/// Thread `t` keeps its mark, keeps what the kill reads while another cpu holds it, does not become dangling, and stays
-/// well formed; a new thread is well formed and not dangling.
+/// Thread `t` keeps its mark, keeps what the kill reads while another cpu holds it, does not become dangling, stays a zombie
+/// or killed, and stays well formed; a new thread is well formed and not dangling.
 pub open spec fn thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr) -> bool {
     let a = u.thread_map[t];
     let b = u2.thread_map[t];
@@ -79,6 +79,7 @@ pub open spec fn thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadP
             && b.endpoint_descriptors == a.endpoint_descriptors && b.quota_4k == a.quota_4k && b.quota_2m == a.quota_2m && b.quota_1g == a.quota_1g
             && b.owning_container == a.owning_container
         &&& b.state is DANGLING ==> a.state is DANGLING
+        &&& (a.state is ZOMBIE ==> b.state is ZOMBIE) && (a.state is KILLED ==> b.state is KILLED)
         &&& thread_wf_at(b) || thread_wf_view(b) == thread_wf_view(a)
     }
     &&& !u.thread_map.dom().contains(t) ==> thread_wf_at(b) && !(b.state is DANGLING)
