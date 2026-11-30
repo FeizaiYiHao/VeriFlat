@@ -751,22 +751,6 @@ proof fn kill_retire_table_page_scoped_eof_allocator_quota_wf(
     assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by { reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf); };
 }
 
-/// The retired table page was no BAR page, so the BAR pages stay unavailable.
-proof fn kill_retire_table_page_scoped_eof_pci_bar_pages(
-    pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
-    node_addr: usize,
-)
-    requires
-        pre.inv(),
-        kill_retire_table_page_scoped_eof_transition_framing(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr),
-        page_ptr_valid(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: table, table_type: if iommu { IOMMU_TYPE } else { PT_TYPE } } }),
-    ensures pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr),
-{
-    reveal(kill_retire_table_page_scoped_eof_transition_framing);
-    reveal(pci_bar_pages_unavailable_wf);
-}
-
 /// The retired page held no leaf, so every PCI mapping record and non-empty IO leaf stays.
 proof fn kill_retire_table_page_scoped_eof_pci_mappings(
     pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
@@ -805,20 +789,6 @@ proof fn kill_retire_table_page_scoped_eof_pci_mappings(
 {
     reveal(kill_retire_table_page_scoped_eof_transition_framing);
     reveal(pagetable_pci_mappings_wf);
-}
-
-/// The PCI function arrays and the owners stay.
-proof fn kill_retire_table_page_scoped_eof_pci_ownership(
-    pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
-    node_addr: usize,
-)
-    requires
-        pre.inv(),
-        kill_retire_table_page_scoped_eof_transition_framing(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{
-    reveal(kill_retire_table_page_scoped_eof_transition_framing);
-    reveal(pci_function_ownership_wf);
 }
 
 /// The IOTLB caches only what the root table still maps.
@@ -907,13 +877,13 @@ pub(crate) proof fn kill_retire_table_page_scoped_eof(
     kill_retire_table_page_scoped_eof_page_relations(pre, post, iommu, table, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_retire_table_page_scoped_eof_allocator_quota_wf(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr);
     reveal(kill_retire_table_page_scoped_eof_transition_framing);
-    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { kill_retire_table_page_scoped_eof_pci_bar_pages(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
+    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { unavailable_pages_stay_unavailable_implies_pci_bar_pages_unavailable_wf_preserved(pre.pci_bars.view(), pre.pg_arr, post.pg_arr); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { kill_retire_table_page_scoped_eof_pci_mappings(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
     assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
     assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { kill_retire_table_page_scoped_eof_iotlb(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { kill_retire_table_page_scoped_eof_pci_ownership(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { kill_retire_table_page_scoped_eof_cpu_tlb(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };

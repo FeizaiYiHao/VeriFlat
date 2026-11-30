@@ -119,14 +119,6 @@ proof fn window_stale_cpus_update_eof_pci_mappings(pre: KernelK, post: KernelK, 
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(window_stale_cpus_update_eof_transition_framing); reveal(pagetable_pci_mappings_wf); }
 
-/// The PCI function ownership carries over from `pre`.
-proof fn window_stale_cpus_update_eof_pci_ownership(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, root_write_held: bool)
-    requires
-        pci_function_ownership_wf(pre.irt.view(), pre.prc_mp, pre.pt_mp),
-        window_stale_cpus_update_eof_transition_framing(pre, post, root, root_write_held),
-    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
-{ reveal(window_stale_cpus_update_eof_transition_framing); reveal(pci_function_ownership_wf); }
-
 /// EOF closure of `KernelK::replace_window_stale_cpus`: `update` adds a record only for the window `Set` names, which a
 /// table that is not write-held has locked; a `Set` that only grows a record and a `ClearEmpty` keep every listed CPU listed,
 /// so the TLB invariant carries over; a `RemoveCpu` drops only `cpu_id`, whose TLB under the table's PCID is empty,
@@ -240,7 +232,7 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { window_stale_cpus_update_eof_pci_mappings(pre, post, root, root_write_held); };
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { window_stale_cpus_update_eof_pci_ownership(pre, post, root, root_write_held); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
 }
 
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the windows of `root` this thread holds: each names an L2 lock
