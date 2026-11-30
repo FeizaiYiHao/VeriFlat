@@ -309,17 +309,6 @@ proof fn kill_container_move_free_page_2m_eof_container_page_owner(
     reveal(container_owned_pages_wf);
 }
 
-proof fn kill_container_move_free_page_2m_eof_hugepage_2m(
-    pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
-    pg_ptr: PagePtr, node: usize,
-)
-    requires
-        pre.inv(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Free2m,
-        kill_container_move_free_page_2m_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
-    ensures hugepage_2m_wf(post.pg_arr),
-{ reveal(kill_container_move_free_page_2m_eof_transition_framing); reveal(hugepage_2m_wf); }
-
 proof fn kill_container_move_free_page_2m_eof_hugepage_1g(
     pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
     pg_ptr: PagePtr, node: usize,
@@ -387,7 +376,7 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
     assert(post.subsystems_inv()) by { reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); };
     kill_container_move_free_page_2m_eof_free_pages(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     kill_container_move_free_page_2m_eof_container_page_owner(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
-    kill_container_move_free_page_2m_eof_hugepage_2m(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
+    assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     kill_container_move_free_page_2m_eof_hugepage_1g(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     assert(post.memory_management_inv()) by {
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {

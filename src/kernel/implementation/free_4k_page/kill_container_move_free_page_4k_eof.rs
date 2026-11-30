@@ -396,8 +396,8 @@ proof fn kill_container_move_free_page_4k_eof_owned_pages_backward(
     ensures container_owned_pages_backward_wf(post.ctn_mp, post.pg_arr),
 { reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); }
 
-/// The moved Free4k page lies in no 2M region, so no 2M region gains or loses a listed member.
-proof fn kill_container_move_free_page_4k_eof_owned_pages_2m_region(
+/// The moved Free4k page lies in no 2M or 1G region, so no region gains or loses a listed member.
+proof fn kill_container_move_free_page_4k_eof_owned_pages_2m_1g_region(
     pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
     pg_ptr: PagePtr, node: usize,
 )
@@ -411,26 +411,15 @@ proof fn kill_container_move_free_page_4k_eof_owned_pages_2m_region(
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(src_allocator), state: FreePageAllocatorState::GlobalList }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == src,
         kill_container_move_free_page_4k_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
-    ensures container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr),
-{ reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); reveal(hugepage_2m_wf); page_ptr_roundtrip(); }
-
-/// The moved Free4k page lies in no 1G region, so no 1G region gains or loses a listed member.
-proof fn kill_container_move_free_page_4k_eof_owned_pages_1g_region(
-    pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
-    pg_ptr: PagePtr, node: usize,
-)
-    requires
-        pre.inv(),
-        src != dst,
-        page_ptr_valid(pg_ptr),
-        index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr)),
-        pre.ctn_mp.dom().contains(src),
-        pre.ctn_mp.dom().contains(dst),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(src_allocator), state: FreePageAllocatorState::GlobalList }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == src,
-        kill_container_move_free_page_4k_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
-    ensures container_owned_pages_1g_region_wf(post.ctn_mp, post.pg_arr),
-{ reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); reveal(hugepage_1g_wf); page_ptr_roundtrip(); }
+    ensures
+        container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr),
+        container_owned_pages_1g_region_wf(post.ctn_mp, post.pg_arr),
+{
+    reveal(kill_container_move_free_page_4k_eof_transition_framing);
+    reveal(container_owned_pages_wf);
+    assert(container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr)) by { reveal(hugepage_2m_wf); page_ptr_roundtrip(); };
+    assert(container_owned_pages_1g_region_wf(post.ctn_mp, post.pg_arr)) by { reveal(hugepage_1g_wf); page_ptr_roundtrip(); };
+}
 
 proof fn kill_container_move_free_page_4k_eof_page_object_owner(
     pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
@@ -469,8 +458,7 @@ proof fn kill_container_move_free_page_4k_eof_page_owners(
 {
     kill_container_move_free_page_4k_eof_owned_pages_forward(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     kill_container_move_free_page_4k_eof_owned_pages_backward(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
-    kill_container_move_free_page_4k_eof_owned_pages_2m_region(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
-    kill_container_move_free_page_4k_eof_owned_pages_1g_region(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
+    kill_container_move_free_page_4k_eof_owned_pages_2m_1g_region(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     kill_container_move_free_page_4k_eof_page_object_owner(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     reveal(container_owned_pages_wf);
 }
