@@ -59,6 +59,8 @@
 //! waiting thread's shard lowers its position, a Schedule of the shard's cpu at the head runs it, and it changes shard
 //! only from the head by a pull. `run_fair` states part B: under explicit fairness hypotheses a thread that is not
 //! blocked eventually runs, or is killed or gone.
+//! Round 16 (zombies): a refused exit (`ThreadExitZombie`, in `exit_label`) makes the running thread a zombie, which is
+//! blocked, and idles its cpu; a killer kills a zombie victim in place (`KillProcessZombieVictim`, in `kill_label`).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

@@ -16,8 +16,8 @@ verus! {
 /// The labels of `kill_process` in the world.
 pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread
-    ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessUnlink
-    ||| l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
+    ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessZombieVictim
+    ||| l is KillProcessUnlink || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
     ||| l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable
     ||| l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
 }

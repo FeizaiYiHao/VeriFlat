@@ -21,8 +21,8 @@ pub open spec fn running(u: KernelU, t: RwLockThreadPtr) -> bool { u.thread_map.
 /// `t` is killed or no longer exists.
 pub open spec fn gone(u: KernelU, t: RwLockThreadPtr) -> bool { !u.thread_map.dom().contains(t) || u.thread_map[t].killed }
 
-/// `t` is not blocked: it exists and is SCHEDULED or RUNNING (blocked = waiting on an endpoint or for a reply, or in IPC
-/// transit).
+/// `t` is not blocked: it exists and is SCHEDULED or RUNNING (blocked = waiting on an endpoint or for a reply, in IPC
+/// transit, or a zombie).
 pub open spec fn unblocked(u: KernelU, t: RwLockThreadPtr) -> bool { u.thread_map.dom().contains(t) && (u.thread_map[t].state is SCHEDULED || u.thread_map[t].state is RUNNING) }
 
 /// The shard a SCHEDULED `t` waits in: the cpu id its state names.

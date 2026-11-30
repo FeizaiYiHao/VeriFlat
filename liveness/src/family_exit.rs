@@ -16,7 +16,7 @@ verus! {
 pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden
     ||| l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota
-    ||| l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish
+    ||| l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish || l is ThreadExitZombie
 }
 
 pub open spec fn exit_progress(p: SyscallProgress) -> bool { p is ThreadExit || p is ThreadExitReclaim || p is ThreadExitQuota || p is ThreadExitTablesEmptied }

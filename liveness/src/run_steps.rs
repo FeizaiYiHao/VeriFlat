@@ -456,6 +456,7 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_dequeue_endpoint_step); },
         StepLabel::KillProcessCpuToIdle => { reveal(kill_process_cpu_to_idle_step); },
+        StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
         StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_table_hidden_step); },
@@ -498,7 +499,8 @@ proof fn new_thread_enter_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 { reveal(kernel_u_cpu_ownership_wf); reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); }
 
-/// The exit's steps after its entry touch no run queue; the last removes the exiting, running thread.
+/// The exit's steps after its entry touch no run queue; the last removes the exiting, running thread, and a refused exit
+/// turns it into a zombie, which no queue holds.
 proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), exit_label(l), !(l is ThreadExitEnter), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
@@ -523,6 +525,7 @@ proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
             reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_finish_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
         },
         StepLabel::ThreadExitFinish => { reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); },
+        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); },
         _ => {},
     }
 }

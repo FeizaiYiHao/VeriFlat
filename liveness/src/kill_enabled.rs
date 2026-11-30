@@ -128,7 +128,8 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
     assert(labeled_step(StepLabel::KillProcessUnownFunctions, u, u2, c));
 }
 
-/// At a thread stage the killer dequeues its victim, forces the cpu running it to idle, or unlinks it once killed.
+/// At a thread stage the killer dequeues its victim, forces the cpu running it to idle, kills it as a zombie, or unlinks it once
+/// killed.
 proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_stage(u, c) is Thread,
@@ -174,6 +175,10 @@ proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, c));
+    } else if vt.state is ZOMBIE {
+        reveal(kill_process_zombie_victim_step);
+        let u2 = KernelU { thread_map: u.thread_map.insert(v, ThreadU { state: ThreadState::KILLED, ..vt }), ..u };
+        assert(labeled_step(StepLabel::KillProcessZombieVictim, u, u2, c));
     } else {
         reveal(kill_process_unlink_step);
         assert(vt.state is KILLED);

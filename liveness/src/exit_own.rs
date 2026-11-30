@@ -82,6 +82,15 @@ proof fn exit_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(tables_kept(u, u2));
 }
 
+/// A refused exit makes the running thread a zombie and idles its cpu, which starts and ends outside.
+proof fn exit_zombie_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::ThreadExitZombie, u, u2, d),
+    ensures exit_own_post(u, u2, d),
+{
+    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(kernel_u_cpu_ownership_wf);
+    proc_shapes_same_implies_processes_wf(u, u2);
+}
+
 proof fn exit_drop_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitDrop, u, u2, d),
     ensures exit_own_post(u, u2, d),
@@ -357,6 +366,7 @@ pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::ThreadExitUnlockTable => exit_unlock_table_implies_post(u, u2, d),
         StepLabel::ThreadExitLockPcidAllocator => exit_lock_pcid_allocator_implies_post(u, u2, d),
         StepLabel::ThreadExitFinish => exit_finish_implies_post(u, u2, d),
+        StepLabel::ThreadExitZombie => exit_zombie_implies_post(u, u2, d),
         _ => {},
     }
 }

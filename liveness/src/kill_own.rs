@@ -317,6 +317,15 @@ proof fn kill_cpu_to_idle_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(tables_kept(u, u2));
 }
 
+proof fn kill_zombie_victim_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessZombieVictim, u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    reveal(kill_process_zombie_victim_step);
+    kill_step_pre_implies_kill_holds(u, d);
+    proc_shapes_same_implies_processes_wf(u, u2);
+}
+
 proof fn kill_unlink_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessUnlink, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
@@ -655,6 +664,7 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::KillProcessDequeueScheduled => kill_dequeue_scheduled_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueEndpoint => kill_dequeue_endpoint_implies_post(u, u2, d),
         StepLabel::KillProcessCpuToIdle => kill_cpu_to_idle_implies_post(u, u2, d),
+        StepLabel::KillProcessZombieVictim => kill_zombie_victim_implies_post(u, u2, d),
         StepLabel::KillProcessUnlink => kill_unlink_implies_post(u, u2, d),
         StepLabel::KillProcessLockTable => kill_lock_table_implies_post(u, u2, d),
         StepLabel::KillProcessTableHidden => kill_table_hidden_implies_post(u, u2, d),
