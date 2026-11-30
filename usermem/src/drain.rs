@@ -18,7 +18,7 @@ use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_chec
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
 use veriflat_syscall_kill_process::{syscall_kill_container::syscall_kill_container_spec::*, syscall_kill_process::syscall_kill_process_spec::*};
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_spec::*};
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -469,6 +469,9 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step); },
+        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
+        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_taken_over_step); },
+        StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
     }
 }

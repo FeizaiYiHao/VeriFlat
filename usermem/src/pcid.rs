@@ -14,7 +14,7 @@ use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_chec
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
 use veriflat_syscall_kill_process::{syscall_kill_container::syscall_kill_container_spec::*, syscall_kill_process::syscall_kill_process_spec::*};
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*, syscall_ipc_spec::*};
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -317,7 +317,7 @@ pub proof fn create_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
 pub open spec fn ipc_label(l: StepLabel) -> bool {
     ||| l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff || l is IpcReplyDanglingCallerTakenOver || l is IpcReplyDanglingReclaimed
     ||| l is IpcReplyDanglingCallerReleased || l is IpcEndpointTransit || l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade
-    ||| l is IpcPagesUnlockTables || l is IpcPagesFinish
+    ||| l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyWakeDanglingCallerTakenOver || l is SetPager
 }
 
 /// A step of the `ipc` family keeps the PCID of every process alive before and after it.
@@ -342,6 +342,9 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step); },
+        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
+        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_taken_over_step); },
+        StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
     }
 }

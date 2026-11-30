@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
-use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_spec::*};
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 
 verus! {
 /// Blocking a running thread of `a` on an endpoint it holds leaves the view of `b` unchanged.
@@ -221,6 +221,58 @@ pub proof fn ipc_reply_dangling_caller_taken_over_step_iso(old_u: KernelU, new_u
     reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+}
+
+/// A reply that wakes the caller of a running thread of `a` touches only that thread, its caller, which shares its container,
+/// and the scheduler of that container, so it leaves the view of `b` unchanged.
+pub proof fn ipc_reply_wake_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        ipc_reply_wake_step_pre(old_u, cpu_id),
+        ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{ reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// The step of `ipc_reply_wake_step_lr` preserves isolation.
+pub proof fn ipc_reply_wake_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        ipc_reply_wake_step_pre(old_u, cpu_id),
+        ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
+    ensures isolated(new_u, a, b),
+{
+    reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step);
+    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+}
+
+/// A reply of a running thread of `a` that takes over the dangling thread of its killed caller, which shares its container,
+/// touches only its cpu, itself, and that dangling thread, so it leaves the view of `b` unchanged.
+pub proof fn ipc_reply_wake_dangling_caller_taken_over_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        ipc_reply_wake_dangling_caller_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{ reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
+
+/// The step of `ipc_reply_wake_dangling_caller_taken_over_step_lr` preserves isolation.
+pub proof fn ipc_reply_wake_dangling_caller_taken_over_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        ipc_reply_wake_dangling_caller_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+    ensures isolated(new_u, a, b),
+{
+    reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step);
+    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
 }
 
 /// Releasing the cpu and the running thread of `a` after a reply to a dangling thread touches only those two, so it leaves

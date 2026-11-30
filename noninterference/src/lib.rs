@@ -62,6 +62,7 @@ pub mod ni_unmap_1g;
 pub mod ni_iommu_map_4k;
 pub mod ni_iommu_unmap_4k;
 pub mod ni_ipc;
+pub mod ni_set_pager;
 pub mod ni_new_process;
 pub mod ni_new_container;
 pub mod ni_share_4k;

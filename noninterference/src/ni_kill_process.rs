@@ -319,7 +319,7 @@ pub proof fn kill_process_zombie_victim_step_lr(old_u: KernelU, new_u: KernelU, 
         kill_process_zombie_victim_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_process_step_pre); reveal(kill_process_zombie_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
+    reveal(kill_process_step_pre); reveal(kill_process_zombie_victim_step); reveal(kernel_u_process_threads_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = old_u.process_map[kill_target(old_u, cpu_id)];
     assert(in_domain(old_u, a, target.owning_container)) by {
@@ -343,7 +343,6 @@ pub proof fn kill_process_zombie_victim_step_iso(old_u: KernelU, new_u: KernelU,
 {
     reveal(kill_process_zombie_victim_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Unlinking the killed victim of a process kill on a cpu of `a` from the target, which lies in `a`, changes only the

@@ -60,9 +60,8 @@ pub proof fn thread_exit_zombie_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
         thread_exit_zombie_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_zombie_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(thread_exit_zombie_step);
+    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
 /// A killed thread of the exiting thread's container, in `a`, dropping a descriptor changes only that thread and an endpoint
