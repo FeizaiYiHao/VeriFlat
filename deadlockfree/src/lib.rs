@@ -58,6 +58,7 @@
 //!   threads, `wlock_cpu` targets in a deeper container). Ids order owner first (Some below None), then the major.
 //!   Raising or equal, no effect: thread RUNNING to SCHEDULED, blocked or idle, blocked or IPC_TRANSIT to SCHEDULED,
 //!   rebalance moves (`syscall_schedule_switch_helpers.rs:267`, `syscall_ipc_endpoint.rs:583`, `rebalance_pull.rs:409`);
+//!   thread RUNNING to ZOMBIE at a refused exit (`syscall_thread_exit_zombie.rs:132`);
 //!   cpu Running to Idle and Idle to Off (`syscall_cpu_offline_commit_helpers.rs:419`, :439); page owned to typed and
 //!   typed to free or merged (`create_endpoint_from_staged_page.rs:121`, `unmap_4k_reclaim.rs:154`).
 //!   Lowering, by transition:
