@@ -6,21 +6,6 @@ use super::syscall_ipc_cpu_spec::ipc_cpu_rendezvous_eof_transition_framing;
 use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 
 verus! {
-/// Separate query: inside the combined process-management closure this leaf fails in the monolith.
-proof fn ipc_cpu_rendezvous_eof_thread_endpoint_ref_counter(pre: KernelK, post: KernelK)
-    requires
-        thread_endpoint_ref_counter_wf(pre.thrd_mp, pre.ep_mp),
-        post.thrd_mp.dom() == pre.thrd_mp.dom(),
-        post.ep_mp.dom() == pre.ep_mp.dom(),
-        forall|t: RwLockThreadPtr, i: EndpointIdx| #![trigger post.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int)]
-            pre.thrd_mp.dom().contains(t) ==>
-                post.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int) == pre.thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(i as int),
-        forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx| #![trigger post.ep_mp.spec_index(e).view().owning_threads.view().contains((t, i))]
-            pre.ep_mp.dom().contains(e) ==>
-                post.ep_mp.spec_index(e).view().owning_threads.view().contains((t, i)) == pre.ep_mp.spec_index(e).view().owning_threads.view().contains((t, i)),
-    ensures thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
-{ reveal(thread_endpoint_ref_counter_wf); }
-
 /// The cpu and emptied-thread relations close after the transition.
 proof fn ipc_cpu_rendezvous_eof_cpu_wf(
     pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
@@ -129,7 +114,7 @@ proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
 {
     reveal(ipc_cpu_rendezvous_eof_transition_framing);
-    ipc_cpu_rendezvous_eof_thread_endpoint_ref_counter(pre, post);
+    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
     assert({
         &&& container_endpoint_wf(post.ctn_mp, post.ep_mp)
         &&& thread_caller_callee_wf(post.thrd_mp)
