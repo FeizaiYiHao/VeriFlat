@@ -49,7 +49,7 @@ impl IommuTable {
         Self::remove_l4_entry_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_table_pages_wf(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_tables_reachable_wf(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, target_l3_p);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::remove_l4_entry_eof_transition_framing); };
         Self::remove_l4_entry_eof_page_closure(pre, post, target_l4i, target_l3_p);
     }
 
@@ -244,22 +244,6 @@ impl IommuTable {
     {
         reveal(IommuTable::remove_l4_entry_eof_transition_framing);
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); reveal(IommuTable::disjoint_l4); };
-    }
-
-    /// EOF closure of `remove_l4_entry`: `va_addr_valid` and `did_wf`.
-    proof fn remove_l4_entry_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            forall|i: L3Index| #![auto] pei_valid(i) ==> pre.spec_resolve_mapping_l3(target_l4i, i) is None,
-            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::remove_l4_entry_eof_transition_framing);
     }
 
     /// EOF closure of `remove_l4_entry`: the shrunk page closure.

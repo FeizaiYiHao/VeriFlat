@@ -57,7 +57,7 @@ impl IommuTable {
         Self::map_4k_page_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_va_addr_valid_and_did_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
+        assert(post.va_addr_valid() && post.did_wf()) by { reveal(IommuTable::map_4k_page_eof_transition_framing); };
     }
 
     /// EOF closure of `map_4k_page`: every directory path that resolved before resolves to the same entry after.
@@ -374,27 +374,5 @@ impl IommuTable {
         assert(post.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); post.resolve_l2_unchanged(&pre); };
     }
 
-    /// EOF closure of `map_4k_page`: `va_addr_valid` and `did_wf`.
-    proof fn map_4k_page_eof_va_addr_valid_and_did_wf(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
-        requires
-            pre.wf(),
-            pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pei_valid(target_l2i),
-            pei_valid(target_l1i),
-            iova_4k_valid(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None || pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == false,
-            page_ptr_valid(target_entry.addr),
-            !target_entry.is_io,
-            target_entry.present,
-            Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
-        ensures
-            post.va_addr_valid(),
-            post.did_wf(),
-    {
-        reveal(IommuTable::map_4k_page_eof_transition_framing);
-    }
 }
 } // verus!
