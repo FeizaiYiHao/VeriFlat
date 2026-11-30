@@ -78,7 +78,10 @@ Alone, a worker runs 16 untimed rounds first and at least 8 timed rounds. A roun
 (`mmap_4k(va, 1)`), writes and reads it, and in the map+unmap modes unmaps it (`unmap_4k(va, 1)`).
 Between rounds, untimed and left out of the cycles per round, a worker moves 512 4K quota to its
 thread when it runs low (`alloc_quota_4k` + `alloc_thread_quota_4k`), and in the mmap-only modes
-unmaps its whole region once full (or early, when the container runs out of quota). The overlap
+unmaps its whole region once full (or early, when the container runs out of quota). An unmap of n pages
+refunds them to the thread when n is at most the kernel's `THREAD_QUOTA_4K_REFUND_CAP` (4096) and the
+thread's quota stays within it, otherwise to the container under its quota lock; the worker counts the
+thread's refunds back into its quota, so it stays below the cap and no timed unmap takes that lock. The overlap
 condition is the call timing's, but a mode below 0.50 is only logged as an error and the run goes on.
 
 | mode (line prefix) | workers | region of worker k |

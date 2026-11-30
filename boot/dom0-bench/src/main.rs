@@ -1241,6 +1241,10 @@ const PAR_ONLY_PAGES: usize = 2048;
 const PAR_CACHED_PAGES: usize = 128;
 /// 4K quota a worker moves to its thread at a time, untimed.
 const PAR_FUND: usize = 512;
+/// The kernel's `THREAD_QUOTA_4K_REFUND_CAP`: an unmap of n 4K pages refunds them to the calling thread
+/// when n is not 0, n is at most this cap, and the thread's 4K quota stays at most the cap afterwards;
+/// otherwise it refunds them to the container, under the container's quota lock.
+const THREAD_QUOTA_4K_REFUND_CAP: usize = 4096;
 /// Thread quota a worker keeps on top of the four one mmap_4k of a page needs at hand: it does not count
 /// the page tables its mappings build, fewer than this many over the whole timing.
 const PAR_TABLE_SLACK: usize = 16;
@@ -1248,8 +1252,9 @@ const PAR_TABLE_SLACK: usize = 16;
 const PAR_WARMUP: usize = 16;
 /// Timed rounds a worker alone runs past its deadline if needed, for rounds slower than the window.
 const PAR_MIN_ALONE_ROUNDS: u64 = 8;
-/// Per worker, the 4K quota the worker's thread holds by its own count, carried from one phase to the
-/// next, and the region unmaps the container's quota forced early in the current mode.
+/// Per worker, the 4K quota the worker's thread holds by its own count (funding and the unmaps the kernel
+/// refunds to the thread in, mmap_4k out), carried from one phase to the next, and the region unmaps the
+/// container's quota forced early in the current mode.
 static PAR_QUOTA: [AtomicUsize; MAX_PAIRS] = [const { AtomicUsize::new(0) }; MAX_PAIRS];
 static PAR_SHORT: [AtomicUsize; MAX_PAIRS] = [const { AtomicUsize::new(0) }; MAX_PAIRS];
 
@@ -1374,8 +1379,8 @@ fn time_mmap(k: usize, phase: usize) {
 }
 
 /// A worker of the parallel mmap timing within one phase: its region's start and size in pages, its
-/// pages mapped there, its thread's 4K quota by its own count, the TSC cycles spent between rounds, and
-/// its early region unmaps.
+/// pages mapped there, its thread's 4K quota by its own count (less the page tables its maps build), the
+/// TSC cycles spent between rounds, and its early region unmaps.
 struct MmapWorker {
     base: usize,
     region: usize,
@@ -1407,13 +1412,14 @@ impl MmapWorker {
         }
         if self.unmaps {
             quiet("parallel unmap_4k", retry_lock_order(|| unsafe { sys_unmap_4k(va, 1) }));
+            self.refunded(1);
         } else {
             self.mapped += 1;
         }
     }
 
     /// Unmaps a full region, then moves `PAR_FUND` quota to the thread until it holds enough; when the
-    /// container lacks it, unmaps the region early, which refunds its pages to the container.
+    /// container lacks it, unmaps the region early, which refunds its pages to the thread or the container.
     fn make_room(&mut self) {
         if self.mapped == self.region {
             self.unmap_region();
@@ -1433,7 +1439,17 @@ impl MmapWorker {
 
     fn unmap_region(&mut self) {
         quiet("parallel unmap_4k (region)", retry_lock_order(|| unsafe { sys_unmap_4k(self.base, self.mapped) }));
+        self.refunded(self.mapped);
         self.mapped = 0;
+    }
+
+    /// Counts the `n` pages an unmap just freed back into the thread's quota when the kernel refunds them
+    /// to the thread rather than to the container. The count is at least the thread's quota (it leaves out
+    /// the page tables), so whenever it fits under the cap, the thread's quota does too.
+    fn refunded(&mut self, n: usize) {
+        if n != 0 && n <= THREAD_QUOTA_4K_REFUND_CAP && self.quota <= THREAD_QUOTA_4K_REFUND_CAP - n {
+            self.quota += n;
+        }
     }
 }
 
