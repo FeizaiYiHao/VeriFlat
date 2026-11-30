@@ -143,7 +143,6 @@ pub(super) proof fn ipc_reply_dangling_caller_taken_over_step_from_u(
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: caller_ptr }), ..pre_u.thread_map[callee_ptr]
     }).insert(caller_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thread_map[caller_ptr] }));
     assert(post_u.endpoint_map =~= pre_u.endpoint_map);
-    assert(post_u.thread_map[caller_ptr].state is KILLED);
 }
 
 /// The cpu and its running thread `thrd_ptr` write-held on `krnl` give the held pre of a reply to a dangling caller.

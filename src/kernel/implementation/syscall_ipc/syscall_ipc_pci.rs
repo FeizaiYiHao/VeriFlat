@@ -227,8 +227,6 @@ verus! {
                     bdf, result is Success, result, lctx.thread_id(), iommu_table, anchor, steps.snapshot_k(), cpu_id, prc_ptr, ep_idx, waiting_state,
                 );
             }
-            assert(old(krnl).pt_mp.spec_index(sender_pt).view().higher.pci.mapping_counts().dom() =~= old(krnl).pt_mp.spec_index(sender_pt).view().higher.pci.view().dom());
-            assert(old(krnl).pt_mp.spec_index(receiver_pt).view().higher.pci.mapping_counts().dom() =~= old(krnl).pt_mp.spec_index(receiver_pt).view().higher.pci.view().dom());
             ipc_rendezvous_result_from_k(&steps.snapshot_k(), cpu_id, ep_idx, waiting_state, payload, current_thrd_ptr, ep_ptr, peer_thrd_ptr, result);
         }
         proof { assert(!steps.snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); }; }

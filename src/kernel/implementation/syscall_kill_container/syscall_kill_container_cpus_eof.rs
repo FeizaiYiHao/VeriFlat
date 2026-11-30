@@ -101,7 +101,6 @@ proof fn kill_container_cpus_eof_subsystems_inv(
     ensures post.subsystems_inv(),
 {
     reveal(kill_container_cpus_eof_transition_framing);
-    assert(post.cpu_arr.spec_index(moved).view().view().tlb_dirty_bitmap() == pre.cpu_arr.spec_index(moved).view().view().tlb_dirty_bitmap());
     assert(post.subsystems_inv()) by {
         reveal(cpu_set_perms_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(container_cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf);
         reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
@@ -189,7 +188,6 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
     ensures post.inv(),
 {
     reveal(kill_container_cpus_eof_transition_framing);
-    assert(post.cpu_arr.spec_index(moved).view().view().tlb_dirty_bitmap() == pre.cpu_arr.spec_index(moved).view().view().tlb_dirty_bitmap());
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match);

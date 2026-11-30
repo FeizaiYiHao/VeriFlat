@@ -544,7 +544,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view(), entry_thread.indirect_free_quota_pending_4k.view());
             kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_container, scope);
-            assert(refund_lctx.pagetable_lock_map().dom().contains(pagetable));
         }
         let ghost refund_2m_k = *krnl;
         let ghost refund_2m_lctx = *lctx;
@@ -573,7 +572,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view(), entry_thread.indirect_free_quota_pending_1g.view());
             kill_trace_from_refund(&*steps, refund_1g_before, start, pre, kernel_k_to_kernel_u(refund_1g_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_container, scope);
-            assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(reclaimed_k.pt_mp, reclaimed_k.pt_lower.view(), pagetable));
         }
         proof { pagetable_perms_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); }
     } else {

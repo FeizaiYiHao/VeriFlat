@@ -45,12 +45,8 @@ pub(crate) broadcast proof fn kill_container_retire_eof_subtree_empty(pre: Kerne
         container_perms_wf_at(pre.ctn_mp, ctn_ptr); container_perms_wf_at(pre.ctn_mp, sub);
         let x = if uppers.len() == d + 1 { sub } else { uppers[d + 1] };
         if uppers.len() != d + 1 {
-            assert(uppers.contains(x));
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_perms_wf_at(pre.ctn_mp, x);
         }
-        assert(pre.ctn_mp.dom().contains(x));
-        assert(pre.ctn_mp.spec_index(x).view_rodata().view().depth == d + 1);
-        assert(pre.ctn_mp.spec_index(x).view().uppertree_seq.view()[d as int] == ctn_ptr);
         container_root_wf_at(pre.rt_ctn, pre.ctn_mp, x);
         assert(pre.ctn_mp.spec_index(x).view_rodata().view().parent == Some(ctn_ptr)) by { reveal(container_uppertree_seq_parent_wf); };
         assert(pre.ctn_mp.spec_index(ctn_ptr).view().children.view().contains(x)) by { reveal(container_children_parent_wf); };
@@ -69,7 +65,6 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_endpoint_holder(pre: 
     ensures !(#[trigger] pre.ep_mp.spec_index(e).view().owning_threads.view().contains(m)),
 {
     let (t, idx) = m;
-    assert(m == (t, idx));
     assert(!pre.ep_mp.spec_index(e).view().owning_threads.view().contains((t, idx))) by {
         reveal(thread_endpoint_ref_counter_wf); reveal(container_thread_endpoint_wf); reveal(container_thread_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
@@ -88,7 +83,6 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_endpoint(pre: KernelK
         assert(pre.ep_mp.dom().contains(e) && pre.ep_mp.spec_index(e).view().owning_container == ctn_ptr) by { reveal(container_endpoint_wf); };
         let endpoint = pre.ep_mp.spec_index(e).view();
         reveal(endpoint_perms_wf);
-        assert(endpoint.rf_counter == endpoint.owning_threads.view().len() && endpoint.rf_counter != 0);
         assert(endpoint.owning_threads.view() =~= Set::<(RwLockThreadPtr, EndpointIdx)>::empty()) by { broadcast use kill_container_retire_eof_no_endpoint_holder; };
     }
 }
@@ -108,7 +102,6 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_mapping(pre: KernelK,
         !pre.pg_arr.spec_index(i).view().view().mappings().contains(m) && !pre.pg_arr.spec_index(i).view().view().iommu_mappings().contains(m),
 {
     let (table, va) = m;
-    assert(m == (table, va));
     container_owned_pages_wf_backward_at(pre.ctn_mp, pre.pg_arr, i);
     assert(!pre.pg_arr.spec_index(i).view().view().mappings().contains((table, va))) by {
         reveal(container_process_page_pagetable_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
@@ -153,9 +146,7 @@ proof fn kill_container_retire_eof_no_process_page_at(pre: KernelK, ctn_ptr: RwL
         process_object_pages_owner_wf_at(pre.prc_mp, pre.pt_mp, pre.it_mp, pre.pg_arr, i);
         reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(container_process_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf);
         if state->Allocated4k_state is AsPageTableRoot {
-            assert(state->Allocated4k_state->AsPageTableRoot_table_type == PT_TYPE || state->Allocated4k_state->AsPageTableRoot_table_type == IOMMU_TYPE);
         } else if state->Allocated4k_state is PageTable {
-            assert(state->Allocated4k_state->PageTable_table_type == PT_TYPE || state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE);
         }
     }
 }
@@ -179,7 +170,6 @@ proof fn kill_container_retire_eof_no_free_4k_page_at(pre: KernelK, ctn_ptr: RwL
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
         allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, i);
         let a = page.state->Free4k_allocator_ptr.view();
-        assert(pre.allc_4k_mp.dom().contains(a) && pre.allc_4k_mp.spec_index(a).owning_container == ctn_ptr);
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_4k_mp.spec_index(a);
         allocator_perms_wf_at(pre.allc_4k_mp, a);
@@ -212,7 +202,6 @@ proof fn kill_container_retire_eof_no_free_2m_page_at(pre: KernelK, ctn_ptr: RwL
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
         allocator_free_2m_pages_wf_at(pre.allc_2m_mp, pre.pg_arr, i);
         let a = page.state->Free2m_allocator_ptr.view();
-        assert(pre.allc_2m_mp.dom().contains(a) && pre.allc_2m_mp.spec_index(a).owning_container == ctn_ptr);
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_2m_mp.spec_index(a);
         allocator_perms_wf_at(pre.allc_2m_mp, a);
@@ -304,8 +293,6 @@ proof fn kill_container_retire_eof_owned_head_2m_at(pre: KernelK, ctn_ptr: RwLoc
     kill_container_retire_eof_no_free_page_at(pre, ctn_ptr, i); kill_container_retire_eof_no_mapped_page_at(pre, ctn_ptr, i);
     page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, i); page_index_roundtrip();
     if state is Owned2m { container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, state->Owned2m_thread_ptr); }
-    assert(state is Allocated2m);
-    assert(state->Allocated2m_state is AsContainer || state->Allocated2m_state is AsPcidAllocator);
 }
 
 /// A non-merged page the retired container `ctn_ptr` owns is one of its five 4K or two 2M object pages.
@@ -336,7 +323,6 @@ proof fn kill_container_retire_eof_owned_page_at(pre: KernelK, ctn_ptr: RwLockCo
     if state is Allocated2m {
         kill_container_retire_eof_owned_head_2m_at(pre, ctn_ptr, parent_ptr, owner_ptr, i);
     } else if state is Allocated4k {
-        assert(state->Allocated4k_state is AsEndpoint ==> pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_endpoints.view().contains(page_index2page_ptr(i)));
         kill_container_retire_eof_no_endpoint(pre, ctn_ptr, page_index2page_ptr(i));
     }
 }
@@ -405,9 +391,6 @@ pub(crate) proof fn kill_container_retire_eof_object_pages(pre: KernelK, ctn_ptr
     allocator_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, ro.allocator_ptr_4k); allocator_2m_pages_wf_at(pre.allc_2m_mp, pre.pg_arr, ro.allocator_ptr_2m);
     allocator_1g_pages_wf_at(pre.allc_1g_mp, pre.pg_arr, ro.allocator_ptr_1g); pcid_allocator_pages_wf_at(pre.pcid_allc_mp, pre.pg_arr, ro.pcid_allocator);
     container_pages_wf_container_at(pre.ctn_mp, pre.pg_arr, ctn_ptr);
-    assert(pages_4k[0] == page_ptr2page_index(ro.scheduler) && pages_4k[1] == page_ptr2page_index(ro.cpu_set) && pages_4k[2] == page_ptr2page_index(ro.allocator_ptr_4k)
-        && pages_4k[3] == page_ptr2page_index(ro.allocator_ptr_2m) && pages_4k[4] == page_ptr2page_index(ro.allocator_ptr_1g));
-    assert(heads[0] == page_ptr2page_index(ctn_ptr) && heads[1] == page_ptr2page_index(ro.pcid_allocator));
     let c0 = pre.pg_arr.spec_index(pages_4k[0]).view().view().owning_container;
     let c1 = pre.pg_arr.spec_index(pages_4k[1]).view().view().owning_container;
     let c2 = pre.pg_arr.spec_index(pages_4k[2]).view().view().owning_container;

@@ -135,7 +135,6 @@ pub(crate) fn kill_retire_structure_pages(
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
-        assert(target_container == thread_container <==> scope is Subtree);
     }
     let same = target_container == thread_container;
     let mut direct = 0usize;
@@ -902,7 +901,6 @@ pub(crate) fn kill_retire_table_page_to_cache(
     } else {
         let Tracked(page_4k_perm) = pagetable_map_remove_table_page(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), table, scan, &krnl.pg_arr, &krnl.cpu_tlb, &krnl.cpu_arr,
             &krnl.pcid_needflush, Tracked(table_perm), Tracked(&mut *lctx), Tracked(table_perm));
-        proof { if scan is L2 { assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).lower.window_stale_cpus =~= Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()); } }
         Tracked(page_4k_perm)
     };
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);

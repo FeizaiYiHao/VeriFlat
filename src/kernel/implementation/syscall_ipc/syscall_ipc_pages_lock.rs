@@ -804,14 +804,10 @@ fn ipc_pages_unlock_tables_and_windows(
         if entry_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
             let readers = entry_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
             assert(readers.insert(lctx.thread_id(), source_pagetable_lock_perm.lock_id()).remove(lctx.thread_id()) =~= readers);
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), source_pagetable_lock_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
         if entry_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
             let readers = entry_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
             assert(readers.insert(lctx.thread_id(), target_pagetable_lock_perm.lock_id()).remove(lctx.thread_id()) =~= readers);
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), target_pagetable_lock_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
     }
     krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_pagetable_lock_perm));

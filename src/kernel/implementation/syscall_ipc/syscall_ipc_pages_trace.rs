@@ -341,7 +341,6 @@ pub(super) proof fn ipc_pages_check_result_from_k(
             let fv = spec_index2va((f.0, f.1, f.2, f.3));
             spec_va_4k_index_roundtrip_at(fv, f.0, f.1, f.2, f.3);
             if !checked.leaves_present() { va_range_2m_windows_contains_window_of_every_va_in_range(target_range); checked.wf_mapping_4k_at(f.0, f.1, f.2, f.3); }
-            assert(checked.mapping_4k().spec_index(fv).present);
             assert(u_table.mapping_4k.dom().contains(fv));
             let start = target_range.start;
             let last = target_range.view()[target_range.len - 1];

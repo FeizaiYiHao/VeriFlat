@@ -694,16 +694,11 @@ fn kill_container_retire_unlock(
     krnl.wunlock_allocator_global_pool_4k(o4, Tracked(&mut *lctx), Tracked(perm));
     let tracked perm = pools_2m.tracked_remove(o2);
     krnl.wunlock_allocator_global_pool_2m(o2, Tracked(&mut *lctx), Tracked(perm));
-    proof {
-        assert(lctx.allocator_quota_4k_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty() && lctx.allocator_global_pool_4k_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty());
-        assert(lctx.allocator_quota_2m_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty() && lctx.allocator_global_pool_2m_lock_map().dom() =~= Set::<RwLockPageAllocatorPtr>::empty());
-    }
     let tracked perm = page_perms.tracked_remove(container_head);
     krnl.wunlock_page(container_head, Tracked(&mut *lctx), Tracked(perm));
     let tracked perm = page_perms.tracked_remove(pcid_head);
     krnl.wunlock_page(pcid_head, Tracked(&mut *lctx), Tracked(perm));
     proof { assert(page_perms.dom() =~= pages.view().to_set()); }
     wunlock_kill_retire_pages(krnl, pages, Tracked(&mut *lctx), Tracked(page_perms));
-    proof { assert(lctx.page_lock_map().dom() =~= Set::<PageIndex>::empty()); }
 }
 } // verus!

@@ -258,7 +258,6 @@ pub(crate) fn kill_retire_table_page_scoped_and_unlock(
         assert(lctx.page_lock_map() =~= entry_lctx.page_lock_map() && lctx.page_lock_map() =~= old(lctx).page_lock_map().remove(pg_idx)
             && lctx.allocator_cache_4k_lock_map() =~= entry_lctx.allocator_cache_4k_lock_map() && lctx.allocator_quota_4k_lock_map() =~= entry_lctx.allocator_quota_4k_lock_map());
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        if !iommu { assert(krnl.pt_lower.view() =~= old(krnl).pt_lower.view().insert(table, krnl.pt_lower.view().spec_index(table))); }
     }
 }
 
@@ -393,7 +392,6 @@ pub(crate) fn kill_retire_table_page_scoped_to_cache(
     } else {
         let Tracked(page_4k_perm) = pagetable_map_remove_table_page(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), table, scan, &krnl.pg_arr, &krnl.cpu_tlb, &krnl.cpu_arr,
             &krnl.pcid_needflush, Tracked(table_perm), Tracked(&mut *lctx), Tracked(table_perm));
-        proof { if scan is L2 { assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).lower.window_stale_cpus =~= Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()); } }
         Tracked(page_4k_perm)
     };
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);

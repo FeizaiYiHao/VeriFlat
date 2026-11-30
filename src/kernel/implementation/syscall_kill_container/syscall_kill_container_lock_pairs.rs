@@ -107,8 +107,6 @@ pub(crate) fn kill_container_wlock_pool_pairs(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_global_pool_4k_lock_map().dom() =~= set![a4, o4] && pools_4k.dom() =~= set![a4, o4]);
-        assert(lctx.allocator_global_pool_2m_lock_map().dom() =~= set![a2, o2] && pools_2m.dom() =~= set![a2, o2]);
     }
 }
 
@@ -216,8 +214,6 @@ pub(crate) fn kill_container_wlock_quota_pairs(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_quota_4k_lock_map().dom() =~= set![a4, o4] && quotas_4k.dom() =~= set![a4, o4]);
-        assert(lctx.allocator_quota_2m_lock_map().dom() =~= set![a2, o2] && quotas_2m.dom() =~= set![a2, o2]);
     }
 }
 
@@ -305,7 +301,6 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_global_pool_1g_lock_map().dom() =~= set![a1, o1] && pools_1g.dom() =~= set![a1, o1]);
     }
 }
 
@@ -390,7 +385,6 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(lctx.allocator_quota_1g_lock_map().dom() =~= set![a1, o1] && quotas_1g.dom() =~= set![a1, o1]);
     }
 }
 } // verus!
