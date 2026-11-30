@@ -109,7 +109,6 @@ pub(super) fn reclaim_killed_thread_link(
     let ghost iter_steps = steps.view();
     proof {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-        assert(lctx.cpu_lock_map().dom().contains(cpu_id));
     }
     release_killed_thread_descriptors(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm));
     let ghost caller_k = *krnl;
@@ -135,7 +134,6 @@ pub(super) fn reclaim_killed_thread_link(
                 kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(caller_k), cpu_id, processes, containers, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
         };
         if let Some(caller_ptr) = next {
-            assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(thrd_ptr).insert(caller_ptr, lctx.thread_lock_map()[caller_ptr]));
         }
     }
     (next, Tracked(next_perm))
