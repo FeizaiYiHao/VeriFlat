@@ -27,13 +27,6 @@ proof fn rebalance_orphan_pull_eof_container_thread_scheduler(pre: KernelK, post
     seq_push_implies_contains::<RwLockThreadPtr>(); seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>();
 }
 
-proof fn rebalance_orphan_pull_eof_thread_endpoint_ref_counter(pre: KernelK, post: KernelK, cpu_id: CpuId, sched_ptr: RwLockSchedulerPtr, victim: CpuId, thrd_ptr: RwLockThreadPtr)
-    requires
-        thread_endpoint_ref_counter_wf(pre.thrd_mp, pre.ep_mp),
-        rebalance_orphan_pull_eof_transition_framing(pre, post, cpu_id, sched_ptr, victim, thrd_ptr),
-    ensures thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
-{ reveal(rebalance_orphan_pull_eof_transition_framing); thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); }
-
 proof fn rebalance_orphan_pull_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_id: CpuId, sched_ptr: RwLockSchedulerPtr, victim: CpuId, thrd_ptr: RwLockThreadPtr)
     requires
         pre.inv(),
@@ -57,7 +50,9 @@ proof fn rebalance_orphan_pull_eof_process_management_inv(pre: KernelK, post: Ke
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
-        rebalance_orphan_pull_eof_thread_endpoint_ref_counter(pre, post, cpu_id, sched_ptr, victim, thrd_ptr);
+        assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by {
+            thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
+        };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };

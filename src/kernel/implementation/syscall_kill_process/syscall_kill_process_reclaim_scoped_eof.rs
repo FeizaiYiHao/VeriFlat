@@ -211,28 +211,6 @@ proof fn kill_reclaim_nonempty_4k_page_scoped_eof_allocator_quota_wf(
     assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by { reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf); };
 }
 
-/// Every invariant holds after the last mapping of `pg_ptr`, a non-empty leaf of `pagetable` whose root entry no longer
-/// resolves, is cleared and the page returns to shard `cpu_id` of its owner's 4K allocator `allc_ptr`, whose quota
-/// grows by one.
-/// `pagetable_pci_mappings_wf`: the reclaimed leaf at `va` is a RAM leaf, so no BAR mapping record names it, and every other leaf
-/// and record is unchanged.
-proof fn kill_reclaim_nonempty_4k_page_scoped_eof_pagetable_pci_mappings_wf(
-    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize,
-)
-    requires
-        pre.inv(),
-        kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr),
-        pre.pt_mp.dom().contains(pagetable),
-        va_4k_valid(va),
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va)) is Some,
-        !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va))->0.perm.is_io,
-    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
-{
-    reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
-    reveal(pagetable_pci_mappings_wf);
-    broadcast use spec_va_4k_valid_index_roundtrip;
-}
-
 pub(crate) proof fn kill_reclaim_nonempty_4k_page_scoped_eof(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
     node_addr: usize,
@@ -286,7 +264,9 @@ pub(crate) proof fn kill_reclaim_nonempty_4k_page_scoped_eof(
     kill_reclaim_nonempty_4k_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_nonempty_4k_page_scoped_eof_allocator_quota_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
-    kill_reclaim_nonempty_4k_page_scoped_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, cpu_id, node_addr);
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
+        reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip;
+    };
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
@@ -791,20 +771,6 @@ proof fn kill_retire_table_page_scoped_eof_pci_mappings(
     reveal(pagetable_pci_mappings_wf);
 }
 
-/// The IOTLB caches only what the root table still maps.
-proof fn kill_retire_table_page_scoped_eof_iotlb(
-    pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
-    node_addr: usize,
-)
-    requires
-        pre.inv(),
-        kill_retire_table_page_scoped_eof_transition_framing(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr),
-    ensures iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp),
-{
-    reveal(kill_retire_table_page_scoped_eof_transition_framing);
-    reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf);
-}
-
 /// No CPU caches a translation through the retired table page.
 proof fn kill_retire_table_page_scoped_eof_cpu_tlb(
     pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
@@ -881,7 +847,7 @@ pub(crate) proof fn kill_retire_table_page_scoped_eof(
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { kill_retire_table_page_scoped_eof_pci_mappings(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
     assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
     assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
-    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { kill_retire_table_page_scoped_eof_iotlb(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr); };
+    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };

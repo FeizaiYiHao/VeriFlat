@@ -41,8 +41,8 @@ impl WholePageTable {
     {
         Self::hide_l4_entry_eof_higher_inv(pre, post, target_l4i);
         Self::hide_l4_entry_eof_table_leaves(pre, post, target_l4i);
-        Self::hide_l4_entry_eof_wf_mapping_4k(pre, post, target_l4i);
-        Self::hide_l4_entry_eof_wf_mapping_2m(pre, post, target_l4i);
+        assert(post.wf_mapping_4k()) by { Self::hide_l4_entry_eof_wf_mapping_4k_entries(pre, post, target_l4i); reveal(WholePageTable::wf_mapping_4k); };
+        assert(post.wf_mapping_2m()) by { Self::hide_l4_entry_eof_wf_mapping_2m_entries(pre, post, target_l4i); reveal(WholePageTable::wf_mapping_2m); };
         Self::hide_l4_entry_eof_wf_window_locks(pre, post, target_l4i);
         assert(post.page_closure() =~= pre.page_closure() && (pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows())) by { reveal(WholePageTable::hide_l4_entry_eof_transition_framing); };
     }
@@ -129,20 +129,6 @@ impl WholePageTable {
         assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); };
     }
 
-    /// EOF closure of `hide_l4_entry`: `wf_mapping_4k`; every 4K leaf under the root entry leaves the map with its walk.
-    proof fn hide_l4_entry_eof_wf_mapping_4k(pre: Self, post: Self, target_l4i: L4Index)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            Self::hide_l4_entry_eof_transition_framing(pre, post, target_l4i),
-        ensures
-            post.wf_mapping_4k(),
-    {
-        Self::hide_l4_entry_eof_wf_mapping_4k_entries(pre, post, target_l4i);
-        reveal(WholePageTable::wf_mapping_4k);
-    }
-
     /// EOF closure of `hide_l4_entry`: the body of `wf_mapping_4k`, stated for each index.
     proof fn hide_l4_entry_eof_wf_mapping_4k_entries(pre: Self, post: Self, target_l4i: L4Index)
         requires
@@ -168,20 +154,6 @@ impl WholePageTable {
         reveal(WholePageTable::wf_mapping_4k);
         spec_index2va_injective();
         broadcast use spec_va_4k_valid_index_roundtrip;
-    }
-
-    /// EOF closure of `hide_l4_entry`: `wf_mapping_2m`; every 2M leaf under the root entry leaves the map with its walk.
-    proof fn hide_l4_entry_eof_wf_mapping_2m(pre: Self, post: Self, target_l4i: L4Index)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            Self::hide_l4_entry_eof_transition_framing(pre, post, target_l4i),
-        ensures
-            post.wf_mapping_2m(),
-    {
-        Self::hide_l4_entry_eof_wf_mapping_2m_entries(pre, post, target_l4i);
-        reveal(WholePageTable::wf_mapping_2m);
     }
 
     /// EOF closure of `hide_l4_entry`: the body of `wf_mapping_2m`, stated for each index.

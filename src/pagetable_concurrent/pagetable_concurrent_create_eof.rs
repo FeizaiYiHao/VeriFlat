@@ -489,7 +489,9 @@ impl WholePageTable {
             post.higher.inv(),
     {
         Self::create_entry_l3_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
-        Self::create_entry_l3_eof_wf_mapping_1g(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
+        assert(post.higher.wf_mapping_1g()) by {
+            reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_mapping_1g); reveal(PageTableHigher::wf_l4);
+        };
         assert(post.higher.wf_l3()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_l3); };
         Self::create_entry_l3_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
@@ -563,27 +565,6 @@ impl WholePageTable {
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
         reveal(PageTableHigher::disjoint_l3);
         reveal(WholePageTable::l3_links_l2_wf);
-    }
-
-    /// EOF closure of `create_entry_l3`: `wf_mapping_1g`.
-    proof fn create_entry_l3_eof_wf_mapping_1g(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pei_valid(target_l3i),
-            pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
-            pre.spec_nonempty_l3(target_l4i, target_l3i) is None,
-            pre.spec_resolve_mapping_1g_l3(target_l4i, target_l3i) is None,
-            page_ptr_valid(page_map_ptr),
-            pre.page_closure().contains(page_map_ptr) == false,
-            Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id),
-        ensures
-            post.higher.wf_mapping_1g(),
-    {
-        reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        reveal(PageTableHigher::wf_mapping_1g);
-        reveal(PageTableHigher::wf_l4);
     }
 
     /// EOF closure of `create_entry_l3`: the table-shape leaves of the window half.

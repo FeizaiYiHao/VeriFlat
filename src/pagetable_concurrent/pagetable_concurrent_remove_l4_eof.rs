@@ -44,7 +44,10 @@ impl WholePageTable {
     {
         Self::remove_l4_entry_eof_higher(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_frame(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_walks(pre, post, target_l4i, target_l3_p);
+        assert(post.wf_mapping_4k() && post.wf_mapping_2m() && post.tables_reachable_wf()) by {
+            Self::remove_l4_entry_eof_wf_mapping_4k_2m(pre, post, target_l4i, target_l3_p);
+            Self::remove_l4_entry_eof_tables_reachable_wf(pre, post, target_l4i, target_l3_p);
+        };
         Self::remove_l4_entry_eof_wf_window_locks(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_window_locked_by_thread(pre, post, target_l4i, target_l3_p);
     }
@@ -101,25 +104,6 @@ impl WholePageTable {
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
         assert(post.page_closure() =~= pre.page_closure().remove(target_l3_p)) by { reveal(WholePageTable::table_pages_wf); reveal(PageTableHigher::table_pages_wf); };
-    }
-
-    /// EOF closure of `remove_l4_entry`: the leaves that read walks through the root, `wf_mapping_4k`, `wf_mapping_2m`,
-    /// and `tables_reachable_wf`.
-    proof fn remove_l4_entry_eof_walks(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
-        requires
-            pre.wf(),
-            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
-            pre.spec_nonempty_l4(target_l4i) is Some,
-            pre.spec_nonempty_l4(target_l4i)->0.addr == target_l3_p,
-            forall|i: L3Index| #![trigger pre.spec_nonempty_l3(target_l4i, i)] pei_valid(i) ==> pre.spec_nonempty_l3(target_l4i, i) is None,
-            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
-        ensures
-            post.wf_mapping_4k(),
-            post.wf_mapping_2m(),
-            post.tables_reachable_wf(),
-    {
-        Self::remove_l4_entry_eof_wf_mapping_4k_2m(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_tables_reachable_wf(pre, post, target_l4i, target_l3_p);
     }
 
     /// EOF closure of `remove_l4_entry` for `wf_mapping_4k` and `wf_mapping_2m`.
