@@ -5,44 +5,6 @@ use super::mmap_4k_build_structure::MissingPageTableLevel;
 use super::mmap_4k_build_structure_spec::*;
 
 verus! {
-/// The caller write-holding its cpu, the progress thread, and the share threads projects its share objects with their
-/// K anchors, as a leaf step from `source` into `target` requires.
-pub proof fn share_4k_leaf_step_pre_from_k(krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, progress_thread: RwLockThreadPtr, source_thread: RwLockThreadPtr, source: RwLockProcessPtr, target: RwLockProcessPtr)
-    requires
-        typed_lock_maps_aligned(krnl, lctx),
-        index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), progress_thread, TypedLockMode::Write),
-        krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),
-        krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
-            ==> krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
-        krnl.thrd_mp.dom().contains(source_thread),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), source_thread, TypedLockMode::Write),
-        krnl.thrd_mp.dom().contains(share_4k_objects_k(*krnl, cpu_id).quota_thread),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), share_4k_objects_k(*krnl, cpu_id).quota_thread, TypedLockMode::Write),
-        krnl.ctn_mp.dom().contains(share_4k_objects_k(*krnl, cpu_id).target_container),
-        share_4k_objects_k(*krnl, cpu_id).source_thread == source_thread,
-        share_4k_objects_k(*krnl, cpu_id).target == target,
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source,
-        krnl.prc_mp.dom().contains(target),
-        krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == share_4k_objects_k(*krnl, cpu_id).target_container,
-        share_4k_objects_k(*krnl, cpu_id).transfer_source matches Some(s) ==> krnl.ctn_mp.spec_index(share_4k_objects_k(*krnl, cpu_id).target_container).view_rodata().view().parent == Some(s),
-    ensures
-        ({
-            let u = kernel_k_to_kernel_u(*krnl);
-            let objects = share_4k_objects(u, cpu_id);
-            &&& share_4k_locked(u, cpu_id)
-            &&& u.cpu_array[cpu_id as int].current_thread == Some(progress_thread)
-            &&& objects.source_thread == source_thread
-            &&& objects.target == target
-            &&& u.process_map[target].owning_container == objects.target_container
-            &&& objects.transfer_source matches Some(s) ==> u.container_map.dom().contains(objects.target_container) && u.container_map[objects.target_container].parent == Some(s)
-            &&& u.thread_map.dom().contains(source_thread)
-            &&& u.thread_map[source_thread].owning_proc == source
-        }),
-{ share_4k_write_held_implies_share_4k_locked_and_objects_projected(krnl, lctx, cpu_id); }
-
 /// Copying the next recorded source entry into the target table is the leaf step on `pre`/`post`.
 pub proof fn share_4k_leaf_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, progress_thread: RwLockThreadPtr, source_thread: RwLockThreadPtr, source: RwLockProcessPtr, target: RwLockProcessPtr, source_va: VAddr,
@@ -164,7 +126,7 @@ pub proof fn share_4k_leaf_step_from_k(
         share_4k_leaf_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
 {
     kernel_4k_mapping_copied_implies_u_step(pre, post, lctx, source, target, source_table, target_table, source_va, target_va, progress_thread);
-    share_4k_leaf_step_pre_from_k(pre, lctx, cpu_id, progress_thread, source_thread, source, target);
+    share_4k_write_held_implies_share_4k_locked_and_objects_projected(pre, lctx, cpu_id);
     if pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k {
         pre.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_table);
     } else {
