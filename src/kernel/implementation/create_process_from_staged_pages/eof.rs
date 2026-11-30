@@ -563,19 +563,6 @@ proof fn create_process_from_staged_pages_eof_thread_staged_pages_4k(
         thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr),
 { broadcast use create_process_from_staged_pages_eof_thread_staged_pages_4k_backward; reveal(create_process_from_staged_pages_eof_transition_framing); reveal(thread_staged_4k_pages_wf); }
 
-proof fn create_process_from_staged_pages_eof_thread_staged_pages_1g(pre: KernelK, post: KernelK, staging_thrd_ptr: RwLockThreadPtr)
-    requires
-        thread_staged_1g_pages_wf(pre.thrd_mp, pre.pg_arr),
-        post.thrd_mp.dom() == pre.thrd_mp.dom(),
-        forall|t: RwLockThreadPtr, p: PagePtr| #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p)]
-            pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p) == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p),
-        forall|i: PageIndex| #![trigger post.pg_arr.spec_index(i)]
-            index_valid(NUM_PAGES, i) && (pre.pg_arr.spec_index(i).view().view().state is Owned1g || post.pg_arr.spec_index(i).view().view().state is Owned1g)
-            ==> post.pg_arr.spec_index(i).view().view().state == pre.pg_arr.spec_index(i).view().view().state,
-    ensures
-        thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr),
-{ reveal(thread_staged_1g_pages_wf); }
-
 proof fn create_process_from_staged_pages_eof_memory_relations(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
     staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
@@ -639,7 +626,7 @@ proof fn create_process_from_staged_pages_eof_memory_relations(
     assert(pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr)) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { create_process_from_staged_pages_eof_thread_staged_pages_4k(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { create_process_from_staged_pages_eof_thread_staged_pages_1g(pre, post, staging_thrd_ptr); };
+    assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
     assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
