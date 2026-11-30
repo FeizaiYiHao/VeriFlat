@@ -67,7 +67,8 @@ pub ghost enum StepLabel {
     ShareCaller4kHold { source_range: VaRange4K, target_range: VaRange4K },
     ShareCaller4kEnter { source_range: VaRange4K, target_range: VaRange4K, phase: Mmap4kPhase }, ShareCaller4kDowngrade,
     ShareCaller4kExit, ShareCaller4kRelease,
-    UnmapCaller4kEnter { range: VaRange4K }, UnmapCaller4kTlbFlush, UnmapCaller4kTlbVaFlush, UnmapCaller4kFlushed, UnmapCaller4kRefund,
+    UnmapCaller4kEnter { range: VaRange4K }, UnmapCaller4kLeaf, UnmapCaller4kTlbFlush, UnmapCaller4kTlbVaFlush, UnmapCaller4kFlushed, UnmapCaller4kRefund,
+    UnmapCaller4kExit,
     IpcEndpointTransit { channel_index: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx }, IpcEndpointFinish,
     IpcPagesEnter { channel_index: EndpointIdx, waiting_state: ThreadState, range: VaRange4K }, IpcPagesLockTables { channel_index: EndpointIdx, tables: IpcPagesTables },
     IpcPagesCheck { channel_index: EndpointIdx }, IpcPagesDowngrade, IpcPagesUnlockTables, IpcPagesFinish { channel_index: EndpointIdx },
@@ -251,6 +252,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::ShareCaller4kExit => share_caller_4k_exit_step_pre(old_u, cpu_id) && share_caller_4k_exit_step(old_u, new_u, cpu_id),
         StepLabel::ShareCaller4kRelease => share_caller_4k_release_step_pre(old_u, cpu_id) && share_caller_4k_release_step(old_u, new_u, cpu_id),
         StepLabel::UnmapCaller4kEnter { range } => unmap_caller_4k_enter_step_pre(old_u, cpu_id, range) && unmap_caller_4k_enter_step(old_u, new_u, cpu_id, range),
+        StepLabel::UnmapCaller4kLeaf => unmap_caller_4k_leaf_step_pre(old_u, cpu_id) && unmap_caller_4k_leaf_step(old_u, new_u, cpu_id),
         StepLabel::UnmapCaller4kTlbFlush => unmap_caller_4k_flush_step_pre(old_u, cpu_id)
             && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range.len
             && unmap_caller_4k_tlb_flush_step(old_u, new_u, cpu_id),
@@ -262,6 +264,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         },
         StepLabel::UnmapCaller4kFlushed => unmap_caller_4k_flush_step_pre(old_u, cpu_id) && unmap_caller_4k_flushed_step(old_u, new_u, cpu_id),
         StepLabel::UnmapCaller4kRefund => unmap_caller_4k_refund_step_pre(old_u, cpu_id) && unmap_4k_refund_step(old_u, new_u, cpu_id),
+        StepLabel::UnmapCaller4kExit => unmap_caller_4k_refund_step_pre(old_u, cpu_id) && unmap_caller_4k_exit_step(old_u, new_u, cpu_id),
         StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } =>
             ipc_endpoint_transit_step_pre(old_u, cpu_id, channel_index, waiting_state, payload_index)
             && ipc_endpoint_transit_step(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index),
@@ -593,6 +596,7 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::ShareCaller4kExit => { share_caller_4k_exit_step_lr(old_u, new_u, cpu_id, x, y); share_caller_4k_exit_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ShareCaller4kRelease => { share_caller_4k_release_step_lr(old_u, new_u, cpu_id, x, y); share_caller_4k_release_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::UnmapCaller4kEnter { range } => { unmap_caller_4k_enter_step_lr(old_u, new_u, cpu_id, range, x, y); unmap_caller_4k_enter_step_iso(old_u, new_u, cpu_id, range, x, y); },
+            StepLabel::UnmapCaller4kLeaf => { unmap_caller_4k_leaf_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_leaf_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::UnmapCaller4kTlbFlush => { unmap_caller_4k_tlb_flush_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_tlb_flush_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::UnmapCaller4kTlbVaFlush => {
                 unmap_caller_4k_tlb_va_flush_step_lr(old_u, new_u, cpu_id, progress->UnmapCaller4k_range.start, progress->UnmapCaller4k_range.len, x, y);
@@ -600,6 +604,7 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             },
             StepLabel::UnmapCaller4kFlushed => { unmap_caller_4k_flushed_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_flushed_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::UnmapCaller4kRefund => { unmap_caller_4k_refund_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_refund_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::UnmapCaller4kExit => { unmap_caller_4k_exit_step_lr(old_u, new_u, cpu_id, x, y); unmap_caller_4k_exit_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
                 ipc_endpoint_transit_step_lr(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index, x, y);
                 ipc_endpoint_transit_step_iso(old_u, new_u, cpu_id, channel_index, waiting_state, payload_index, x, y);

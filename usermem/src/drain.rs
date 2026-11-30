@@ -535,6 +535,7 @@ pub proof fn pager_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: 
         StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step); },
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step); },
         StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step); },
+        StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step); },
         StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); unmap_caller_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::UnmapCaller4kTlbVaFlush => {
             let range = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
@@ -542,6 +543,7 @@ pub proof fn pager_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: 
         },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
+        StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_exit_step); },
         _ => {},
     }
 }
