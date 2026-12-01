@@ -121,9 +121,21 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
             ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_retire_root_step(step_pre, step_post, cpu_id)
             ==> kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        !kill_container_own_stage_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id) || kill_container_page_move_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id)
+            ==> kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        (kill_container_step_pre(step_pre, cpu_id) && !(kill_container_stage(step_pre, cpu_id) is Process))
+            || (kill_container_stage(step_pre, cpu_id) is Process && kill_process_table_phase_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id))
+            ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_retire_step(step_pre, step_post, cpu_id)
+            ==> kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
 {
-    reveal(kill_partial_trace); reveal(kill_container_partial_trace);
+    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_step_pre);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
+    trace_push_implies_kill_container_own_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_other_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_ctn_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(step));
     trace_push_implies_kill_container_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_container_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
@@ -204,6 +216,194 @@ pub(crate) proof fn steps_extended_implies_kill_container_retire_count_monotone(
         steps_extended_implies_kill_container_retire_count_monotone(before, shorter, start, cpu_id);
         reveal(kill_container_retire_count);
         assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// A step pushed onto a nonempty trace adds one own-stage step of the container kill, free page moves left out, exactly when it is one.
+pub(crate) proof fn trace_push_implies_kill_container_own_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
+    requires 1 <= trace.len(),
+    ensures kill_container_own_count(trace.push(step), cpu_id) == kill_container_own_count(trace, cpu_id) + if kill_container_own_stage_step(step, cpu_id) && !kill_container_page_move_step(step, cpu_id) { 1nat } else { 0nat },
+{ reveal(kill_container_own_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
+
+/// A step pushed onto a nonempty trace adds one step outside the container kill's own stages and outside a process kill's table phase exactly when it is one.
+pub(crate) proof fn trace_push_implies_kill_container_other_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
+    requires 1 <= trace.len(),
+    ensures kill_container_other_count(trace.push(step), cpu_id)
+        == kill_container_other_count(trace, cpu_id) + if !kill_container_own_stage_step(step, cpu_id) && !(kill_container_stage(step.old_u, cpu_id) is Process && kill_process_table_phase_step(step, cpu_id)) { 1nat } else { 0nat },
+{ reveal(kill_container_other_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
+
+/// A step pushed onto a nonempty trace adds one container retire step exactly when it is one.
+pub(crate) proof fn trace_push_implies_kill_container_ctn_retire_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
+    requires 1 <= trace.len(),
+    ensures kill_container_ctn_retire_count(trace.push(step), cpu_id) == kill_container_ctn_retire_count(trace, cpu_id) + if kill_container_retire_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat },
+{ reveal(kill_container_ctn_retire_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
+
+/// A step pushed onto a nonempty trace adds one step taking a thread from a process of the target exactly when it is one.
+pub(crate) proof fn trace_push_implies_kill_container_thread_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
+    requires 1 <= trace.len(),
+    ensures kill_container_thread_count(trace.push(step), cpu_id)
+        == kill_container_thread_count(trace, cpu_id) + if kill_container_stage(step.old_u, cpu_id) is Process && (kill_process_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat },
+{ reveal(kill_container_thread_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
+
+/// A step pushed onto a nonempty trace adds one killed-thread reclaim step exactly when it is one.
+pub(crate) proof fn trace_push_implies_kill_container_reclaim_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
+    requires 1 <= trace.len(),
+    ensures kill_container_reclaim_count(trace.push(step), cpu_id) == kill_container_reclaim_count(trace, cpu_id) + if kernel_u_killed_thread_reclaim_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat },
+{ reveal(kill_container_reclaim_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
+
+/// Extending `before` to `after` adds at most as many own-stage steps of the container kill after `start` as it adds steps.
+pub(crate) proof fn steps_extended_implies_kill_container_own_count_le_len_added(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start <= before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+    ensures
+        before.len() <= after.len(),
+        kill_container_own_count(after.subrange(start, after.len() as int), cpu_id) <= kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) + (after.len() - before.len()),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        steps_extended_implies_kill_container_own_count_le_len_added(before, shorter, start, cpu_id);
+        reveal(kill_container_own_count);
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// Extending `before` to `after` adds at most as many steps outside the container kill's own stages and table phases after `start` as it adds steps.
+pub(crate) proof fn steps_extended_implies_kill_container_other_count_le_len_added(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start <= before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+    ensures
+        before.len() <= after.len(),
+        kill_container_other_count(after.subrange(start, after.len() as int), cpu_id) <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + (after.len() - before.len()),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        steps_extended_implies_kill_container_other_count_le_len_added(before, shorter, start, cpu_id);
+        reveal(kill_container_other_count);
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// Extending `before` to `after` never lowers the container retire count after `start`.
+pub(crate) proof fn steps_extended_implies_kill_container_ctn_retire_count_monotone(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start <= before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+    ensures kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_ctn_retire_count(after.subrange(start, after.len() as int), cpu_id),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        steps_extended_implies_kill_container_ctn_retire_count_monotone(before, shorter, start, cpu_id);
+        reveal(kill_container_ctn_retire_count);
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// Extending `before` to `after` never lowers the count of threads taken from processes of the target after `start`.
+pub(crate) proof fn steps_extended_implies_kill_container_thread_count_monotone(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start <= before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+    ensures kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(after.subrange(start, after.len() as int), cpu_id),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        steps_extended_implies_kill_container_thread_count_monotone(before, shorter, start, cpu_id);
+        reveal(kill_container_thread_count);
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// Extending `before` to `after` never lowers the killed-thread reclaim count after `start`.
+pub(crate) proof fn steps_extended_implies_kill_container_reclaim_count_monotone(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start <= before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+    ensures kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(after.subrange(start, after.len() as int), cpu_id),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        steps_extended_implies_kill_container_reclaim_count_monotone(before, shorter, start, cpu_id);
+        reveal(kill_container_reclaim_count);
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
+    }
+}
+
+/// Extending `before` to `after` with steps that all start outside the container kill's own stages keeps its own-stage count after
+/// `start`.
+pub(crate) proof fn steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start < before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+        forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> !kill_container_own_stage_step(after[j], cpu_id),
+    ensures kill_container_own_count(after.subrange(start, after.len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        assert_seqs_equal!(shorter.subrange(0, before.len() as int), before);
+        steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, shorter, start, cpu_id);
+        assert_seqs_equal!(after.subrange(start, after.len() as int), shorter.subrange(start, shorter.len() as int).push(after[after.len() - 1]));
+        trace_push_implies_kill_container_own_count_step_added(shorter.subrange(start, shorter.len() as int), after[after.len() - 1], cpu_id);
+    }
+}
+
+/// Extending `before` to `after` with steps that all start at a process of the target in its table phase keeps the count of
+/// the other steps after `start`.
+pub(crate) proof fn steps_extended_in_table_phase_implies_kill_container_other_count_unchanged(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start < before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+        forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> kill_container_stage(after[j].old_u, cpu_id) is Process && kill_process_table_phase_step(after[j], cpu_id),
+    ensures kill_container_other_count(after.subrange(start, after.len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        assert_seqs_equal!(shorter.subrange(0, before.len() as int), before);
+        steps_extended_in_table_phase_implies_kill_container_other_count_unchanged(before, shorter, start, cpu_id);
+        assert_seqs_equal!(after.subrange(start, after.len() as int), shorter.subrange(start, shorter.len() as int).push(after[after.len() - 1]));
+        trace_push_implies_kill_container_other_count_step_added(shorter.subrange(start, shorter.len() as int), after[after.len() - 1], cpu_id);
+    }
+}
+
+/// Extending `before` to `after` with killed-thread reclaim steps adds one reclaim step after `start` per added step.
+pub(crate) proof fn reclaim_steps_extended_implies_kill_container_reclaim_count_added(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
+    requires
+        0 <= start < before.len(),
+        kernel_steps_prefix_unchanged(before, after),
+        forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> kernel_u_killed_thread_reclaim_step(after[j].old_u, after[j].new_u, cpu_id),
+    ensures kill_container_reclaim_count(after.subrange(start, after.len() as int), cpu_id) == kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) + (after.len() - before.len()),
+    decreases after.len() - before.len(),
+{
+    reveal(kernel_steps_prefix_unchanged);
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
+    else {
+        let shorter = after.drop_last();
+        assert_seqs_equal!(shorter.subrange(0, before.len() as int), before);
+        reclaim_steps_extended_implies_kill_container_reclaim_count_added(before, shorter, start, cpu_id);
+        assert_seqs_equal!(after.subrange(start, after.len() as int), shorter.subrange(start, shorter.len() as int).push(after[after.len() - 1]));
+        trace_push_implies_kill_container_reclaim_count_step_added(shorter.subrange(start, shorter.len() as int), after[after.len() - 1], cpu_id);
     }
 }
 } // verus!

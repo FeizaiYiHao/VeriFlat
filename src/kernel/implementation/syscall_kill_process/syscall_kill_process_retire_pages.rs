@@ -26,6 +26,9 @@ use super::super::syscall_kill_container::syscall_kill_container_trace::steps_ex
 use veriflat_alloc_page::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
 use crate::kernel::implementation::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_own_count, kill_container_other_count};
+
 verus! {
 /// Retire every table page below the root of the empty zombie target's write-held page table and, once a scan finds that
 /// root alone, of its write-held IOMMU table, one step per page, to the caches of their owner, the killer's container;
@@ -76,6 +79,8 @@ pub(crate) fn kill_retire_structure_pages(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH + 1,
         scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 2 * NUM_PAGES,
         scope is Container
@@ -237,6 +242,8 @@ pub(crate) fn kill_retire_table_pages(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         scope is Subtree ==> final(steps).view().len() == old(steps).view().len(),
         scope is Container ==> final(steps).view().len() <= old(steps).view().len() + NUM_PAGES,
         kill_retire_held_state(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm),
@@ -346,6 +353,8 @@ pub(crate) fn kill_retire_table_pages(
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+            kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+            scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_retire_held_state(*krnl, *lctx, prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm),
             held_locks_order_below(krnl, lctx, PAGE_TABLE_LOCK_MAJOR),
             lctx.thread_lock_map().dom() =~= set![thrd_ptr],

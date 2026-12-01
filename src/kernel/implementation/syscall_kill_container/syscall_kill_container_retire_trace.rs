@@ -107,7 +107,10 @@ pub(crate) proof fn kill_container_retire_step_from_u(
             thread_map: retired.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_container_progress(parent_ptr, ContainerKillStage::Walk), ..retired.thread_map[thrd_ptr] }),
             ..retired
         }),
-    ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+    ensures
+        kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+        kill_container_step_pre(pre, cpu_id),
+        kill_container_retire_step(pre, post, cpu_id),
 {
     let target = pre.container_map[ctn_ptr];
     assert(retired.container_map =~= Map::new(pre.container_map.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {

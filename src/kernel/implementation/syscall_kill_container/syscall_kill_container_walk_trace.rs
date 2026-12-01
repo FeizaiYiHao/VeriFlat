@@ -201,7 +201,15 @@ pub(crate) proof fn kill_container_trace_enter_step(steps: &KernelSteps, before:
         kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
         kill_container_table_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
         kill_container_retire_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
-{ reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_table_count); reveal(kill_container_retire_count); }
+        kill_container_own_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+        kill_container_ctn_retire_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+        kill_container_other_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+        kill_container_thread_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+        kill_container_reclaim_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+{
+    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_table_count); reveal(kill_container_retire_count); reveal(kill_container_own_count);
+    reveal(kill_container_ctn_retire_count); reveal(kill_container_other_count); reveal(kill_container_thread_count); reveal(kill_container_reclaim_count);
+}
 
 /// The unlocked and unmarked container `child_ptr` on `krnl` is an unlocked and unmarked container on the projection.
 pub(crate) proof fn kill_container_mark_child_pre_from_k(krnl: &KernelK, child_ptr: RwLockContainerPtr)
@@ -369,6 +377,10 @@ pub(crate) proof fn kill_container_trace_finish_step(
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
         kill_container_table_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_other_count(before.subrange(start, before.len() as int), cpu_id)
+            <= 2 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 3 * kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id)
+                + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_container_finish_step_pre(finish_pre, cpu_id),
         kill_container_finish_step(finish_pre, post, cpu_id),
