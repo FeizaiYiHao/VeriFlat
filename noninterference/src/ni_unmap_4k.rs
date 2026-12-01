@@ -147,6 +147,33 @@ pub proof fn unmap_4k_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
 
+/// Equal views of `b` and the same unmap refund step, taken by a cpu of `b` in both states and leaving the same quotas to the
+/// containers of `b` and the same running thread, give equal views of `b` afterwards.
+pub proof fn unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_4k_refund_step_pre(u1, cpu_id), unmap_4k_refund_step(u1, n1, cpu_id),
+        unmap_4k_refund_step_pre(u2, cpu_id), unmap_4k_refund_step(u2, n2, cpu_id),
+        step_choice(StepLabel::Unmap4kRefund, u1, n1, cpu_id, b) == step_choice(StepLabel::Unmap4kRefund, u2, n2, cpu_id, b),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| DomainView {
+        containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU { quota_4k: choice->Quotas_0[c].0, ..v.containers[c] }),
+        threads: v.threads.insert(v.cpus[cpu_id as int]->Some_0.current_thread->Some_0, choice->Quotas_1->Some_0), ..v
+    };
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Unmap4kRefund, u1, n1, cpu_id, b))) by {
+        reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Unmap4kRefund, u2, n2, cpu_id, b))) by {
+        reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// The step of `unmap_4k_refund_step_lr` preserves isolation.
 pub proof fn unmap_4k_refund_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires

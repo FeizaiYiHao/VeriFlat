@@ -15,6 +15,30 @@ pub proof fn alloc_quota_4k_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 4K quota allocation, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn alloc_quota_4k_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_quota_4k_step_pre(u1, cpu_id, alloc_amount), alloc_quota_4k_step(u1, n1, cpu_id, alloc_amount),
+        alloc_quota_4k_step_pre(u2, cpu_id, alloc_amount), alloc_quota_4k_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let c = v.containers[cpu.owning_container];
+        let p = v.processes[cpu.current_process->Some_0];
+        DomainView {
+            containers: v.containers.insert(cpu.owning_container, ContainerU { quota_4k: (c.quota_4k - alloc_amount) as usize, ..c }),
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_4k: (p.quota_4k + alloc_amount) as usize, ..p }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `alloc_quota_4k_step_lr` preserves isolation.
 pub proof fn alloc_quota_4k_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -60,6 +84,31 @@ pub proof fn alloc_thread_quota_4k_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         alloc_thread_quota_4k_step(old_u, new_u, cpu_id, alloc_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process2thread_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same thread 4K quota allocation, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn alloc_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_thread_quota_4k_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_4k_step(u1, n1, cpu_id, alloc_amount),
+        alloc_thread_quota_4k_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_4k_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let p = v.processes[cpu.current_process->Some_0];
+        let t = v.threads[cpu.current_thread->Some_0];
+        DomainView {
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_4k: (p.quota_4k - alloc_amount) as usize, ..p }),
+            threads: v.threads.insert(cpu.current_thread->Some_0, ThreadU { quota_4k: (t.quota_4k + alloc_amount) as usize, ..t }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process2thread_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process2thread_quota_4k_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `alloc_thread_quota_4k_step_lr` preserves isolation.
 pub proof fn alloc_thread_quota_4k_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -107,6 +156,30 @@ pub proof fn alloc_quota_2m_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 2M quota allocation, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn alloc_quota_2m_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_quota_2m_step_pre(u1, cpu_id, alloc_amount), alloc_quota_2m_step(u1, n1, cpu_id, alloc_amount),
+        alloc_quota_2m_step_pre(u2, cpu_id, alloc_amount), alloc_quota_2m_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let c = v.containers[cpu.owning_container];
+        let p = v.processes[cpu.current_process->Some_0];
+        DomainView {
+            containers: v.containers.insert(cpu.owning_container, ContainerU { quota_2m: (c.quota_2m - alloc_amount) as usize, ..c }),
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_2m: (p.quota_2m + alloc_amount) as usize, ..p }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `alloc_quota_2m_step_lr` preserves isolation.
 pub proof fn alloc_quota_2m_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -152,6 +225,31 @@ pub proof fn alloc_thread_quota_2m_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         alloc_thread_quota_2m_step(old_u, new_u, cpu_id, alloc_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process2thread_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same thread 2M quota allocation, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn alloc_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_thread_quota_2m_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_2m_step(u1, n1, cpu_id, alloc_amount),
+        alloc_thread_quota_2m_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_2m_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let p = v.processes[cpu.current_process->Some_0];
+        let t = v.threads[cpu.current_thread->Some_0];
+        DomainView {
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_2m: (p.quota_2m - alloc_amount) as usize, ..p }),
+            threads: v.threads.insert(cpu.current_thread->Some_0, ThreadU { quota_2m: (t.quota_2m + alloc_amount) as usize, ..t }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process2thread_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process2thread_quota_2m_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `alloc_thread_quota_2m_step_lr` preserves isolation.
 pub proof fn alloc_thread_quota_2m_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -199,6 +297,30 @@ pub proof fn alloc_quota_1g_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 1G quota allocation, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn alloc_quota_1g_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_quota_1g_step_pre(u1, cpu_id, alloc_amount), alloc_quota_1g_step(u1, n1, cpu_id, alloc_amount),
+        alloc_quota_1g_step_pre(u2, cpu_id, alloc_amount), alloc_quota_1g_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let c = v.containers[cpu.owning_container];
+        let p = v.processes[cpu.current_process->Some_0];
+        DomainView {
+            containers: v.containers.insert(cpu.owning_container, ContainerU { quota_1g: (c.quota_1g - alloc_amount) as usize, ..c }),
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_1g: (p.quota_1g + alloc_amount) as usize, ..p }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `alloc_quota_1g_step_lr` preserves isolation.
 pub proof fn alloc_quota_1g_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -244,6 +366,31 @@ pub proof fn alloc_thread_quota_1g_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         alloc_thread_quota_1g_step(old_u, new_u, cpu_id, alloc_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_only_process2thread_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same thread 1G quota allocation, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn alloc_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    alloc_amount: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        alloc_thread_quota_1g_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_1g_step(u1, n1, cpu_id, alloc_amount),
+        alloc_thread_quota_1g_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_1g_step(u2, n2, cpu_id, alloc_amount),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let p = v.processes[cpu.current_process->Some_0];
+        let t = v.threads[cpu.current_thread->Some_0];
+        DomainView {
+            processes: v.processes.insert(cpu.current_process->Some_0, ProcessU { quota_1g: (p.quota_1g - alloc_amount) as usize, ..p }),
+            threads: v.threads.insert(cpu.current_thread->Some_0, ThreadU { quota_1g: (t.quota_1g + alloc_amount) as usize, ..t }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_only_process2thread_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_only_process2thread_quota_1g_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `alloc_thread_quota_1g_step_lr` preserves isolation.
 pub proof fn alloc_thread_quota_1g_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)

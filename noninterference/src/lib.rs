@@ -76,10 +76,12 @@ pub mod ni_thread_exit;
 pub mod ni_trap;
 pub mod ni_env;
 pub mod theorem;
+pub mod two_run;
 
 pub use domain::*;
 pub use isolation::*;
 pub use theorem::*;
+pub use two_run::*;
 
 verus! {
 global size_of usize == 8;
