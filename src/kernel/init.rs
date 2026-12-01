@@ -980,7 +980,7 @@ pub open spec fn boot_kernel_state(
 pub fn finish_init_from_boot(
     layout: BootKernelLayout, kernel_l4_end: usize, initial_regs: &Registers, page_array: PageLockedArray, pcid_needflush: PcidNeedFlushArray,
     cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_pagetable: ReadOnlyNode<PageTable>, cpu_array: CpuLockedArray, cpu_tlb: CpuTLB, iommu_tlb: IommuTLB,
-    free_4k_pool: LinkedList<PagePtr, 233>,
+    Tracked(cpu_op): Tracked<CpuOpArray>, Tracked(cpu_regs): Tracked<CpuRegsArray>, free_4k_pool: LinkedList<PagePtr, 233>,
     free_2m_pool: LinkedList<PagePtr, 233>, free_1g_pool: LinkedList<PagePtr, 233>,
     kernel_entries: Ghost<Seq<PageEntry>>, manifest_4k: Ghost<Map<VAddr, MapEntry>>, pci_bars: &'static PciBarTable, owned_pages: Ghost<Set<PagePtr>>,
     cpu_rev_maps: Ghost<BootRevMaps>, Tracked(cpu_l4_tables): Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
@@ -1047,6 +1047,9 @@ pub fn finish_init_from_boot(
         forall|did: VtdDomainId| #![trigger iommu_tlb.structure_cache(did)] vtd_domain_id_valid(did) ==> iommu_tlb.structure_cache(did).is_empty(),
         iommu_tlb.context_cache() == Map::<PciBdf, (PageTableRoot, VtdDomainId)>::empty(),
         iommu_tlb.pending_dma() == Set::<PendingDma>::empty(),
+        cpu_op.view() == Seq::new(NUM_CPUS as nat, |i: int| if i == 0 { CpuOpState::Idle } else { CpuOpState::Off }),
+        forall|cpu_id: CpuId| #![trigger cpu_op.store_buffer(cpu_id)] cpu_op.store_buffer(cpu_id) == Set::<PendingStore>::empty(),
+        cpu_regs.view() == Seq::new(NUM_CPUS as nat, |i: int| *initial_regs),
         forall|pg_ptr: PagePtr| #![trigger owned_pages.view().contains(pg_ptr)] owned_pages.view().contains(pg_ptr) <==> page_ptr_valid(pg_ptr),
         container_page_perm.is_init(),
         container_page_perm.addr() == layout.root_container,
@@ -1126,8 +1129,6 @@ pub fn finish_init_from_boot(
     let allocator_4k = PageAllocator::<ALLOCATOR_SIZE_4K>::new_with_global_pool(layout.root_container, 0, free_4k_pool, quota_4k);
     let allocator_2m = PageAllocator::<ALLOCATOR_SIZE_2M>::new_with_global_pool(layout.root_container, 0, free_2m_pool, quota_2m);
     let allocator_1g = PageAllocator::<ALLOCATOR_SIZE_1G>::new_with_global_pool(layout.root_container, 0, free_1g_pool, quota_1g);
-    let tracked cpu_op = CpuOpArray::new_boot(Seq::new(NUM_CPUS as nat, |i: int| if i == 0 { CpuOpState::Idle } else { CpuOpState::Off }));
-    let tracked cpu_regs = CpuRegsArray::new_boot(Seq::new(NUM_CPUS as nat, |i: int| *initial_regs));
     let tracked cpu_trap_frame = CpuTrapFrameTable::new(Map::tracked_empty());
     let irt_addr = irt_cell_base();
     let irt_base = irt_addr + VTD_TABLE_SIZE;

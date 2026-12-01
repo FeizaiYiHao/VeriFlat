@@ -42,7 +42,9 @@ pub ghost struct PendingStore {
 }
 
 /// Running state of every cpu and the user stores in its store buffer, written only by the TCB primitives of this module
-/// and by the hardware primitives that take it (the remote flushes of `cpu_tlb_flush.rs`).
+/// and by the hardware primitives that take it (the remote flushes of `cpu_tlb_flush.rs`). Only the unverified boot glue
+/// creates it, as the `Tracked::assume_new()` argument of `finish_init_from_boot`, whose `requires` the glue guarantees:
+/// cpu 0 Idle, every other cpu Off (not yet started), and every store buffer empty.
 pub tracked struct CpuOpArray {
     ghost ops: Seq<CpuOpState>,
     ghost store_buffers: Map<CpuId, Set<PendingStore>>,
@@ -57,14 +59,6 @@ impl CpuOpArray {
     /// The store buffer of cpu `cpu_id`.
     #[verifier::inline]
     pub open spec fn store_buffer(&self, cpu_id: CpuId) -> Set<PendingStore> { self.store_buffers()[cpu_id] }
-
-    /// TCB: the running state of every cpu when boot hands the machine to the kernel, with empty store buffers; init only.
-    #[verifier::external_body]
-    pub(crate) proof fn new_boot(ops: Seq<CpuOpState>) -> (tracked ret: Self)
-        ensures
-            ret.view() == ops,
-            forall|cpu_id: CpuId| #![trigger ret.store_buffer(cpu_id)] ret.store_buffer(cpu_id) == Set::<PendingStore>::empty(),
-    { unimplemented!() }
 
     /// TCB: cpu `cpu_id` enters a kernel step by write-locking its own cpu in `CpuLockedArray::wlock_own_cpu_enter_step`; the
     /// LOCKed instruction that grants the lock drains its store buffer.
