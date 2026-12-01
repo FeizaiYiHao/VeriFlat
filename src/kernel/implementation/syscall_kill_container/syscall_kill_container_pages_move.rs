@@ -71,6 +71,7 @@ pub(crate) fn kill_container_pages_move_4k(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + NUM_PAGES,
         final(krnl).allc_4k_mp.spec_index(a4).global_pool.view().view().len() == 0,
         forall|i: CpuId| #![trigger final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
             ==> final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view() == old(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view(),
@@ -106,7 +107,10 @@ pub(crate) fn kill_container_pages_move_4k(
     proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, a4); }
     let tracked pool_perm = pools_4k.tracked_borrow(a4);
     let n = krnl.allc_4k_mp.borrow_global_pool_typed(a4, Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
-    proof { krnl.allc_4k_mp.spec_index(a4).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
+    proof {
+        krnl.allc_4k_mp.spec_index(a4).global_pool.view().linked_list.wf_implies_view_len_eq_len();
+        assert(n <= NUM_PAGES) by { allocator_free_4k_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_4k_mp, a4); };
+    }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
     while moved < n
@@ -160,6 +164,8 @@ pub(crate) fn kill_container_pages_move_4k(
             kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + moved,
+            n <= NUM_PAGES,
             krnl.allc_4k_mp.spec_index(a4).global_pool.view().view().len() == n - moved,
             forall|i: CpuId| #![trigger krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
                 ==> krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view() == old(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view(),
@@ -257,6 +263,7 @@ pub(crate) fn kill_container_pages_move_2m(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + NUM_PAGES,
         final(krnl).allc_2m_mp.spec_index(a2).global_pool.view().view().len() == 0,
         forall|i: CpuId| #![trigger final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
             ==> final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view() == old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view(),
@@ -293,7 +300,10 @@ pub(crate) fn kill_container_pages_move_2m(
     proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, a2); }
     let tracked pool_perm = pools_2m.tracked_borrow(a2);
     let n = krnl.allc_2m_mp.borrow_global_pool_typed(a2, Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
-    proof { krnl.allc_2m_mp.spec_index(a2).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
+    proof {
+        krnl.allc_2m_mp.spec_index(a2).global_pool.view().linked_list.wf_implies_view_len_eq_len();
+        assert(n <= NUM_PAGES) by { allocator_free_2m_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_2m_mp, a2); };
+    }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
     while moved < n
@@ -347,6 +357,8 @@ pub(crate) fn kill_container_pages_move_2m(
             kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + moved,
+            n <= NUM_PAGES,
             krnl.allc_2m_mp.spec_index(a2).global_pool.view().view().len() == n - moved,
             forall|i: CpuId| #![trigger krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
                 ==> krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view() == old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view(),
@@ -441,6 +453,7 @@ pub(crate) fn kill_container_pages_move_1g(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + NUM_PAGES,
         final(krnl).allc_1g_mp.spec_index(a1).global_pool.view().view().len() == 0,
         forall|i: CpuId| #![trigger final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
             ==> final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view() == old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view(),
@@ -477,7 +490,10 @@ pub(crate) fn kill_container_pages_move_1g(
     proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, a1); }
     let tracked pool_perm = pools_1g.tracked_borrow(a1);
     let n = krnl.allc_1g_mp.borrow_global_pool_typed(a1, Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
-    proof { krnl.allc_1g_mp.spec_index(a1).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
+    proof {
+        krnl.allc_1g_mp.spec_index(a1).global_pool.view().linked_list.wf_implies_view_len_eq_len();
+        assert(n <= NUM_PAGES) by { allocator_free_1g_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_1g_mp, a1); };
+    }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
     while moved < n
@@ -531,6 +547,8 @@ pub(crate) fn kill_container_pages_move_1g(
             kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + moved,
+            n <= NUM_PAGES,
             krnl.allc_1g_mp.spec_index(a1).global_pool.view().view().len() == n - moved,
             forall|i: CpuId| #![trigger krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
                 ==> krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view() == old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view(),

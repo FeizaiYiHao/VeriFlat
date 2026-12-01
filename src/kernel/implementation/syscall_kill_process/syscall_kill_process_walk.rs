@@ -7,7 +7,10 @@ use super::syscall_kill_process_walk_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_victim_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_table_count, kill_container_own_count, kill_container_other_count, kill_container_thread_count, kill_container_reclaim_count};
+use super::super::syscall_kill_container::syscall_kill_container_spec::{
+    kill_container_table_count, kill_container_page_move_count, kill_container_own_count,
+    kill_container_other_count, kill_container_thread_count, kill_container_reclaim_count
+};
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_container::syscall_kill_container_trace::steps_extended_implies_kill_container_thread_count_monotone;
 
@@ -45,6 +48,7 @@ pub(crate) fn kill_mark_child(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         kill_process_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_process_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
@@ -166,6 +170,7 @@ pub(crate) fn kill_first_thread(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
             + 3 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
@@ -329,6 +334,7 @@ pub(crate) fn kill_finish_marked_victim(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
             + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 2
@@ -417,6 +423,7 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= kill_container_reclaim_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_process_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_process_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
@@ -573,6 +580,7 @@ pub(crate) fn kill_release_victim_caller(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
             + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
@@ -685,6 +693,7 @@ pub(crate) fn kill_unlink_victim(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= kill_container_reclaim_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_process_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_process_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
@@ -799,6 +808,7 @@ pub(crate) fn kill_reclaim_victim(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
             + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)

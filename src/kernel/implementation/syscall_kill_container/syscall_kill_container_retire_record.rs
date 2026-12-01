@@ -3,7 +3,7 @@ use crate::*;
 use super::super::syscall_kill_process::syscall_kill_process_spec::*;
 use super::syscall_kill_container_retire_commit::kill_container_retire_commit;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_spec::{kill_container_progress, kill_container_table_count, kill_container_own_count, kill_container_other_count, kill_container_ctn_retire_count};
+use super::syscall_kill_container_spec::{kill_container_progress, kill_container_table_count, kill_container_page_move_count, kill_container_own_count, kill_container_other_count, kill_container_ctn_retire_count};
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -130,6 +130,7 @@ pub(crate) fn kill_container_retire_commit_and_record(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_ctn_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_ctn_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         killer_held_context(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, final(lctx).container_lock_map().dom()),
         final(lctx).thread_lock_map().dom() =~= set![thrd_ptr],

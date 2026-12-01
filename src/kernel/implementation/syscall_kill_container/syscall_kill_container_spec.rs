@@ -445,6 +445,18 @@ pub open spec fn kill_container_own_count(trace: Seq<KernelStep>, cpu_id: CpuId)
     }
 }
 
+/// The number of steps after the first in `trace` that move one free page of the target to the killer's container.
+#[verifier::opaque]
+pub open spec fn kill_container_page_move_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
+    decreases trace.len(),
+{
+    if trace.len() <= 1 { 0 }
+    else {
+        kill_container_page_move_count(trace.drop_last(), cpu_id)
+            + if kill_container_own_stage_step(trace.last(), cpu_id) && kill_container_page_move_step(trace.last(), cpu_id) { 1nat } else { 0nat }
+    }
+}
+
 /// The number of steps after the first in `trace` that retire a target container.
 #[verifier::opaque]
 pub open spec fn kill_container_ctn_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
@@ -504,7 +516,10 @@ pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: Cp
 /// zombie), 3 per thread taken from a process (taking it, killing it, unlinking it; a dangling thread takes one step), and one
 /// per killed-thread reclaim step. The bounds are per retired or taken object rather than fixed at entry because a
 /// descendant not yet marked can still create containers, processes and threads, and receive cpus, until the kill reaches
-/// it. Free page moves and killed-thread reclaim steps stay counts.
+/// it. Free page moves number at most `3 * NUM_PAGES` per retired container: one move per page in each of its 4K, 2M and
+/// 1G allocators' global pools, which hold at most `NUM_PAGES` pages each and which the kill write-holds, with the
+/// container's processes retired and its cpus gone, from the length it reads to the last move. Killed-thread reclaim steps
+/// stay a count.
 #[verifier::opaque]
 pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_index: usize, killed: bool) -> bool {
     if killed {
@@ -516,6 +531,7 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& kill_container_finish_step(trace.last().old_u, post, cpu_id)
         &&& kill_container_table_count(trace.drop_last(), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), cpu_id)
         &&& kill_container_own_count(trace.drop_last(), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
+        &&& kill_container_page_move_count(trace.drop_last(), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
         &&& kill_container_other_count(trace.drop_last(), cpu_id)
             <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 3 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
     } else {
