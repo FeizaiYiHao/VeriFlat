@@ -1,7 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_process::syscall_kill_process_spec::{kill_killer, kill_target, kill_stage, kill_process_target_empty, kill_process_middle_step};
+use super::super::syscall_kill_process::syscall_kill_process_spec::{
+    kill_killer, kill_target, kill_stage, kill_process_target_empty, kill_process_middle_step, kill_process_table_phase_step, kill_process_retire_step,
+};
 
 verus! {
 /// The result of `syscall_kill_container` from the state at entry, in the implementation's check order: a killed
@@ -386,7 +388,39 @@ pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: Kerne
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> kill_container_middle_step(trace[j], cpu_id)
 }
 
-/// Complete trace of the call: on a kill, the partial trace followed by the finish step; a stutter otherwise.
+/// The number of steps after the first in `trace` that start while the container kill works on the tables of the process
+/// it kills: at a process of its target, with that process kill reclaiming, returning quota, making a zombie, or retiring.
+#[verifier::opaque]
+pub open spec fn kill_container_table_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
+    decreases trace.len(),
+{
+    if trace.len() <= 1 { 0 }
+    else {
+        kill_container_table_count(trace.drop_last(), cpu_id)
+            + if kill_container_stage(trace.last().old_u, cpu_id) is Process && kill_process_table_phase_step(trace.last(), cpu_id) { 1nat } else { 0nat }
+    }
+}
+
+/// The number of steps after the first in `trace` that retire a process of the target: a process with a parent, or the
+/// target's root process.
+#[verifier::opaque]
+pub open spec fn kill_container_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
+    decreases trace.len(),
+{
+    if trace.len() <= 1 { 0 }
+    else {
+        let step = trace.last();
+        kill_container_retire_count(trace.drop_last(), cpu_id)
+            + if (kill_container_stage(step.old_u, cpu_id) is Process && kill_process_retire_step(step.old_u, step.new_u, cpu_id))
+                || kill_container_retire_root_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat }
+    }
+}
+
+/// Complete trace of the call: on a kill, the partial trace followed by the finish step, where each retired process accounts
+/// for at most `3 * process_tables_step_bound()` steps that work on tables; a stutter otherwise. The factor is 3 because the
+/// container scope records one credit step per page-table leaf, one hide step and at most one credit step per IOMMU leaf,
+/// and one step per table page, where a process kill records one step per IOMMU leaf alone. The steps at the container's
+/// own stages (walking containers, moving cpus and free pages, retiring containers) stay outside this bound.
 #[verifier::opaque]
 pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_index: usize, killed: bool) -> bool {
     if killed {
@@ -396,6 +430,7 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& trace.last().new_u == post
         &&& kill_container_finish_step_pre(trace.last().old_u, cpu_id)
         &&& kill_container_finish_step(trace.last().old_u, post, cpu_id)
+        &&& kill_container_table_count(trace.drop_last(), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

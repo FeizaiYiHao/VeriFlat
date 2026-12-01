@@ -422,6 +422,7 @@ fn new_container_lock_owners(
 /// Takes the owner locks from `new_container_lock_owners`, then locks the optional endpoint, source pagetable, and cpu set,
 /// rejecting every failing check with all locks released and a stutter trace; otherwise the locks are returned held with
 /// exactly the state `commit_new_container` requires, and the syscall result is pinned to Success.
+#[verifier::spinoff_prover]
 fn new_container_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, ep_idx: Option<EndpointIdx>,
