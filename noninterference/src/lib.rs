@@ -77,6 +77,7 @@ pub mod ni_trap;
 pub mod ni_env;
 pub mod theorem;
 pub mod two_run;
+pub mod two_run_results;
 
 pub use domain::*;
 pub use isolation::*;
