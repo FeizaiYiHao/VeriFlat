@@ -3,7 +3,12 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
 use crate::*;
 use super::syscall_kill_process_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::kill_container_partial_trace;
+use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_partial_trace, kill_container_stage, kill_container_table_count, kill_container_retire_count};
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_kill_container::syscall_kill_container_trace::{
+    trace_push_implies_kill_container_table_count_step_added, trace_push_implies_kill_container_retire_count_step_added,
+    steps_extended_outside_table_phase_implies_kill_container_table_count_unchanged,
+};
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_walk_spec::{KillScope, kill_scope_progress};
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
@@ -1045,12 +1050,18 @@ pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>
         kill_process_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_process_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
         kill_process_retire_step(step_pre, step_post, cpu_id)
             ==> kill_process_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_process_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        kill_stage(step_pre, cpu_id) is Walk || kill_stage(step_pre, cpu_id) is Thread
+            ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_stage(step_pre, cpu_id) is Process && kill_process_retire_step(step_pre, step_post, cpu_id)
+            ==> kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(step));
     trace_push_implies_kill_process_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_process_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
 }
 
 /// Steps reclaiming killed threads of `victim_container`, the target's container, recorded after the partial trace that
@@ -1094,12 +1105,16 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
     ensures
         kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
         stage is Walk || stage is Thread ==> kill_process_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_process_table_count(before.subrange(start, before.len() as int), cpu_id),
+        stage is Walk || stage is Thread ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
         kill_process_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_process_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre); reveal(kernel_steps_prefix_unchanged);
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_implies_kill_process_retire_count_monotone(before, steps.view(), start, cpu_id);
-    if stage is Walk || stage is Thread { steps_extended_outside_table_phase_implies_kill_process_table_count_unchanged(before, steps.view(), start, cpu_id); }
+    if stage is Walk || stage is Thread {
+        steps_extended_outside_table_phase_implies_kill_process_table_count_unchanged(before, steps.view(), start, cpu_id);
+        steps_extended_outside_table_phase_implies_kill_container_table_count_unchanged(before, steps.view(), start, cpu_id);
+    }
 }
 
 /// A section that flushes cpu `c`'s TLB for `pcid` and changes only cpu state, TLBs, needflush flags, and page-table ghost

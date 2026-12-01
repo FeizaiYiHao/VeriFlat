@@ -473,6 +473,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + 3 * (MAX_CONTAINER_TREE_DEPTH + 1),
+        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 68_719_214_591,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, *iommu_perm),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -540,10 +541,12 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         }
         let Ghost(refunds) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
-            refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view(), entry_thread.indirect_free_quota_pending_4k.view());
-            kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
-                entry_thread.owning_container, scope);
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+                refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
+                kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
+                    entry_thread.owning_container, scope);
+            };
         }
         let ghost refund_2m_k = *krnl;
         let ghost refund_2m_lctx = *lctx;
@@ -554,10 +557,12 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         }
         let Ghost(refunds) = refund_unmap_2m_quota(krnl, thrd_ptr, &mut indirect_2m, &mut direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
-            refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view(), entry_thread.indirect_free_quota_pending_2m.view());
-            kill_trace_from_refund(&*steps, refund_2m_before, start, pre, kernel_k_to_kernel_u(refund_2m_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
-                entry_thread.owning_container, scope);
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+                refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
+                kill_trace_from_refund(&*steps, refund_2m_before, start, pre, kernel_k_to_kernel_u(refund_2m_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
+                    entry_thread.owning_container, scope);
+            };
         }
         let ghost refund_1g_k = *krnl;
         let ghost refund_1g_lctx = *lctx;
@@ -568,10 +573,12 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         }
         let Ghost(refunds) = refund_unmap_1g_quota(krnl, thrd_ptr, &mut indirect_1g, &mut direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
-            refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view(), entry_thread.indirect_free_quota_pending_1g.view());
-            kill_trace_from_refund(&*steps, refund_1g_before, start, pre, kernel_k_to_kernel_u(refund_1g_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
-                entry_thread.owning_container, scope);
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+                refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
+                kill_trace_from_refund(&*steps, refund_1g_before, start, pre, kernel_k_to_kernel_u(refund_1g_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
+                    entry_thread.owning_container, scope);
+            };
         }
         proof { pagetable_perms_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); }
     } else {
@@ -621,6 +628,7 @@ pub(crate) fn kill_reclaim_iommu_leaves(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + 68_853_694_464 + MAX_CONTAINER_TREE_DEPTH + 1,
+        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 2 * 68_853_694_463,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             Some(iommu_table), *pagetable_perm, Some(*iommu_perm)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -702,6 +710,7 @@ pub(crate) fn kill_reclaim_iommu_leaves(
             pei_valid(cursor.2),
             cursor.3 <= 512,
             scope is Subtree ==> steps.view().len() <= old(steps).view().len() + spec_l4_index_path_rank(cursor),
+            scope is Container ==> steps.view().len() <= old(steps).view().len() + 2 * spec_l4_index_path_rank(cursor),
             found is Some ==> {
                 let next = found->Some_0;
                 &&& pei_valid(next.0)
