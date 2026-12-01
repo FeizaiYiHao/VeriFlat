@@ -298,6 +298,7 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
     } else {
         reveal(kill_process_retire_step);
         proc_wf_at_of(u, tp);
+        assert(container.quota_4k < usize::MAX) by { reveal(kernel_u_container_quota_room_wf); };
         let parent_ptr = t.parent->Some_0;
         let quota_4k = (container.quota_4k + 1) as usize;
         let u2 = KernelU {

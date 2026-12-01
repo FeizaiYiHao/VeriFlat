@@ -287,15 +287,6 @@ pub open spec fn exit_unowned(u: KernelU, c: CpuId) -> bool {
     &&& pr.iommu_table is Some ==> pr.iommu_table->Some_0.lock_state is WriteLocked
 }
 
-/// Not a lock (gap G11 in u_gaps.md): the endpoint of the next descriptor, when this is its last reference, has no queue,
-/// so that a drop or a release applies.
-pub open spec fn exit_endpoint_room(u: KernelU, c: CpuId) -> bool {
-    let t = cur_thread(u, c);
-    let i = exit_next_desc(u, c);
-    let ep = u.endpoint_map[t.endpoint_descriptors[i]->Some_0];
-    t.syscall_progress->Some_0 is ThreadExit && i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> ep.owning_threads.len() > 1 || ep.queue.len() == 0
-}
-
 /// Some exit step of `c` is enabled.
 pub open spec fn exit_enabled(u: KernelU, c: CpuId) -> bool {
     exists|l: StepLabel, u2: KernelU| #[trigger] labeled_step(l, u, u2, c) && exit_label(l)
@@ -310,6 +301,29 @@ pub proof fn small_set_contains_implies_singleton<A>(s: Set<A>, x: A)
     s.remove(x).lemma_len0_is_empty();
     assert forall|y: A| s.contains(y) implies y == x by { if y != x { assert(s.remove(x).contains(y)); } };
     assert(s =~= set![x]);
+}
+
+/// An endpoint whose only reference is `(h, ix)`, held by a thread that waits on no endpoint, has no waiters: a waiter holds
+/// a descriptor of the endpoint it waits on (`kernel_u_endpoint_waiter_holds_wf`), which would be a second reference.
+pub proof fn sole_reference_not_waiting_implies_queue_empty(u: KernelU, e: RwLockEndpointPtr, h: RwLockThreadPtr, ix: EndpointIdx)
+    requires
+        kernel_u_ownership_wf(u), threads_wf(u), u.endpoint_map.dom().contains(e), u.endpoint_map[e].owning_threads == set![(h, ix)],
+        !u.thread_map[h].state.is_endpoint_waiting(),
+    ensures u.endpoint_map[e].queue.len() == 0,
+{
+    reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_endpoint_waiter_holds_wf);
+    let q = u.endpoint_map[e].queue;
+    if q.len() > 0 {
+        let w = q[0];
+        assert(q.contains(w));
+        let ds = u.thread_map[w].endpoint_descriptors;
+        assert(ds.contains(Some(e)));
+        let j = choose|j: int| 0 <= j < ds.len() && ds[j] == Some(e);
+        assert(thread_wf_at(u.thread_map[w]));
+        let jx = j as EndpointIdx;
+        assert(ds[jx as int] is Some);
+        assert(u.endpoint_map[e].owning_threads.contains((w, jx)));
+    }
 }
 
 /// The state after `c` finishes its exit, without flushing the default PCID; the container is released only for its root process.
@@ -398,7 +412,7 @@ pub open spec fn exit_quota_witness(u: KernelU, c: CpuId) -> KernelU {
 /// Before reclaiming the exiting thread drops or releases its next descriptor, locks the tables, or finishes.
 proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), exit_endpoint_room(u, c),
+        kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
         cur_thread(u, c).syscall_progress->Some_0 is ThreadExit,
     ensures exit_enabled(u, c),
 {
@@ -431,6 +445,7 @@ proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
         } else {
             reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released);
             small_set_contains_implies_singleton(ep.owning_threads, (td, ix));
+            sole_reference_not_waiting_implies_queue_empty(u, e, td, ix);
             assert(ep.queue =~= Seq::<RwLockThreadPtr>::empty());
             let cm = Map::new(u.container_map.dom(), |cc: RwLockContainerPtr| {
                 let container = u.container_map[cc];
@@ -573,7 +588,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
 /// Property (a) for `thread_exit`, never blocked on free objects: an exiting cpu that holds what its stage needs and whose
 /// wanted objects are free has an enabled exit step.
 pub proof fn exit_holds_wanted_free_implies_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), exit_endpoint_room(u, c),
+    requires kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
     ensures exit_enabled(u, c),
 {
     if cur_thread(u, c).syscall_progress->Some_0 is ThreadExit { exit_descriptors_implies_enabled(u, c); } else { exit_reclaim_implies_enabled(u, c); }

@@ -76,9 +76,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20),
-/// `new_process_depth_room` (G21), `pager_caller_idle` (G27), and `ipc_pages_allowed` (G28 to G31).
+/// `pager_caller_idle` (G27), and `ipc_pages_allowed` (G29 to G31).
 pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    &&& offline_hold_at_rest(u, l, d) && new_process_depth_room(u, l, d)
+    &&& offline_hold_at_rest(u, l, d)
     &&& pager_caller_idle(u, l, d) && ipc_pages_allowed(u, l, d)
 }
 
@@ -697,10 +697,10 @@ pub proof fn world_quiescent_behavior_implies_kill_never_blocked(b: Execution<Sn
     kill_world_inv_wanted_free_implies_kill_enabled(b(k).u, c);
 }
 
-/// Property (a) for `thread_exit` over a behaviour from a quiescent start: an exiting cpu whose wanted objects are free,
-/// and whose next endpoint, if any, can be dropped or released, has an enabled exit step.
+/// Property (a) for `thread_exit` over a behaviour from a quiescent start: an exiting cpu whose wanted objects are free has
+/// an enabled exit step.
 pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
-    requires world_behavior(b), world_quiescent(b(0).u), in_exit(b(k).u, c), exit_wanted_free(b(k).u, c), exit_endpoint_room(b(k).u, c),
+    requires world_behavior(b), world_quiescent(b(0).u), in_exit(b(k).u, c), exit_wanted_free(b(k).u, c),
     ensures exit_enabled(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);
@@ -712,12 +712,9 @@ pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Sn
 
 /// Property (a) for the killed-thread reclaim chain of `kill_process` and `thread_exit` over a behaviour from a quiescent
 /// start: a cpu that may reclaim (inside a kill away from its own process, or inside an exit at its descriptor stage) and
-/// write-holds a killed thread of the container it reclaims in, whose wanted objects are free and which a reclaim step
-/// accepts, has an enabled reclaim step.
+/// write-holds a killed thread of the container it reclaims in, whose wanted objects are free, has an enabled reclaim step.
 pub proof fn world_quiescent_behavior_implies_reclaim_never_blocked(b: Execution<Snap>, k: nat, c: CpuId, t: RwLockThreadPtr)
-    requires
-        world_behavior(b), world_quiescent(b(0).u), reclaimer(b(k).u, c), reclaim_held(b(k).u, c, t), reclaim_wanted_free(b(k).u, t),
-        reclaim_room(b(k).u, t),
+    requires world_behavior(b), world_quiescent(b(0).u), reclaimer(b(k).u, c), reclaim_held(b(k).u, c, t), reclaim_wanted_free(b(k).u, t),
     ensures reclaim_enabled(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);

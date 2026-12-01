@@ -260,11 +260,6 @@ pub open spec fn kill_zombify_wanted(u: KernelU, c: CpuId) -> bool {
     u.container_map[u.process_map[kill_target(u, c)].owning_container].pcid_allocator_lock is Unlocked
 }
 
-/// Not a lock: retiring raises the container's 4K quota, which U lets fail only at `usize::MAX`.
-pub open spec fn kill_retire_quota_room(u: KernelU, c: CpuId) -> bool {
-    u.container_map[u.process_map[kill_target(u, c)].owning_container].quota_4k < usize::MAX
-}
-
 /// The objects the next step of killer `c` must lock are free.
 pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
     let tp = kill_target(u, c);
@@ -277,7 +272,6 @@ pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
     &&& st == (KillStage::Reclaim { flushed: true }) ==> kill_unown_wanted(u, c)
     &&& st is Thread ==> kill_victim_wanted(u, c)
     &&& st is Zombie ==> kill_zombify_wanted(u, c)
-    &&& st is Retire ==> kill_retire_quota_room(u, c)
 }
 
 /// Some kill step of `c` is enabled.

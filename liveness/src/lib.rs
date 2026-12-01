@@ -133,6 +133,11 @@
 //! frame of its cpu; the run-step lemmas of the reclaim chain take it, woken or not. Its release pre names only the cpu and
 //! its running thread, so `world_quiescent_behavior_implies_reply_dangling_never_blocked` needs no hypothesis; its trace
 //! specification bounds no number of reclaim steps, so it stays out of `in_world` and `WorldCall`.
+//! Round 27 (derived U facts, fd36d2e2): `kernel_u_ownership_wf` gains facts proved from the kernel invariant, so the
+//! container quota room (G8), the process depth room (G21), a queue head's well-formed Pages range (G28), a last endpoint
+//! reference without waiters (G11, G32), and a killed thread's caller link and missing callee (G33, G34) leave the crate:
+//! `new_process_depth_room` and `ipc_pages_peer_range_wf` leave `world_allowed`, `kill_retire_quota_room` leaves
+//! `kill_wanted_free`, and the exit and reclaim never-blocked theorems lose `exit_endpoint_room` and `reclaim_room`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

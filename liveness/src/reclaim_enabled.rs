@@ -1,9 +1,10 @@
 //! Round 24 (killed-thread reclaim): a cpu inside `kill_process` (away from its own process) or inside `thread_exit` (at its
 //! descriptor stage) that write-holds a killed thread of the container it reclaims in has an enabled reclaim step for that
-//! thread once the objects the step needs are free (`reclaim_wanted_free`) and the thread is in a shape some reclaim step
-//! accepts (`reclaim_room`). The step is the kernel's order for one thread: its lowest descriptor first (dropped while
-//! another descriptor holds the endpoint, released with the endpoint otherwise), then its caller (woken, or taken over when
-//! dangling), then the thread itself.
+//! thread once the objects the step needs are free (`reclaim_wanted_free`). The shape some reclaim step accepts (a last
+//! reference has no waiters, a caller waits on the thread, a thread without a caller has no callee) follows from
+//! `kernel_u_endpoint_waiter_holds_wf` and `kernel_u_thread_caller_wf` (G32 to G34, closed). The step is the kernel's order
+//! for one thread: its lowest descriptor first (dropped while another descriptor holds the endpoint, released with the
+//! endpoint otherwise), then its caller (woken, or taken over when dangling), then the thread itself.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -44,18 +45,6 @@ pub open spec fn reclaim_wanted_free(u: KernelU, t: RwLockThreadPtr) -> bool {
     let i = reclaim_next_desc(u, t);
     &&& i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> u.endpoint_map[th.endpoint_descriptors[i]->Some_0].lock_state is Unlocked
     &&& i >= MAX_NUM_ENDPOINT_DESCRIPTORS && th.caller is Some ==> u.thread_map[th.caller->Some_0].lock_state is Unlocked
-}
-
-/// Not locks (gaps of U, `u_gaps.md` G32 to G34): the endpoint of the lowest descriptor, when that is its last reference, has
-/// no queue; a caller waits for its reply or is dangling and names `t` as its callee; a thread without a caller has no callee.
-pub open spec fn reclaim_room(u: KernelU, t: RwLockThreadPtr) -> bool {
-    let th = u.thread_map[t];
-    let i = reclaim_next_desc(u, t);
-    let ep = u.endpoint_map[th.endpoint_descriptors[i]->Some_0];
-    let cl = u.thread_map[th.caller->Some_0];
-    &&& i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> ep.owning_threads.len() > 1 || ep.queue.len() == 0
-    &&& i >= MAX_NUM_ENDPOINT_DESCRIPTORS && th.caller is Some ==> (cl.state is WAITING_REPLY || cl.state is DANGLING) && cl.callee == Some(t)
-    &&& i >= MAX_NUM_ENDPOINT_DESCRIPTORS && th.caller is None ==> th.callee is None
 }
 
 /// Some reclaim step of `c` is enabled.
@@ -238,7 +227,6 @@ proof fn reclaimer_implies_step_pre(u: KernelU, c: CpuId)
 pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t: RwLockThreadPtr)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c), reclaim_held(u, c, t), reclaim_wanted_free(u, t),
-        reclaim_room(u, t),
     ensures reclaim_enabled(u, c),
 {
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_caller_wf);
@@ -260,6 +248,7 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
             else { assert(labeled_step(StepLabel::ThreadExitDescriptorDropped, u, u2, c)); }
         } else {
             small_set_contains_implies_singleton(u.endpoint_map[e].owning_threads, (t, ix));
+            sole_reference_not_waiting_implies_queue_empty(u, e, t, ix);
             assert(u.endpoint_map[e].queue =~= Seq::<RwLockThreadPtr>::empty());
             let u2 = endpoint_released_witness(u, c, t, i);
             changes_only_implies_in_container(u, u2, c, t, t);
@@ -281,6 +270,7 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
             else { assert(labeled_step(StepLabel::ThreadExitCallerTakenOver, u, u2, c)); }
         }
     } else {
+        assert(th.callee is None);
         assert forall|j: int| #![trigger th.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS implies th.endpoint_descriptors[j] is None by {};
         let u2 = dangling_reclaimed_witness(u, c, t);
         changes_only_implies_in_container(u, u2, c, t, t);

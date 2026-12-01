@@ -11,9 +11,9 @@
 //! windows being free (`world_quiescent_behavior_implies_ipc_pages_never_blocked`, hypothesis `ipc_pages_wanted_free`).
 //! After the lock step the transfer is a downgrading sharer (`ipc_pages_tables_holder`), whose table facts are those of
 //! `sharer_holds_tables`; what it holds besides is `ipc_pages_holds` (design item N8). Three restrictions close U gaps:
-//! `ipc_pages_peer_range_wf` (G28), `ipc_pages_read_windows` (G29), `ipc_pages_downgrade_windows` (G30), and
-//! `ipc_pages_channel_own` (G31), with
-//! `share_directory_room` (G26) for its directory steps.
+//! `ipc_pages_read_windows` (G29), `ipc_pages_downgrade_windows` (G30), and `ipc_pages_channel_own` (G31), with
+//! `share_directory_room` (G26) for its directory steps. The queue head's recorded range is well formed by
+//! `kernel_u_ipc_payload_wf` (G28, closed).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -99,14 +99,6 @@ pub open spec fn ipc_pages_wanted_free(u: KernelU, c: CpuId) -> bool {
     }
 }
 
-/// Restriction `ipc_pages_peer_range_wf` (G28, `u_gaps.md`): a pages transfer enters with a queue head whose recorded range
-/// is well formed. U states no bound on the payload a blocked thread records.
-pub open spec fn ipc_pages_peer_range_wf(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    let thread = cur_thread(u, d);
-    let peer = u.thread_map[u.endpoint_map[thread.endpoint_descriptors[l->IpcPagesEnter_channel_index as int]->Some_0].queue[0]];
-    l is IpcPagesEnter ==> peer.ipc_payload is Pages && peer.ipc_payload->Pages_va_range.wf()
-}
-
 /// Restriction `ipc_pages_read_windows` (G29, `u_gaps.md`): a pages transfer locks its tables to read user ranges only when
 /// every 2M window of the target range exists in the receiver's table.
 pub open spec fn ipc_pages_read_windows(u: KernelU, l: StepLabel, d: CpuId) -> bool {
@@ -129,7 +121,7 @@ pub open spec fn ipc_pages_channel_own(u: KernelU, l: StepLabel, d: CpuId) -> bo
 
 /// The pages family's restrictions on a step.
 pub open spec fn ipc_pages_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    ipc_pages_peer_range_wf(u, l, d) && ipc_pages_read_windows(u, l, d) && ipc_pages_downgrade_windows(u, l, d) && ipc_pages_channel_own(u, l, d)
+    ipc_pages_read_windows(u, l, d) && ipc_pages_downgrade_windows(u, l, d) && ipc_pages_channel_own(u, l, d)
 }
 
 /// The descriptor index of a channel `c` write-holds inside a pages transfer.
@@ -379,6 +371,7 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
             reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
             let peer = ipc_pages_moved(u, l, d);
             let prog = table_progress(u2, d);
+            assert(u.thread_map[peer].ipc_payload.wf()) by { reveal(kernel_u_ipc_payload_wf); };
             assert(ipc_pages_peer(u2, d) == peer);
             assert(u2.thread_map[peer].owning_proc != cur_thread(u2, d).owning_proc);
             assert(prog->IpcPages_source_range.wf() && prog->IpcPages_target_range.wf());

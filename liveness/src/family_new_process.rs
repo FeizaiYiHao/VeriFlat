@@ -83,12 +83,6 @@ pub open spec fn new_process_holds_at(u: KernelU, c: CpuId) -> bool {
     }
 }
 
-/// Restriction `new_process_depth_room` (G21): a cpu enters process creation only from a process whose depth leaves room for
-/// a child. The publish step now requires it, and U states no bound on depths.
-pub open spec fn new_process_depth_room(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    l is NewProcessEnter ==> u.process_map[cur_thread(u, d).owning_proc].depth < usize::MAX
-}
-
 /// Every cpu inside process creation holds its locks.
 pub open spec fn new_process_locks_held(u: KernelU) -> bool { forall|x: CpuId| #![trigger table_sharer(u, x)] table_sharer(u, x) ==> new_process_holds(u, x) }
 
@@ -208,14 +202,16 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
 pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
-        new_process_depth_room(u, l, d),
     ensures foreign_holds_kept(u, u2, d), in_new_process(u2, d) ==> new_process_holds(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     new_process_step_implies_others_kept(u, u2, l, d);
     let ud = u.cpu_array[d as int];
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => {
+            reveal(new_process_enter_step_pre); reveal(new_process_enter_step); reveal(kernel_u_process_depth_room_wf);
+            assert(u.process_map.dom().contains(cur_thread(u, d).owning_proc));
+        },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
             assert(in_new_process(u, d) && new_process_holds(u, d));
