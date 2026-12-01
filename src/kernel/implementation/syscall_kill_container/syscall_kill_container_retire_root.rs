@@ -14,7 +14,7 @@ use super::super::syscall_kill_process::syscall_kill_process_retire_pages::kerne
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_trace::kill_step_pre_from_k;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_spec::{kill_container_progress, kill_container_retire_count, kill_container_own_count, kill_container_other_count};
+use super::syscall_kill_container_spec::{kill_container_progress, kill_container_retire_count, kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -60,6 +60,7 @@ pub(crate) fn kill_container_retire_root(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         final(steps).view().len() <= old(steps).view().len() + 2 * NUM_PAGES + 1,
         kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
@@ -168,6 +169,7 @@ pub(crate) fn kill_container_retire_root_process(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         final(steps).view().len() <= old(steps).view().len() + 1,
         kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),

@@ -206,9 +206,11 @@ pub(crate) proof fn kill_container_trace_enter_step(steps: &KernelSteps, before:
         kill_container_other_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
         kill_container_thread_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
         kill_container_reclaim_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
+        kill_container_page_move_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
 {
     reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_table_count); reveal(kill_container_retire_count); reveal(kill_container_own_count);
     reveal(kill_container_ctn_retire_count); reveal(kill_container_other_count); reveal(kill_container_thread_count); reveal(kill_container_reclaim_count);
+    reveal(kill_container_page_move_count);
 }
 
 /// The unlocked and unmarked container `child_ptr` on `krnl` is an unlocked and unmarked container on the projection.
@@ -378,6 +380,7 @@ pub(crate) proof fn kill_container_trace_finish_step(
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
         kill_container_table_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_other_count(before.subrange(start, before.len() as int), cpu_id)
             <= 2 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 3 * kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id)
                 + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id),

@@ -66,6 +66,48 @@ pub proof fn iommu_table_pages_wf_implies_page_closure_len_le_num_pages(it_mp: I
     ensures it_mp.spec_index(it_ptr).view().page_closure().len() <= NUM_PAGES,
 { reveal(iommu_table_pages_wf); page_ptrs_valid_implies_len_le_num_pages(it_mp.spec_index(it_ptr).view().page_closure()); }
 
+/// The global free pool of the 4K allocator `allc_ptr` lists distinct valid page pointers, so it holds at most `NUM_PAGES` pages.
+pub proof fn allocator_free_4k_pages_wf_implies_global_pool_len_le_num_pages(allc_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allc_ptr: RwLockPageAllocatorPtr)
+    requires
+        allocator_perms_wf(allc_mp),
+        allocator_free_page_ptrs_wf(allc_mp),
+        allc_mp.dom().contains(allc_ptr),
+    ensures allc_mp.spec_index(allc_ptr).global_pool.view().view().len() <= NUM_PAGES,
+{
+    let pool = allc_mp.spec_index(allc_ptr).global_pool.view().view();
+    allocator_perms_wf_at(allc_mp, allc_ptr); allc_mp.spec_index(allc_ptr).global_pool.view().linked_list.wf_implies_view_len_eq_len(); pool.unique_seq_to_set(); pool.to_set_ensures();
+    reveal(allocator_free_page_ptrs_wf);
+    page_ptrs_valid_implies_len_le_num_pages(pool.to_set());
+}
+
+/// The global free pool of the 2M allocator `allc_ptr` lists distinct valid page pointers, so it holds at most `NUM_PAGES` pages.
+pub proof fn allocator_free_2m_pages_wf_implies_global_pool_len_le_num_pages(allc_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allc_ptr: RwLockPageAllocatorPtr)
+    requires
+        allocator_perms_wf(allc_mp),
+        allocator_free_page_ptrs_wf(allc_mp),
+        allc_mp.dom().contains(allc_ptr),
+    ensures allc_mp.spec_index(allc_ptr).global_pool.view().view().len() <= NUM_PAGES,
+{
+    let pool = allc_mp.spec_index(allc_ptr).global_pool.view().view();
+    allocator_perms_wf_at(allc_mp, allc_ptr); allc_mp.spec_index(allc_ptr).global_pool.view().linked_list.wf_implies_view_len_eq_len(); pool.unique_seq_to_set(); pool.to_set_ensures();
+    reveal(allocator_free_page_ptrs_wf);
+    page_ptrs_valid_implies_len_le_num_pages(pool.to_set());
+}
+
+/// The global free pool of the 1G allocator `allc_ptr` lists distinct valid page pointers, so it holds at most `NUM_PAGES` pages.
+pub proof fn allocator_free_1g_pages_wf_implies_global_pool_len_le_num_pages(allc_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, allc_ptr: RwLockPageAllocatorPtr)
+    requires
+        allocator_perms_wf(allc_mp),
+        allocator_free_page_ptrs_wf(allc_mp),
+        allc_mp.dom().contains(allc_ptr),
+    ensures allc_mp.spec_index(allc_ptr).global_pool.view().view().len() <= NUM_PAGES,
+{
+    let pool = allc_mp.spec_index(allc_ptr).global_pool.view().view();
+    allocator_perms_wf_at(allc_mp, allc_ptr); allc_mp.spec_index(allc_ptr).global_pool.view().linked_list.wf_implies_view_len_eq_len(); pool.unique_seq_to_set(); pool.to_set_ensures();
+    reveal(allocator_free_page_ptrs_wf);
+    page_ptrs_valid_implies_len_le_num_pages(pool.to_set());
+}
+
 /// A `Mapped4k` page's CPU reverse mappings name page-table roots, which are valid pages, at valid 4K VAs.
 pub proof fn mapped_4k_page_pagetable_wf_implies_mappings_len_le_2_56(
     pagetable_map: PageTableLockedMap, pt_lower: PageTableLowerMap, page_array: PageLockedArray, pg_idx: PageIndex,

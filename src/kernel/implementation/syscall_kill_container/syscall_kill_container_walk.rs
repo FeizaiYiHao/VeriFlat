@@ -35,6 +35,7 @@ pub(crate) fn kill_container_walk_and_finish(
         kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= 3 * process_tables_step_bound() * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= 2 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             + 3 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
@@ -74,6 +75,7 @@ pub(crate) fn kill_container_walk_and_finish(
             kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
             kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + 1
                 <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + chain.len() + if walking && !processes_left { 1int } else { 0int },
+            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
                 <= 2 * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
                 + 3 * kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
@@ -139,6 +141,8 @@ pub(crate) fn kill_container_walk_and_finish(
             let cc = kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
             assert((NUM_CPUS + 6) * ci <= (NUM_CPUS + 6) * cc) by (nonlinear_arith) requires ci <= cc;
             assert(ci < cc ==> (NUM_CPUS + 6) * ci + (NUM_CPUS + 6) <= (NUM_CPUS + 6) * cc) by (nonlinear_arith);
+            assert(3 * NUM_PAGES * ci <= 3 * NUM_PAGES * cc) by (nonlinear_arith) requires ci <= cc;
+            assert(ci < cc ==> 3 * NUM_PAGES * ci + 3 * NUM_PAGES <= 3 * NUM_PAGES * cc) by (nonlinear_arith);
         }
     }
     proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
@@ -207,6 +211,7 @@ pub(crate) fn kill_container_mark_child(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_walk_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain.push(ret), *cpu_perm, *process_perm, *thread_perm,
             *owner_perm, *final(chain_perms)),
         !final(krnl).ctn_mp.spec_index(ret).view().root_process_removed.view(),
@@ -301,6 +306,8 @@ pub(crate) fn kill_container_retire_target(
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + NUM_CPUS + 4,
+        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+            <= kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 3 * NUM_PAGES,
         kill_container_ctn_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_ctn_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_container_walk_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain.drop_last(), *cpu_perm, *process_perm, *thread_perm,
             *owner_perm, *final(chain_perms)),
