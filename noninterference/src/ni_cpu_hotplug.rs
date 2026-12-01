@@ -29,6 +29,28 @@ pub proof fn cpu_offline_request_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same offline request, made by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn cpu_offline_request_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    target: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_offline_request_step_pre(u1, cpu_id, target), cpu_offline_request_step(u1, n1, cpu_id, target),
+        cpu_offline_request_step_pre(u2, cpu_id, target), cpu_offline_request_step(u2, n2, cpu_id, target),
+        step_choice(StepLabel::CpuOfflineRequest { target }, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOfflineRequest { target }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOfflineRequest { target }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_container;
+        let container = v.containers[ctn_ptr];
+        DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(target as int, true), ..container }), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_cpu_offline_request_changed); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_cpu_offline_request_changed); };
+}
+
 /// The step of `cpu_offline_request_step_lr` preserves isolation.
 pub proof fn cpu_offline_request_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -54,6 +76,26 @@ pub proof fn cpu_offline_check_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_
         cpu_offline_check_hold_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(cpu_offline_check_hold_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same offline-check hold, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn cpu_offline_check_hold_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_offline_check_hold_step_pre(u1, cpu_id), cpu_offline_check_hold_step(u1, n1, cpu_id),
+        cpu_offline_check_hold_step_pre(u2, cpu_id), cpu_offline_check_hold_step(u2, n2, cpu_id),
+        step_choice(StepLabel::CpuOfflineCheckHold, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOfflineCheckHold, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOfflineCheckHold, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..v.cpus[cpu_id as int]->Some_0 })), ..v
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(cpu_offline_check_hold_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(cpu_offline_check_hold_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `cpu_offline_check_hold_step_lr` preserves isolation.
 pub proof fn cpu_offline_check_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -81,6 +123,28 @@ pub proof fn cpu_offline_check_release_step_lr(old_u: KernelU, new_u: KernelU, c
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(cpu_offline_check_release_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same offline-check release, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn cpu_offline_check_release_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_offline_check_release_step_pre(u1, cpu_id), cpu_offline_check_release_step(u1, n1, cpu_id),
+        cpu_offline_check_release_step_pre(u2, cpu_id), cpu_offline_check_release_step(u2, n2, cpu_id),
+        step_choice(StepLabel::CpuOfflineCheckRelease, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOfflineCheckRelease, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOfflineCheckRelease, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        DomainView { cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(cpu_offline_check_release_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(cpu_offline_check_release_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `cpu_offline_check_release_step_lr` preserves isolation.
 pub proof fn cpu_offline_check_release_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -107,6 +171,41 @@ pub proof fn cpu_offline_check_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same offline step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn cpu_offline_check_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    flushed_default_pcid: bool, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_offline_check_step_pre(u1, cpu_id), cpu_offline_check_step(u1, n1, cpu_id, flushed_default_pcid),
+        cpu_offline_check_step_pre(u2, cpu_id), cpu_offline_check_step(u2, n2, cpu_id, flushed_default_pcid),
+        step_choice(StepLabel::CpuOfflineCheck { flushed_default_pcid }, u1, n1, cpu_id, b)
+            == step_choice(StepLabel::CpuOfflineCheck { flushed_default_pcid }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOfflineCheck { flushed_default_pcid }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let container = v.containers[cpu.owning_container];
+        let scheduler = match cpu.current_thread {
+            Some(prev) => container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(prev)),
+            None => container.scheduler,
+        };
+        let threads = match cpu.current_thread {
+            Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, error_code: None, ..v.threads[prev] }),
+            None => v.threads,
+        };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, state: CpuState::Off, op: CpuOpState::Off, current_process: None, current_thread: None, ..cpu })),
+            containers: v.containers.insert(cpu.owning_container, ContainerU { scheduler, cpu_offline_requests: container.cpu_offline_requests.update(cpu_id as int, false), ..container }),
+            threads, ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `cpu_offline_check_step_lr` preserves isolation.
 pub proof fn cpu_offline_check_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -132,6 +231,26 @@ pub proof fn cpu_online_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, t
         cpu_online_step(old_u, new_u, cpu_id, target),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same online step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn cpu_online_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    target: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_online_step_pre(u1, cpu_id, target), cpu_online_step(u1, n1, cpu_id, target),
+        cpu_online_step_pre(u2, cpu_id, target), cpu_online_step(u2, n2, cpu_id, target),
+        step_choice(StepLabel::CpuOnline { target }, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOnline { target }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOnline { target }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| DomainView {
+        cpus: v.cpus.update(target as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..v.cpus[target as int]->Some_0 })), ..v
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_cpu_online_changed); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_cpu_online_changed); };
+}
 
 /// The step of `cpu_online_step_lr` preserves isolation.
 pub proof fn cpu_online_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -160,6 +279,35 @@ pub proof fn cpu_offline_request_child_step_lr(old_u: KernelU, new_u: KernelU, c
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf); assert(in_domain(old_u, a, old_u.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); }; }
 
+/// Equal views of `b` and the same child offline request, made by a cpu of `b` in both states for a cpu of a direct child of its
+/// container, which lies in `b`, give equal views of `b` afterwards.
+pub proof fn cpu_offline_request_child_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, target: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_offline_request_child_step_pre(u1, cpu_id, target), cpu_offline_request_child_step(u1, n1, cpu_id, target),
+        cpu_offline_request_child_step_pre(u2, cpu_id, target), cpu_offline_request_child_step(u2, n2, cpu_id, target),
+        step_choice(StepLabel::CpuOfflineRequestChild { target }, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOfflineRequestChild { target }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOfflineRequestChild { target }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let ctn_ptr = v.cpus[target as int]->Some_0.owning_container;
+        let container = v.containers[ctn_ptr];
+        DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(target as int, true), ..container }), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
+        reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+        assert(in_domain(u1, b, u1.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); };
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
+        reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+        assert(in_domain(u2, b, u2.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); };
+    };
+}
+
 /// The step of `cpu_offline_request_child_step_lr` preserves isolation.
 pub proof fn cpu_offline_request_child_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -186,6 +334,33 @@ pub proof fn cpu_online_child_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         cpu_online_child_step(old_u, new_u, cpu_id, target),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf); assert(in_domain(old_u, a, old_u.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); }; }
+
+/// Equal views of `b` and the same child online step, taken by a cpu of `b` in both states for a cpu of a direct child of its
+/// container, which lies in `b`, give equal views of `b` afterwards.
+pub proof fn cpu_online_child_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    target: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        cpu_online_child_step_pre(u1, cpu_id, target), cpu_online_child_step(u1, n1, cpu_id, target),
+        cpu_online_child_step_pre(u2, cpu_id, target), cpu_online_child_step(u2, n2, cpu_id, target),
+        step_choice(StepLabel::CpuOnlineChild { target }, u1, n1, cpu_id, b) == step_choice(StepLabel::CpuOnlineChild { target }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::CpuOnlineChild { target }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| DomainView {
+        cpus: v.cpus.update(target as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..v.cpus[target as int]->Some_0 })), ..v
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
+        reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
+        assert(in_domain(u1, b, u1.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); };
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
+        reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
+        assert(in_domain(u2, b, u2.cpu_array[target as int].owning_container)) by { reveal(kernel_u_container_tree_wf); };
+    };
+}
 
 /// The step of `cpu_online_child_step_lr` preserves isolation.
 pub proof fn cpu_online_child_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)

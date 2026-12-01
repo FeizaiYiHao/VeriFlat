@@ -14,7 +14,8 @@
 //!   `kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2)`; `u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b)`;
 //!   `domain_view(u1, b) =~~= domain_view(u2, b)`; the label's step pre and step for `u1`/`n1`, then for `u2`/`n2`, exactly as in
 //!   `labeled_step`; `step_choice(<label>, u1, n1, cpu_id, b) == step_choice(<label>, u2, n2, cpu_id, b)`;
-//!   `peer_objects_agree(<label>, u1, u2, cpu_id)`. Ensures `domain_view(n1, b) =~~= domain_view(n2, b)`.
+//!   `peer_objects_agree(<label>, u1, u2, cpu_id)`. Ensures `domain_view(n1, b) =~~= domain_view(n2, b)`. `ThreadExitDrop` and
+//!   `ThreadExitRelease` also take `kernel_u_ownership_wf(n1), kernel_u_ownership_wf(n2)`, which every trace gives.
 //! - Light template (`alloc_quota_4k_steps_from_equal_views_implies_equal_views`, `unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views`):
 //!   a local closure `post(v: DomainView[, choice: StepChoice])` that builds the post-view from the pre-view `v` alone (take
 //!   pointers from `v.cpus[cpu_id]`, never from `u1`), then one assert per run, `domain_view(n_r, b) =~~= post(domain_view(u_r, b)[,
@@ -32,7 +33,7 @@
 //!   a value read from an object outside `b` gets a `peer_objects_agree` arm. Report every arm you add, and every lemma you cannot
 //!   prove, with the spec line responsible.
 //! - Limits: the default rlimit, no `#[verifier::rlimit]` or `spinoff_prover`, no function above 10 s SMT under `--time-expanded`
-//!   (per-function times come from `--output-json`), no `exists`/`choose`, no `assume`/`admit`.
+//!   (per-function times come from `--output-json`), no `exists`/`choose`, no unproved facts.
 
 use vstd::prelude::*;
 use crate::*;
@@ -45,11 +46,15 @@ verus! {
 /// The part of a step's post-state that its specification leaves open and that lies in the view of `b`: the frame and flags
 /// of a new leaf entry, the pointer of a new object, the continue bit of a merge or split section, the directory level and
 /// window locks a directory step installs, the quota of `b`'s containers after a refund, or the killed thread and descriptor a
-/// reclaim step takes. `None` for steps whose post-view of `b` is fixed by their pre-view and label.
+/// reclaim step takes, the pages a step moves between two containers of `b`, the pointers and pages of a new container, or the
+/// progress, target window locks (when the target lies in `b`) and moved pages of a share directory step. `None` for steps whose
+/// post-view of `b` is fixed by their pre-view and label.
 pub ghost enum StepChoice {
     None, Entry(MapEntry), Thread(RwLockThreadPtr), Endpoint(RwLockEndpointPtr), Process(RwLockProcessPtr, RwLockContainerPtr),
     Container(RwLockContainerPtr), Held(bool), Directory(SyscallProgress, Map<WindowVa, LockStateU>),
     Quotas(Map<RwLockContainerPtr, (usize, usize, usize)>, Option<ThreadU>), Reclaim(RwLockThreadPtr, int),
+    Pages(Set<PagePtr>), ContainerCreated(RwLockContainerPtr, RwLockProcessPtr, RwLockCpuSetPtr, Set<PagePtr>),
+    ShareDirectory(SyscallProgress, Option<Map<WindowVa, LockStateU>>, Set<PagePtr>),
 }
 
 /// The open choice of the step `label` taken on cpu `cpu_id` from `old_u` to `new_u`, as seen by `b`: the family function of the
@@ -209,5 +214,355 @@ pub open spec fn container_quota_refund_choice(old_u: KernelU, new_u: KernelU, c
     let in_b = new_u.container_map.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
     let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.container_map[c].quota_4k, new_u.container_map[c].quota_2m, new_u.container_map[c].quota_1g));
     StepChoice::Quotas(quotas, if in_domain(new_u, b, old_u.thread_map[thrd_ptr].owning_container) { Some(new_u.thread_map[thrd_ptr]) } else { None })
+}
+
+/// A trace of the pairwise isolated domains `domains`: the hypotheses of
+/// `pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged` other than the domain `b` and the indices `m` and `n`.
+pub open spec fn isolated_domains_trace(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<CpuId>, steppers: Seq<RwLockContainerPtr>, domains: Set<RwLockContainerPtr>) -> bool {
+    &&& us.len() == labels.len() + 1
+    &&& cpus.len() == labels.len()
+    &&& steppers.len() == labels.len()
+    &&& forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger isolated(us[0], x, y)] domains.contains(x) && domains.contains(y) && x != y ==> isolated(us[0], x, y)
+    &&& forall|i: int| #![trigger labels[i]] 0 <= i < labels.len() ==> {
+        let u = us[i];
+        let x = steppers[i];
+        let progress = u.thread_map[u.cpu_array[cpus[i] as int].current_thread->Some_0].syscall_progress->Some_0;
+        let peer = progress->IpcEndpoint_peer;
+        let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
+        let source = u.thread_map[share_4k_objects(u, cpus[i]).source_thread].owning_proc;
+        &&& domains.contains(x)
+        &&& kernel_u_ownership_wf(u)
+        &&& kernel_u_ownership_wf(us[i + 1])
+        &&& steps_in_domain(u, cpus[i], x)
+        &&& labeled_step(labels[i], u, us[i + 1], cpus[i])
+        &&& forall|y: RwLockContainerPtr| #![trigger domains.contains(y)] domains.contains(y) && y != x ==> {
+            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
+                    u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
+                &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
+                    0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+            }
+            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
+                let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            }
+        }
+    }
+}
+
+/// The first state between the `k - 1`-th and the `k`-th listed step: the state after step `idx[k - 1]`, or the first state.
+pub open spec fn segment_lo(idx: Seq<int>, k: int) -> int { if k == 0 { 0 } else { idx[k - 1] + 1 } }
+
+/// The last state between the `k - 1`-th and the `k`-th listed step of a trace of `n` steps: the state before step `idx[k]`, or
+/// the last state.
+pub open spec fn segment_hi(idx: Seq<int>, n: int, k: int) -> int { if k == idx.len() { n } else { idx[k] } }
+
+/// `idx` lists, in increasing order, exactly the steps of `steppers` taken by `b`: no step between two listed ones is taken by `b`.
+pub open spec fn domain_steps_listed(steppers: Seq<RwLockContainerPtr>, b: RwLockContainerPtr, idx: Seq<int>) -> bool {
+    &&& forall|k: int| #![trigger idx[k]] 0 <= k < idx.len() ==> 0 <= idx[k] < steppers.len() && steppers[idx[k]] == b
+    &&& forall|k: int, l: int| #![trigger idx[k], idx[l]] 0 <= k < l < idx.len() ==> idx[k] < idx[l]
+    &&& forall|k: int, i: int| #![trigger segment_lo(idx, k), steppers[i]]
+        0 <= k <= idx.len() && segment_lo(idx, k) <= i < segment_hi(idx, steppers.len() as int, k) ==> steppers[i] != b
+}
+
+/// Equal views of `b` and the same step `label` on a cpu of `b`, making the same open choice and reading equal objects outside `b`,
+/// give equal views of `b` afterwards: the step-consistency lemma of `label`.
+pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel, u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2), kernel_u_ownership_wf(n1), kernel_u_ownership_wf(n2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        labeled_step(label, u1, n1, cpu_id), labeled_step(label, u2, n2, cpu_id),
+        step_choice(label, u1, n1, cpu_id, b) == step_choice(label, u2, n2, cpu_id, b),
+        peer_objects_agree(label, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    match label {
+        StepLabel::Mmap4kHold { range } => mmap_4k_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, b),
+        StepLabel::Mmap4kEnter { range, phase } => mmap_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, phase, b),
+        StepLabel::Mmap4kDirectory => mmap_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap4kDowngrade => mmap_4k_downgrade_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap4kLeaf => mmap_4k_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap4kExit => mmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap4kRelease => mmap_4k_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kEnter { range } => unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, b),
+        StepLabel::Unmap4kLeaf => unmap_4k_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kTlbFlush => unmap_4k_tlb_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kTlbVaFlush => unmap_4k_tlb_va_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kFlushed => unmap_4k_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kRefund => unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kExit => unmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mHold { range_2m } => mmap_2m_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_2m, b),
+        StepLabel::Mmap2mEnter { range_2m, phase_2m } => mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_2m, phase_2m, b),
+        StepLabel::Mmap2mDirectory => mmap_2m_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mDowngrade => mmap_2m_downgrade_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mFlush => mmap_2m_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mFlushed => mmap_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mL1Reclaim => mmap_2m_l1_reclaim_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mLeaf => mmap_2m_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mExit => mmap_2m_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap2mRelease => mmap_2m_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mEnter { range_2m } => unmap_2m_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_2m, b),
+        StepLabel::Unmap2mLeaf => unmap_2m_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mTlbFlush => unmap_2m_tlb_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mTlbVaFlush => unmap_2m_tlb_va_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mFlushed => unmap_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mRefund => unmap_2m_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap2mExit => unmap_2m_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gEnter { range_1g } => mmap_1g_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_1g, b),
+        StepLabel::Mmap1gHide => mmap_1g_hide_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gFlush => mmap_1g_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gFlushed => mmap_1g_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gReclaim => mmap_1g_reclaim_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gDirectory => mmap_1g_directory_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gLeaf => mmap_1g_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap1gExit => mmap_1g_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap1gEnter { range_1g } => unmap_1g_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_1g, b),
+        StepLabel::Unmap1gLeaf => unmap_1g_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap1gTlbFlush => unmap_1g_tlb_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap1gFlushed => unmap_1g_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap1gRefund => unmap_1g_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap1gExit => unmap_1g_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuMap4kEnter { va_range, iova_range } => iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, va_range, iova_range, b),
+        StepLabel::IommuMap4kDirectory => iommu_map_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuMap4kLeaf => iommu_map_4k_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuMap4kExit => iommu_map_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuUnmap4kEnter { iova_range } => iommu_unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, iova_range, b),
+        StepLabel::IommuUnmap4kLeaf => iommu_unmap_4k_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuUnmap4kFlush => iommu_unmap_4k_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuUnmap4kRefund => iommu_unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IommuUnmap4kExit => iommu_unmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::AllocQuota4k { alloc_amount } => alloc_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota4k { alloc_amount } => alloc_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocQuota2m { alloc_amount } => alloc_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota2m { alloc_amount } => alloc_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocQuota1g { alloc_amount } => alloc_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota1g { alloc_amount } => alloc_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::Merge2m => merge_2m_steps_from_equal_views_and_held_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Split2m => split_2m_steps_from_equal_views_and_held_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Schedule { flushed_pcid } => schedule_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, flushed_pcid, b),
+        StepLabel::RebalancePull => rebalance_pull_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::OrphanPull { cursor } => orphan_pull_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, cursor, b),
+        StepLabel::CpuOfflineRequest { target } => cpu_offline_request_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, target, b),
+        StepLabel::CpuOfflineCheckHold => cpu_offline_check_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::CpuOfflineCheck { flushed_default_pcid } => cpu_offline_check_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, flushed_default_pcid, b),
+        StepLabel::CpuOfflineCheckRelease => cpu_offline_check_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::CpuOnline { target } => cpu_online_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, target, b),
+        StepLabel::CpuOfflineRequestChild { target } => cpu_offline_request_child_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, target, b),
+        StepLabel::CpuOnlineChild { target } => cpu_online_child_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, target, b),
+        StepLabel::PciAttach { bus, device, function } => pci_attach_dma_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, bus, device, function, b),
+        StepLabel::PciClaim { bus, device, function } => pci_claim_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, bus, device, function, b),
+        StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => map_pci_bar_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, bar_slot, page_index, va, b),
+        StepLabel::MapPciBar4kDirectory => map_pci_bar_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::MapPciBar4kExit { bar_slot, page_index } => map_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, bar_slot, page_index, b),
+        StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => map_pci_bar_2m_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, bar_slot, chunk_index, va, b),
+        StepLabel::MapPciBar2mDirectory => map_pci_bar_2m_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::MapPciBar2mFlush => map_pci_bar_2m_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::MapPciBar2mFlushed => map_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::MapPciBar2mL1Reclaim => map_pci_bar_2m_l1_reclaim_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => map_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, bar_slot, chunk_index, b),
+        StepLabel::UnmapPciBar4kHide { va } => unmap_pci_bar_4k_hide_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, va, b),
+        StepLabel::UnmapPciBar4kFlush => unmap_pci_bar_4k_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapPciBar4kFlushed => unmap_pci_bar_4k_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapPciBar4kExit { pci_function } => unmap_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, pci_function, b),
+        StepLabel::UnmapPciBar2mHide { va } => unmap_pci_bar_2m_hide_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, va, b),
+        StepLabel::UnmapPciBar2mFlush => unmap_pci_bar_2m_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapPciBar2mFlushed => unmap_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapPciBar2mExit { pci_function } => unmap_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, pci_function, b),
+        StepLabel::NewThreadEnter { regs, endpoint_index } => new_thread_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, regs, endpoint_index, b),
+        StepLabel::NewThreadFinish => new_thread_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewEndpointEnter { slot } => new_endpoint_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, slot, b),
+        StepLabel::NewEndpointFinish => new_endpoint_finish_steps_from_equal_views_and_endpoint_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => new_process_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, regs, endpoint_index, with_iommu, b),
+        StepLabel::NewProcessPublish => new_process_publish_steps_from_equal_views_and_process_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewProcessFinish => new_process_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => new_container_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, funding, process_quota, transfer_cpu, regs, endpoint_index, b),
+        StepLabel::NewContainerPublish => new_container_publish_steps_from_equal_views_and_container_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewContainerFinish => new_container_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Share4kDirectory => share_4k_directory_steps_from_equal_views_and_directory_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Share4kLeaf => share_4k_leaf_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => ipc_block_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, payload, flushed_default_pcid, b),
+        StepLabel::IpcRendezvous { channel_index, waiting_state, payload } => ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, payload, b),
+        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => ipc_call_handoff_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, in_interrupt, flushed_pcid, b),
+        StepLabel::IpcAcceptCall { channel_index } => ipc_accept_call_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
+        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => ipc_reply_handoff_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, flushed_pcid, b),
+        StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } => ipc_reply_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
+        StepLabel::IpcReplyDanglingReclaimed => ipc_reply_dangling_reclaimed_steps_from_equal_views_and_reclaim_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcReplyDanglingCallerReleased => ipc_reply_dangling_caller_released_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcReplyWake { payload } => ipc_reply_wake_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, payload, b),
+        StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::SetPager { pager_endpoint } => set_pager_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, pager_endpoint, b),
+        StepLabel::ShareCaller4kHold { source_range, target_range } => share_caller_4k_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, source_range, target_range, b),
+        StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, source_range, target_range, phase, b),
+        StepLabel::ShareCaller4kDowngrade => share_caller_4k_downgrade_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ShareCaller4kExit => share_caller_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ShareCaller4kRelease => share_caller_4k_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kEnter { range } => unmap_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, b),
+        StepLabel::UnmapCaller4kLeaf => unmap_caller_4k_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kTlbFlush => unmap_caller_4k_tlb_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kTlbVaFlush => unmap_caller_4k_tlb_va_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kFlushed => unmap_caller_4k_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kRefund => unmap_caller_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::UnmapCaller4kExit => unmap_caller_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => ipc_endpoint_transit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, payload_index, b),
+        StepLabel::IpcEndpointFinish => ipc_endpoint_finish_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => ipc_pages_enter_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, range, b),
+        StepLabel::IpcPagesLockTables { channel_index, tables } => ipc_pages_lock_tables_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, tables, b),
+        StepLabel::IpcPagesCheck { channel_index } => ipc_pages_check_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
+        StepLabel::IpcPagesDowngrade => ipc_pages_downgrade_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcPagesUnlockTables => ipc_pages_unlock_tables_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcPagesFinish { channel_index } => ipc_pages_finish_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
+        StepLabel::KillContainerEnter { child_index } => kill_container_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, child_index, b),
+        StepLabel::KillContainerMarkChild => kill_container_mark_child_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerMarkRoot => kill_container_mark_root_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerRetireRoot => kill_container_retire_root_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerCpus => kill_container_cpus_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerMoveCpu => kill_container_move_cpu_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerPages => kill_container_pages_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerMovePage { size } => kill_container_move_page_steps_from_equal_views_and_pages_implies_equal_views(u1, n1, u2, n2, cpu_id, size, b),
+        StepLabel::KillContainerRetireStage => kill_container_retire_stage_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerRetire => kill_container_retire_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillContainerFinish => kill_container_finish_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessEnter { child_index } => kill_process_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, child_index, b),
+        StepLabel::KillProcessMarkChild => kill_process_mark_child_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDangling => kill_process_dangling_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessMarkThread => kill_process_mark_thread_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDequeueScheduled => kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDequeueEndpoint => kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessCpuToIdle => kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessUnlink => kill_process_unlink_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDescriptorDropped => kill_process_descriptor_dropped_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessCallerWoken => kill_process_caller_woken_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessCallerTakenOver => kill_process_caller_taken_over_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDanglingReclaimed => kill_process_dangling_reclaimed_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessEndpointReleased => kill_process_endpoint_released_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessLockTable => kill_process_lock_table_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessTableHidden => kill_process_table_hidden_steps_from_equal_views_and_hiding_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessTlbCleared => kill_process_tlb_cleared_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessFlushed => kill_process_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessUnownFunctions => kill_process_unown_functions_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessIommuLeaf => kill_process_iommu_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessRefund => kill_process_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessQuota => kill_process_quota_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessUnlockTable => kill_process_unlock_table_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessZombify => kill_process_zombify_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessZombieVictim => kill_process_zombie_victim_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessZombieRetire => kill_process_zombie_retire_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessRetire => kill_process_retire_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessFinish => kill_process_finish_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitEnter => thread_exit_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitDescriptorDropped => thread_exit_descriptor_dropped_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitCallerWoken => thread_exit_caller_woken_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitCallerTakenOver => thread_exit_caller_taken_over_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitDanglingReclaimed => thread_exit_dangling_reclaimed_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitEndpointReleased => thread_exit_endpoint_released_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitDrop => thread_exit_drop_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitRelease => thread_exit_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitLockTable => thread_exit_lock_table_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitTableHidden => thread_exit_table_hidden_steps_from_equal_views_and_change_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitTlbFlush => thread_exit_tlb_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitFlushed => thread_exit_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitUnown => thread_exit_unown_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitIommuLeaf => thread_exit_iommu_leaf_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitRefund => thread_exit_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitQuota => thread_exit_quota_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitUnlockTable => thread_exit_unlock_table_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitLockPcidAllocator => thread_exit_lock_pcid_allocator_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitFinish => thread_exit_finish_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitZombie => thread_exit_zombie_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::TrapEnter => trap_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::TrapReturn => trap_return_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::TrapDivert => trap_divert_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::RegsChanged { regs } => regs_changed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, regs, b),
+        StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => trap_return_values_written_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, rax, rdx, rsi, b),
+        StepLabel::CpuTlbFilled { cpu_id: filled_cpu, pcid, added } => cpu_tlb_filled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, filled_cpu, pcid, added, b),
+        StepLabel::IommuTlbFilled { did, added } => iommu_tlb_filled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, did, added, b),
+        StepLabel::IommuContextCacheFilled => iommu_context_cache_filled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+    }
+}
+
+/// The induction of `two_runs_with_equal_domain_steps_implies_equal_domain_views`: the views of `b` at the starts of the
+/// `k`-th segments of the two runs are equal.
+pub proof fn two_runs_with_equal_domain_steps_implies_equal_segment_start_views(
+    us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
+    us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
+    b: RwLockContainerPtr, k: int)
+    requires
+        isolated_domains_trace(us1, labels1, cpus1, steppers1, domains1), domains1.contains(b), domains1.contains(c1), c1 != b,
+        domain_steps_listed(steppers1, b, bsteps1),
+        isolated_domains_trace(us2, labels2, cpus2, steppers2, domains2), domains2.contains(b), domains2.contains(c2), c2 != b,
+        domain_steps_listed(steppers2, b, bsteps2),
+        bsteps1.len() == bsteps2.len(),
+        domain_view(us1[0], b) =~~= domain_view(us2[0], b),
+        forall|s: int| #![trigger bsteps1[s], bsteps2[s]] 0 <= s < bsteps1.len() ==> {
+            let i = bsteps1[s];
+            let j = bsteps2[s];
+            &&& labels1[i] == labels2[j]
+            &&& cpus1[i] == cpus2[j]
+            &&& step_choice(labels1[i], us1[i], us1[i + 1], cpus1[i], b) == step_choice(labels2[j], us2[j], us2[j + 1], cpus2[j], b)
+            &&& peer_objects_agree(labels1[i], us1[i], us2[j], cpus1[i])
+        },
+        0 <= k <= bsteps1.len(),
+    ensures domain_view(us1[segment_lo(bsteps1, k)], b) =~~= domain_view(us2[segment_lo(bsteps2, k)], b),
+    decreases k,
+{
+    if k > 0 {
+        let s = k - 1;
+        let (i, j) = (bsteps1[s], bsteps2[s]);
+        two_runs_with_equal_domain_steps_implies_equal_segment_start_views(us1, labels1, cpus1, steppers1, domains1, bsteps1, c1, us2, labels2, cpus2, steppers2, domains2, bsteps2, c2, b, s);
+        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, segment_lo(bsteps1, s), i);
+        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us2, labels2, cpus2, steppers2, domains2, b, segment_lo(bsteps2, s), j);
+        assert(isolated(us1[i], b, c1) && isolated(us2[j], b, c2));
+        labeled_steps_from_equal_views_implies_equal_views(labels1[i], us1[i], us1[i + 1], us2[j], us2[j + 1], cpus1[i], b);
+    }
+}
+
+/// Two runs, each a trace of pairwise isolated domains `domains1` and `domains2` that contain `b` and another domain `c1` and
+/// `c2` (the hypotheses of `pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged`, honest peers included), start
+/// with the same view of `b`. `bsteps1` and `bsteps2` list the steps of `b` in each run; the `s`-th steps of `b` carry the same
+/// label and cpu, make the same open choice (`step_choice`: the allocator's fresh pointers and frames and the outcomes the
+/// user-level specifications leave open), and read equal objects outside `b` (`peer_objects_agree`). The other domains may
+/// differ between the runs and take any steps. Then at every state `i` of the first run and `j` of the second between the same
+/// two steps of `b` (the `k`-th segment) the views of `b` are equal; with `k == bsteps1.len()`, `i == labels1.len()` and
+/// `j == labels2.len()` the final views are equal.
+pub proof fn two_runs_with_equal_domain_steps_implies_equal_domain_views(
+    us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
+    us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
+    b: RwLockContainerPtr, k: int, i: int, j: int)
+    requires
+        isolated_domains_trace(us1, labels1, cpus1, steppers1, domains1), domains1.contains(b), domains1.contains(c1), c1 != b,
+        domain_steps_listed(steppers1, b, bsteps1),
+        isolated_domains_trace(us2, labels2, cpus2, steppers2, domains2), domains2.contains(b), domains2.contains(c2), c2 != b,
+        domain_steps_listed(steppers2, b, bsteps2),
+        bsteps1.len() == bsteps2.len(),
+        domain_view(us1[0], b) =~~= domain_view(us2[0], b),
+        forall|s: int| #![trigger bsteps1[s], bsteps2[s]] 0 <= s < bsteps1.len() ==> {
+            let i = bsteps1[s];
+            let j = bsteps2[s];
+            &&& labels1[i] == labels2[j]
+            &&& cpus1[i] == cpus2[j]
+            &&& step_choice(labels1[i], us1[i], us1[i + 1], cpus1[i], b) == step_choice(labels2[j], us2[j], us2[j + 1], cpus2[j], b)
+            &&& peer_objects_agree(labels1[i], us1[i], us2[j], cpus1[i])
+        },
+        0 <= k <= bsteps1.len(),
+        segment_lo(bsteps1, k) <= i <= segment_hi(bsteps1, labels1.len() as int, k),
+        segment_lo(bsteps2, k) <= j <= segment_hi(bsteps2, labels2.len() as int, k),
+    ensures domain_view(us1[i], b) =~~= domain_view(us2[j], b),
+{
+    two_runs_with_equal_domain_steps_implies_equal_segment_start_views(us1, labels1, cpus1, steppers1, domains1, bsteps1, c1, us2, labels2, cpus2, steppers2, domains2, bsteps2, c2, b, k);
+    pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, segment_lo(bsteps1, k), i);
+    pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us2, labels2, cpus2, steppers2, domains2, b, segment_lo(bsteps2, k), j);
 }
 } // verus!

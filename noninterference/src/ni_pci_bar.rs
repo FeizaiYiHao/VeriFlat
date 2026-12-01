@@ -6,7 +6,10 @@ use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn pci_bar_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     match label {
+        StepLabel::MapPciBar4kDirectory | StepLabel::MapPciBar2mDirectory => StepChoice::Directory(new_u.thread_map[thrd_ptr].syscall_progress->Some_0, Map::empty()),
+        StepLabel::MapPciBar2mL1Reclaim => container_quota_refund_choice(old_u, new_u, cpu_id, b),
         _ => StepChoice::None,
     }
 }
@@ -73,6 +76,37 @@ pub proof fn map_pci_bar_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 4K BAR map entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn map_pci_bar_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bar_slot: usize, page_index: usize, va: VAddr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_4k_enter_step_pre(u1, cpu_id, bar_slot, page_index, va), map_pci_bar_4k_enter_step(u1, n1, cpu_id, va),
+        map_pci_bar_4k_enter_step_pre(u2, cpu_id, bar_slot, page_index, va), map_pci_bar_4k_enter_step(u2, n2, cpu_id, va),
+        step_choice(StepLabel::MapPciBar4kEnter { bar_slot, page_index, va }, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar4kEnter { bar_slot, page_index, va }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar4kEnter { bar_slot, page_index, va }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let locked = LockStateU::WriteLocked { writer: cpu_id };
+        let windows = if pagetable.pagetable_window_locks.dom().contains(window_of(va)) { pagetable.pagetable_window_locks.insert(window_of(va), locked) } else { pagetable.pagetable_window_locks };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Mmap4kDirectory::None }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `map_pci_bar_4k_enter_step_lr` preserves isolation.
 pub proof fn map_pci_bar_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -101,6 +135,37 @@ pub proof fn map_pci_bar_2m_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
         map_pci_bar_2m_enter_step(old_u, new_u, cpu_id, va),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same 2M BAR map entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn map_pci_bar_2m_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bar_slot: usize, chunk_index: usize, va: VAddr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_2m_enter_step_pre(u1, cpu_id, bar_slot, chunk_index, va), map_pci_bar_2m_enter_step(u1, n1, cpu_id, va),
+        map_pci_bar_2m_enter_step_pre(u2, cpu_id, bar_slot, chunk_index, va), map_pci_bar_2m_enter_step(u2, n2, cpu_id, va),
+        step_choice(StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va }, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let locked = LockStateU::WriteLocked { writer: cpu_id };
+        let windows = if pagetable.pagetable_window_locks.dom().contains(window_of(va)) { pagetable.pagetable_window_locks.insert(window_of(va), locked) } else { pagetable.pagetable_window_locks };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `map_pci_bar_2m_enter_step_lr` preserves isolation.
 pub proof fn map_pci_bar_2m_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, slot: usize, index: usize, va: VAddr, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -131,6 +196,41 @@ pub proof fn map_pci_bar_4k_directory_step_lr(old_u: KernelU, new_u: KernelU, cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// Equal views of `b` and the same 4K BAR map directory step, taken by a cpu of `b` in both states and recording the same
+/// directory level, give equal views of `b` afterwards: the level fixes the window locks.
+pub proof fn map_pci_bar_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_4k_directory_step_pre(u1, cpu_id), map_pci_bar_4k_directory_step(u1, n1, cpu_id),
+        map_pci_bar_4k_directory_step_pre(u2, cpu_id), map_pci_bar_4k_directory_step(u2, n2, cpu_id),
+        step_choice(StepLabel::MapPciBar4kDirectory, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar4kDirectory, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar4kDirectory, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let table = process.pagetable->Some_0;
+        let progress = thread.syscall_progress->Some_0;
+        let dir = choice->Directory_0->MapPciBar4k_directory;
+        let windows = if dir is L3 { pagetable_window_locks_after_new_l2_page_of(table.pagetable_window_locks, progress->MapPciBar4k_va, cpu_id) } else { table.pagetable_window_locks };
+        DomainView {
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { pagetable_window_locks: windows, ..table }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(SyscallProgress::MapPciBar4k { va: progress->MapPciBar4k_va, directory: dir }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::MapPciBar4kDirectory, u1, n1, cpu_id, b))) by {
+        reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::MapPciBar4kDirectory, u2, n2, cpu_id, b))) by {
+        reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// The step of `map_pci_bar_4k_directory_step_lr` preserves isolation.
 pub proof fn map_pci_bar_4k_directory_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -156,6 +256,41 @@ pub proof fn map_pci_bar_2m_directory_step_lr(old_u: KernelU, new_u: KernelU, cp
         map_pci_bar_2m_directory_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+
+/// Equal views of `b` and the same 2M BAR map directory step, taken by a cpu of `b` in both states and recording the same
+/// directory level, give equal views of `b` afterwards: the level fixes the window locks.
+pub proof fn map_pci_bar_2m_directory_steps_from_equal_views_and_directory_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_2m_directory_step_pre(u1, cpu_id), map_pci_bar_2m_directory_step(u1, n1, cpu_id),
+        map_pci_bar_2m_directory_step_pre(u2, cpu_id), map_pci_bar_2m_directory_step(u2, n2, cpu_id),
+        step_choice(StepLabel::MapPciBar2mDirectory, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mDirectory, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mDirectory, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let table = process.pagetable->Some_0;
+        let progress = thread.syscall_progress->Some_0;
+        let dir = choice->Directory_0->MapPciBar2m_directory;
+        let windows = if dir is L3 { pagetable_window_locks_after_new_l2_page_of(table.pagetable_window_locks, progress->MapPciBar2m_va, cpu_id) } else { table.pagetable_window_locks };
+        DomainView {
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { pagetable_window_locks: windows, ..table }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(SyscallProgress::MapPciBar2m { va: progress->MapPciBar2m_va, directory: dir, flushed: progress->MapPciBar2m_flushed }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::MapPciBar2mDirectory, u1, n1, cpu_id, b))) by {
+        reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::MapPciBar2mDirectory, u2, n2, cpu_id, b))) by {
+        reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
 
 /// The step of `map_pci_bar_2m_directory_step_lr` preserves isolation.
 pub proof fn map_pci_bar_2m_directory_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -184,6 +319,30 @@ pub proof fn map_pci_bar_2m_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same TLB flush of the hidden empty L1 page, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn map_pci_bar_2m_flush_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_2m_l1_step_pre(u1, cpu_id, false), unmap_4k_tlb_flush_step(u1, n1, cpu_id),
+        map_pci_bar_2m_l1_step_pre(u2, cpu_id, false), unmap_4k_tlb_flush_step(u2, n2, cpu_id),
+        step_choice(StepLabel::MapPciBar2mFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mFlush, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mFlush, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let c = v.containers[thread.owning_container];
+        DomainView { containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.with_reader(cpu_id), ..c }), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `map_pci_bar_2m_flush_step_lr` preserves isolation.
 pub proof fn map_pci_bar_2m_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -210,6 +369,36 @@ pub proof fn map_pci_bar_2m_flushed_step_lr(old_u: KernelU, new_u: KernelU, cpu_
         map_pci_bar_2m_flushed_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same recording of the empty L1 page's flush, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards.
+pub proof fn map_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_2m_l1_step_pre(u1, cpu_id, false), map_pci_bar_2m_flushed_step(u1, n1, cpu_id),
+        map_pci_bar_2m_l1_step_pre(u2, cpu_id, false), map_pci_bar_2m_flushed_step(u2, n2, cpu_id),
+        step_choice(StepLabel::MapPciBar2mFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mFlushed, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mFlushed, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let progress = thread.syscall_progress->Some_0;
+        let c = v.containers[thread.owning_container];
+        DomainView {
+            threads: v.threads.insert(thrd_ptr, ThreadU {
+                syscall_progress: Some(SyscallProgress::MapPciBar2m { va: progress->MapPciBar2m_va, directory: progress->MapPciBar2m_directory, flushed: true }), ..thread
+            }),
+            containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `map_pci_bar_2m_flushed_step_lr` preserves isolation.
 pub proof fn map_pci_bar_2m_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -238,6 +427,32 @@ pub proof fn map_pci_bar_2m_l1_reclaim_step_lr(old_u: KernelU, new_u: KernelU, c
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
 
+/// Equal views of `b` and the same credit of the reclaimed L1 page, taken by a cpu of `b` in both states and leaving the same quotas to
+/// the containers of `b`, give equal views of `b` afterwards.
+pub proof fn map_pci_bar_2m_l1_reclaim_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        map_pci_bar_2m_l1_step_pre(u1, cpu_id, true), kernel_u_container_quota_4k_increased(u1, n1, u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        map_pci_bar_2m_l1_step_pre(u2, cpu_id, true), kernel_u_container_quota_4k_increased(u2, n2, u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        step_choice(StepLabel::MapPciBar2mL1Reclaim, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mL1Reclaim, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mL1Reclaim, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| DomainView {
+        containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU { quota_4k: choice->Quotas_0[c].0, ..v.containers[c] }), ..v
+    };
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::MapPciBar2mL1Reclaim, u1, n1, cpu_id, b))) by {
+        reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::MapPciBar2mL1Reclaim, u2, n2, cpu_id, b))) by {
+        reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
+    };
+}
+
 /// The step of `map_pci_bar_2m_l1_reclaim_step_lr` preserves isolation.
 pub proof fn map_pci_bar_2m_l1_reclaim_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -264,6 +479,59 @@ pub proof fn map_pci_bar_4k_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
         map_pci_bar_4k_exit_step(old_u, new_u, cpu_id, va, f, entry),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+
+/// Equal views of `b` and the same 4K BAR map exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the
+/// mapped page and its function come from the BAR table, which the view holds.
+pub proof fn map_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bar_slot: usize, page_index: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        ({
+            let thread = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0];
+            let va = thread.syscall_progress->Some_0->MapPciBar4k_va;
+            &&& map_pci_bar_4k_exit_step_pre(u1, cpu_id, va)
+            &&& bar_slot < u1.pci_bars.len()
+            &&& u1.pci_bars[bar_slot as int].spec_page_4k(page_index) is Some
+            &&& map_pci_bar_4k_exit_step(u1, n1, cpu_id, va, u1.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_4k_page(u1, bar_slot, page_index), thread.owning_container))
+        }),
+        ({
+            let thread = u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0];
+            let va = thread.syscall_progress->Some_0->MapPciBar4k_va;
+            &&& map_pci_bar_4k_exit_step_pre(u2, cpu_id, va)
+            &&& bar_slot < u2.pci_bars.len()
+            &&& u2.pci_bars[bar_slot as int].spec_page_4k(page_index) is Some
+            &&& map_pci_bar_4k_exit_step(u2, n2, cpu_id, va, u2.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_4k_page(u2, bar_slot, page_index), thread.owning_container))
+        }),
+        step_choice(StepLabel::MapPciBar4kExit { bar_slot, page_index }, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar4kExit { bar_slot, page_index }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar4kExit { bar_slot, page_index }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let va = thread.syscall_progress->Some_0->MapPciBar4k_va;
+        let f = v.pci_bars[bar_slot as int].bdf;
+        let entry = map_pci_bar_io_entry(v.pci_bars[bar_slot as int].spec_page_4k(page_index)->0, thread.owning_container);
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU {
+                pagetable: Some(PageTableU {
+                    lock_state: LockStateU::Unlocked, mapping_4k: pagetable.mapping_4k.insert(va, entry), pci_functions: pagetable.pci_functions.insert(f, (pagetable.pci_functions[f] + 1) as nat),
+                    pagetable_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, spec_va_range_4k(va, 1)), ..pagetable
+                }),
+                ..process
+            }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `map_pci_bar_4k_exit_step_lr`, mapping the page `page_index` of BAR table slot `slot`, preserves isolation: the page
 /// is a BAR page of a function owned by the mapping process of `a`, so no process of `b` maps it as an IO leaf or covers it with a
@@ -356,6 +624,59 @@ pub proof fn map_pci_bar_2m_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
         map_pci_bar_2m_exit_step(old_u, new_u, cpu_id, va, f, entry),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+
+/// Equal views of `b` and the same 2M BAR map exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the
+/// mapped chunk and its function come from the BAR table, which the view holds.
+pub proof fn map_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bar_slot: usize, chunk_index: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        ({
+            let thread = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0];
+            let va = thread.syscall_progress->Some_0->MapPciBar2m_va;
+            &&& map_pci_bar_2m_exit_step_pre(u1, cpu_id, va)
+            &&& bar_slot < u1.pci_bars.len()
+            &&& u1.pci_bars[bar_slot as int].spec_chunk_2m(chunk_index) is Some
+            &&& map_pci_bar_2m_exit_step(u1, n1, cpu_id, va, u1.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_chunk(u1, bar_slot, chunk_index), thread.owning_container))
+        }),
+        ({
+            let thread = u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0];
+            let va = thread.syscall_progress->Some_0->MapPciBar2m_va;
+            &&& map_pci_bar_2m_exit_step_pre(u2, cpu_id, va)
+            &&& bar_slot < u2.pci_bars.len()
+            &&& u2.pci_bars[bar_slot as int].spec_chunk_2m(chunk_index) is Some
+            &&& map_pci_bar_2m_exit_step(u2, n2, cpu_id, va, u2.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_chunk(u2, bar_slot, chunk_index), thread.owning_container))
+        }),
+        step_choice(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let va = thread.syscall_progress->Some_0->MapPciBar2m_va;
+        let f = v.pci_bars[bar_slot as int].bdf;
+        let entry = map_pci_bar_io_entry(v.pci_bars[bar_slot as int].spec_chunk_2m(chunk_index)->0, thread.owning_container);
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU {
+                pagetable: Some(PageTableU {
+                    lock_state: LockStateU::Unlocked, mapping_2m: pagetable.mapping_2m.insert(va, entry), pci_functions: pagetable.pci_functions.insert(f, (pagetable.pci_functions[f] + 1) as nat),
+                    pagetable_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, spec_va_range_4k(va, 1)), ..pagetable
+                }),
+                ..process
+            }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `map_pci_bar_2m_exit_step_lr`, mapping the 2M chunk `index` of BAR table slot `slot`, preserves isolation: every
 /// page of the chunk is a BAR page of a function owned by the mapping process of `a`, so no process of `b` maps one as an IO leaf or
@@ -461,6 +782,36 @@ pub proof fn unmap_pci_bar_4k_hide_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 4K BAR leaf hiding, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_4k_hide_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    va: VAddr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_4k_hide_step_pre(u1, cpu_id, va), unmap_pci_bar_4k_hide_step(u1, n1, cpu_id, va),
+        unmap_pci_bar_4k_hide_step_pre(u2, cpu_id, va), unmap_pci_bar_4k_hide_step(u2, n2, cpu_id, va),
+        step_choice(StepLabel::UnmapPciBar4kHide { va }, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar4kHide { va }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar4kHide { va }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let locked = LockStateU::WriteLocked { writer: cpu_id };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, mapping_4k: pagetable.mapping_4k.remove(va), ..pagetable }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::UnmapPciBar4k { va, flushed: false }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `unmap_pci_bar_4k_hide_step_lr` preserves isolation: the process's mappings only shrink.
 pub proof fn unmap_pci_bar_4k_hide_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -488,6 +839,36 @@ pub proof fn unmap_pci_bar_2m_hide_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         unmap_pci_bar_2m_hide_step(old_u, new_u, cpu_id, va),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same 2M BAR leaf hiding, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_2m_hide_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    va: VAddr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_2m_hide_step_pre(u1, cpu_id, va), unmap_pci_bar_2m_hide_step(u1, n1, cpu_id, va),
+        unmap_pci_bar_2m_hide_step_pre(u2, cpu_id, va), unmap_pci_bar_2m_hide_step(u2, n2, cpu_id, va),
+        step_choice(StepLabel::UnmapPciBar2mHide { va }, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar2mHide { va }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar2mHide { va }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        let locked = LockStateU::WriteLocked { writer: cpu_id };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, mapping_2m: pagetable.mapping_2m.remove(va), ..pagetable }), ..process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::UnmapPciBar2m { va, flushed: false }), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `unmap_pci_bar_2m_hide_step_lr` preserves isolation: the process's mappings only shrink.
 pub proof fn unmap_pci_bar_2m_hide_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -518,6 +899,52 @@ pub proof fn unmap_pci_bar_4k_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same 4K BAR unmap TLB flush, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_4k_flush_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_4k_flush_step_pre(u1, cpu_id), unmap_4k_tlb_flush_step(u1, n1, cpu_id),
+        unmap_pci_bar_4k_flush_step_pre(u2, cpu_id), unmap_4k_tlb_flush_step(u2, n2, cpu_id),
+        step_choice(StepLabel::UnmapPciBar4kFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar4kFlush, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar4kFlush, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let c = v.containers[thread.owning_container];
+        DomainView { containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.with_reader(cpu_id), ..c }), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// Equal views of `b` and the same 2M BAR unmap TLB flush, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_2m_flush_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_2m_flush_step_pre(u1, cpu_id), unmap_4k_tlb_flush_step(u1, n1, cpu_id),
+        unmap_pci_bar_2m_flush_step_pre(u2, cpu_id), unmap_4k_tlb_flush_step(u2, n2, cpu_id),
+        step_choice(StepLabel::UnmapPciBar2mFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar2mFlush, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar2mFlush, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let c = v.containers[thread.owning_container];
+        DomainView { containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.with_reader(cpu_id), ..c }), ..v }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `unmap_pci_bar_4k_flush_step_lr` preserves isolation.
 pub proof fn unmap_pci_bar_4k_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -543,6 +970,33 @@ pub proof fn unmap_pci_bar_4k_flushed_step_lr(old_u: KernelU, new_u: KernelU, cp
         unmap_pci_bar_4k_flushed_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same recording of the 4K BAR unmap flush, taken by a cpu of `b` in both states, give equal views of
+/// `b` afterwards.
+pub proof fn unmap_pci_bar_4k_flushed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_4k_flush_step_pre(u1, cpu_id), unmap_pci_bar_4k_flushed_step(u1, n1, cpu_id),
+        unmap_pci_bar_4k_flush_step_pre(u2, cpu_id), unmap_pci_bar_4k_flushed_step(u2, n2, cpu_id),
+        step_choice(StepLabel::UnmapPciBar4kFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar4kFlushed, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar4kFlushed, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let c = v.containers[thread.owning_container];
+        DomainView {
+            threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::UnmapPciBar4k { va: thread.syscall_progress->Some_0->UnmapPciBar4k_va, flushed: true }), ..thread }),
+            containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `unmap_pci_bar_4k_flushed_step_lr` preserves isolation.
 pub proof fn unmap_pci_bar_4k_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -570,6 +1024,33 @@ pub proof fn unmap_pci_bar_2m_flushed_step_lr(old_u: KernelU, new_u: KernelU, cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same recording of the 2M BAR unmap flush, taken by a cpu of `b` in both states, give equal views of
+/// `b` afterwards.
+pub proof fn unmap_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_2m_flush_step_pre(u1, cpu_id), unmap_pci_bar_2m_flushed_step(u1, n1, cpu_id),
+        unmap_pci_bar_2m_flush_step_pre(u2, cpu_id), unmap_pci_bar_2m_flushed_step(u2, n2, cpu_id),
+        step_choice(StepLabel::UnmapPciBar2mFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar2mFlushed, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar2mFlushed, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let c = v.containers[thread.owning_container];
+        DomainView {
+            threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::UnmapPciBar2m { va: thread.syscall_progress->Some_0->UnmapPciBar2m_va, flushed: true }), ..thread }),
+            containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `unmap_pci_bar_2m_flushed_step_lr` preserves isolation.
 pub proof fn unmap_pci_bar_2m_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -596,6 +1077,37 @@ pub proof fn unmap_pci_bar_4k_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// Equal views of `b` and the same 4K BAR unmap exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    pci_function: PciBdf, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_4k_flushed_step_pre(u1, cpu_id), unmap_pci_bar_4k_exit_step(u1, n1, cpu_id, pci_function),
+        unmap_pci_bar_4k_flushed_step_pre(u2, cpu_id), unmap_pci_bar_4k_exit_step(u2, n2, cpu_id, pci_function),
+        step_choice(StepLabel::UnmapPciBar4kExit { pci_function }, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar4kExit { pci_function }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar4kExit { pci_function }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU {
+                pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
+            }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `unmap_pci_bar_4k_exit_step_lr` preserves isolation.
 pub proof fn unmap_pci_bar_4k_exit_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, f: PciBdf, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -621,6 +1133,37 @@ pub proof fn unmap_pci_bar_2m_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         unmap_pci_bar_2m_exit_step(old_u, new_u, cpu_id, f),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+
+/// Equal views of `b` and the same 2M BAR unmap exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
+pub proof fn unmap_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    pci_function: PciBdf, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        unmap_pci_bar_2m_flushed_step_pre(u1, cpu_id), unmap_pci_bar_2m_exit_step(u1, n1, cpu_id, pci_function),
+        unmap_pci_bar_2m_flushed_step_pre(u2, cpu_id), unmap_pci_bar_2m_exit_step(u2, n2, cpu_id, pci_function),
+        step_choice(StepLabel::UnmapPciBar2mExit { pci_function }, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar2mExit { pci_function }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::UnmapPciBar2mExit { pci_function }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_proc];
+        let pagetable = process.pagetable->Some_0;
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+            processes: v.processes.insert(thread.owning_proc, ProcessU {
+                pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
+            }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
 
 /// The step of `unmap_pci_bar_2m_exit_step_lr` preserves isolation.
 pub proof fn unmap_pci_bar_2m_exit_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, f: PciBdf, a: RwLockContainerPtr, b: RwLockContainerPtr)
