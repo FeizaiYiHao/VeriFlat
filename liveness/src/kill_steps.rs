@@ -7,14 +7,21 @@ use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::fill_quota::*;
 use crate::family_kill::*;
+use crate::family_new_process::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 
 verus! {
 pub open spec fn held_by_other(l: LockStateU, d: CpuId) -> bool { l is WriteLocked && l->WriteLocked_writer != d }
 
-/// No cpu maps, unmaps, or shares in the page table of `tp`.
+/// Every thread of `tp` runs on and is write-held by a cpu that holds no page table, so no cpu holding page tables works on,
+/// shares from, or shares into the page table of `tp` through a thread of it.
 pub open spec fn table_unworked(u: KernelU, tp: RwLockProcessPtr) -> bool {
-    forall|c: CpuId| #![trigger table_op(u, c)] #![trigger table_sharer(u, c)] table_op(u, c) || table_sharer(u, c) ==> table_proc(u, c) != tp
+    forall|t: RwLockThreadPtr| #![trigger u.process_map[tp].owned_threads.contains(t)] u.process_map[tp].owned_threads.contains(t) ==> {
+        let w = u.thread_map[t].lock_state->WriteLocked_writer;
+        &&& u.thread_map[t].lock_state is WriteLocked
+        &&& u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: w })
+        &&& !table_op(u, w) && !table_sharer(u, w)
+    }
 }
 
 /// A process but for its subtree set.
@@ -74,8 +81,7 @@ pub open spec fn kill_target_table_step(u: KernelU, u2: KernelU, d: CpuId, tp: R
     &&& u.process_map[tp].lock_state == (LockStateU::WriteLocked { writer: d })
     &&& u2.process_map.dom().subset_of(u.process_map.dom())
     &&& forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != tp && u.process_map.dom().contains(p) ==> u2.process_map.dom().contains(p) && table_view(u2, p) == table_view(u, p)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] p != tp && u.process_map.dom().contains(p)
-        ==> u2.process_map[p].pagetable->Some_0.mapping_4k == u.process_map[p].pagetable->Some_0.mapping_4k
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] p != tp && u.process_map.dom().contains(p) ==> table_maps(u2, p) == table_maps(u, p)
     &&& table_present(u2, tp) ==> {
         &&& table_present(u, tp)
         &&& table_windows(u2, tp).dom().subset_of(table_windows(u, tp).dom())
@@ -129,15 +135,25 @@ pub proof fn no_dup_remove_value_implies_removed<A>(s: Seq<A>, v: A)
     }
 }
 
-/// A cpu inside `mmap_4k`, `unmap_4k`, or `new_process` runs a thread of the process it works on.
-pub proof fn table_op_implies_proc_has_thread(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), table_op(u, c) || table_sharer(u, c),
-    ensures u.process_map.dom().contains(table_proc(u, c)), u.process_map[table_proc(u, c)].owned_threads.len() > 0,
+/// A cpu holding page tables other than `d` works on, shares from, and shares into no process that `d` write-holds and
+/// whose threads, if any, run on cpus holding no table: the thread it runs or names in that process would be one of them,
+/// and a child it creates is write-held by it.
+pub proof fn table_holder_implies_not_unworked_proc(u: KernelU, d: CpuId, c: CpuId, tp: RwLockProcessPtr)
+    requires
+        kernel_u_ownership_wf(u), pagetable_locks_consistent(u), sharer_children_held(u), table_op(u, c) || table_sharer(u, c), c != d,
+        u.process_map[tp].owned_threads.len() == 0 || table_unworked(u, tp), u.process_map[tp].lock_state == (LockStateU::WriteLocked { writer: d }),
+    ensures table_proc(u, c) != tp, sharer_child(u, c) != Some(tp),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    let t = u.cpu_array[c as int].current_thread->Some_0;
-    assert(u.thread_map.dom().contains(t));
-    assert(u.process_map[table_proc(u, c)].owned_threads.contains(t));
+    let tc = u.cpu_array[c as int].current_thread->Some_0;
+    assert(u.thread_map.dom().contains(tc) && u.thread_map[tc].state == (ThreadState::RUNNING { cpu_id: c }));
+    if table_op(u, c) { assert(table_op_holds_locks(u, c)); }
+    if table_sharer(u, c) { assert(sharer_holds_tables(u, c)); }
+    let f = cur_thread(u, c).caller->Some_0;
+    let peer = ipc_pages_peer(u, c);
+    assert(u.process_map[u.thread_map[tc].owning_proc].owned_threads.contains(tc));
+    if table_op(u, c) && table_progress(u, c) is UnmapCaller4k || pager_sharer(u, c) { assert(u.process_map[u.thread_map[f].owning_proc].owned_threads.contains(f)); }
+    if ipc_pages_tables_holder(u, c) { assert(u.process_map[u.thread_map[peer].owning_proc].owned_threads.contains(peer)); }
 }
 
 /// The kill frame of `d` keeps every other cpu, every foreign hold, and every other killer's holds and marks.
@@ -226,17 +242,13 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
 /// quota.
 pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId, tp: RwLockProcessPtr)
     requires
-        kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), others_kept(u, u2, d), !table_op(u, d), !table_op(u2, d),
-        !table_sharer(u, d), !table_sharer(u2, d), sharer_children_held(u), kill_target_table_step(u, u2, d, tp),
+        kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), new_process_locks_held(u), others_kept(u, u2, d),
+        kill_d_frame(u, u2, d), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d), sharer_children_held(u),
+        kill_target_table_step(u, u2, d, tp),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2),
 {
-    assert forall|x: CpuId| #![trigger other_cpu_unchanged(u, u2, x)] x != d implies other_cpu_unchanged(u, u2, x) by { if index_valid(NUM_CPUS, x) { assert(cpu_kept(u, u2, x)); } };
-    if u.process_map[tp].owned_threads.len() == 0 {
-        assert forall|c: CpuId| #![trigger table_op(u, c)] #![trigger table_sharer(u, c)] table_op(u, c) || table_sharer(u, c) implies table_proc(u, c) != tp by {
-            table_op_implies_proc_has_thread(u, c);
-        };
-    }
-    assert(table_unworked(u, tp));
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) implies table_locks_held_by_ops_at(u2, p) by {
         if p != tp {
             assert(table_view(u2, p) == table_view(u, p));
@@ -260,7 +272,7 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
                 assert(table_windows(u2, tp)[w] == table_windows(u, tp)[w]);
                 if table_windows(u, tp)[w] is WriteLocked {
                     let h = table_windows(u, tp)[w]->WriteLocked_writer;
-                    if table_op(u, h) || table_sharer(u, h) && table_proc(u, h) == tp { table_op_implies_proc_has_thread(u, h); }
+                    if table_op(u, h) || table_sharer(u, h) { table_holder_implies_not_unworked_proc(u, d, h, tp); }
                 }
             };
         }
@@ -270,9 +282,9 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
         assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
         assert(cur_thread(u2, c) == cur_thread(u, c));
         let p = table_proc(u, c);
-        table_op_implies_proc_has_thread(u, c);
+        table_holder_implies_not_unworked_proc(u, d, c, tp);
         assert(table_view(u2, p) == table_view(u, p));
-        assert(u2.process_map[p].pagetable->Some_0.mapping_4k == u.process_map[p].pagetable->Some_0.mapping_4k);
+        assert(table_maps(u2, p) == table_maps(u, p));
         assert(op_holds_range_windows(u2, c));
     };
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_holds_tables(u2, c) && sharer_vas(u2, c) by {
@@ -280,13 +292,13 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
         assert(table_sharer(u, c) && sharer_holds_tables(u, c) && sharer_vas(u, c));
         assert(cur_thread(u2, c) == cur_thread(u, c));
         let p = table_proc(u, c);
-        table_op_implies_proc_has_thread(u, c);
+        table_holder_implies_not_unworked_proc(u, d, c, tp);
         assert(table_view(u2, p) == table_view(u, p));
-        assert(u2.process_map[p].pagetable->Some_0.mapping_4k == u.process_map[p].pagetable->Some_0.mapping_4k);
+        assert(table_maps(u2, p) == table_maps(u, p));
         if sharer_child(u, c) is Some {
             let ch = sharer_child(u, c)->Some_0;
             assert(table_view(u2, ch) == table_view(u, ch));
-            assert(u2.process_map[ch].pagetable->Some_0.mapping_4k == u.process_map[ch].pagetable->Some_0.mapping_4k);
+            assert(table_maps(u2, ch) == table_maps(u, ch));
         }
         assert(op_holds_range_windows(u2, c));
     };
@@ -294,7 +306,7 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
         assert(other_cpu_unchanged(u, u2, c) && cpu_kept(u, u2, c));
         assert(table_op(u, c));
         fill_quota_implies_fill_quota_at(u, c);
-        table_op_implies_proc_has_thread(u, c);
+        table_holder_implies_not_unworked_proc(u, d, c, tp);
         assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
     };
 }

@@ -3,6 +3,9 @@
 use vstd::prelude::*;
 use crate::*;
 use crate::pagetable_locks::*;
+use crate::kill_frame::*;
+use crate::kill_steps::*;
+use crate::family_new_process::*;
 
 verus! {
 /// Cpu `x` keeps its entry, the syscall progress of its running thread, and, when that thread records progress or `x`
@@ -58,10 +61,11 @@ pub open spec fn object_locks_same(u: KernelU, u2: KernelU) -> bool {
     &&& forall|ep: RwLockEndpointPtr| #![trigger u2.endpoint_map[ep]] u.endpoint_map.dom().contains(ep) ==> u2.endpoint_map[ep].lock_state == u.endpoint_map[ep].lock_state
 }
 
-/// The step changes no pagetable lock, window lock, or 4K mapping, and creates or removes no pagetable.
+/// The step changes no pagetable lock, window lock, 4K, 2M or 1G mapping, or IOMMU 4K mapping, and creates or removes no
+/// pagetable.
 pub open spec fn tables_kept(u: KernelU, u2: KernelU) -> bool {
     &&& forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] table_view(u2, p) == table_view(u, p)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map[p].pagetable->Some_0.mapping_4k == u.process_map[p].pagetable->Some_0.mapping_4k
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] table_maps(u2, p) == table_maps(u, p)
 }
 
 /// The frame of a one-step syscall of `d`: every other cpu, every lock, and every pagetable are kept, and `d` is outside
@@ -85,30 +89,32 @@ pub proof fn object_locks_same_implies_foreign_holds_kept(u: KernelU, u2: Kernel
     ensures foreign_holds_kept(u, u2, d),
 {}
 
-/// A step of `d` that keeps every other cpu, every lock read of the pagetables, and every 4K mapping, while `d` is outside
-/// `mmap_4k` and `unmap_4k` before and after and keeps whether and where it reclaims a table, keeps pagetable lock
-/// consistency and VA progress.
+/// A step of `d` that keeps every other cpu, the threads and child containers they name, every lock read of the pagetables,
+/// and every mapping, while `d` holds no table before and after and keeps whether and where it reclaims a table, keeps
+/// pagetable lock consistency and VA progress.
 pub proof fn tables_kept_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
-        pagetable_locks_consistent(u), table_ops_vas(u), others_kept(u, u2, d), tables_kept(u, u2), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d),
+        pagetable_locks_consistent(u), table_ops_vas(u), new_process_locks_held(u), others_kept(u, u2, d), kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
+        tables_kept(u, u2), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d),
         table_killer(u2, d) == table_killer(u, d), table_killer(u, d) ==> table_killer_proc(u2, d) == table_killer_proc(u, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2),
 {
-    assert forall|x: CpuId| #![trigger other_cpu_unchanged(u, u2, x)] x != d implies other_cpu_unchanged(u, u2, x) by { if index_valid(NUM_CPUS, x) { assert(cpu_kept(u, u2, x)); } };
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
     table_views_same_implies_locks_consistent_kept(u, u2, d);
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
-        assert(cpu_kept(u, u2, c));
+        assert(cpu_kept(u, u2, c) && other_cpu_unchanged(u, u2, c));
         assert(table_op(u, c));
         assert(table_op_vas(u, c));
-        assert(u2.process_map[table_proc(u, c)].pagetable->Some_0.mapping_4k == u.process_map[table_proc(u, c)].pagetable->Some_0.mapping_4k);
+        assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c)));
     };
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
-        assert(cpu_kept(u, u2, c));
+        assert(cpu_kept(u, u2, c) && other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c) && sharer_vas(u, c));
-        assert(u2.process_map[table_proc(u, c)].pagetable->Some_0.mapping_4k == u.process_map[table_proc(u, c)].pagetable->Some_0.mapping_4k);
+        assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c)));
         if sharer_child(u, c) is Some {
             let ch = sharer_child(u, c)->Some_0;
-            assert(u2.process_map[ch].pagetable->Some_0.mapping_4k == u.process_map[ch].pagetable->Some_0.mapping_4k);
+            assert(table_maps(u2, ch) == table_maps(u, ch));
         }
     };
 }

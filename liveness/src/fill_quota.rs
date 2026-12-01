@@ -26,11 +26,11 @@ pub open spec fn missing_pages(m: Map<WindowVa, LockStateU>, r: VaRange4K) -> Se
     set_int_range(0, r.len as int).filter(|k: int| !m.dom().contains(range_page_window(r, k)))
 }
 
-/// Filling cpu `c` has 4K quota for every page of its range and two directory pages for every page whose window is missing,
-/// less one right after an L4 directory.
+/// A cpu filling inside `mmap_4k` has 4K quota for every page of its range and two directory pages for every page whose
+/// window is missing, less one right after an L4 directory. The 2M fill phase has its own quota clause.
 pub open spec fn fill_quota_at(u: KernelU, c: CpuId) -> bool {
     let prog = table_progress(u, c);
-    cur_thread(u, c).quota_4k + (if prog->Mmap4k_directory is L4 { 1int } else { 0int })
+    prog is Mmap4k ==> cur_thread(u, c).quota_4k + (if prog->Mmap4k_directory is L4 { 1int } else { 0int })
         >= prog->Mmap4k_range.len + 2 * missing_pages(table_windows(u, table_proc(u, c)), prog->Mmap4k_range).len()
 }
 
