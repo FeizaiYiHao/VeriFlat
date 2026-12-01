@@ -82,22 +82,13 @@ pub proof fn exit_reclaim_step_implies_middle_step(u: KernelU, u2: KernelU, l: S
 // ---------------------------------------------------------------------------------------------------------------------
 // kill_container.
 
-/// Free page moves of the container kill after the first step: the only own-stage steps the kernel's
-/// `kill_container_own_count` leaves out.
-pub open spec fn kill_container_page_move_count(t: Seq<KernelStep>, c: CpuId) -> nat
-    decreases t.len(),
-{
-    if t.len() <= 1 { 0 }
-    else { kill_container_page_move_count(t.drop_last(), c) + if kill_container_own_stage_step(t.last(), c) && kill_container_page_move_step(t.last(), c) { 1nat } else { 0nat } }
-}
-
 proof fn kill_container_len_implies_phase_counts(t: Seq<KernelStep>, c: CpuId)
     requires 1 <= t.len(),
     ensures
         t.len() == 1 + kill_container_table_count(t, c) + kill_container_other_count(t, c) + kill_container_own_count(t, c) + kill_container_page_move_count(t, c),
     decreases t.len(),
 {
-    reveal(kill_container_table_count); reveal(kill_container_other_count); reveal(kill_container_own_count);
+    reveal(kill_container_table_count); reveal(kill_container_other_count); reveal(kill_container_own_count); reveal(kill_container_page_move_count);
     if t.len() > 1 { kill_container_len_implies_phase_counts(t.drop_last(), c); }
 }
 
@@ -120,19 +111,21 @@ pub proof fn kill_container_syscall_trace_implies_len_bounded(trace: Seq<KernelS
     kill_container_len_implies_phase_counts(trace.drop_last(), c);
 }
 
-/// With the three count clauses of `kill_container_syscall_trace` (G39), the container kill's length is bounded per retired
-/// process, per retired container, per thread taken from a process, per killed-thread reclaim step, and per free page
-/// move; only the last two terms are counts of a class of steps.
+/// With the count clauses of `kill_container_syscall_trace` (G39), the container kill's length is bounded per retired
+/// process, per retired container, per thread taken from a process, and per killed-thread reclaim step; only the last term
+/// is a count of a class of steps.
 pub proof fn kill_container_syscall_trace_table_clause_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, child_index: usize)
     requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
     ensures
         trace.len() <= 2 + (3 * process_tables_step_bound() + 2) * kill_container_retire_count(trace.drop_last(), c)
-            + (NUM_CPUS + 6) * kill_container_ctn_retire_count(trace.drop_last(), c) + 3 * kill_container_thread_count(trace.drop_last(), c)
-            + kill_container_reclaim_count(trace.drop_last(), c) + kill_container_page_move_count(trace.drop_last(), c),
+            + (NUM_CPUS + 6 + 3 * NUM_PAGES) * kill_container_ctn_retire_count(trace.drop_last(), c) + 3 * kill_container_thread_count(trace.drop_last(), c)
+            + kill_container_reclaim_count(trace.drop_last(), c),
 {
     kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); reveal(kill_container_syscall_trace);
     let r = kill_container_retire_count(trace.drop_last(), c);
+    let q = kill_container_ctn_retire_count(trace.drop_last(), c);
     assert((3 * process_tables_step_bound() + 2) * r == 3 * process_tables_step_bound() * r + 2 * r) by (nonlinear_arith);
+    assert((NUM_CPUS + 6 + 3 * NUM_PAGES) * q == (NUM_CPUS + 6) * q + 3 * NUM_PAGES * q) by (nonlinear_arith);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
