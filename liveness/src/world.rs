@@ -70,21 +70,10 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| ipc_pages_label(l) // send_pages, receive_pages meeting a waiting peer (not in `in_world`: conditional theorem); shares as above
 }
 
-/// Restriction `enter_ranges_wf` (G24, `u_gaps.md`): a PCI BAR map enters with a `va` whose one-page 4K range is well
-/// formed, and a 2M map or unmap with a 2M range whose covering 4K range is well formed. Both hold for every value the
-/// kernel builds; this crate cannot prove them because `VaRange4K::view` and `view_match_spec` are closed in the kernel.
-pub open spec fn enter_ranges_wf(l: StepLabel) -> bool {
-    &&& l is MapPciBar4kEnter ==> spec_va_range_4k(l->MapPciBar4kEnter_va, 1).wf()
-    &&& l is MapPciBar2mEnter ==> spec_va_range_4k(l->MapPciBar2mEnter_va, 1).wf()
-    &&& l is Mmap2mEnter ==> l->Mmap2mEnter_range_2m.covering_4k_range().wf()
-    &&& l is Unmap2mEnter ==> l->Unmap2mEnter_range_2m.covering_4k_range().wf()
-}
-
-/// The liveness-side restrictions on world steps, each a clause U lacks or this crate cannot prove (`u_gaps.md`):
-/// `offline_hold_at_rest` (G20), `new_process_depth_room` (G21), `enter_ranges_wf` (G24), and
-/// `endpoint_transit_source_valid` (G25), `pager_caller_idle` (G27), and `ipc_pages_allowed` (G28 to G30).
+/// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20),
+/// `new_process_depth_room` (G21), `pager_caller_idle` (G27), and `ipc_pages_allowed` (G28 to G31).
 pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    &&& offline_hold_at_rest(u, l, d) && new_process_depth_room(u, l, d) && enter_ranges_wf(l) && endpoint_transit_source_valid(u, l, d)
+    &&& offline_hold_at_rest(u, l, d) && new_process_depth_room(u, l, d)
     &&& pager_caller_idle(u, l, d) && ipc_pages_allowed(u, l, d)
 }
 

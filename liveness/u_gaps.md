@@ -22,10 +22,8 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 | G11 | `exit_endpoint_room` (`src/family_exit.rs`): the endpoint of the exiter's next descriptor, when that is its last reference, has an empty queue | the drop step (`thread_exit_drop_step`, `syscall_thread_exit_spec.rs:125`) needs `owning_threads.len() > 1`; the release step's `kernel_u_endpoint_released` (`src/kernel/kernel_step_spec/kernel_u_steps.rs:1139`) needs `queue == Seq::empty()`. U states no fact that rules out a last reference to an endpoint with waiters | Not re-located in this pass. `thread_endpoint_queue_wf` (`src/kernel/process_management/thread_endpoint_spec.rs:56`) ties queue members to their blocking endpoint, but no K invariant found here ties them to a descriptor | Hypothesis of `world_quiescent_behavior_implies_exit_never_blocked` |
 | G20 | `offline_hold_at_rest` (`src/family_offline.rs`): `CpuOfflineCheckHold` starts from a running thread with no syscall progress that the cpu does not write-hold | `cpu_offline_check_hold_step_pre` (`syscall_cpu_hotplug/syscall_cpu_offline_check_spec.rs:152`) names only the cpu (unlocked, op after a step, not killed, not Off, request bit set) | `cpu_offline_check` requires `cpu_op` Trap or Idle, `no_locks_held()` and `all_objects_unlocked(..)` (`syscall_cpu_hotplug/syscall_cpu_offline_check.rs:211-214`), so the running thread is unlocked and between syscalls | Restriction in `world_allowed` |
 | G21 | `new_process_depth_room` (`src/family_new_process.rs`): `NewProcessEnter` starts from a process of depth `< usize::MAX` | `new_process_publish_step_pre` requires `process.depth < usize::MAX` (`syscall_new_process/syscall_new_process_spec.rs:126`, added for G1); U bounds no depth, so a cpu inside could reach publish without that room | `syscall_new_process_publish_create.rs:191` proves the parent's depth `< usize::MAX` from its ancestor sequence having no duplicates and at most `NUM_PAGES` members | Restriction in `world_allowed`; `new_process_holds` keeps the room from enter to publish |
-| G24 (crate visibility, not a U gap) | `enter_ranges_wf` (`src/world.rs`): `MapPciBar4kEnter` and `MapPciBar2mEnter` start from a `va` with `spec_va_range_4k(va, 1).wf()`, and `Mmap2mEnter` and `Unmap2mEnter` from a `range_2m` with `range_2m.covering_4k_range().wf()` | The enter pres state `spec_va_4k_valid(va)` (`syscall_pci_bar/syscall_pci_bar_spec.rs:229`), `spec_va_2m_valid(va)` (line 78), and `range.wf()` (`syscall_mmap_2m/syscall_mmap_2m_spec.rs:70`, `syscall_unmap_2m/syscall_unmap_2m_spec.rs:38`). The 4K range values are well formed, but `VaRange4K::view` and `VaRange4K::view_match_spec` are `closed` in `src/define/types.rs`, so no proof outside that module can show it; no public lemma states it (searched `src/` for `covering_4k_range().wf()` and `spec_va_range_4k(..).wf()` in ensures) | The kernel builds these ranges with `VaRange4K::new`, whose ensures give `wf()` (`src/define/types.rs:345`); `table_op_shape` needs them from the enter step on | Restriction in `world_allowed`. Removable by the kernel lemmas listed at the end |
-| G25 (endpoint transit direction and index) | `endpoint_transit_source_valid` (`src/family_ipc_endpoint.rs`): `IpcEndpointTransit` runs with `waiting_state` `SENDING` or `RECEIVING`, and a receiving transit takes a peer whose recorded payload index satisfies `edp_idx_valid` | `ipc_endpoint_transit_step_pre` (`syscall_ipc/syscall_ipc_spec.rs:202`) admits every endpoint waiting state; the transit records `caller_sends: waiting_state is SENDING` (line 218) while the rendezvous result reads the direction as `is_endpoint_send_waiting()`, which also holds for `CALLING` (`src/define/types.rs:86`), so with `CALLING` the finish step reads a descriptor the result never checked. `ipc_endpoint_finish_step_pre` (line 251) needs `edp_idx_valid(source_index)`, and U bounds no payload index a blocked thread records (`ipc_block_step_pre` checks none) | `send_endpoint` and `receive_endpoint` pass `SENDING` and `RECEIVING`; the payload index check of the blocked peer was not located in this pass | Restriction in `world_allowed`; `ipc_endpoints_hold` keeps the checked descriptor from transit to finish |
 | G26 (share directory room) | `share_directory_room` (`src/family_share_caller.rs`), on a step and its successor (`world_post_allowed` in `src/world.rs`): a directory step of a pager or a pages rendezvous that leaves a 2M window of its target range missing leaves its payer (the pager's caller, the rendezvous receiver) 4K quota | `share_4k_directory_step_pre` (`map_4k/share_mapping_4k_spec.rs:126`) needs one quota of the payer for these origins (`share_4k_directory_pre_at`: `quota_4k > 0`) and states neither that a target window is missing nor that the page it installs leads to one (unlike `mmap_4k_directory_step`, which requires a missing window, an L3 or non-repeated L4 level, and a new window of the range). U therefore admits directory steps that spend the payer's quota without adding a window, after which the sharer, still write-holding its target, has no enabled step | [inferred, from `syscall_ipc_share_caller_4k_fill.rs` and `syscall_ipc_pages_fill.rs`] the fill checks `quota_4k >= 3 * len` when a table page is missing and then fills page by page, at most three directory pages (L3, L2, L1) per page; while it works on page `i`, a missing window belongs to page `i` (whose L2 page is not yet installed, so at most one of its directory pages is spent) or to a later page, which leaves at least `3 * (len - i) - 1 >= 2` quota | Restriction on world steps |
-| G27 (pager caller at fill enter and release) | `pager_caller_idle` (`src/family_share_caller.rs`): `ShareCaller4kEnter` with phase `Fill` and `ShareCaller4kRelease` start with the thread's recorded caller in the thread map, distinct from it, `WAITING_REPLY { in_interrupt: true }`, and without progress | `share_caller_4k_enter_step_pre` checks `page_fault_caller_at_entry` but, after the hold step, says of the caller only that this cpu write-holds it; `share_caller_4k_release_step_pre` (`syscall_ipc_share_caller_4k_spec.rs:242`) names only the caller's lock. Between the hold step and these steps the cpu is in `mmap_4k`'s held state, which no invariant ties to a caller; without the caller's progress, its unlock at the release breaks `threads_wf` | The hold step's pre (`page_fault_caller_at_entry`, caller unlocked) gives these facts, and the caller, write-held by the cpu, cannot change in between | Restriction in `world_allowed` |
+| G27 (pager caller at fill enter and release, narrowed) | `pager_caller_idle` (`src/family_share_caller.rs`): `ShareCaller4kEnter` with phase `Fill` and `ShareCaller4kRelease` start with the recorded caller of the running thread without progress, and `ShareCaller4kRelease` also with that caller distinct from the running thread and `WAITING_REPLY { in_interrupt: true }` | The fill-enter pre states the rest through `page_fault_caller_at_entry` (`syscall_ipc/syscall_ipc_page_fault_spec.rs:64`: caller `Some`, in the thread map, distinct, `WAITING_REPLY { in_interrupt: true }`); the release pre (`syscall_ipc_share_caller_4k_spec.rs:242`) states that the caller is `Some` and in the thread map and that this cpu write-holds it. Neither states the caller's progress, and the release pre nothing of its state. Between the hold step and these steps the cpu is in `mmap_4k`'s held state, which no invariant ties to a caller; without the caller's progress, its unlock at the release breaks `threads_wf`. The clause 61c742de added to `share_4k_locked` (caller `Some` and in the map) is part of the directory, leaf and downgrade pres only, not of these two pres | The hold step's pre (`page_fault_caller_at_entry`, caller unlocked) gives these facts, and the caller, write-held by the cpu, cannot change in between | Restriction in `world_allowed` |
 | G28 (pages peer range) | `ipc_pages_peer_range_wf` (`src/family_ipc_pages.rs`): `IpcPagesEnter` takes a queue head whose recorded payload is a well-formed Pages range | `ipc_pages_enter_step_pre` (`syscall_ipc/syscall_ipc_spec.rs:417`) checks the caller's own range (`range.wf()`) and, through `ipc_rendezvous_result`, that the head's Pages range has the same length; U states no bound on the payload a blocked thread records (`ipc_block_step_pre` checks none), so the transfer's other range may be ill formed | A Pages call with an invalid range fails before entering IPC (`ipc_pages_args_invalid`, same file line 50), so a blocked Pages waiter recorded a valid range; the check of the blocked peer's range was not located in U | Restriction in `world_allowed` |
 | G29 (pages read lock) | `ipc_pages_read_windows` (`src/family_ipc_pages.rs`): `IpcPagesLockTables` with `tables` `Read` and both ranges user ranges starts with every 2M window of the target range in the receiver's table | `ipc_pages_lock_tables_step_pre` (line 449) lets the transfer read-lock the receiver's table whatever page-table pages exist, and the check (`ipc_pages_check_result`) looks only at leaves; two such transfers into one table with a missing window could then share into overlapping pages, and the second leaf finds its page taken | [inferred, `syscall_ipc_pages_lock.rs` `ipc_pages_target_l2_present`] the read attempt goes on only when the target's page-table pages are present, and otherwise retries to fill | Restriction in `world_allowed` |
 | G30 (pages downgrade) | `ipc_pages_downgrade_windows` (`src/family_ipc_pages.rs`): `IpcPagesDowngrade` starts with every 2M window of the target range in the receiver's table | `ipc_pages_downgrade_step_pre` (line 541) needs no window; the same overlap as G29 follows | [inferred, `syscall_ipc_pages_fill.rs`] the fill installs every missing page-table page before downgrading | Restriction in `world_allowed` |
@@ -33,7 +31,6 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 | G32 (reclaim endpoint queue) | `reclaim_room`, first clause (`src/reclaim_enabled.rs`): the endpoint of a held killed thread's lowest descriptor, when that descriptor is its last reference, has an empty queue | `kernel_u_killed_descriptor_dropped` (`src/kernel/kernel_step_spec/kernel_u_steps.rs:1162`) needs `owning_threads.len() > 1`; `kernel_u_killed_endpoint_released` (line 1192, through `kernel_u_endpoint_released`, line 1139) needs `queue == Seq::empty()`. As for G11, U states nothing that rules out a last reference to an endpoint with waiters | Not located in this pass (same as G11) | Hypothesis of `world_quiescent_behavior_implies_reclaim_never_blocked` |
 | G33 (reclaim caller link) | `reclaim_room`, second clause: the caller of a held killed thread without descriptors waits for its reply (`WAITING_REPLY`) or is `DANGLING`, and names that thread as its callee | `kernel_u_killed_caller_woken` (line 1214) and `kernel_u_killed_caller_taken_over` (line 1244) pick the caller by `caller.callee` and need `thread.caller == Some(caller_ptr)`; U's `kernel_u_thread_caller_wf` (`noninterference/u_facts/src/ownership.rs`) says only that the caller exists in the same container | Not located in this pass; the K reclaim (`reclaim_dangling_thread/reclaim_killed_thread_chain_trace.rs`) wakes or takes over the caller it reads from the killed thread | Hypothesis of the same theorem |
 | G34 (reclaim callee) | `reclaim_room`, third clause: a held killed thread with neither descriptors nor caller has no callee | `kernel_u_dangling_thread_reclaimed` (line 1109) needs `callee is None`; U bounds no callee of a killed thread | Not located in this pass | Hypothesis of the same theorem |
-| G23 (OPEN, not handled) | Twelve TLB-flush steps take a read hold on the container's cpu set with `LockStateU::with_reader` and no precondition on the old mode, so in U they replace a write hold by a read hold | see "cpu-set read hold" below | `rlock_ensures` (`src/locks/lock_cell.rs:315`): `old.wlocked() == false` | None. No step of today's world write-holds a cpu set across a step boundary, so no theorem depends on it yet. Design 3.8 calls this G22; that number was already used (see Closed) |
 
 Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
 at the start and every world step keeps them:
@@ -76,6 +73,20 @@ step, not on the table lock being free. The same holds for the offline check's r
 
 ## Closed (U spec tightened on main) or dropped
 
+- G23: the twelve read-hold TLB-flush steps (`unmap_4k_tlb_flush_step`, `unmap_4k_tlb_va_flush_step`,
+  `unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`, which every flush label uses) require
+  `!(cpu_set_lock is WriteLocked)` in the old state (35127346), as the exit's flush step already did (G10). The guard is in
+  the step relation, not in the flush pres (`unmap_4k_flush_step_pre` and the others), so a flush cpu's next pre can hold
+  while a cpu set is write-held and the step cannot be taken.
+- G24: restriction `enter_ranges_wf`, removed once `src/define/types.rs` gained `VaRange2M::wf_implies_covering_4k_range_wf`,
+  `va_4k_valid_implies_one_page_range_wf` and `va_2m_valid_implies_va_4k_valid` (0358fb3c); `map_2m_enter_implies_covering_range_wf`
+  (`src/family_map_2m.rs`) and `pci_bar_enter_implies_one_page_range_wf` (`src/family_pci_bar.rs`) derive it from the enter pres.
+- G25: restriction `endpoint_transit_source_valid`, removed once `ipc_endpoint_transit_step_pre` required `SENDING` or
+  `RECEIVING` and, for a receiver, `edp_idx_valid` of the peer's recorded payload index (61c742de).
+- G27 (part): the clauses caller `Some`, in the thread map, distinct, and `WAITING_REPLY { in_interrupt: true }` at the
+  fill enter, and `Some` and in the thread map at the release, left `pager_caller_idle`: the pres state them
+  (`page_fault_caller_at_entry` at the enter; the release pre). The 61c742de clause of `share_4k_locked` covers none of the
+  remaining clauses, since it is not part of these two pres. The rest stays open (above).
 - G1: `new_process_publish_step_pre` requires `process.depth < usize::MAX` (694811ea). Its liveness side is G21.
 - G4, G5: the `mmap_4k` and `mmap_2m` Fill-enter pres require that `cpu_id` write-holds its cpu and thread, and the
   release steps get the projections they need (694811ea).
@@ -98,7 +109,7 @@ G2, G3, G6, G7, G12 to G17, and G18. Of G18 the notes say only that the reclaim 
 the reclaim specs now pin their writer (G9), and the current obstacles are listed in `src/family_kill.rs`. The round-12
 notes also name an "uppertree workaround" whose content is not recoverable.
 
-## cpu-set read hold (G23): check of design 3.8 (ii)
+## cpu-set read hold (G23, closed by 35127346): check of design 3.8 (ii)
 
 Claim: U's TLB-flush steps take a read hold on the container's cpu-set lock with `with_reader` and no precondition, so
 in U they can overwrite a write hold. **Confirmed** for twelve labels; one flush step (the exit's) is guarded.
@@ -150,32 +161,5 @@ Affected labels (`noninterference/src/theorem.rs` `labeled_step`): `Unmap4kTlbFl
 `ThreadExitTlbFlush` (guarded), `KillProcessTlbCleared` (`kernel_u_cpu_tlb_cleared(.., None)`, no cpu-set change) and
 `IommuUnmap4kFlush` (no cpu-set change).
 
-Since the integration round of 2026-11-30 all twelve are world labels. No world step write-holds a cpu set across a step
-boundary, so no current theorem is affected. It matters once a family that write-holds a cpu set
-across steps (`new_container`, enter to publish) joins the world. The fix on main would add the guard of the exit step
-to the twelve; it is a model change and is not made here.
-
-## Kernel lemmas that would remove G24
-
-All go into `src/define/types.rs`, where `view` and `view_match_spec` are visible; none changes a specification.
-
-```rust
-impl VaRange2M {
-    /// The covering 4K range of a well-formed 2M range is well formed.
-    pub proof fn wf_implies_covering_4k_range_wf(&self)
-        requires self.wf(),
-        ensures self.covering_4k_range().wf(),
-}
-
-/// The one-page 4K range at a valid 4K address is well formed.
-pub proof fn va_4k_valid_implies_one_page_range_wf(va: VAddr)
-    requires spec_va_4k_valid(va),
-    ensures spec_va_range_4k(va, 1).wf(),
-
-/// A valid 2M address is a valid 4K address.
-pub proof fn va_2m_valid_implies_va_4k_valid(va: VAddr)
-    requires spec_va_2m_valid(va),
-    ensures spec_va_4k_valid(va),
-```
-
-With them `enter_ranges_wf(l)` follows from `labeled_step(l, u, u2, d)` for every label, and the clause leaves `world_allowed`.
+Since the integration round of 2026-11-30 all twelve are world labels. 35127346 added the exit step's guard to the four
+step relations, so in U no flush step overwrites a write hold. The guard is in the step relations, not in the flush pres.

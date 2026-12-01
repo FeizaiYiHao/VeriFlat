@@ -72,10 +72,15 @@ pub open spec fn pager_caller_ok(u: KernelU, d: CpuId) -> bool {
 }
 
 /// Restriction `pager_caller_idle` (G27, `u_gaps.md`): the fill-enter and release steps of `share_caller_4k` start with the
-/// caller the hold step took still waiting for its reply and without progress. U's pres name only the caller's lock, and no
-/// invariant follows the caller of a held cpu between its hold step and these steps.
+/// caller the hold step took without progress, and the release with that caller distinct from the running thread and still
+/// waiting for its reply. The fill-enter pre states the rest of `pager_caller_ok` (`page_fault_caller_at_entry`) and the
+/// release pre that the caller is `Some` and in the thread map; no invariant follows the caller of a held cpu between its
+/// hold step and these steps.
 pub open spec fn pager_caller_idle(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    (l is ShareCaller4kEnter && l->ShareCaller4kEnter_phase is Fill || l is ShareCaller4kRelease) ==> pager_caller_ok(u, d)
+    let tp = u.cpu_array[d as int].current_thread->Some_0;
+    let f = u.thread_map[tp].caller->Some_0;
+    &&& (l is ShareCaller4kEnter && l->ShareCaller4kEnter_phase is Fill || l is ShareCaller4kRelease) ==> u.thread_map[f].syscall_progress is None
+    &&& l is ShareCaller4kRelease ==> f != tp && u.thread_map[f].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
 }
 
 /// Some step of `c` inside `share_caller_4k` is enabled.

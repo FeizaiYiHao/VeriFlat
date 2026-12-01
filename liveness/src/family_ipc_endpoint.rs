@@ -4,8 +4,8 @@
 //! releases all three. The finish step needs the payload endpoint unlocked, which another cpu may hold across steps, so a
 //! cpu inside the transfer is not in `in_world`: its never-blocked theorem is conditional on that endpoint being free
 //! (`world_quiescent_behavior_implies_ipc_endpoint_never_blocked`), as for the kill and the exit. A cpu inside holds its
-//! peer and finds the payload descriptor in place (`ipc_endpoints_hold`, design item N8), given the restriction
-//! `endpoint_transit_source_valid` (G25 in `u_gaps.md`).
+//! peer and finds the payload descriptor in place (`ipc_endpoints_hold`, design item N8); the transit pre states the
+//! direction and the peer's payload index this needs (G25 in `u_gaps.md`, closed by 61c742de).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -69,17 +69,6 @@ pub open spec fn ipc_endpoints_hold(u: KernelU) -> bool { forall|c: CpuId| #![tr
 /// The object the finish step of `c` needs free and does not hold: the payload endpoint.
 pub open spec fn ipc_endpoint_wanted_free(u: KernelU, c: CpuId) -> bool { u.endpoint_map[ipc_endpoint_payload(u, c)].lock_state is Unlocked }
 
-/// Restriction `endpoint_transit_source_valid` (G25, `u_gaps.md`): a transit runs in the direction of `send_endpoint` or
-/// `receive_endpoint`, and a receiver takes a peer whose recorded payload index is a valid descriptor index. U's transit
-/// pre admits every endpoint waiting state, while the finish step reads the direction as `waiting_state is SENDING`, and
-/// U states no bound on the payload index a blocked sender records.
-pub open spec fn endpoint_transit_source_valid(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    let ws = l->IpcEndpointTransit_waiting_state;
-    let thread = cur_thread(u, d);
-    let peer = u.thread_map[u.endpoint_map[thread.endpoint_descriptors[l->IpcEndpointTransit_channel_index as int]->Some_0].queue[0]];
-    l is IpcEndpointTransit ==> (ws is SENDING || ws is RECEIVING) && (ws is RECEIVING ==> edp_idx_valid(peer.ipc_payload->Endpoint_endpoint_index))
-}
-
 /// One call with its arguments and result.
 pub ghost struct IpcEndpointCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub payload_index: EndpointIdx, pub flushed_default_pcid: bool, pub ret: RetValueType }
 
@@ -140,9 +129,9 @@ pub proof fn ipc_endpoint_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
 }
 
-/// After a transit or finish step `d` holds what it needs inside the transfer, given the restriction G25.
+/// After a transit or finish step `d` holds what it needs inside the transfer.
 pub proof fn ipc_endpoint_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), ipc_endpoints_hold(u), ipc_endpoint_label(l), labeled_step(l, u, u2, d), endpoint_transit_source_valid(u, l, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), ipc_endpoints_hold(u), ipc_endpoint_label(l), labeled_step(l, u, u2, d),
     ensures in_ipc_endpoint(u2, d) ==> ipc_endpoint_holds(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);

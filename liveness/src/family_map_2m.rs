@@ -6,10 +6,9 @@
 //! (`fill_quota_2m`, design item N2) is two 4K quota per 2M page of the range whose window is missing, less one right after
 //! an L4 directory, so while a window is missing a directory step is enabled.
 //!
-//! The enter steps keep the table invariants only given `range.covering_4k_range().wf()`, which `table_op_shape` needs
-//! after them: `VaRange4K::view_match_spec` and `VaRange4K::view` are closed in the kernel crate, so this crate cannot prove
-//! it from `range.wf()`, and `map_2m_step_implies_table_invariants_kept` takes it as a premise for the two enter labels; the
-//! world restricts the enter labels to it (`enter_ranges_wf`, G24 in `u_gaps.md`).
+//! The enter steps need `range.covering_4k_range().wf()`, which `table_op_shape` needs after them; the kernel lemma
+//! `VaRange2M::wf_implies_covering_4k_range_wf` gives it from the enter pre's `range.wf()` (`map_2m_enter_implies_covering_range_wf`;
+//! G24 in `u_gaps.md`, closed by 0358fb3c).
 use vstd::prelude::*;
 use vstd::set_lib::*;
 use crate::*;
@@ -441,12 +440,23 @@ pub proof fn tables_kept_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, d: 
     };
 }
 
-/// A 2M step keeps pagetable lock consistency and every IOMMU table, and only grows the windows of every table; an enter
-/// step given that the covering 4K range of its range is well formed.
+/// An enter step of a 2M call has a range whose covering 4K range is well formed.
+pub proof fn map_2m_enter_implies_covering_range_wf(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires labeled_step(l, u, u2, d),
+    ensures
+        l is Mmap2mEnter ==> l->Mmap2mEnter_range_2m.covering_4k_range().wf(), l is Unmap2mEnter ==> l->Unmap2mEnter_range_2m.covering_4k_range().wf(),
+{
+    match l {
+        StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); range_2m.wf_implies_covering_4k_range_wf(); },
+        StepLabel::Unmap2mEnter { range_2m } => { reveal(unmap_2m_enter_step_pre); range_2m.wf_implies_covering_4k_range_wf(); },
+        _ => {},
+    }
+}
+
+/// A 2M step keeps pagetable lock consistency and every IOMMU table, and only grows the windows of every table.
 pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), map_2m_label(l), labeled_step(l, u, u2, d),
-        l is Mmap2mEnter ==> l->Mmap2mEnter_range_2m.covering_4k_range().wf(), l is Unmap2mEnter ==> l->Unmap2mEnter_range_2m.covering_4k_range().wf(),
     ensures
         pagetable_locks_consistent(u2),
         forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
@@ -454,6 +464,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
+    map_2m_enter_implies_covering_range_wf(u, u2, l, d);
     map_2m_step_implies_frame(u, u2, l, d);
     map_2m_step_implies_kill_frame(u, u2, l, d);
     kill_frames_implies_holder_refs_kept(u, u2, d);
@@ -737,15 +748,14 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
     }
 }
 
-/// A 2M step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table;
-/// an enter step given that the covering 4K range of its range is well formed.
+/// A 2M step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
 pub proof fn map_2m_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         map_2m_label(l), labeled_step(l, u, u2, d),
-        l is Mmap2mEnter ==> l->Mmap2mEnter_range_2m.covering_4k_range().wf(), l is Unmap2mEnter ==> l->Unmap2mEnter_range_2m.covering_4k_range().wf(),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
+    map_2m_enter_implies_covering_range_wf(u, u2, l, d);
     map_2m_step_implies_locks_consistent_kept(u, u2, l, d);
     map_2m_step_implies_frame(u, u2, l, d);
     map_2m_step_implies_vas_kept(u, u2, l, d);

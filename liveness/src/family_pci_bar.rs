@@ -5,10 +5,9 @@
 //! window. Every step past the first needs only the call's own locks, so the map exit, or the unmap flush and exit, is always
 //! enabled, and a call records at most the step count its trace specification states (`bounds`).
 //!
-//! The enter steps of the two map calls keep the table invariants only given `spec_va_range_4k(va, 1).wf()`, which
-//! `table_op_shape` needs after them: `VaRange4K::view_match_spec` and `VaRange4K::view` are closed in the kernel crate, so
-//! this crate cannot prove it, and `pci_bar_step_implies_table_invariants_kept` takes it as a premise; the world restricts
-//! the enter labels to it (`enter_ranges_wf`, G24 in `u_gaps.md`).
+//! The enter steps of the two map calls need `spec_va_range_4k(va, 1).wf()`, which `table_op_shape` needs after them; the
+//! kernel lemmas `va_4k_valid_implies_one_page_range_wf` and `va_2m_valid_implies_va_4k_valid` give it from the enter pres
+//! (`pci_bar_enter_implies_one_page_range_wf`; G24 in `u_gaps.md`, closed by 0358fb3c).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -235,16 +234,31 @@ pub proof fn one_page_range_wf_implies_windows_are_window_of(va: VAddr)
     };
 }
 
-/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table;
-/// a map enter step given that the one-page range at its `va` is well formed.
+/// A map enter step of a BAR call has a `va` whose one-page 4K range is well formed.
+pub proof fn pci_bar_enter_implies_one_page_range_wf(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires labeled_step(l, u, u2, d),
+    ensures l is MapPciBar4kEnter ==> spec_va_range_4k(l->MapPciBar4kEnter_va, 1).wf(), l is MapPciBar2mEnter ==> spec_va_range_4k(l->MapPciBar2mEnter_va, 1).wf(),
+{
+    match l {
+        StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => { reveal(map_pci_bar_4k_enter_step_pre); va_4k_valid_implies_one_page_range_wf(va); },
+        StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => {
+            reveal(map_pci_bar_2m_enter_step_pre);
+            va_2m_valid_implies_va_4k_valid(va);
+            va_4k_valid_implies_one_page_range_wf(va);
+        },
+        _ => {},
+    }
+}
+
+/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
 pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         pci_bar_label(l),
-        l is MapPciBar4kEnter ==> spec_va_range_4k(l->MapPciBar4kEnter_va, 1).wf(), l is MapPciBar2mEnter ==> spec_va_range_4k(l->MapPciBar2mEnter_va, 1).wf(),
         labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
+    pci_bar_enter_implies_one_page_range_wf(u, u2, l, d);
     reveal(kernel_u_cpu_ownership_wf);
     pci_bar_step_implies_frame(u, u2, l, d);
     pci_bar_step_implies_kill_frame(u, u2, l, d);
