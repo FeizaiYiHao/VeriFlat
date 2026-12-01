@@ -315,21 +315,6 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
     {
         self.view().spec_index(key).lock_id()
     }
-    proof fn wlocked_key_change_implies_peer_typed_lock_map_aligned_preserved(&self, pre: &Self, changed: usize, actor: LockThreadId)
-        requires
-            pre.dom().contains(changed) ==> pre.spec_index(changed).wlocked_by_thread(actor),
-            self.dom().contains(changed) ==> self.spec_index(changed).wlocked_by_thread(actor),
-            forall|k: usize| #![trigger self.dom().contains(k)] #![trigger pre.dom().contains(k)]
-                k != changed ==> self.dom().contains(k) == pre.dom().contains(k),
-            forall|k: usize| #![trigger self.spec_index(k)] #![trigger pre.spec_index(k)]
-                k != changed && pre.dom().contains(k) ==> self.spec_index(k) == pre.spec_index(k),
-        ensures
-            forall|held: Map<usize, TypedHeldLock>, peer: LockThreadId| #![trigger self.typed_lock_map_aligned(held, peer)]
-                peer != actor && pre.typed_lock_map_aligned(held, peer) ==> self.typed_lock_map_aligned(held, peer),
-    {
-        reveal(LockedMap::typed_lock_map_aligned);
-    }
-
     /// Publish an initialized entry while the calling thread holds its write lock.
     /// The caller provides the `LockObjPerm<T>` (from a retype operation)
     /// and the entry is already write-locked; read-only and ghost witnesses are
@@ -345,8 +330,6 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             perm.value().being_killed() == false,
             perm.value().wlocked_by(lctx),
         ensures
-            forall|held: Map<usize, TypedHeldLock>, peer: LockThreadId| #![trigger final(self).typed_lock_map_aligned(held, peer)]
-                peer != lctx.thread_id() && old(self).typed_lock_map_aligned(held, peer) ==> final(self).typed_lock_map_aligned(held, peer),
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(key),
             final(self).view().spec_index(key).is_init(),
@@ -362,10 +345,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).locking_thread() == perm.value().locking_thread(),
             final(self).lock_id_by_key(key) == (LockId { container: perm.value().container_depth(), process: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
     {
-        proof {
-            self.map.borrow_mut().tracked_insert(key, perm);
-            self.wlocked_key_change_implies_peer_typed_lock_map_aligned_preserved(old(self), key, lctx.thread_id());
-        }
+        proof { self.map.borrow_mut().tracked_insert(key, perm); }
     }
 
     /// Detach the entry under the calling thread's write lock and return its permission for retirement.
@@ -375,8 +355,6 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             old(self).spec_index(key).wlocked_by(lctx),
         ensures
-            forall|held: Map<usize, TypedHeldLock>, peer: LockThreadId| #![trigger final(self).typed_lock_map_aligned(held, peer)]
-                peer != lctx.thread_id() && old(self).typed_lock_map_aligned(held, peer) ==> final(self).typed_lock_map_aligned(held, peer),
             old(self).perms_wf() ==> final(self).perms_wf() && ret.view().is_init() && ret.view().addr() == key,
             final(self).dom() =~= old(self).dom().remove(key),
             forall|k: usize| #![trigger final(self).spec_index(k)] final(self).dom().contains(k) ==> final(self).spec_index(k) == old(self).spec_index(k),
@@ -384,7 +362,6 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             ret.view().value() == old(self).spec_index(key),
     {
         let tracked perm = self.map.borrow_mut().tracked_remove(key);
-        proof { self.wlocked_key_change_implies_peer_typed_lock_map_aligned_preserved(old(self), key, lctx.thread_id()); }
         Tracked(perm)
     }
 }

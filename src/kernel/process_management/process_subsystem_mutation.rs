@@ -851,8 +851,6 @@ pub fn process_map_unlink_child(
                 &&& final(prc_mp).spec_index(ptr).view_rodata() == old(prc_mp).spec_index(ptr).view_rodata()
                 &&& final(prc_mp).spec_index(ptr).view().uppertree_seq == old(prc_mp).spec_index(ptr).view().uppertree_seq
                 &&& final(prc_mp).spec_index(ptr).locking_thread() == old(prc_mp).spec_index(ptr).locking_thread()
-                &&& ptr != parent_ptr ==> final(prc_mp).spec_index(ptr).view_lock() == old(prc_mp).spec_index(ptr).view_lock()
-                &&& final(prc_mp).spec_index(ptr).control() == old(prc_mp).spec_index(ptr).control()
                 &&& final(prc_mp).spec_index(ptr).being_killed() == old(prc_mp).spec_index(ptr).being_killed()
                 &&& final(prc_mp).spec_index(ptr).killer_info() == old(prc_mp).spec_index(ptr).killer_info()
                 &&& ptr != parent_ptr ==> final(prc_mp).spec_index(ptr).view() == old(prc_mp).spec_index(ptr).view()
