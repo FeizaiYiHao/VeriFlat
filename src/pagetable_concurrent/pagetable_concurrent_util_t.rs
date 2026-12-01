@@ -52,7 +52,7 @@ pub fn retype_page_to_whole_pagetable_and_insert(pt_mp: &mut PageTableHigherLock
     proof { assert(vstd::layout::size_of::<PageTableRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<PageTableRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_PageTableRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     let (Tracked(pagetable_rwlock_perm), Tracked(pagetable_perm)) = retype_page_perm_to_rwlock::<PageTableBigLocked, (), (), PAGE_TABLE_HAS_KILL_STATE, PerCpuReaderSlots>(
         pg_ptr, PageTableBigLocked { higher: higher_value, lower_backup: Ghost(lower_value) }, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::PageTable(pg_ptr)));
-    pt_mp.insert_with_perm(pg_ptr, Tracked(pagetable_rwlock_perm));
+    pt_mp.insert_with_perm(pg_ptr, Tracked(pagetable_rwlock_perm), Tracked(&*lctx));
     proof {
         pt_lower.tracked_insert(pg_ptr, lower_value);
         assert(pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };

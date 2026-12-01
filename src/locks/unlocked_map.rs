@@ -3,6 +3,15 @@ use vstd::simple_pptr::*;
 use crate::define::*;
 use super::*;
 verus! {
+/// Read-only ownership check for the locks inside a map entry.
+pub trait NestedMapMembership {
+    spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool;
+}
+
+pub open spec fn membership_lock_allows(state: RwLockState, writer: Option<LockThreadId>) -> bool {
+    state is None || (state is Write && writer == Some(state->Write_thread_id))
+}
+
 #[verifier::reject_recursive_types(K)]
 #[verifier::reject_recursive_types(T)]
 pub struct UnLockedMap<K, T> {
@@ -44,10 +53,12 @@ impl<T> UnLockedMap<usize, T> {
     }
 
     pub fn insert_with_perm(&mut self, key: usize, Tracked(perm): Tracked<PointsTo<T>>)
+        where T: NestedMapMembership,
         requires
             !old(self).dom().contains(key),
             perm.is_init(),
             perm.addr() == key,
+            perm.value().membership_locks_allow(None),
         ensures
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(key),
@@ -59,8 +70,11 @@ impl<T> UnLockedMap<usize, T> {
     }
 
     /// Remove an entry together with its permission so that the caller can retire the object.
-    pub fn remove_with_perm(&mut self, key: usize) -> (ret: Tracked<PointsTo<T>>)
-        requires old(self).dom().contains(key),
+    pub fn remove_with_perm(&mut self, key: usize, Tracked(lctx): Tracked<&LocalContext>) -> (ret: Tracked<PointsTo<T>>)
+        where T: NestedMapMembership,
+        requires
+            old(self).dom().contains(key),
+            old(self).spec_index(key).membership_locks_allow(Some(lctx.thread_id())),
         ensures
             old(self).perms_wf() ==> final(self).perms_wf() && ret.view().is_init() && ret.view().addr() == key,
             final(self).dom() =~= old(self).dom().remove(key),

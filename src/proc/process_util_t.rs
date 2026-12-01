@@ -342,7 +342,7 @@ impl KernelK {
             ret.view().addr() == prc_ptr,
     {
         proof { self.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); }
-        let Tracked(process_perm) = self.prc_mp.remove_with_perm(prc_ptr);
+        let Tracked(process_perm) = self.prc_mp.remove_with_perm(prc_ptr, Tracked(&*lctx));
         let ret = retype_process_rwlock_to_4k_page_perm(prc_ptr, Tracked(process_perm), Tracked(parent_node_perm), Tracked(lock_perm), Tracked(&mut *lctx));
         proof {
             remove_process_and_reclaim_4k_page_perm_eof(old(self).prc_mp, self.prc_mp, prc_ptr);

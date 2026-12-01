@@ -52,7 +52,29 @@ pub(crate) fn kill_container_retire_scheduler_object(
         ret.view().addr() == sched_ptr,
 {
     proof { reveal(UnLockedMap::typed_shard_lock_map_aligned); }
-    let Tracked(scheduler_perm) = krnl.sched_mp.remove_with_perm(sched_ptr);
+    proof {
+        assert(krnl.sched_mp.spec_index(sched_ptr).membership_locks_allow(Some(lctx.thread_id()))) by {
+            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
+                membership_lock_allows(krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
+                assert(shard_perms.dom().contains(i));
+                assert(krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
+            };
+        };
+    }
+    let Tracked(scheduler_perm) = krnl.sched_mp.remove_with_perm(sched_ptr, Tracked(&*lctx));
+    proof {
+        assert forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] index_valid(NUM_CPUS, i) implies {
+            &&& shard_perms.dom().contains(i)
+            &&& shard_perms[i].state() is WriteLock
+            &&& shard_perms[i].thread_id() == lctx.thread_id()
+            &&& scheduler_perm.value().shards.spec_index(i).view().locking_thread()
+                == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: shard_perms[i].lock_id() })
+            &&& scheduler_perm.value().shards.spec_index(i).view().view().queue.view().len() == 0
+            &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
+        } by {
+            assert(shard_perms.dom().contains(i));
+        }
+    }
     let ret = retype_scheduler_to_4k_page_perm(sched_ptr, Tracked(scheduler_perm), Tracked(shard_perms), Tracked(&mut *lctx));
     ret
 }
@@ -86,7 +108,7 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
         ret.view().addr() == cpu_set_ptr,
 {
     proof { krnl.cpu_set_mp.typed_lock_map_aligned_write_at(lctx.cpu_set_lock_map(), lctx.thread_id(), cpu_set_ptr); }
-    let Tracked(cpu_set_perm) = krnl.cpu_set_mp.remove_with_perm(cpu_set_ptr);
+    let Tracked(cpu_set_perm) = krnl.cpu_set_mp.remove_with_perm(cpu_set_ptr, Tracked(&*lctx));
     let ret = retype_cpu_set_rwlock_to_4k_page_perm(cpu_set_ptr, Tracked(cpu_set_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     ret
@@ -122,7 +144,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         ret.view().addr() == allc_ptr,
 {
     proof { krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), allc_ptr); }
-    let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr);
+    let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     ret
@@ -190,7 +212,18 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
         ret.view().addr() == allc_ptr,
 {
     proof { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); }
-    let Tracked(allocator_perm) = krnl.allc_4k_mp.remove_with_perm(allc_ptr);
+    proof {
+        assert(krnl.allc_4k_mp.spec_index(allc_ptr).membership_locks_allow(Some(lctx.thread_id()))) by {
+            assert(typed_lock_map_contains_mode(lctx.allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert(typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
+                membership_lock_allows(krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
+                assert(cache_perms.dom().contains(i));
+                assert(krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
+            };
+        };
+    }
+    let Tracked(allocator_perm) = krnl.allc_4k_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_4K>(PageSize::SZ4k, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
     ret
@@ -258,7 +291,18 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
         ret.view().addr() == allc_ptr,
 {
     proof { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); }
-    let Tracked(allocator_perm) = krnl.allc_2m_mp.remove_with_perm(allc_ptr);
+    proof {
+        assert(krnl.allc_2m_mp.spec_index(allc_ptr).membership_locks_allow(Some(lctx.thread_id()))) by {
+            assert(typed_lock_map_contains_mode(lctx.allocator_quota_2m_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert(typed_lock_map_contains_mode(lctx.allocator_global_pool_2m_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
+                membership_lock_allows(krnl.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
+                assert(cache_perms.dom().contains(i));
+                assert(krnl.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
+            };
+        };
+    }
+    let Tracked(allocator_perm) = krnl.allc_2m_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_2M>(PageSize::SZ2m, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
     ret
@@ -326,7 +370,18 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
         ret.view().addr() == allc_ptr,
 {
     proof { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); }
-    let Tracked(allocator_perm) = krnl.allc_1g_mp.remove_with_perm(allc_ptr);
+    proof {
+        assert(krnl.allc_1g_mp.spec_index(allc_ptr).membership_locks_allow(Some(lctx.thread_id()))) by {
+            assert(typed_lock_map_contains_mode(lctx.allocator_quota_1g_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert(typed_lock_map_contains_mode(lctx.allocator_global_pool_1g_lock_map(), allc_ptr, TypedLockMode::Write));
+            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
+                membership_lock_allows(krnl.allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
+                assert(cache_perms.dom().contains(i));
+                assert(krnl.allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
+            };
+        };
+    }
+    let Tracked(allocator_perm) = krnl.allc_1g_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_1G>(PageSize::SZ1g, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
     ret
@@ -405,8 +460,18 @@ pub(crate) fn kill_container_retire_container_object(
         ret.view().addr() == ctn_ptr,
 {
     proof { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr); reveal(UnLockedMap::typed_flag_lock_map_aligned); }
-    let Tracked(container_perm) = krnl.ctn_mp.remove_with_perm(ctn_ptr);
-    let Tracked(flags_perm) = krnl.cpu_offline_mp.remove_with_perm(ctn_ptr + 4096);
+    let Tracked(container_perm) = krnl.ctn_mp.remove_with_perm(ctn_ptr, Tracked(&*lctx));
+    proof {
+        assert(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).membership_locks_allow(Some(lctx.thread_id()))) by {
+            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
+                membership_lock_allows(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).flags.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
+                assert(flag_perms.dom().contains(i));
+                assert(typed_lock_map_contains_mode(lctx.cpu_offline_flag_lock_map(), (cpu_offline_flags_ptr(ctn_ptr), i), TypedLockMode::Write));
+                assert(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).flags.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
+            };
+        };
+    }
+    let Tracked(flags_perm) = krnl.cpu_offline_mp.remove_with_perm(ctn_ptr + 4096, Tracked(&*lctx));
     let ret = retype_container_rwlock_to_2m_page_perm(ctn_ptr, Tracked(container_perm), Tracked(flags_perm), Tracked(parent_node_perm), Tracked(lock_perm), Tracked(flag_perms),
         Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }

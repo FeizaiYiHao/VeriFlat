@@ -69,7 +69,7 @@ impl KernelK {
             ret.view().addr() == ep_ptr,
     {
         proof { self.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), ep_ptr); }
-        let Tracked(endpoint_perm) = self.ep_mp.remove_with_perm(ep_ptr);
+        let Tracked(endpoint_perm) = self.ep_mp.remove_with_perm(ep_ptr, Tracked(&*lctx));
         let ret = retype_endpoint_rwlock_to_4k_page_perm(ep_ptr, Tracked(endpoint_perm), Tracked(lock_perm), Tracked(&mut *lctx));
         proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
         ret
