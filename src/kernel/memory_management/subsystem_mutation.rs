@@ -752,11 +752,7 @@ pub fn page_allocator_map_insert_new<const SIZE: usize>(
         allocator_value.inv(),
         !allocator_value.quota.locked(),
         !allocator_value.global_pool.locked(),
-        forall|cpu_id: CpuId|
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().locked()]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().locked_by_thread(lctx.thread_id())]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(lctx.thread_id())]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())]
+        forall|cpu_id: CpuId| #![trigger allocator_value.cpu_caches.spec_index(cpu_id)]
             index_valid(NUM_CPUS, cpu_id) ==> !allocator_value.cpu_caches.spec_index(cpu_id).view().locked(),
         page_perm.is_init(),
         page_perm.addr() == allocator_page,
@@ -771,12 +767,6 @@ pub fn page_allocator_map_insert_new<const SIZE: usize>(
         final(allocator_map).typed_cache_lock_map_aligned(cache_lock_map, lctx.thread_id()),
         final(allocator_map).typed_global_pool_lock_map_aligned(global_pool_lock_map, lctx.thread_id()),
 {
-    assert(allocator_value.membership_locks_allow(None)) by {
-        assert forall|cpu_id: CpuId| index_valid(NUM_CPUS, cpu_id) implies
-            membership_lock_allows(allocator_value.cpu_caches.spec_index(cpu_id).view().locking_thread(), None) by {
-            assert(!allocator_value.cpu_caches.spec_index(cpu_id).view().locked());
-        };
-    };
     allocator_map.retype_page_to_allocator_and_insert(allocator_page, allocator_value, Tracked(page_perm), Tracked(lctx));
     proof {
         assert(page_allocator_map_insert_new_eof_transition_framing(*old(allocator_map), *allocator_map, allocator_page, allocator_value)) by { reveal(page_allocator_map_insert_new_eof_transition_framing); };
