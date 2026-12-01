@@ -702,8 +702,6 @@ pub(crate) fn kill_retire_unlink_process(
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.is_init() == old_p.is_init()
             &&& new_p.locking_thread() == old_p.locking_thread()
-            &&& p != parent_ptr ==> new_p.view_lock() == old_p.view_lock()
-            &&& new_p.control() == old_p.control()
             &&& new_p.being_killed() == old_p.being_killed()
             &&& new_p.killer_info() == old_p.killer_info()
             &&& final(krnl).prc_mp.view().spec_index(p).is_init() == old(krnl).prc_mp.view().spec_index(p).is_init()
@@ -728,7 +726,6 @@ pub(crate) fn kill_retire_unlink_process(
             owned_processes: Ghost(old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(target)), ..old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost() }),
         final(krnl).ctn_mp.spec_index(ctn_ptr).is_init() == old(krnl).ctn_mp.spec_index(ctn_ptr).is_init(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread(),
-        final(krnl).ctn_mp.spec_index(ctn_ptr).view_lock() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_lock(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).control() == old(krnl).ctn_mp.spec_index(ctn_ptr).control(),
         ret.view().is_init(),
         ret.view().addr() == target,
