@@ -242,7 +242,8 @@ pub(crate) proof fn trace_push_implies_kill_container_ctn_retire_count_step_adde
 pub(crate) proof fn trace_push_implies_kill_container_thread_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
     requires 1 <= trace.len(),
     ensures kill_container_thread_count(trace.push(step), cpu_id)
-        == kill_container_thread_count(trace, cpu_id) + if kill_container_stage(step.old_u, cpu_id) is Process && (kill_process_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat },
+        == kill_container_thread_count(trace, cpu_id) + if kill_container_stage(step.old_u, cpu_id) is Process
+            && (kill_process_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat },
 { reveal(kill_container_thread_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
 /// A step pushed onto a nonempty trace adds one killed-thread reclaim step exactly when it is one.
