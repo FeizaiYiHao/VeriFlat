@@ -1,0 +1,124 @@
+# U gaps: clauses U lacks that K guarantees
+
+Cited by `src/world.rs`, `src/family_offline.rs`, `src/family_new_process.rs`, `src/family_exit.rs` and `src/lib.rs`.
+
+The original list lived in a session scratch directory and was lost; it was never committed (no commit of any branch
+adds a file named `*u_gaps*`). This file is rebuilt from the live code, the commit messages of 694811ea, 3de11e80 and
+1aa7194c, and the project's own notes of 2026-11-13 to 2026-11-20. Paths below are relative to the repository root.
+
+A gap is a fact K establishes that the U step specs do not state. The crate handles an open gap in one of two ways:
+
+- a **restriction**: a clause of `world_allowed(u, l, d)` (`src/world.rs`), so world behaviours take no step that
+  violates it; or
+- a **hypothesis**: a premise of a theorem.
+
+Numbers follow the original list. Entries whose content cannot be recovered are listed as such.
+
+## Open
+
+| # | Name and form | U spec | What K guarantees, and where | Handling |
+|---|---|---|---|---|
+| G8 (quota room) | `kill_retire_quota_room` (`src/family_kill.rs`): the target's container has `quota_4k < usize::MAX` | `kill_process_retire_step` (`src/kernel/implementation/syscall_kill_process/syscall_kill_process_spec.rs:474`) requires `container.quota_4k < quota_4k` (new value), so it has no successor at `usize::MAX` | Not re-located in this pass. The 2026-11-13 notes call the room clauses "redundant" and keep them as premises | Hypothesis: conjunct of `kill_wanted_free`, premise of `world_quiescent_behavior_implies_kill_never_blocked` |
+| G11 | `exit_endpoint_room` (`src/family_exit.rs`): the endpoint of the exiter's next descriptor, when that is its last reference, has an empty queue | the drop step (`thread_exit_drop_step`, `syscall_thread_exit_spec.rs:125`) needs `owning_threads.len() > 1`; the release step's `kernel_u_endpoint_released` (`src/kernel/kernel_step_spec/kernel_u_steps.rs:1139`) needs `queue == Seq::empty()`. U states no fact that rules out a last reference to an endpoint with waiters | Not re-located in this pass. `thread_endpoint_queue_wf` (`src/kernel/process_management/thread_endpoint_spec.rs:56`) ties queue members to their blocking endpoint, but no K invariant found here ties them to a descriptor | Hypothesis of `world_quiescent_behavior_implies_exit_never_blocked` |
+| G20 | `offline_hold_at_rest` (`src/family_offline.rs`): `CpuOfflineCheckHold` starts from a running thread with no syscall progress that the cpu does not write-hold | `cpu_offline_check_hold_step_pre` (`syscall_cpu_hotplug/syscall_cpu_offline_check_spec.rs:152`) names only the cpu (unlocked, op after a step, not killed, not Off, request bit set) | `cpu_offline_check` requires `cpu_op` Trap or Idle, `no_locks_held()` and `all_objects_unlocked(..)` (`syscall_cpu_hotplug/syscall_cpu_offline_check.rs:211-214`), so the running thread is unlocked and between syscalls | Restriction in `world_allowed` |
+| G21 | `new_process_depth_room` (`src/family_new_process.rs`): `NewProcessEnter` starts from a process of depth `< usize::MAX` | `new_process_publish_step_pre` requires `process.depth < usize::MAX` (`syscall_new_process/syscall_new_process_spec.rs:126`, added for G1); U bounds no depth, so a cpu inside could reach publish without that room | `syscall_new_process_publish_create.rs:191` proves the parent's depth `< usize::MAX` from its ancestor sequence having no duplicates and at most `NUM_PAGES` members | Restriction in `world_allowed`; `new_process_holds` keeps the room from enter to publish |
+| G23 (OPEN, not handled) | Twelve TLB-flush steps take a read hold on the container's cpu set with `LockStateU::with_reader` and no precondition on the old mode, so in U they replace a write hold by a read hold | see "cpu-set read hold" below | `rlock_ensures` (`src/locks/lock_cell.rs:315`): `old.wlocked() == false` | None. No step of today's world write-holds a cpu set across a step boundary, so no theorem depends on it yet. Design 3.8 calls this G22; that number was already used (see Closed) |
+
+Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
+at the start and every world step keeps them:
+
+- `queue_inv` (`src/run_queue.rs`): every waiting thread stands in its shard; K: `container_thread_scheduler_wf`.
+- `kill_quiescent` (`src/family_kill.rs`), part of `world_quiescent`: `threads_wf` and `processes_wf`, the thread and
+  process-tree well-formedness that `kernel_u_ownership_wf` leaves out.
+
+## Convention: a held cpu can always release
+
+`mmap_4k_release_step_pre` (`src/kernel/implementation/map_4k/mmap_4k_build_structure_spec.rs:224`) names only the cpu
+and its running thread, both write-held by the cpu, and no progress. `Mmap2mRelease` uses the same pre
+(`noninterference/src/theorem.rs:121`), and `share_caller_4k_release_step_pre`
+(`syscall_ipc/syscall_ipc_share_caller_4k_spec.rs:242`) adds only the recorded caller. In K the release follows a fill
+section that was rejected after taking the page-table lock; in U it needs no table lock. `in_world` counts the held cpu
+as inside `mmap_4k` (`src/family_split_merge.rs`), so "never blocked" for a held cpu rests on this always-enabled U
+step, not on the table lock being free. The same holds for the offline check's release
+(`cpu_offline_check_release_step_pre`). This is not a restriction; it qualifies the never-blocked claim for held cpus.
+
+## Closed (U spec tightened on main) or dropped
+
+- G1: `new_process_publish_step_pre` requires `process.depth < usize::MAX` (694811ea). Its liveness side is G21.
+- G4, G5: the `mmap_4k` and `mmap_2m` Fill-enter pres require that `cpu_id` write-holds its cpu and thread, and the
+  release steps get the projections they need (694811ea).
+- G8 (pinning): `kill_container` steps pin the cpu, container, process, thread, killer, target and target cpu-set locks
+  to `WriteLocked { writer: cpu_id }` (694811ea). The quota-room part stays open (above).
+- G9: the killed-thread reclaim specs take the acting `cpu_id` and require that it write-holds the killed or dangling
+  thread (694811ea; `kernel_u_dangling_thread_reclaimed`, `kernel_u_killed_descriptor_dropped`,
+  `kernel_u_killed_endpoint_released`, `kernel_u_killed_caller_woken`, `kernel_u_killed_caller_taken_over`).
+- G10: `thread_exit_tlb_flush_step` requires `!(cpu_set_lock is WriteLocked)` (694811ea;
+  `syscall_thread_exit/syscall_thread_exit_spec.rs:244`). The same-shape flush steps of the other calls were not
+  changed; see G23.
+- G19: restriction `offline_window_only`, removed in round 12 once the mmap release and fill-enter steps pinned the
+  acting cpu (`src/family_offline.rs`).
+- G22: restriction `exit_quota_after_unown`, removed in 3de11e80 once `thread_exit_quota_step_pre` required an empty PCI
+  function array.
+
+## Not recoverable
+
+G2, G3, G6, G7, G12 to G17, and G18. Of G18 the notes say only that the reclaim labels were blocked on it (round 12);
+the reclaim specs now pin their writer (G9), and the current obstacles are listed in `src/family_kill.rs`. The round-12
+notes also name an "uppertree workaround" whose content is not recoverable.
+
+## cpu-set read hold (G23): check of design 3.8 (ii)
+
+Claim: U's TLB-flush steps take a read hold on the container's cpu-set lock with `with_reader` and no precondition, so
+in U they can overwrite a write hold. **Confirmed** for twelve labels; one flush step (the exit's) is guarded.
+
+The lock cell (`src/locks/lock_cell.rs:45`):
+
+```rust
+pub open spec fn with_reader(self, cpu_id: CpuId) -> LockStateU { LockStateU::ReadLocked { readers: self.readers().insert(cpu_id) } }
+```
+
+with `readers()` empty unless `ReadLocked`, so `WriteLocked { writer: w }.with_reader(c) == ReadLocked { readers: {c} }`.
+
+The U step (`src/kernel/implementation/map_4k/unmap_4k_spec.rs:76-86`):
+
+```rust
+pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let locked = KernelU {
+        container_map: old_u.container_map.insert(thread.owning_container,
+            ContainerU { cpu_set_lock: old_u.container_map.spec_index(thread.owning_container).cpu_set_lock.with_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
+        ..old_u
+    };
+    new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
+}
+```
+
+`unmap_4k_tlb_va_flush_step` (same file, line 91) and `unmap_caller_4k_tlb_flush_step` / `unmap_caller_4k_tlb_va_flush_step`
+(`map_4k/unmap_caller_4k_spec.rs:79, 91`) build `locked` the same way. None of the pres these labels pair them with in
+`labeled_step` (`unmap_4k_flush_step_pre`, `unmap_2m_flush_step_pre`, `mmap_2m_flush_step_pre`, `mmap_1g_flush_step_pre`,
+`unmap_1g_flush_step_pre`, `map_pci_bar_2m_l1_step_pre`, `unmap_pci_bar_4k_flush_step_pre`,
+`unmap_pci_bar_2m_flush_step_pre`, `unmap_caller_4k_flush_step_pre`) reads the cpu-set lock.
+
+The guarded counterpart (`syscall_thread_exit/syscall_thread_exit_spec.rs:244`):
+
+```rust
+    &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
+```
+
+The K side: the K locker `rlock_cpu_set` (`src/kernel/implementation/locker_unlocker/locker_unlocker_cpu_set.rs:233`)
+ensures `rlock_ensures(old(self).cpu_set_mp.spec_index(cpu_set_ptr), final(self).cpu_set_mp.spec_index(cpu_set_ptr), ..)`,
+whose clause `old.wlocked() == false` (`src/locks/lock_cell.rs:315`) says the set was not write-locked when the read
+hold was taken. The step-boundary wrapper `kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked`
+(`src/kernel/kernel_step_wrappers/cpu_set_read_lock.rs:128`) records the step with `lock_state_u() ==
+old.lock_state_u().with_reader(cpu_id)` and does not carry that clause into U.
+
+Affected labels (`noninterference/src/theorem.rs` `labeled_step`): `Unmap4kTlbFlush`, `Unmap4kTlbVaFlush`,
+`Mmap2mFlush`, `Unmap2mTlbFlush`, `Unmap2mTlbVaFlush`, `Mmap1gFlush`, `Unmap1gTlbFlush`, `MapPciBar2mFlush`,
+`UnmapPciBar4kFlush`, `UnmapPciBar2mFlush`, `UnmapCaller4kTlbFlush`, `UnmapCaller4kTlbVaFlush`. Not affected:
+`ThreadExitTlbFlush` (guarded), `KillProcessTlbCleared` (`kernel_u_cpu_tlb_cleared(.., None)`, no cpu-set change) and
+`IommuUnmap4kFlush` (no cpu-set change).
+
+In today's world only `Unmap4kTlbFlush` and `Unmap4kTlbVaFlush` are world labels, and no world step write-holds a cpu
+set across a step boundary, so no current theorem is affected. It matters once a family that write-holds a cpu set
+across steps (`new_container`, enter to publish) joins the world. The fix on main would add the guard of the exit step
+to the twelve; it is a model change and is not made here.

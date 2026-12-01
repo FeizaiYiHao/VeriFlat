@@ -1,7 +1,8 @@
-//! What every world step does to the run queues, one lemma per family. Nine labels touch a run queue or make a thread
+//! What every world step does to the run queues, one lemma per family. Ten labels touch a run queue or make a thread
 //! wait (`sched_special`): the switch, the two pulls, the two thread creations, the offline step that requeues the running
-//! thread, the IPC rendezvous that wakes the queue head, the kill's dequeue of a scheduled victim, and the exit's entry that
-//! wakes the caller. Every other world step has the scheduling frame. Every world step has the cpu frame.
+//! thread, the IPC rendezvous that wakes the queue head, the reply that wakes the caller, the kill's dequeue of a scheduled
+//! victim, and the exit's entry that wakes the caller. Every other world step has the scheduling frame. Every world step
+//! has the cpu frame.
 use vstd::prelude::*;
 use crate::*;
 use crate::run_queue::*;
@@ -33,13 +34,14 @@ use veriflat_syscall_schedule::{rebalance_pull::rebalance_pull_spec::*, syscall_
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
-use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::*;
+use crate::family_call_reply::*;
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
 /// The labels that touch a run queue or make a thread wait.
 pub open spec fn sched_special(l: StepLabel) -> bool {
     ||| l is Schedule || l is RebalancePull || l is OrphanPull || l is NewThreadFinish || l is NewProcessFinish || l is CpuOfflineCheck
-    ||| l is IpcRendezvous || l is KillProcessDequeueScheduled || l is ThreadExitEnter
+    ||| l is IpcRendezvous || l is IpcReplyWake || l is KillProcessDequeueScheduled || l is ThreadExitEnter
 }
 
 /// A step that pushes `n` at the tail of shard `s` of container `c0` and makes `n` SCHEDULED there, `n` not waiting before;
@@ -327,6 +329,18 @@ proof fn rendezvous_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: C
     push_shape_implies_run_step(u, u2, l, d, pt.owning_container, wake, peer, t);
 }
 
+/// A reply wakes the live caller onto the replying cpu's shard of the caller's container.
+proof fn reply_wake_implies_run_step(u: KernelU, u2: KernelU, payload: IPCPayLoad, d: CpuId, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::IpcReplyWake { payload }, u, u2, d),
+    ensures
+        queue_inv(u2), cpu_frame(u, u2, StepLabel::IpcReplyWake { payload }, d),
+        waiting(u, t) ==> waiting_step(u, u2, StepLabel::IpcReplyWake { payload }, d, t),
+{
+    reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); reveal(queue_inv);
+    let caller = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].caller->Some_0;
+    push_shape_implies_run_step(u, u2, StepLabel::IpcReplyWake { payload }, d, u.thread_map[caller].owning_container, d, caller, t);
+}
+
 /// The exit's entry wakes a live caller onto the exiting cpu's shard of the caller's container.
 proof fn exit_enter_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr)
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::ThreadExitEnter, u, u2, d),
@@ -549,6 +563,18 @@ proof fn ipc_block_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 { reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); }
 
+/// Accepting a call and naming a pager touch no run queue and no cpu.
+proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), call_reply_label(l), !(l is IpcReplyWake), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    match l {
+        StepLabel::IpcAcceptCall { .. } => { reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::SetPager { .. } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
+        _ => {},
+    }
+}
+
 /// Every world step keeps the run-queue invariant and the cpu frame, and does to a waiting thread what `waiting_step` says.
 pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
     requires kernel_u_ownership_wf(u), queue_inv(u), world_label(l), labeled_step(l, u, u2, d),
@@ -562,6 +588,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::NewProcessFinish => { new_process_finish_implies_run_step(u, u2, d, t); return; },
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => { offline_implies_run_step(u, u2, flushed_default_pcid, d, t); return; },
         StepLabel::IpcRendezvous { .. } => { rendezvous_implies_run_step(u, u2, l, d, t); return; },
+        StepLabel::IpcReplyWake { payload } => { reply_wake_implies_run_step(u, u2, payload, d, t); return; },
         StepLabel::KillProcessDequeueScheduled => { kill_dequeue_implies_run_step(u, u2, d, t); return; },
         StepLabel::ThreadExitEnter => { exit_enter_implies_run_step(u, u2, d, t); return; },
         _ => {},
@@ -577,6 +604,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
     else if exit_label(l) { exit_step_implies_sched_frame(u, u2, l, d); }
     else if offline_label(l) { offline_hold_release_implies_sched_frame(u, u2, l, d); }
+    else if call_reply_label(l) { call_reply_step_implies_sched_frame(u, u2, l, d); }
     else { ipc_block_implies_sched_frame(u, u2, l, d); }
     sched_frame_implies_run_step(u, u2, l, d, t);
 }

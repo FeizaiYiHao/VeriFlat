@@ -26,6 +26,7 @@ use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
 use crate::family_ipc::*;
+use crate::family_call_reply::*;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_new_thread::syscall_new_thread::syscall_new_thread_spec::*;
@@ -46,6 +47,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| exit_label(l) // thread_exit without its five killed-thread reclaim steps (`exit_label`)
     ||| offline_label(l) // cpu_offline_check
     ||| ipc_label(l) // ordinary IPC: block and rendezvous without a PCI payload
+    ||| call_reply_label(l) // receive_call's acceptance, reply to a live caller, set_pager (caller_pcid records no step)
 }
 
 /// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20) and
@@ -117,6 +119,7 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else if exit_label(l) { exit_step_implies_kill_world_inv_kept(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
+    else if call_reply_label(l) { call_reply_step_implies_frame(u, u2, l, d); }
     else { env_step_implies_frame(u, u2, l, d); }
 }
 
@@ -324,6 +327,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         else if cpu_label(l) { cpu_step_implies_frame(u, u2, l, d); cpu_step_implies_kill_frame(u, u2, l, d); }
         else if pci_label(l) { pci_step_implies_frame(u, u2, l, d); pci_step_implies_kill_frame(u, u2, l, d); }
         else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
+        else if call_reply_label(l) { call_reply_step_implies_frame(u, u2, l, d); call_reply_step_implies_kill_frame(u, u2, l, d); }
         else { schedule_step_implies_frame(u, u2, l, d); schedule_step_implies_kill_frame(u, u2, l, d); }
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         single_step_frame_implies_world_inv_kept(u, u2, d);
@@ -401,7 +405,7 @@ pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Sn
 /// One world syscall invocation with its arguments, by family.
 pub ghost enum WorldCall {
     Traced(PilotCall), Alloc(AllocCall), NewThread(NewThreadCall), Cpu(CpuCall), Pci(PciCall), Schedule(ScheduleCall), SplitMerge(SplitMergeCall), NewProcess(NewProcessCall),
-    Offline(OfflineCall), Ipc(IpcCall),
+    Offline(OfflineCall), Ipc(IpcCall), CallReply(CallReplyCall),
 }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it.
@@ -417,6 +421,7 @@ pub open spec fn world_call_trace_ok(call: WorldCall, t: Seq<KernelStep>, c: Cpu
         WorldCall::NewProcess(x) => new_process_call_trace_ok(x, t, c),
         WorldCall::Offline(x) => offline_call_trace_ok(x, t, c),
         WorldCall::Ipc(x) => ipc_call_trace_ok(x, t, c),
+        WorldCall::CallReply(x) => call_reply_call_trace_ok(x, t, c),
     }
 }
 
@@ -433,6 +438,7 @@ pub open spec fn world_call_bound(call: WorldCall) -> nat {
         WorldCall::NewProcess(x) => new_process_call_bound(x),
         WorldCall::Offline(x) => offline_call_bound(x),
         WorldCall::Ipc(x) => ipc_call_bound(x),
+        WorldCall::CallReply(x) => call_reply_call_bound(x),
     }
 }
 
@@ -451,6 +457,7 @@ pub proof fn world_call_trace_ok_implies_len_bounded(call: WorldCall, t: Seq<Ker
         WorldCall::NewProcess(x) => new_process_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::Offline(x) => offline_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::Ipc(x) => ipc_call_trace_ok_implies_len_bounded(x, t, c),
+        WorldCall::CallReply(x) => call_reply_call_trace_ok_implies_len_bounded(x, t, c),
     }
 }
 

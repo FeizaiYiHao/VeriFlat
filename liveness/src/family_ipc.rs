@@ -3,8 +3,8 @@
 //! direction schedules that head (`IpcRendezvous`). Each is one step from an unlocked cpu with an unlocked thread and
 //! endpoint, so it has no inside and is never blocked, and a call records at most one step (`ipc_ordinary_syscall_trace`).
 //! The world leaves out the rendezvous with a PCI payload, which moves a PCI function between processes that neither
-//! cpu holds; the call handoff and reply, the endpoint transfer, and the pages transfer are other paths not yet in the
-//! world.
+//! cpu holds; `family_call_reply` adds the call acceptance and the reply to a live caller; the call and reply handoffs,
+//! the endpoint transfer, and the pages transfer are other paths not yet in the world.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;

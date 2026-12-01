@@ -3,8 +3,10 @@
 //! table write lock (after the flush it releases the process's PCI functions and write-locks its IOMMU table), retires it, and walks back up to the parent; it finishes when the walk is back on
 //! its own process. The steps that lock an object another cpu may hold name that object in a wanted-lock spec
 //! (`kill_*_wanted`), and a cpu inside a kill whose wanted locks are free always has an enabled step
-//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps are left out of the world:
-//! `kernel_u_dangling_thread_reclaimed` does not yet pin its writer, so a killer can remove another killer's victim.
+//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps are left out of the world.
+//! Their U specs pin the reclaiming cpu (every thread they remove or change is write-held by it), but `kill_holds` tracks
+//! one victim while a take-over leaves the killer holding more threads, a reclaim removes a killed thread, which the kill
+//! frames do not allow, and `kill_wanted_free` names none of the callers and endpoints they lock.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;

@@ -21,6 +21,7 @@ use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
 use crate::family_ipc::*;
+use crate::family_call_reply::*;
 use crate::temporal::*;
 use crate::world::*;
 
@@ -52,6 +53,7 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
     else if new_process_label(l) { new_process_step_implies_kill_frame(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
+    else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }
     else { env_step_implies_kill_frame(u, u2, l, d); }
 }
 
@@ -88,6 +90,7 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
             else if new_process_label(l) { new_process_step_implies_kill_frame(u, u2, l, d); }
             else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
             else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
+            else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }
             else { env_step_implies_kill_frame(u, u2, l, d); }
         }
     }

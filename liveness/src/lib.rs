@@ -24,8 +24,10 @@
 //! U state (`kernel_k_*_implies_u_unchanged` in `src/kernel/kernel_step_wrappers/env_steps.rs`), so they have no label.
 //! Round 7: `fill_quota` closes the fill phase of `mmap_4k`, so the world theorems no longer exclude it, and
 //! `family_split_merge` adds `split_2m` and `merge_2m`.
-//! Round 8: `family_kill` adds `kill_process` to the world without its five killed-thread reclaim steps, whose U specs do
-//! not yet pin the reclaiming cpu (`kill_label` lists the rest, so adding them is one line). The kill invariants
+//! Round 8: `family_kill` adds `kill_process` to the world without its five killed-thread reclaim steps (`kill_label` lists
+//! the rest). Their U specs now pin the reclaiming cpu; what keeps them out is on this side: `kill_holds` tracks one
+//! victim while a take-over leaves the killer holding more threads, a reclaim removes a killed thread, which the kill
+//! frames do not allow, and `kill_wanted_free` names none of the callers and endpoints they lock. The kill invariants
 //! (`kill_world_inv`: killers hold their walk, every marked process lies on its killer's walk, and well-formed threads,
 //! cpus, and process tree, which the ownership facts leave out) start at the quiescent state and every world step keeps
 //! them: `kill_frame` for the other families, `kill_steps` and `kill_own` for the kill's own steps. A killer whose
@@ -66,6 +68,9 @@
 //! (`world_zombie_killer_returned_implies_zombie_reclaimed`). Root-process zombies wait for a `kill_container`, which
 //! the world leaves out, so they are out of scope; in world behaviours they arise only from a start state with a marked
 //! container.
+//! Round 18 (one-step calls): `family_call_reply` adds `receive_call`'s acceptance, `reply` to a live caller, `set_pager`,
+//! and `caller_pcid`, which records no step. The call and reply handoffs and the rendezvous with a PCI payload stay out
+//! (`family_call_reply`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -103,6 +108,7 @@ pub mod family_exit;
 pub mod exit_own;
 pub mod family_offline;
 pub mod family_ipc;
+pub mod family_call_reply;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;

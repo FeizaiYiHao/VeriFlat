@@ -26,6 +26,8 @@ use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 use veriflat_syscall_schedule::{rebalance_pull::rebalance_pull_spec::*, syscall_schedule::syscall_schedule_spec::*};
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
+use crate::family_call_reply::*;
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
 /// The threads of `p` after the step were its threads before or are new.
@@ -459,6 +461,19 @@ pub proof fn split_merge_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Ste
     assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
         if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
     };
+}
+
+/// An acceptance, reply wake, or pager step keeps the kill frame: the threads it changes are unlocked and stay well formed.
+pub proof fn call_reply_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), threads_wf(u), call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    match l {
+        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
+        StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
+        _ => {},
+    }
 }
 
 /// An environment step keeps the kill frame.

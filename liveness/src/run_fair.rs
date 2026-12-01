@@ -245,6 +245,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
     requires stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
     ensures k0 < k1, pos(b(k1).u, t) < pos(b(k0).u, t),
 {
+    hide(no_kill_container_marks);
     let s0 = shard_of(b(k0).u, t);
     let p = pos(b(k0).u, t);
     if exists|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p {
@@ -290,7 +291,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
             if b(k).label is Schedule && b(k).cpu == s0 { assert(pops_at(b, k, c, s0)); }
         };
         assert forall|k: nat| #![trigger b(k)] ks <= k && !running_killed(b(k).u, s0) implies schedule_wanted(b(k).u, s0) by {
-            assert(!b(k).u.cpu_array[s0 as int].killed);
+            assert(!b(k).u.cpu_array[s0 as int].killed) by { reveal(no_kill_container_marks); };
             assert(shard_queue(b(k).u, c, s0) == queue_of(b(k).u, t));
         };
         assert(index_valid(NUM_CPUS, s0));
@@ -322,7 +323,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
         assert(!cpu_serves_container(u, c, s0));
         orphan_shard_implies_victim(u, c, s0, a);
         assert(shard_queue(u, c, s0) == queue_of(u, t));
-        assert(!u.cpu_array[a as int].killed && !u.container_map[c].cpu_set_killed);
+        assert(!u.cpu_array[a as int].killed && !u.container_map[c].cpu_set_killed) by { reveal(no_kill_container_marks); };
         if b(k1).cpu == a && b(k1).label == (StepLabel::OrphanPull { cursor: s0 }) { assert(pops_at(b, k1, c, s0)); }
         assert(orphan_pull_wanted(u, a, s0));
         assert(false);
