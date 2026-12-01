@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::*;
@@ -374,7 +375,7 @@ pub(crate) proof fn kill_container_trace_finish_step(
     ensures kill_container_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_index, true),
 {
     reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_syscall_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int).drop_last() =~= before.subrange(start, before.len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
 }
 
 /// A rejected container kill records no step.
