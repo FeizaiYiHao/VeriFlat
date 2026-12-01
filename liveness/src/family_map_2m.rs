@@ -21,6 +21,7 @@ use crate::family_new_thread::*;
 use crate::family_new_process::*;
 use crate::family_exit::*;
 use crate::run_queue::*;
+use crate::family_iommu::*;
 use veriflat_map_4k::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -394,8 +395,8 @@ pub proof fn tables_kept_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, d: 
     };
 }
 
-/// A 2M step keeps pagetable lock consistency and only grows the windows of every table; an enter step given that the
-/// covering 4K range of its range is well formed.
+/// A 2M step keeps pagetable lock consistency and every IOMMU table, and only grows the windows of every table; an enter
+/// step given that the covering 4K range of its range is well formed.
 pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), map_2m_label(l), labeled_step(l, u, u2, d),
@@ -404,6 +405,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         pagetable_locks_consistent(u2),
         forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
             ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+        iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     map_2m_step_implies_frame(u, u2, l, d);
@@ -472,6 +474,8 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
         assert(table_view(u2, p).0 == table_present(u2, p));
     };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
+        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
 }
 
 /// A leaf step of `d` inside a 2M call, mapping (`map`) or clearing the next 2M page `v` of its range, keeps the VA progress
@@ -687,14 +691,14 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
     }
 }
 
-/// A 2M step keeps pagetable lock consistency, the VA progress of every cpu inside, and both fill quotas; an enter step
-/// given that the covering 4K range of its range is well formed.
+/// A 2M step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table;
+/// an enter step given that the covering 4K range of its range is well formed.
 pub proof fn map_2m_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         map_2m_label(l), labeled_step(l, u, u2, d),
         l is Mmap2mEnter ==> l->Mmap2mEnter_range_2m.covering_4k_range().wf(), l is Unmap2mEnter ==> l->Unmap2mEnter_range_2m.covering_4k_range().wf(),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     map_2m_step_implies_locks_consistent_kept(u, u2, l, d);
     map_2m_step_implies_frame(u, u2, l, d);

@@ -21,6 +21,8 @@ use crate::family_exit::*;
 use crate::family_map_1g::*;
 use crate::bounds::*;
 use crate::run_queue::*;
+use crate::family_map_2m::*;
+use crate::family_iommu::*;
 use veriflat_map_4k::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
 
@@ -232,14 +234,15 @@ pub proof fn one_page_range_wf_implies_windows_are_window_of(va: VAddr)
     };
 }
 
-/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, and the fill quota; a map enter step
-/// given that the one-page range at its `va` is well formed.
+/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table;
+/// a map enter step given that the one-page range at its `va` is well formed.
 pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), pci_bar_label(l),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        pci_bar_label(l),
         l is MapPciBar4kEnter ==> spec_va_range_4k(l->MapPciBar4kEnter_va, 1).wf(), l is MapPciBar2mEnter ==> spec_va_range_4k(l->MapPciBar2mEnter_va, 1).wf(),
         labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     pci_bar_step_implies_frame(u, u2, l, d);
@@ -309,6 +312,9 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
     writer_step_implies_locks_consistent_kept(u, u2, d, p0);
     writer_step_implies_vas_kept(u, u2, d, p0);
     writer_step_implies_fill_quota_kept(u, u2, d, p0);
+    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
+        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
 }
 
 /// Never blocked inside a BAR call: a map call can always exit, and an unmap call can flush until it records the flush and

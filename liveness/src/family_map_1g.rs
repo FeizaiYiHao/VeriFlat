@@ -15,6 +15,8 @@ use crate::family_new_thread::*;
 use crate::family_new_process::*;
 use crate::family_exit::*;
 use crate::run_queue::*;
+use crate::family_map_2m::*;
+use crate::family_iommu::*;
 use veriflat_map_4k::*;
 use veriflat_map_4k::map_4k::mmap_1g_install_directory_spec::*;
 use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::*;
@@ -318,12 +320,12 @@ pub proof fn writer_step_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: Cpu
     };
 }
 
-/// A 1G step keeps pagetable lock consistency, the VA progress of every cpu inside, and the fill quota.
+/// A 1G step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
 pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), map_1g_label(l),
-        labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        map_1g_label(l), labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     map_1g_step_implies_frame(u, u2, l, d);
@@ -377,6 +379,9 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
     writer_step_implies_locks_consistent_kept(u, u2, d, p0);
     writer_step_implies_vas_kept(u, u2, d, p0);
     writer_step_implies_fill_quota_kept(u, u2, d, p0);
+    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
+        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
 }
 
 /// Never blocked inside a 1G call: while pages remain the leaf step is enabled, since the call holds its table for writing,

@@ -22,6 +22,7 @@ use crate::family_new_process::*;
 use crate::family_exit::*;
 use crate::family_map_2m::*;
 use crate::run_queue::*;
+use crate::family_iommu::*;
 use veriflat_map_4k::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_unmap_caller_4k_spec::*;
 
@@ -376,14 +377,14 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// An `unmap_caller_4k` step keeps pagetable lock consistency, the VA progress of every cpu inside, and both fill quotas:
-/// enter and exit take and drop a read hold and the windows of the range in the caller's table, the leaf clears a page whose
-/// window `d` holds, and the other steps keep every table.
+/// An `unmap_caller_4k` step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and
+/// every IOMMU table: enter and exit take and drop a read hold and the windows of the range in the caller's table, the leaf
+/// clears a page whose window `d` holds, and the other steps keep every table.
 pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), unmap_caller_label(l),
         labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
@@ -447,6 +448,8 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
         assert(table_view(u2, p).0 == table_present(u2, p));
     };
     windows_grown_implies_fill_quotas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
+        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
 }
 
 /// Never blocked inside `unmap_caller_4k`: the leaf step while pages remain, the flush steps once every page is cleared, and
