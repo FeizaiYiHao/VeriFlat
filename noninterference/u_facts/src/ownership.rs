@@ -231,11 +231,18 @@ pub open spec fn kernel_u_object_page_owner_wf(u: KernelU) -> bool {
         u.container_map.dom().contains(c) && u.container_map[c].owned_pages.contains(e) && u.endpoint_map.dom().contains(e) ==> u.endpoint_map[e].owning_container == c
 }
 
-/// A thread and the caller it serves share a container.
+/// A thread and the caller it serves share a container, and that caller waits for its reply or dangles; a thread has a
+/// callee exactly while it waits for a reply or dangles.
 #[verifier::opaque]
 pub open spec fn kernel_u_thread_caller_wf(u: KernelU) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].caller] u.thread_map.dom().contains(t) && u.thread_map[t].caller is Some
-        ==> u.thread_map.dom().contains(u.thread_map[t].caller->Some_0) && u.thread_map[u.thread_map[t].caller->Some_0].owning_container == u.thread_map[t].owning_container
+    &&& forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].caller] u.thread_map.dom().contains(t) && u.thread_map[t].caller is Some ==> {
+        let c = u.thread_map[t].caller->Some_0;
+        &&& u.thread_map.dom().contains(c)
+        &&& u.thread_map[c].owning_container == u.thread_map[t].owning_container
+        &&& u.thread_map[c].state.is_reply_waiting()
+        &&& u.thread_map[c].callee == Some(t)
+    }
+    &&& forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].callee] u.thread_map.dom().contains(t) ==> (u.thread_map[t].callee is Some) == u.thread_map[t].state.is_reply_waiting()
 }
 
 /// A thread in IPC transit has a live running partner whose rendezvous names it as its peer.
@@ -256,6 +263,31 @@ pub open spec fn kernel_u_thread_zombie_wf(u: KernelU) -> bool {
     forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].state] u.thread_map.dom().contains(t) && u.thread_map[t].state is ZOMBIE
         ==> if u.process_map[u.thread_map[t].owning_proc].depth == 0 { u.container_map[u.thread_map[t].owning_container].killed }
             else { u.process_map[u.thread_map[t].owning_proc].killed }
+}
+
+/// Every container's 4K quota is a summand of its allocator's conservation law, so it stays below `usize::MAX`.
+#[verifier::opaque]
+pub open spec fn kernel_u_container_quota_room_wf(u: KernelU) -> bool {
+    forall|c: RwLockContainerPtr| #![trigger u.container_map[c].quota_4k] u.container_map.dom().contains(c) ==> u.container_map[c].quota_4k < usize::MAX
+}
+
+/// A process's depth counts its distinct live ancestors, which are fewer than the pages, so a child's depth fits a `usize`.
+#[verifier::opaque]
+pub open spec fn kernel_u_process_depth_room_wf(u: KernelU) -> bool {
+    forall|p: RwLockProcessPtr| #![trigger u.process_map[p].depth] u.process_map.dom().contains(p) ==> u.process_map[p].depth < usize::MAX
+}
+
+/// Every thread's recorded IPC payload is well formed; a Pages payload names a well-formed range.
+#[verifier::opaque]
+pub open spec fn kernel_u_ipc_payload_wf(u: KernelU) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger u.thread_map[t].ipc_payload] u.thread_map.dom().contains(t) ==> u.thread_map[t].ipc_payload.wf()
+}
+
+/// A thread waiting in an endpoint's queue holds a descriptor of that endpoint.
+#[verifier::opaque]
+pub open spec fn kernel_u_endpoint_waiter_holds_wf(u: KernelU) -> bool {
+    forall|e: RwLockEndpointPtr, t: RwLockThreadPtr| #![trigger u.endpoint_map[e].queue.contains(t)]
+        u.endpoint_map.dom().contains(e) && u.endpoint_map[e].queue.contains(t) ==> u.thread_map[t].endpoint_descriptors.contains(Some(e))
 }
 
 /// Ownership, reference, and tree facts that hold in the user projection of every well-formed kernel.
@@ -279,14 +311,17 @@ pub open spec fn kernel_u_ownership_wf(u: KernelU) -> bool {
     &&& kernel_u_thread_zombie_wf(u)
     &&& kernel_u_io_leaf_wf(u)
     &&& kernel_u_container_root_wf(u)
+    &&& kernel_u_cpu_current_pair_wf(u)
+    &&& kernel_u_container_quota_room_wf(u)
+    &&& kernel_u_process_depth_room_wf(u)
+    &&& kernel_u_ipc_payload_wf(u)
+    &&& kernel_u_endpoint_waiter_holds_wf(u)
 }
 
 /// The user projection of a well-formed kernel satisfies the user-level ownership facts.
 pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     requires krnl.inv(),
-    ensures
-        kernel_u_ownership_wf(kernel_k_to_kernel_u(*krnl)),
-        kernel_u_cpu_current_pair_wf(kernel_k_to_kernel_u(*krnl)),
+    ensures kernel_u_ownership_wf(kernel_k_to_kernel_u(*krnl)),
 {
     reveal(kernel_k_to_kernel_u);
     assert(kernel_u_container_tree_wf(kernel_k_to_kernel_u(*krnl))) by {
@@ -339,7 +374,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
         reveal(kernel_u_object_page_owner_wf); reveal(container_owned_pages_wf); reveal(thread_pages_wf); reveal(endpoint_pages_wf); reveal(page_object_owner_wf);
         reveal(container_thread_wf); reveal(container_endpoint_wf); page_ptr_roundtrip(); page_ptr_valid_implies_page_index_valid();
     };
-    assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); };
+    assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_perms_wf); };
     assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_perms_wf); reveal(thread_ipc_transit_wf); };
     assert(kernel_u_thread_zombie_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_zombie_wf); reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
     kernel_wf_implies_u_io_leaf_wf(krnl);
@@ -355,6 +390,38 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
             assert(upper.contains(r));
             assert(upper[krnl.ctn_mp.spec_index(r).view_rodata().view().depth as int] == r);
             assert(krnl.ctn_mp.spec_index(r).view_rodata().view().depth == 0);
+        };
+    };
+    assert(kernel_u_container_quota_room_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_container_quota_room_wf);
+        assert forall|c: RwLockContainerPtr| #![trigger u.container_map[c].quota_4k] u.container_map.dom().contains(c) implies u.container_map[c].quota_4k < usize::MAX by {
+            kernel_inv_implies_container_allocator_4k_quota_bounded(krnl, c);
+        };
+    };
+    assert(kernel_u_process_depth_room_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_process_depth_room_wf);
+        assert forall|p: RwLockProcessPtr| #![trigger u.process_map[p].depth] u.process_map.dom().contains(p) implies u.process_map[p].depth < usize::MAX by {
+            let uppers = krnl.prc_mp.spec_index(p).view().uppertree_seq.view();
+            let c = krnl.prc_mp.spec_index(p).view_rodata().view().owning_container;
+            let tree = krnl.ctn_mp.spec_index(c).view_ghost().owned_processes.view();
+            process_perms_wf_at(krnl.prc_mp, p);
+            container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, p); container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, c, p);
+            per_container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, c); process_uppertree_seq_wf_implies_ancestors_in_dom(krnl.ctn_mp.spec_index(c).view().root_process, tree, krnl.prc_mp, p);
+            distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, uppers);
+        };
+    };
+    assert(kernel_u_ipc_payload_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_payload_wf); reveal(thread_perms_wf); };
+    assert(kernel_u_endpoint_waiter_holds_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_endpoint_waiter_holds_wf);
+        assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr| #![trigger u.endpoint_map[e].queue.contains(t)]
+            u.endpoint_map.dom().contains(e) && u.endpoint_map[e].queue.contains(t) implies u.thread_map[t].endpoint_descriptors.contains(Some(e)) by {
+            thread_endpoint_queue_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, e, t);
+            thread_perms_wf_at(krnl.thrd_mp, t);
+            let i = krnl.thrd_mp.spec_index(t).view().blocking_endpoint_index.unwrap();
+            assert(u.thread_map[t].endpoint_descriptors[i as int] == Some(e));
         };
     };
 }
