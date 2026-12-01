@@ -28,9 +28,11 @@ pub open spec fn reclaim_container(u: KernelU, c: CpuId) -> RwLockContainerPtr {
     if in_kill(u, c) { u.process_map[kill_target(u, c)].owning_container } else { cur_thread(u, c).owning_container }
 }
 
-/// `t` is a killed thread of the reclaimed container that `c` write-holds.
+/// `t` is a killed thread of the reclaimed container that `c` write-holds and that no process lists any more (the kernel
+/// reclaims a kill's victim only after unlinking it; U's dangling reclaim requires it since 234433b9).
 pub open spec fn reclaim_held(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> bool {
     &&& u.thread_map.dom().contains(t)
+    &&& forall|p: RwLockProcessPtr| #![trigger u.process_map[p].owned_threads.contains(t)] u.process_map.dom().contains(p) ==> !u.process_map[p].owned_threads.contains(t)
     &&& u.thread_map[t].state is KILLED
     &&& u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& u.thread_map[t].owning_container == reclaim_container(u, c)
@@ -177,6 +179,7 @@ proof fn dangling_reclaimed_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) ->
     requires
         u.thread_map.dom().contains(t), u.thread_map[t].state is KILLED, u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: c }),
         u.thread_map[t].caller is None, u.thread_map[t].callee is None,
+        forall|p: RwLockProcessPtr| #![trigger u.process_map[p].owned_threads.contains(t)] u.process_map.dom().contains(p) ==> !u.process_map[p].owned_threads.contains(t),
         forall|j: int| #![trigger u.thread_map[t].endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> u.thread_map[t].endpoint_descriptors[j] is None,
     ensures kernel_u_dangling_thread_reclaimed(u, u2, c), reclaim_changes_only(u, u2, t, t),
 {

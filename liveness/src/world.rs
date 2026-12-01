@@ -760,7 +760,8 @@ pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Sn
 
 /// Property (a) for the killed-thread reclaim chain of `kill_process` and `thread_exit` over a behaviour from a quiescent
 /// start: a cpu that may reclaim (inside a kill away from its own process, or inside an exit at its descriptor stage) and
-/// write-holds a killed thread of the container it reclaims in, whose wanted objects are free, has an enabled reclaim step.
+/// write-holds a killed thread of the container it reclaims in that no process lists, whose wanted objects are free, has an
+/// enabled reclaim step.
 pub proof fn world_quiescent_behavior_implies_reclaim_never_blocked(b: Execution<Snap>, k: nat, c: CpuId, t: RwLockThreadPtr)
     requires world_behavior(b), world_quiescent(b(0).u), reclaimer(b(k).u, c), reclaim_held(b(k).u, c, t), reclaim_wanted_free(b(k).u, t),
     ensures reclaim_enabled(b(k).u, c),
