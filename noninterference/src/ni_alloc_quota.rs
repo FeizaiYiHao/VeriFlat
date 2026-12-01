@@ -1,11 +1,14 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
+use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn alloc_quota_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
     match label {
+        StepLabel::Merge2m | StepLabel::Split2m => StepChoice::Held(new_u.cpu_array[cpu_id as int].lock_state is WriteLocked),
         _ => StepChoice::None,
     }
 }
@@ -451,5 +454,61 @@ pub proof fn alloc_thread_quota_1g_syscall_result_oc(u1: KernelU, u2: KernelU, c
         &&& v1.processes.dom().contains(cpu.current_process->Some_0) && v1.processes[cpu.current_process->Some_0] == v2.processes[cpu.current_process->Some_0]
         &&& v1.threads.dom().contains(cpu.current_thread->Some_0) && v1.threads[cpu.current_thread->Some_0] == v2.threads[cpu.current_thread->Some_0]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// Equal views of `b` and the same 2M merge step, taken by a cpu of `b` in both states and keeping or releasing the cpu alike,
+/// give equal views of `b` afterwards.
+pub proof fn merge_2m_steps_from_equal_views_and_held_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        merge_2m_step_pre(u1, cpu_id), merge_2m_step(u1, n1, cpu_id),
+        merge_2m_step_pre(u2, cpu_id), merge_2m_step(u2, n2, cpu_id),
+        step_choice(StepLabel::Merge2m, u1, n1, cpu_id, b) == step_choice(StepLabel::Merge2m, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Merge2m, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let lock = if choice->Held_0 { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: lock, op: if choice->Held_0 { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu })),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k - 512) as usize, quota_2m: (thread.quota_2m + 1) as usize, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Merge2m, u1, n1, cpu_id, b))) by { reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Merge2m, u2, n2, cpu_id, b))) by { reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// Equal views of `b` and the same 2M split step, taken by a cpu of `b` in both states and keeping or releasing the cpu alike,
+/// give equal views of `b` afterwards.
+pub proof fn split_2m_steps_from_equal_views_and_held_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        split_2m_step_pre(u1, cpu_id), split_2m_step(u1, n1, cpu_id),
+        split_2m_step_pre(u2, cpu_id), split_2m_step(u2, n2, cpu_id),
+        step_choice(StepLabel::Split2m, u1, n1, cpu_id, b) == step_choice(StepLabel::Split2m, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Split2m, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thread->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let lock = if choice->Held_0 { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: lock, op: if choice->Held_0 { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu })),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k + 512) as usize, quota_2m: (thread.quota_2m - 1) as usize, ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Split2m, u1, n1, cpu_id, b))) by { reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Split2m, u2, n2, cpu_id, b))) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 } // verus!
