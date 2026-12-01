@@ -440,6 +440,7 @@ proof fn reclaim_caller_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepL
         l is KillProcessCallerWoken || l is ThreadExitCallerWoken || l is IpcReplyDanglingReclaimed && kernel_u_killed_caller_woken(u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
 {
+    caller_woken_implies_cpu_frame(u, u2, l, d);
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_caller_woken(u, u2, d)) by {
         if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_step_pre); }
         else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
@@ -474,6 +475,14 @@ proof fn reclaim_not_woken_implies_sched_frame(u: KernelU, u2: KernelU, l: StepL
     else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
     reclaim_step_not_woken_implies_frames(u, u2, d);
     reclaim_frame_implies_kill_d_frame(u, u2, d);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
+        && u.thread_map[t].state->RUNNING_cpu_id != d && u2.thread_map.dom().contains(t) implies u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress by {
+        reveal(kernel_u_cpu_ownership_wf);
+        if index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread == Some(t) { assert(u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: d })); }
+    };
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress by {
+        assert(reclaim_thread_kept(u, u2, d, t));
+    };
     assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x)
         implies waiting(u, x) && u2.thread_map[x].state == u.thread_map[x].state && u2.thread_map[x].owning_container == u.thread_map[x].owning_container by {
         assert(u2.thread_map[x].state is SCHEDULED);
@@ -590,6 +599,12 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     requires kernel_u_ownership_wf(u), kill_label(l), !(l is KillProcessDequeueScheduled), !kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    if l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf
+        || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieRetire
+        || l is KillProcessRetire || l is KillProcessFinish {
+        kill_late_step_implies_sched_frame(u, u2, l, d);
+        return;
+    }
     reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_step_pre);
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); },
@@ -605,6 +620,21 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
+        _ => {},
+    }
+}
+
+/// The kill's steps from hiding the target's table on touch no run queue.
+proof fn kill_late_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
+        l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf
+            || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieRetire
+            || l is KillProcessRetire || l is KillProcessFinish,
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_step_pre);
+    match l {
         StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_table_hidden_step); },
         StepLabel::KillProcessTlbCleared => { reveal(kernel_u_cpu_tlb_cleared); },
         StepLabel::KillProcessFlushed => { reveal(kill_process_flushed_step); },
@@ -886,6 +916,9 @@ proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d
     let c = choose|c: RwLockThreadPtr| woken.contains(c);
     assert(woken.contains(c));
     assert(u.container_map.dom().contains(u.thread_map[c].owning_container));
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress by {
+        if t == c { assert(u2.thread_map[c].syscall_progress == u.thread_map[c].syscall_progress); }
+    };
 }
 
 /// Every world step keeps the cpu frame.

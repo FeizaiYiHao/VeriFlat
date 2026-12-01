@@ -143,6 +143,9 @@
 //! `world_step_implies_cpu_frame`), and `new_container_holds_at` keeps the recorded transfer cpu an Off cpu of the creator's
 //! container, so the publish step is always enabled: `new_container` joins `in_world` and `WorldCall` (bound `4 * len + 3`)
 //! and its never-blocked theorem is unconditional.
+//! Round 29 (G20 (ii)): a cpu outside every syscall runs a thread without syscall progress (`outside_progress_none`, part of
+//! `world_base_inv`; `world_quiescent` asks it of the start), kept through `progress_frame` and `own_progress_frame` in
+//! `cpu_frame`, so `offline_hold_at_rest` keeps only the lock half (G20 (i)).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

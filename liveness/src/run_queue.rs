@@ -141,6 +141,27 @@ pub open spec fn off_cpus_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     }
 }
 
+/// A cpu outside every syscall runs a thread that records no syscall progress.
+pub open spec fn outside_progress_none(u: KernelU) -> bool {
+    forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !(u.cpu_array[x as int].lock_state is WriteLocked)
+        && u.cpu_array[x as int].current_thread is Some ==> cur_thread(u, x).syscall_progress is None
+}
+
+/// What a step of `d` does to syscall progress: a running thread of another cpu keeps its progress.
+pub open spec fn progress_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
+        && u.thread_map[t].state->RUNNING_cpu_id != d && u2.thread_map.dom().contains(t) ==> u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress
+}
+
+/// `d`, outside every syscall after its step, runs a thread without progress, or a thread that keeps its progress and was
+/// unlocked before or was already `d`'s running thread while `d` was outside.
+pub open spec fn own_progress_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    let t2 = u2.cpu_array[d as int].current_thread->Some_0;
+    index_valid(NUM_CPUS, d) && !(u2.cpu_array[d as int].lock_state is WriteLocked) && u2.cpu_array[d as int].current_thread is Some
+        && u2.thread_map.dom().contains(t2) ==> u2.thread_map[t2].syscall_progress is None || u.thread_map.dom().contains(t2) && u2.thread_map[t2].syscall_progress == u.thread_map[t2].syscall_progress
+            && (u.thread_map[t2].lock_state is Unlocked || !(u.cpu_array[d as int].lock_state is WriteLocked) && u.cpu_array[d as int].current_thread == Some(t2))
+}
+
 /// A step with the Off-cpu frame keeps every Off cpu unlocked.
 pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires off_cpus_unlocked(u), off_cpus_frame(u, u2, d),
@@ -152,7 +173,8 @@ pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: Cp
 
 /// The cpu frame of every world step: no container disappears and a new one carries no cpu-set kill mark, no cpu changes its
 /// kill mark, no container its cpu-set kill mark, a cpu keeps its running thread and process or drops both, except by a
-/// Schedule or a call or reply handoff of that cpu, and Off cpus move as `off_cpus_frame` says.
+/// Schedule or a call or reply handoff of that cpu, Off cpus move as `off_cpus_frame` says, and syscall progress as
+/// `progress_frame` says.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
         && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
@@ -161,6 +183,8 @@ pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> b
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c) ==> !u2.container_map[c].cpu_set_killed
     &&& off_cpus_frame(u, u2, d)
+    &&& progress_frame(u, u2, d)
+    &&& !(l is CpuOfflineCheckRelease) ==> own_progress_frame(u, u2, d)
 }
 
 /// `t` first occurs in `q` at `p`.
