@@ -383,6 +383,10 @@ pub proof fn share_4k_write_held_implies_share_4k_locked_and_objects_projected(k
             krnl.thrd_mp.spec_index(caller).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                 ==> krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == caller
         }),
+        ({
+            let caller = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+            krnl.thrd_mp.spec_index(caller).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k ==> krnl.thrd_mp.spec_index(caller).view().caller is Some
+        }),
         krnl.thrd_mp.dom().contains(share_4k_objects_k(*krnl, cpu_id).source_thread),
         krnl.thrd_mp.dom().contains(share_4k_objects_k(*krnl, cpu_id).quota_thread),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), share_4k_objects_k(*krnl, cpu_id).source_thread, TypedLockMode::Write),

@@ -80,6 +80,7 @@ pub proof fn share_4k_leaf_step_from_k(
         }),
         pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
             ==> pre.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && pre.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
+        pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k ==> pre.thrd_mp.spec_index(progress_thread).view().caller is Some,
         pre.thrd_mp.dom().contains(source_thread),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), source_thread, TypedLockMode::Write),
         pre.thrd_mp.dom().contains(share_4k_objects_k(*pre, cpu_id).quota_thread),
@@ -184,6 +185,7 @@ pub proof fn share_4k_directory_step_from_k(
         pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view() is Some && pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0 is Share4k,
         pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
             ==> pre.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && pre.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
+        pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k ==> pre.thrd_mp.spec_index(progress_thread).view().caller is Some,
         pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_shared < pre.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_source_range.len,
         share_4k_objects_k(*pre, cpu_id).target == prc_ptr && share_4k_objects_k(*pre, cpu_id).quota_thread == quota_thrd_ptr,
         share_4k_objects_k(*pre, cpu_id).target_container == ctn_ptr && share_4k_objects_k(*pre, cpu_id).transfer_source == transfer_source,

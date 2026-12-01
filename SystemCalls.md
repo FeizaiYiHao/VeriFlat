@@ -940,7 +940,8 @@ and IPC pages. Both steps take only `cpu_id` and derive their objects through
 - Stability: publish records the child (or child container) in the origin, so
   no step relies on `children.last()`. The IPC peer stays locked by the caller.
   `share_4k_locked`, part of both pres, also requires `W(peer)` and `peer` in
-  `IPC_TRANSIT` with partner `T` for origin IpcPages.
+  `IPC_TRANSIT` with partner `T` for origin IpcPages, and for origin
+  ShareCaller4k that `T.caller` is `Some` and names a present thread.
 
 **Directory**
 
@@ -1491,9 +1492,11 @@ Status: conforms (workspace run #27613, monolith run #27612).
 
 **Transit**
 
-- Pre: the §11 rendezvous pre for the channel; `edp_idx_valid(payload_index)`;
-  the peer waits in the opposite direction with an Endpoint payload; the
-  source descriptor is present and the target descriptor is empty.
+- Pre: the direction is SENDING or RECEIVING (not CALLING); the §11
+  rendezvous pre for the channel; `edp_idx_valid(payload_index)`; the peer
+  waits in the opposite direction with an Endpoint payload, whose
+  `endpoint_index` satisfies `edp_idx_valid` when `T` receives; the source
+  descriptor is present and the target descriptor is empty.
 - Effect: write-locks `cpu`, `T`, `peer`; dequeues `peer` into
   `IPC_TRANSIT { partner: T, wait }` with no blocking endpoint; records
   `IpcEndpoint`.

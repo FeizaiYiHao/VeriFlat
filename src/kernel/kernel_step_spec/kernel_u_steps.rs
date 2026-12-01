@@ -871,7 +871,7 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
 }
 
 /// The cpu and its running thread are write-locked while the thread records a share, and so is the peer of a
-/// pages rendezvous, which is in transit with the running thread.
+/// pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
 pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let caller = u.cpu_array[cpu_id as int].current_thread->Some_0;
     let origin = u.thread_map[caller].syscall_progress->Some_0->Share4k_origin;
@@ -889,6 +889,7 @@ pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
         &&& u.thread_map[peer].state is IPC_TRANSIT
         &&& u.thread_map[peer].state->IPC_TRANSIT_partner == caller
     }
+    &&& origin is ShareCaller4k ==> u.thread_map[caller].caller is Some && u.thread_map.dom().contains(u.thread_map[caller].caller->Some_0)
 }
 
 /// `ctn_ptr`, the running thread's container or a direct child of that live, non-zombie container, records an

@@ -389,6 +389,7 @@ fn share_caller_4k_fill_target(
             current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
                 source_range, target_range: *target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k }),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().caller == Some(caller_ptr),
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
             caller_thread_lock_perm.state() is WriteLock,
             caller_thread_lock_perm.thread_id() == old(lctx).thread_id(),
