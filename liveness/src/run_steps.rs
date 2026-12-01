@@ -35,6 +35,11 @@ use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_sp
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 use crate::family_call_reply::*;
+use crate::family_map_1g::*;
+use crate::family_pci_bar::*;
+use crate::family_map_2m::*;
+use crate::family_iommu::*;
+use crate::family_unmap_caller::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
@@ -609,6 +614,11 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if exit_label(l) { exit_step_implies_sched_frame(u, u2, l, d); }
     else if offline_label(l) { offline_hold_release_implies_sched_frame(u, u2, l, d); }
     else if call_reply_label(l) { call_reply_step_implies_sched_frame(u, u2, l, d); }
+    else if map_1g_label(l) { map_1g_step_implies_sched_frame(u, u2, l, d); }
+    else if pci_bar_label(l) { pci_bar_step_implies_sched_frame(u, u2, l, d); }
+    else if map_2m_label(l) { map_2m_step_implies_sched_frame(u, u2, l, d); }
+    else if iommu_label(l) { iommu_step_implies_sched_frame(u, u2, l, d); }
+    else if unmap_caller_label(l) { unmap_caller_step_implies_sched_frame(u, u2, l, d); }
     else { ipc_block_implies_sched_frame(u, u2, l, d); }
     sched_frame_implies_run_step(u, u2, l, d, t);
 }

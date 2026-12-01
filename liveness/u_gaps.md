@@ -22,6 +22,7 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 | G11 | `exit_endpoint_room` (`src/family_exit.rs`): the endpoint of the exiter's next descriptor, when that is its last reference, has an empty queue | the drop step (`thread_exit_drop_step`, `syscall_thread_exit_spec.rs:125`) needs `owning_threads.len() > 1`; the release step's `kernel_u_endpoint_released` (`src/kernel/kernel_step_spec/kernel_u_steps.rs:1139`) needs `queue == Seq::empty()`. U states no fact that rules out a last reference to an endpoint with waiters | Not re-located in this pass. `thread_endpoint_queue_wf` (`src/kernel/process_management/thread_endpoint_spec.rs:56`) ties queue members to their blocking endpoint, but no K invariant found here ties them to a descriptor | Hypothesis of `world_quiescent_behavior_implies_exit_never_blocked` |
 | G20 | `offline_hold_at_rest` (`src/family_offline.rs`): `CpuOfflineCheckHold` starts from a running thread with no syscall progress that the cpu does not write-hold | `cpu_offline_check_hold_step_pre` (`syscall_cpu_hotplug/syscall_cpu_offline_check_spec.rs:152`) names only the cpu (unlocked, op after a step, not killed, not Off, request bit set) | `cpu_offline_check` requires `cpu_op` Trap or Idle, `no_locks_held()` and `all_objects_unlocked(..)` (`syscall_cpu_hotplug/syscall_cpu_offline_check.rs:211-214`), so the running thread is unlocked and between syscalls | Restriction in `world_allowed` |
 | G21 | `new_process_depth_room` (`src/family_new_process.rs`): `NewProcessEnter` starts from a process of depth `< usize::MAX` | `new_process_publish_step_pre` requires `process.depth < usize::MAX` (`syscall_new_process/syscall_new_process_spec.rs:126`, added for G1); U bounds no depth, so a cpu inside could reach publish without that room | `syscall_new_process_publish_create.rs:191` proves the parent's depth `< usize::MAX` from its ancestor sequence having no duplicates and at most `NUM_PAGES` members | Restriction in `world_allowed`; `new_process_holds` keeps the room from enter to publish |
+| G24 (crate visibility, not a U gap) | `enter_ranges_wf` (`src/world.rs`): `MapPciBar4kEnter` and `MapPciBar2mEnter` start from a `va` with `spec_va_range_4k(va, 1).wf()`, and `Mmap2mEnter` and `Unmap2mEnter` from a `range_2m` with `range_2m.covering_4k_range().wf()` | The enter pres state `spec_va_4k_valid(va)` (`syscall_pci_bar/syscall_pci_bar_spec.rs:229`), `spec_va_2m_valid(va)` (line 78), and `range.wf()` (`syscall_mmap_2m/syscall_mmap_2m_spec.rs:70`, `syscall_unmap_2m/syscall_unmap_2m_spec.rs:38`). The 4K range values are well formed, but `VaRange4K::view` and `VaRange4K::view_match_spec` are `closed` in `src/define/types.rs`, so no proof outside that module can show it; no public lemma states it (searched `src/` for `covering_4k_range().wf()` and `spec_va_range_4k(..).wf()` in ensures) | The kernel builds these ranges with `VaRange4K::new`, whose ensures give `wf()` (`src/define/types.rs:345`); `table_op_shape` needs them from the enter step on | Restriction in `world_allowed`. Removable by the kernel lemmas listed at the end |
 | G23 (OPEN, not handled) | Twelve TLB-flush steps take a read hold on the container's cpu set with `LockStateU::with_reader` and no precondition on the old mode, so in U they replace a write hold by a read hold | see "cpu-set read hold" below | `rlock_ensures` (`src/locks/lock_cell.rs:315`): `old.wlocked() == false` | None. No step of today's world write-holds a cpu set across a step boundary, so no theorem depends on it yet. Design 3.8 calls this G22; that number was already used (see Closed) |
 
 Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
@@ -130,7 +131,32 @@ Affected labels (`noninterference/src/theorem.rs` `labeled_step`): `Unmap4kTlbFl
 `ThreadExitTlbFlush` (guarded), `KillProcessTlbCleared` (`kernel_u_cpu_tlb_cleared(.., None)`, no cpu-set change) and
 `IommuUnmap4kFlush` (no cpu-set change).
 
-In today's world only `Unmap4kTlbFlush` and `Unmap4kTlbVaFlush` are world labels, and no world step write-holds a cpu
-set across a step boundary, so no current theorem is affected. It matters once a family that write-holds a cpu set
+Since the integration round of 2026-11-30 all twelve are world labels. No world step write-holds a cpu set across a step
+boundary, so no current theorem is affected. It matters once a family that write-holds a cpu set
 across steps (`new_container`, enter to publish) joins the world. The fix on main would add the guard of the exit step
 to the twelve; it is a model change and is not made here.
+
+## Kernel lemmas that would remove G24
+
+All go into `src/define/types.rs`, where `view` and `view_match_spec` are visible; none changes a specification.
+
+```rust
+impl VaRange2M {
+    /// The covering 4K range of a well-formed 2M range is well formed.
+    pub proof fn wf_implies_covering_4k_range_wf(&self)
+        requires self.wf(),
+        ensures self.covering_4k_range().wf(),
+}
+
+/// The one-page 4K range at a valid 4K address is well formed.
+pub proof fn va_4k_valid_implies_one_page_range_wf(va: VAddr)
+    requires spec_va_4k_valid(va),
+    ensures spec_va_range_4k(va, 1).wf(),
+
+/// A valid 2M address is a valid 4K address.
+pub proof fn va_2m_valid_implies_va_4k_valid(va: VAddr)
+    requires spec_va_2m_valid(va),
+    ensures spec_va_4k_valid(va),
+```
+
+With them `enter_ranges_wf(l)` follows from `labeled_step(l, u, u2, d)` for every label, and the clause leaves `world_allowed`.

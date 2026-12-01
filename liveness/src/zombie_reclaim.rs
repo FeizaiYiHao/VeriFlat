@@ -22,6 +22,11 @@ use crate::exit_own::*;
 use crate::family_offline::*;
 use crate::family_ipc::*;
 use crate::family_call_reply::*;
+use crate::family_map_1g::*;
+use crate::family_pci_bar::*;
+use crate::family_map_2m::*;
+use crate::family_iommu::*;
+use crate::family_unmap_caller::*;
 use crate::temporal::*;
 use crate::world::*;
 
@@ -54,6 +59,11 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
     else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }
+    else if map_1g_label(l) { map_1g_step_implies_kill_frame(u, u2, l, d); }
+    else if pci_bar_label(l) { pci_bar_step_implies_kill_frame(u, u2, l, d); }
+    else if map_2m_label(l) { map_2m_step_implies_kill_frame(u, u2, l, d); }
+    else if iommu_label(l) { iommu_step_implies_kill_frame(u, u2, l, d); }
+    else if unmap_caller_label(l) { unmap_caller_step_implies_kill_frame(u, u2, l, d); }
     else { env_step_implies_kill_frame(u, u2, l, d); }
 }
 
@@ -91,6 +101,11 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
             else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
             else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
             else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }
+            else if map_1g_label(l) { map_1g_step_implies_kill_frame(u, u2, l, d); }
+            else if pci_bar_label(l) { pci_bar_step_implies_kill_frame(u, u2, l, d); }
+            else if map_2m_label(l) { map_2m_step_implies_kill_frame(u, u2, l, d); }
+            else if iommu_label(l) { iommu_step_implies_kill_frame(u, u2, l, d); }
+            else if unmap_caller_label(l) { unmap_caller_step_implies_kill_frame(u, u2, l, d); }
             else { env_step_implies_kill_frame(u, u2, l, d); }
         }
     }

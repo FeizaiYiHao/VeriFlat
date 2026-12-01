@@ -15,6 +15,7 @@ use crate::family_kill::*;
 use crate::kill_frame::*;
 use crate::kill_steps::*;
 use crate::family_new_thread::*;
+use crate::family_map_2m::*;
 use veriflat_map_4k::*;
 use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
@@ -376,12 +377,12 @@ pub proof fn windows_grown_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// Every process-creation step keeps pagetable lock consistency, VA progress, and the fill quota.
+/// Every process-creation step keeps pagetable lock consistency, VA progress, and both fill quotas.
 pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u),
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         new_process_label(l), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
     new_process_step_implies_others_kept(u, u2, l, d);
@@ -396,6 +397,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             assert(sharer_vas(u2, d));
             table_mappings_same_implies_vas_kept(u, u2, d);
             windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
@@ -404,6 +406,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             sharer_publish_implies_locks_consistent_kept(u, u2, d, ch);
             sharer_publish_implies_vas_kept(u, u2, d, ch);
             windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
@@ -431,6 +434,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             };
             table_mappings_same_implies_vas_kept(u, u2, d);
             windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::Share4kLeaf => {
             reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
@@ -438,6 +442,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             sharer_leaf_implies_vas_kept(u, u2, d);
             windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::NewProcessFinish => {
             reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed);
@@ -446,6 +451,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             sharer_finish_implies_locks_consistent_kept(u, u2, d, pd, ch);
             table_mappings_same_implies_vas_kept(u, u2, d);
             windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         _ => {},
     }

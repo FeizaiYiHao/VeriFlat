@@ -82,6 +82,13 @@
 //! shapes, and VA progress are stated per kind; a holder write-holds the threads it names (`cpu_refs_held`), and a step
 //! of another cpu keeps them (`holder_refs_kept`, given by the kill frames). The share steps of the world carry no origin,
 //! so `new_process_holds` keeps every share in the world one of process creation until the other origins join.
+//! Round 20 (memory-mapping calls): `family_map_1g`, `family_pci_bar`, `family_map_2m`, `family_iommu` and
+//! `family_unmap_caller` add `mmap_1g`, `unmap_1g`, the four PCI BAR calls, `mmap_2m`, `unmap_2m`, `iommu_map_4k`,
+//! `iommu_unmap_4k` and `unmap_caller_4k` to the world. `world_inv` gains the 2M fill quota (`fill_quota_2m`), the holds of
+//! the IOMMU calls (`iommu_ops_hold`), and the caller of `unmap_caller_4k` (`unmap_callers_hold`); `iommu_frame` shows that
+//! the steps of the other families keep every IOMMU table held with its process (`iommu_tables_kept`), and `proc_kept`
+//! admits the change of a caller's page table (`caller_table_changed`). `world_allowed` gains `enter_ranges_wf` (G24), the
+//! well-formed 4K ranges of the BAR map and 2M enter steps, which this crate cannot prove.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -125,6 +132,7 @@ pub mod family_pci_bar;
 pub mod family_map_2m;
 pub mod family_iommu;
 pub mod family_unmap_caller;
+pub mod iommu_frame;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;

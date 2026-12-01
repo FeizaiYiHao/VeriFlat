@@ -42,6 +42,7 @@ pub proof fn split_merge_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabe
     ensures
         others_kept(u, u2, d), object_locks_same(u, u2), tables_kept(u, u2), !table_op(u, d), !table_op(u2, d), op_in_step_kept(u, u2, d),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !table_killer(u, d), !table_killer(u2, d), !table_sharer(u, d), !table_sharer(u2, d), !crate::family_exit::in_exit(u2, d),
+        !crate::family_iommu::in_iommu(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_array[d as int];

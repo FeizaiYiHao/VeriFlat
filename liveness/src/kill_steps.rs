@@ -8,6 +8,7 @@ use crate::pagetable_locks::*;
 use crate::fill_quota::*;
 use crate::family_kill::*;
 use crate::family_new_process::*;
+use crate::family_map_2m::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 
 verus! {
@@ -238,14 +239,14 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
     };
 }
 
-/// A kill step that changes only the empty target's tables keeps pagetable lock consistency, VA progress, and the fill
-/// quota.
+/// A kill step that changes only the empty target's tables keeps pagetable lock consistency, VA progress, and both fill
+/// quotas.
 pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId, tp: RwLockProcessPtr)
     requires
-        kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), new_process_locks_held(u), others_kept(u, u2, d),
+        kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), new_process_locks_held(u), others_kept(u, u2, d),
         kill_d_frame(u, u2, d), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d), sharer_children_held(u),
         kill_target_table_step(u, u2, d, tp),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
 {
     kill_frames_implies_holder_refs_kept(u, u2, d);
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
@@ -306,6 +307,12 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
         assert(other_cpu_unchanged(u, u2, c) && cpu_kept(u, u2, c));
         assert(table_op(u, c));
         fill_quota_implies_fill_quota_at(u, c);
+        table_holder_implies_not_unworked_proc(u, d, c, tp);
+        assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
+    };
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
+        assert(other_cpu_unchanged(u, u2, c) && cpu_kept(u, u2, c));
+        assert(table_op(u, c) && fill_quota_2m_at(u, c));
         table_holder_implies_not_unworked_proc(u, d, c, tp);
         assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
     };

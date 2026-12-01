@@ -1,4 +1,4 @@
-//! The 1G mapping calls `mmap_1g` and `unmap_1g`, ready for the world but not yet listed in it. Each call write-holds its cpu,
+//! The 1G mapping calls `mmap_1g` and `unmap_1g`. Each call write-holds its cpu,
 //! its running thread, and the page table of the thread's process from its enter step to its exit step and holds no window
 //! (`table_writing`, not `table_windowed`); `Mmap1gHide` drops windows of that table. Every step past the enter step needs
 //! only the call's own locks, its shape, and its VA progress, so a cpu inside always has its leaf or its exit step enabled
@@ -392,7 +392,9 @@ pub proof fn table_invariants_implies_map_1g_never_blocked(u: KernelU, c: CpuId)
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_exit_step_pre); reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_exit_step_pre);
-    assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
+    assert(table_op(u, c));
+    assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
+    assert(table_op_vas(u, c));
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog is Mmap1g && prog->Mmap1g_mapped < prog->Mmap1g_range.len { assert(mmap_1g_slot_unmapped(table_pagetable(u, c), prog->Mmap1g_range.view()[prog->Mmap1g_mapped as int])); }

@@ -1,14 +1,12 @@
-//! The pager's `unmap_caller_4k`, ready for the world but not yet listed in it. A pager unmaps 4K pages of the thread that
+//! The pager's `unmap_caller_4k`. A pager unmaps 4K pages of the thread that
 //! page-faulted to it: from its enter step to its exit step it write-holds its cpu, its running thread, and its recorded
 //! caller, which waits for its reply in an interrupt, read-holds the page table of the caller's process, and write-holds the
 //! windows of its range there (`table_proc` is the caller's process). `cpu_refs_held` gives the caller's lock and state;
 //! the steps also need the caller in the pager's container, and its exit unlocks the caller, which stays well formed only if
 //! it records no progress, so a pager holds both (`unmap_caller_holds`, design item N4).
 //!
-//! The step changes the page table of a process the acting cpu does not run, which the last clause of `proc_kept` in
-//! `kill_frame.rs` does not admit. `proc_kept_with_caller_table` and `kill_frame_with_caller_table` below are LOCAL COPIES of
-//! `proc_kept` and `kill_frame` with the one disjunct proposed for that clause (`caller_table_changed`); the family's kill
-//! frame is proved against them.
+//! The step changes the page table of a process the acting cpu does not run; `proc_kept` (`kill_frame.rs`) admits that
+//! through its disjunct `caller_table_changed`.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -70,53 +68,6 @@ pub proof fn unmap_caller_call_trace_ok_implies_len_bounded(call: UnmapCallerCal
     ensures t.len() <= unmap_caller_call_bound(call),
 { reveal(unmap_caller_4k_syscall_trace); }
 
-/// The step of `d` changes, of process `p`, only the page table, and `p` is the process of the caller `d`'s running thread
-/// records.
-pub open spec fn caller_table_changed(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
-    &&& index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && cur_thread(u, d).caller is Some
-    &&& u.thread_map[cur_thread(u, d).caller->Some_0].owning_proc == p
-    &&& proc_kview(u2.process_map[p]) == (ProcessU { pagetable: u2.process_map[p].pagetable, ..proc_kview(u.process_map[p]) })
-}
-
-/// LOCAL COPY of `proc_kept` (kill_frame.rs) with the proposed disjunct `caller_table_changed` in its last clause.
-pub open spec fn proc_kept_with_caller_table(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
-    let a = u.process_map[p];
-    let b = u2.process_map[p];
-    &&& b.parent == a.parent && b.uppertree_seq == a.uppertree_seq && b.depth == a.depth
-    &&& b.children != a.children ==> a.lock_state == (LockStateU::WriteLocked { writer: d }) && children_grown_fresh(u, u2, p)
-    &&& b.killed == a.killed && b.zombie == a.zombie && (b.pagetable is Some) == (a.pagetable is Some)
-    &&& b.lock_state != a.lock_state ==> a.lock_state is Unlocked || a.lock_state == (LockStateU::WriteLocked { writer: d })
-    &&& b.owned_threads != a.owned_threads ==> a.lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p) && !a.zombie
-    &&& proc_kview(b) != proc_kview(a)
-        ==> index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && u.cpu_array[d as int].current_process == Some(p)
-            || a.lock_state == (LockStateU::WriteLocked { writer: d }) || a.owned_threads.len() > 0 && proc_pci_moved(a, b) || caller_table_changed(u, u2, d, p)
-}
-
-/// LOCAL COPY of `kill_frame` (kill_frame.rs) with `proc_kept_with_caller_table` in place of `proc_kept`.
-pub open spec fn kill_frame_with_caller_table(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& u.process_map.dom().subset_of(u2.process_map.dom())
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) ==> proc_kept_with_caller_table(u, u2, d, p)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) && !u.process_map.dom().contains(p) ==> proc_new_ok(u2, d, p)
-    &&& u.thread_map.dom().subset_of(u2.thread_map.dom())
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) ==> thread_kept(u, u2, d, t)
-    &&& forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && cpu_outside(u2, x) && u2.cpu_array[x as int].op is InStep
-        ==> cpu_outside(u, x) && u.cpu_array[x as int].op is InStep
-    &&& u2.kernel_l4_end == u.kernel_l4_end
-    &&& in_kill(u, d) || in_kill(u2, d) ==> u2.process_map == u.process_map && u2.thread_map == u.thread_map
-        && u2.cpu_array[d as int].lock_state == u.cpu_array[d as int].lock_state && u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread
-        && u2.cpu_array[d as int].current_process == u.cpu_array[d as int].current_process
-    &&& index_valid(NUM_CPUS, d) && !cpu_outside(u2, d) && u2.cpu_array[d as int].current_thread is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
-        || !cpu_outside(u, d) && u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
-            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d })
-        || cur_thread(u2, d).syscall_progress is None
-}
-
-/// The kill frame admits every step the extended one does not distinguish: it implies the extended one.
-pub proof fn kill_frame_implies_kill_frame_with_caller_table(u: KernelU, u2: KernelU, d: CpuId)
-    requires kill_frame(u, u2, d),
-    ensures kill_frame_with_caller_table(u, u2, d),
-{ assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept_with_caller_table(u, u2, d, p) by { assert(proc_kept(u, u2, d, p)); }; }
-
 /// An `unmap_caller_4k` step of `d` keeps every other cpu and every object lock, and `d` is outside every syscall or inside
 /// `unmap_caller_4k` before and after it.
 pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
@@ -157,12 +108,12 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); };
 }
 
-/// An `unmap_caller_4k` step keeps the kill frame extended by `caller_table_changed`: it changes its own cpu and thread, the
+/// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
 /// lock of its caller, which it takes unlocked and releases, the page table of the caller's process, and the quotas and cpu
 /// set of containers.
-pub proof fn unmap_caller_step_implies_kill_frame_with_caller_table(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame_with_caller_table(u, u2, d),
+    ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
@@ -181,7 +132,7 @@ pub proof fn unmap_caller_step_implies_kill_frame_with_caller_table(u: KernelU, 
     assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
         if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept_with_caller_table(u, u2, d, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
 }
 
 /// An `unmap_caller_4k` step keeps what the status of every other cpu reads beyond its own entry: the threads other cpus
@@ -271,10 +222,10 @@ pub proof fn frame_implies_unmap_callers_hold_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// A kill frame, extended or not, or the frame of a kill or exit step keeps every thread another cpu write-holds in its
+/// A kill frame or the frame of a kill or exit step keeps every thread another cpu write-holds in its
 /// container and progress.
 pub proof fn kill_frames_implies_held_threads_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires kill_frame(u, u2, d) || kill_frame_with_caller_table(u, u2, d) || kill_d_frame(u, u2, d),
+    requires kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
     ensures
         forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
             ==> u2.thread_map[t].owning_container == u.thread_map[t].owning_container && u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress,

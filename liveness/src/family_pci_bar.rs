@@ -1,4 +1,4 @@
-//! The four PCI BAR calls, ready for the world but not yet listed in it: BAR map at 4K and 2M and BAR unmap at 4K and 2M.
+//! The four PCI BAR calls: BAR map at 4K and 2M and BAR unmap at 4K and 2M.
 //! Each write-holds its cpu, its running thread, and the page table of the thread's process from its enter or hide step to
 //! its exit step (`table_writing`). The two map calls also write-hold the 2M window of `va` when it exists, and a directory
 //! step that adds an L2 page adds that window write-held (`table_range` is the one page at `va`); the two unmap calls hold no
@@ -7,7 +7,8 @@
 //!
 //! The enter steps of the two map calls keep the table invariants only given `spec_va_range_4k(va, 1).wf()`, which
 //! `table_op_shape` needs after them: `VaRange4K::view_match_spec` and `VaRange4K::view` are closed in the kernel crate, so
-//! this crate cannot prove it, and `pci_bar_step_implies_table_invariants_kept` takes it as a premise.
+//! this crate cannot prove it, and `pci_bar_step_implies_table_invariants_kept` takes it as a premise; the world restricts
+//! the enter labels to it (`enter_ranges_wf`, G24 in `u_gaps.md`).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;

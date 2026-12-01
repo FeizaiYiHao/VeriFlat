@@ -1,4 +1,4 @@
-//! The 2M mapping calls `mmap_2m` and `unmap_2m`, ready for the world but not yet listed in it. `mmap_2m` enters to read
+//! The 2M mapping calls `mmap_2m` and `unmap_2m`. `mmap_2m` enters to read
 //! from an unlocked cpu, or to fill from the held state of `mmap_4k_hold_step`, which `Mmap2mRelease` leaves and in which
 //! the cpu is inside `mmap_4k` for `in_world`; `unmap_2m` enters to read. A reader read-holds the page table of its process
 //! and write-holds every window of `range.covering_4k_range()`; a filler write-holds the table and the existing windows of
@@ -8,7 +8,8 @@
 //!
 //! The enter steps keep the table invariants only given `range.covering_4k_range().wf()`, which `table_op_shape` needs
 //! after them: `VaRange4K::view_match_spec` and `VaRange4K::view` are closed in the kernel crate, so this crate cannot prove
-//! it from `range.wf()`, and `map_2m_step_implies_table_invariants_kept` takes it as a premise for the two enter labels.
+//! it from `range.wf()`, and `map_2m_step_implies_table_invariants_kept` takes it as a premise for the two enter labels; the
+//! world restricts the enter labels to it (`enter_ranges_wf`, G24 in `u_gaps.md`).
 use vstd::prelude::*;
 use vstd::set_lib::*;
 use crate::*;
@@ -22,6 +23,8 @@ use crate::family_new_process::*;
 use crate::family_exit::*;
 use crate::run_queue::*;
 use crate::family_iommu::*;
+use crate::trace::*;
+use crate::family_traced::*;
 use veriflat_map_4k::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
@@ -349,6 +352,49 @@ pub proof fn windows_grown_implies_fill_quotas_kept(u: KernelU, u2: KernelU, d: 
             let p = table_proc(u, c);
             assert(table_windows(u2, p) == table_windows(u2, p));
             windows_grown_implies_missing_pages_shrunk(table_windows(u, p), table_windows(u2, p), table_range(u, c), 0);
+            windows_grown_implies_missing_windows_2m_shrunk(table_windows(u, p), table_windows(u2, p), table_progress(u, c)->Mmap2m_range, 0);
+        }
+    };
+}
+
+/// Every traced step keeps the 2M fill quota: it only grows the windows of every table, and `d` is not inside `mmap_2m`
+/// after it.
+pub proof fn traced_step_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota_2m(u),
+    ensures fill_quota_2m(u2),
+{
+    traced_step_implies_pagetable_locks_consistent_kept(u, u2, l, d);
+    traced_step_implies_others_kept(u, u2, l, d);
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
+        if c != d {
+            traced_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c);
+            assert(table_op(u, c));
+            assert(table_filling(u, c));
+            assert(table_op_holds_locks(u, c));
+            assert(fill_quota_2m_at(u, c));
+            let p = table_proc(u, c);
+            windows_grown_implies_missing_windows_2m_shrunk(table_windows(u, p), table_windows(u2, p), table_progress(u, c)->Mmap2m_range, 0);
+        }
+    };
+}
+
+/// A step that only grows the windows of every pagetable, keeps every other cpu, and leaves `d` outside `mmap_2m` keeps the
+/// 2M fill quota.
+pub proof fn windows_grown_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        pagetable_locks_consistent(u), fill_quota_2m(u), others_slices_same(u, u2, d), !(table_op(u2, d) && table_progress(u2, d) is Mmap2m),
+        forall|p: RwLockProcessPtr| #![trigger table_windows(u2, p)] table_present(u, p) ==> table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+    ensures fill_quota_2m(u2),
+{
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
+        if c != d {
+            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(table_op(u, c));
+            assert(table_filling(u, c));
+            assert(table_op_holds_locks(u, c));
+            assert(fill_quota_2m_at(u, c));
+            let p = table_proc(u, c);
+            assert(table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()));
             windows_grown_implies_missing_windows_2m_shrunk(table_windows(u, p), table_windows(u2, p), table_progress(u, c)->Mmap2m_range, 0);
         }
     };

@@ -1,0 +1,182 @@
+//! The IOMMU tables that the steps of the families outside the IOMMU calls leave alone: an IOMMU table that another cpu
+//! write-holds together with its process keeps its lock and its 4K mapping (`iommu_tables_kept`), which keeps
+//! `iommu_ops_hold` across those steps. Only the kill and exit reclaim steps and the creation of a process change an IOMMU
+//! table, each on a process its own cpu holds; a PCI rendezvous changes only an IOMMU domain id.
+use vstd::prelude::*;
+use crate::*;
+use crate::frame::*;
+use crate::trace::*;
+use crate::pagetable_locks::*;
+use crate::family_traced::*;
+use crate::family_alloc::*;
+use crate::family_new_thread::*;
+use crate::family_cpu::*;
+use crate::family_pci::*;
+use crate::family_schedule::*;
+use crate::family_env::*;
+use crate::family_split_merge::*;
+use crate::family_kill::*;
+use crate::kill_steps::*;
+use crate::family_new_process::*;
+use crate::family_offline::*;
+use crate::family_ipc::*;
+use crate::family_call_reply::*;
+use crate::family_iommu::*;
+use veriflat_map_4k::*;
+use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
+use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
+use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
+use veriflat_syscall_new_thread::{syscall_new_endpoint::syscall_new_endpoint_spec::*, syscall_new_thread::syscall_new_thread_spec::*};
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_hotplug_spec::*, syscall_cpu_offline_check_spec::*};
+use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
+use veriflat_syscall_schedule::{rebalance_pull::rebalance_pull_spec::*, syscall_schedule::syscall_schedule_spec::*};
+use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
+use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
+use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
+
+verus! {
+/// A kill or exit step keeps every process another cpu write-holds, so every IOMMU table held with it.
+pub proof fn kill_d_frame_implies_iommu_tables_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_d_frame(u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && u.process_map[p].iommu_table is Some
+        && held_by_other(u.process_map[p].lock_state, d) && u.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].lock_state
+        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table is Some
+            && u2.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].iommu_table->Some_0.lock_state
+            && u2.process_map[p].iommu_table->Some_0.mapping_4k == u.process_map[p].iommu_table->Some_0.mapping_4k by {
+        assert(proc_kview(u2.process_map[p]).iommu_table == proc_kview(u.process_map[p]).iommu_table);
+    };
+}
+
+/// A traced step changes no IOMMU table.
+pub proof fn traced_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(thread_pagetable_op_locked);
+    match l {
+        StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); },
+        StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
+        StepLabel::Mmap4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); },
+        StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step); },
+        StepLabel::Mmap4kLeaf => { reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step); },
+        StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); },
+        StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); },
+        StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
+        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
+        StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
+        _ => {},
+    }
+}
+
+/// A quota allocation, hotplug request, PCI attach or claim, switch or pull, split or merge section changes no IOMMU table.
+pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), alloc_label(l) || cpu_label(l) || pci_label(l) || schedule_label(l) || split_merge_label(l),
+        labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::AllocThreadQuota4k { alloc_amount } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_only_process2thread_quota_4k_changed); },
+        StepLabel::AllocQuota2m { alloc_amount } => { reveal(alloc_quota_2m_step_pre); reveal(kernel_u_only_process_quota_2m_changed); },
+        StepLabel::AllocThreadQuota2m { alloc_amount } => { reveal(alloc_thread_quota_2m_step_pre); reveal(kernel_u_only_process2thread_quota_2m_changed); },
+        StepLabel::AllocQuota1g { alloc_amount } => { reveal(alloc_quota_1g_step_pre); reveal(kernel_u_only_process_quota_1g_changed); },
+        StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_only_process2thread_quota_1g_changed); },
+        StepLabel::CpuOfflineRequest { target } => { reveal(cpu_offline_request_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
+        StepLabel::CpuOnline { target } => { reveal(cpu_online_step_pre); reveal(kernel_u_cpu_online_changed); },
+        StepLabel::CpuOfflineRequestChild { target } => { reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
+        StepLabel::CpuOnlineChild { target } => { reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); },
+        StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_changed); },
+        StepLabel::PciClaim { bus, device, function } => { reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); },
+        StepLabel::Schedule { flushed_pcid } => { reveal(schedule_step_pre); reveal(kernel_u_context_switch_changed); },
+        StepLabel::RebalancePull => { reveal(rebalance_pull_step_pre); reveal(kernel_u_rebalance_pull_changed); },
+        StepLabel::OrphanPull { cursor } => { reveal(orphan_pull_step_pre); reveal(kernel_u_orphan_pull_changed); },
+        _ => {},
+    }
+    if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
+}
+
+/// A thread-creation step changes no IOMMU table.
+pub proof fn new_thread_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), new_thread_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
+        StepLabel::NewThreadFinish => { reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed); },
+        _ => {},
+    }
+}
+
+/// A process-creation step changes the IOMMU tables only of processes `d` write-holds or creates.
+pub proof fn new_process_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), new_process_locks_held(u), new_process_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    match l {
+        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessPublish => {
+            reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
+            assert(in_new_process(u, d) && new_process_holds(u, d));
+        },
+        StepLabel::NewProcessFinish => {
+            reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed);
+            assert(in_new_process(u, d) && new_process_holds(u, d));
+        },
+        StepLabel::Share4kDirectory => {
+            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
+            assert(in_new_process(u, d) && new_process_holds(u, d));
+        },
+        StepLabel::Share4kLeaf => {
+            reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
+            assert(in_new_process(u, d) && new_process_holds(u, d));
+        },
+        _ => {},
+    }
+}
+
+/// An environment step, an offline check step, an ordinary IPC step, or a call, reply or pager step changes no IOMMU table
+/// lock or 4K mapping; a PCI rendezvous changes only an IOMMU domain id.
+pub proof fn env_offline_ipc_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre);
+    match l {
+        StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step_pre); reveal(kernel_u_trap_enter_step); },
+        StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
+        StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
+        StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_changed_step_pre); reveal(kernel_u_regs_changed_step); },
+        StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => { reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step); },
+        StepLabel::CpuTlbFilled { cpu_id, pcid, added } => { reveal(kernel_u_cpu_tlb_filled_step); },
+        StepLabel::IommuTlbFilled { did, added } => { reveal(kernel_u_iommu_tlb_filled_step); },
+        StepLabel::IommuContextCacheFilled => { reveal(kernel_u_iommu_context_cache_filled_step); },
+        StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_hold_step); },
+        StepLabel::CpuOfflineCheck { flushed_default_pcid } => { reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); },
+        StepLabel::CpuOfflineCheckRelease => { reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step); },
+        StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => { reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); },
+        StepLabel::IpcRendezvous { channel_index, waiting_state, payload } => { reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); },
+        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
+        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
+        StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
+        _ => {},
+    }
+}
+} // verus!

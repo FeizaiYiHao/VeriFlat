@@ -87,13 +87,14 @@ pub open spec fn runs_proc(u: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
 }
 
 /// A process another cpu write-holds stays with its lock and threads, and changes beyond its subtree set only when `d` runs
-/// one of its threads or by a PCI rendezvous.
+/// one of its threads, by a PCI rendezvous, or in its page table as the process of the caller `d` records.
 pub open spec fn held_procs_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d) ==> {
         &&& u2.process_map.dom().contains(p)
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
+            || caller_table_changed(u, u2, d, p)
     }
 }
 
@@ -106,6 +107,7 @@ pub proof fn kill_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: CpuI
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
+            || caller_table_changed(u, u2, d, p)
     } by { assert(proc_kept(u, u2, d, p)); };
 }
 
@@ -118,6 +120,7 @@ pub proof fn kill_d_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: Cp
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
+            || caller_table_changed(u, u2, d, p)
     } by { assert(proc_kview(u2.process_map[p]).lock_state == proc_kview(u.process_map[p]).lock_state); };
 }
 
@@ -141,6 +144,28 @@ pub proof fn sole_thread_implies_not_run_by_other(u: KernelU, x: CpuId, d: CpuId
         assert(i == 0 && j == 0);
         assert(u.thread_map[tx].state == (ThreadState::RUNNING { cpu_id: x }));
         assert(u.thread_map[td].state == (ThreadState::RUNNING { cpu_id: d }));
+    }
+}
+
+/// The only thread of `p` runs on `x`, so the caller another cpu `d` records, which waits for its reply, is not a thread of
+/// `p`.
+pub proof fn sole_thread_implies_not_caller_table_changed(u: KernelU, u2: KernelU, x: CpuId, d: CpuId, p: RwLockProcessPtr)
+    requires
+        kernel_u_ownership_wf(u), index_valid(NUM_CPUS, x), u.cpu_array[x as int].current_thread is Some, u.cpu_array[x as int].current_process == Some(p),
+        u.process_map[p].owned_threads.len() == 1,
+    ensures !caller_table_changed(u, u2, d, p),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    if caller_table_changed(u, u2, d, p) {
+        caller_table_changed_implies_has_thread(u, u2, d, p);
+        let tx = u.cpu_array[x as int].current_thread->Some_0;
+        let f = cur_thread(u, d).caller->Some_0;
+        assert(u.thread_map.dom().contains(tx) && u.process_map[p].owned_threads.contains(tx));
+        let s = u.process_map[p].owned_threads;
+        let i = choose|i: int| 0 <= i < s.len() && s[i] == tx;
+        let j = choose|j: int| 0 <= j < s.len() && s[j] == f;
+        assert(i == 0 && j == 0);
+        assert(u.thread_map[tx].state == (ThreadState::RUNNING { cpu_id: x }));
     }
 }
 
@@ -176,6 +201,7 @@ pub proof fn frame_implies_exit_locks_held_kept(u: KernelU, u2: KernelU, d: CpuI
             assert(held_by_other(u.process_map[p].lock_state, d));
             if !(cur_thread(u, x).syscall_progress->Some_0 is ThreadExit) {
                 sole_thread_implies_not_run_by_other(u, x, d, p);
+                sole_thread_implies_not_caller_table_changed(u, u2, x, d, p);
                 assert(u2.process_map[p].quota_4k == u.process_map[p].quota_4k && u2.process_map[p].quota_2m == u.process_map[p].quota_2m);
                 assert(u2.process_map[p].quota_1g == u.process_map[p].quota_1g);
             }

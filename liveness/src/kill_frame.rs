@@ -69,7 +69,38 @@ pub open spec fn proc_kept(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPt
     &&& b.owned_threads != a.owned_threads ==> a.lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p) && !a.zombie
     &&& proc_kview(b) != proc_kview(a)
         ==> index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && u.cpu_array[d as int].current_process == Some(p)
-            || a.lock_state == (LockStateU::WriteLocked { writer: d }) || a.owned_threads.len() > 0 && proc_pci_moved(a, b)
+            || a.lock_state == (LockStateU::WriteLocked { writer: d }) || a.owned_threads.len() > 0 && proc_pci_moved(a, b) || caller_table_changed(u, u2, d, p)
+}
+
+/// The step of `d` changes, of process `p`, only the page table, and `p` is the process of the caller that `d`'s running
+/// thread records, a thread of `p` waiting for its reply after a page fault, as `unmap_caller_4k` changes it.
+pub open spec fn caller_table_changed(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
+    let f = cur_thread(u, d).caller->Some_0;
+    &&& index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && cur_thread(u, d).caller is Some
+    &&& u.thread_map.dom().contains(f) && u.thread_map[f].owning_proc == p && u.thread_map[f].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+    &&& proc_kview(u2.process_map[p]) == (ProcessU { pagetable: u2.process_map[p].pagetable, ..proc_kview(u.process_map[p]) })
+}
+
+/// A process whose caller-recorded thread waits for its reply has a thread.
+pub proof fn caller_table_changed_implies_has_thread(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr)
+    requires kernel_u_ownership_wf(u), caller_table_changed(u, u2, d, p),
+    ensures u.process_map[p].owned_threads.len() > 0, u.process_map[p].owned_threads.contains(cur_thread(u, d).caller->Some_0),
+{
+    reveal(kernel_u_thread_ownership_wf);
+    let f = cur_thread(u, d).caller->Some_0;
+    assert(u.thread_map.dom().contains(f));
+    assert(u.process_map[p].owned_threads.contains(f));
+}
+
+/// A process that a step with the kill frame changes beyond its subtree set while `d` does not write-hold it has a thread.
+pub proof fn proc_kview_changed_implies_has_thread(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr)
+    requires
+        kernel_u_ownership_wf(u), proc_kept(u, u2, d, p), proc_kview(u2.process_map[p]) != proc_kview(u.process_map[p]),
+        u.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d }),
+    ensures u.process_map[p].owned_threads.len() > 0,
+{
+    if caller_table_changed(u, u2, d, p) { caller_table_changed_implies_has_thread(u, u2, d, p); }
+    else if u.process_map[p].owned_threads.len() == 0 { running_process_has_thread(u, d, p); }
 }
 
 /// A process the step creates is unmarked, write-held by `d`, without threads or children, and well formed.
@@ -143,7 +174,7 @@ pub proof fn kill_frame_implies_empty_held_procs_kept(u: KernelU, u2: KernelU, d
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d)
         && u.process_map[p].owned_threads.len() == 0 implies u2.process_map.dom().contains(p) && proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) by {
         assert(proc_kept(u, u2, d, p));
-        if proc_kview(u2.process_map[p]) != proc_kview(u.process_map[p]) { running_process_has_thread(u, d, p); }
+        if proc_kview(u2.process_map[p]) != proc_kview(u.process_map[p]) { proc_kview_changed_implies_has_thread(u, u2, d, p); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d)
         implies u2.process_map.dom().contains(p) && u2.process_map[p].depth == u.process_map[p].depth by { assert(proc_kept(u, u2, d, p)); };
@@ -178,7 +209,7 @@ proof fn kill_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: CpuId, x
         assert(thread_kept(u, u2, d, v));
     }
     if u.process_map[tp].owned_threads.len() == 0 && proc_kview(u2.process_map[tp]) != proc_kview(u.process_map[tp]) {
-        running_process_has_thread(u, d, tp);
+        proc_kview_changed_implies_has_thread(u, u2, d, tp);
     }
 }
 
