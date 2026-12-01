@@ -1060,7 +1060,8 @@ pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>
             ==> kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
         kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + 1,
-        kill_container_stage(step_pre, cpu_id) is Process && kill_process_table_phase_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id) ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_stage(step_pre, cpu_id) is Process && kill_process_table_phase_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id)
+            ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_stage(step_pre, cpu_id) is Process && (kill_process_dangling_step(step_pre, step_post, cpu_id) || kill_process_mark_thread_step(step_pre, step_post, cpu_id))
             ==> kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) + 1,
         kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
@@ -1123,7 +1124,8 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
         stage is Walk || stage is Thread ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
         kill_process_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_process_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
         kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
-        kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id)
+            <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
         kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre); reveal(kernel_steps_prefix_unchanged);
@@ -1217,7 +1219,8 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
         assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(step));
         reveal(kill_process_step_pre);
         trace_push_implies_kill_container_own_count_step_added(before.subrange(start, before.len() as int), step, cpu_id); trace_push_implies_kill_container_other_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
-        trace_push_implies_kill_container_thread_count_step_added(before.subrange(start, before.len() as int), step, cpu_id); trace_push_implies_kill_container_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+        trace_push_implies_kill_container_thread_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+        trace_push_implies_kill_container_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     }
 }
 
