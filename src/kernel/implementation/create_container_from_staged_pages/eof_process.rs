@@ -633,8 +633,6 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_owned_
     if p_i == container_head || p_i == pcid_allocator_head {
         page_2m_all_ptrs_contains_head(p_i); page_2m_all_ptrs_contains_index(p_i, p_j);
         assert(moved_pages.contains(ptr_i) && moved_pages.contains(ptr_j)) by { reveal(new_container_moved_pages); };
-        if c_ptr != container_page && c_ptr != parent_ctn_ptr {
-        }
     } else {
         assert(!moved_pages.contains(ptr_i)) by {
             reveal(new_container_moved_pages);
