@@ -9,6 +9,8 @@ use crate::kill_steps::*;
 use crate::kill_own::*;
 use crate::kill_frame::*;
 use crate::family_exit::*;
+use crate::reclaim::*;
+use veriflat_noninterference::ni_thread_exit::thread_exit_reclaim_in_container;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 
 verus! {
@@ -350,11 +352,57 @@ proof fn exit_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     }
 }
 
-/// Every exit step in the world proves what its cpu owes.
-pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+/// A reclaim label of the exit runs from the descriptor stage and takes a killed-thread reclaim step.
+pub proof fn exit_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires exit_reclaim_label(l), labeled_step(l, u, u2, d),
+    ensures
+        thread_exit_drop_step_pre(u, d), thread_exit_reclaim_in_container(u, u2, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
+        l is ThreadExitDescriptorDropped ==> kernel_u_killed_descriptor_dropped(u, u2, d), l is ThreadExitCallerWoken ==> kernel_u_killed_caller_woken(u, u2, d),
+        l is ThreadExitCallerTakenOver ==> kernel_u_killed_caller_taken_over(u, u2, d), l is ThreadExitDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
+        l is ThreadExitEndpointReleased ==> kernel_u_killed_endpoint_released(u, u2, d),
+{
+    match l {
+        StepLabel::ThreadExitDescriptorDropped => {},
+        StepLabel::ThreadExitCallerWoken => {},
+        StepLabel::ThreadExitCallerTakenOver => {},
+        StepLabel::ThreadExitDanglingReclaimed => {},
+        StepLabel::ThreadExitEndpointReleased => {},
+        _ => {},
+    }
+}
+
+/// A reclaim step of an exiting cpu keeps its holds, the thread facts, and, given the successor's ownership facts, the
+/// process tree; it keeps the tables.
+proof fn exit_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), kill_world_inv(u), exit_locks_held(u), exit_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
+    exit_reclaim_label_implies_reclaim_step(u, u2, l, d);
+    reveal(thread_exit_drop_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    assert(in_exit(u, d));
+    exit_middle_pre(u, d);
+    reclaim_step_implies_reclaim_frame(u, u2, d);
+    reclaim_frame_implies_kill_d_frame(u, u2, d);
+    reclaim_frame_implies_threads_wf(u, u2, d);
+    reclaim_frame_implies_processes_wf(u, u2, d);
+    let td = u.cpu_array[d as int].current_thread->Some_0;
+    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.thread_map[td].state is RUNNING);
+    assert(cur_thread(u2, d) == cur_thread(u, d));
+    assert(u2.container_map[u.cpu_array[d as int].owning_container].lock_state == u.container_map[u.cpu_array[d as int].owning_container].lock_state);
+    assert(in_exit(u2, d) && exit_holds(u2, d));
+    assert(tables_kept(u, u2) && table_killer(u2, d) == table_killer(u, d));
+}
+
+/// Every exit step in the world proves what its cpu owes.
+pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+        exit_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
+    ensures exit_own_post(u, u2, d),
+{
+    if exit_reclaim_label(l) { exit_reclaim_implies_post(u, u2, l, d); return; }
     match l {
         StepLabel::ThreadExitEnter => exit_enter_implies_post(u, u2, d),
         StepLabel::ThreadExitDrop => exit_drop_implies_post(u, u2, d),
@@ -379,11 +427,28 @@ pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
 pub proof fn exit_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
     ensures kill_d_frame(u, u2, d),
-{ exit_step_implies_own_post(u, u2, l, d); }
+{
+    if exit_reclaim_label(l) {
+        exit_reclaim_label_implies_reclaim_step(u, u2, l, d);
+        reclaim_step_implies_reclaim_frame(u, u2, d);
+        reclaim_frame_implies_kill_d_frame(u, u2, d);
+    } else { exit_step_implies_own_post(u, u2, l, d); }
+}
+
+/// An exit step keeps every other cpu and every foreign hold.
+pub proof fn exit_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+    ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d),
+{
+    exit_step_implies_d_frame(u, u2, l, d);
+    kill_d_frame_implies_others_kept(u, u2, d);
+}
 
 /// An exit step keeps every other cpu, every foreign hold, the kill invariants, and the exit holds.
 pub proof fn exit_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+        exit_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), exit_own_post(u, u2, d), exit_locks_held(u2),
 {
     exit_step_implies_own_post(u, u2, l, d);

@@ -138,6 +138,7 @@ pub mod kill_enabled;
 pub mod kill_frame;
 pub mod kill_steps;
 pub mod kill_own;
+pub mod reclaim;
 pub mod sharer_tables;
 pub mod family_new_process;
 pub mod family_exit;

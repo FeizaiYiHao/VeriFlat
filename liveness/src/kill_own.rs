@@ -6,6 +6,7 @@ use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::family_kill::*;
 use crate::kill_steps::*;
+use crate::reclaim::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 
 verus! {
@@ -651,12 +652,49 @@ proof fn kill_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(tables_kept(u, u2));
 }
 
+/// A reclaim label of the kill runs from a middle stage and takes a killed-thread reclaim step.
+pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kill_reclaim_label(l), labeled_step(l, u, u2, d),
+    ensures
+        kill_process_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
+        killed_thread_reclaim_within_container(u, u2, d, u.process_map[kill_target(u, d)].owning_container),
+        l is KillProcessDescriptorDropped ==> kernel_u_killed_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_caller_woken(u, u2, d),
+        l is KillProcessCallerTakenOver ==> kernel_u_killed_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
+        l is KillProcessEndpointReleased ==> kernel_u_killed_endpoint_released(u, u2, d),
+{
+    match l {
+        StepLabel::KillProcessDescriptorDropped => {},
+        StepLabel::KillProcessCallerWoken => {},
+        StepLabel::KillProcessCallerTakenOver => {},
+        StepLabel::KillProcessDanglingReclaimed => {},
+        StepLabel::KillProcessEndpointReleased => {},
+        _ => {},
+    }
+}
+
+/// A reclaim step of a killer keeps its holds, the thread facts, and, given the successor's ownership facts, the process tree
+/// and its victim; it keeps the tables.
+proof fn kill_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), kill_world_inv(u), kill_reclaim_label(l), labeled_step(l, u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
+    kill_step_pre_implies_kill_holds(u, d);
+    reclaim_step_implies_reclaim_frame(u, u2, d);
+    reclaim_frame_implies_kill_d_frame(u, u2, d);
+    reclaim_frame_implies_threads_wf(u, u2, d);
+    reclaim_frame_implies_processes_wf(u, u2, d);
+    reclaim_frame_implies_kill_holds_kept(u, u2, d);
+    assert(table_killer(u2, d) == table_killer(u, d));
+}
+
 /// Every step of `kill_process` in the world proves what its killer owes and keeps the tables or changes only the empty
 /// target's.
 pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d), kill_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
+    if kill_reclaim_label(l) { kill_reclaim_implies_post(u, u2, l, d); return; }
     match l {
         StepLabel::KillProcessEnter { child_index } => kill_enter_implies_post(u, u2, d, child_index),
         StepLabel::KillProcessMarkChild => kill_mark_child_implies_post(u, u2, d),
@@ -688,11 +726,26 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
 pub proof fn kill_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures kill_d_frame(u, u2, d),
-{ kill_step_implies_own_post(u, u2, l, d); }
+{
+    if kill_reclaim_label(l) {
+        kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
+        reclaim_step_implies_reclaim_frame(u, u2, d);
+        reclaim_frame_implies_kill_d_frame(u, u2, d);
+    } else { kill_step_implies_own_post(u, u2, l, d); }
+}
+
+/// A kill step keeps every other cpu and every foreign hold.
+pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d),
+{
+    kill_step_implies_d_frame(u, u2, l, d);
+    kill_d_frame_implies_others_kept(u, u2, d);
+}
 
 /// A kill step keeps every other cpu, every foreign hold, and the kill invariants.
 pub proof fn kill_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d), kill_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_step_implies_own_post(u, u2, l, d);

@@ -3,10 +3,8 @@
 //! table write lock (after the flush it releases the process's PCI functions and write-locks its IOMMU table), retires it, and walks back up to the parent; it finishes when the walk is back on
 //! its own process. The steps that lock an object another cpu may hold name that object in a wanted-lock spec
 //! (`kill_*_wanted`), and a cpu inside a kill whose wanted locks are free always has an enabled step
-//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps are left out of the world.
-//! Their U specs pin the reclaiming cpu (every thread they remove or change is write-held by it), but `kill_holds` tracks
-//! one victim while a take-over leaves the killer holding more threads, a reclaim removes a killed thread, which the kill
-//! frames do not allow, and `kill_wanted_free` names none of the callers and endpoints they lock.
+//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps (`kill_reclaim_label`) are not
+//! yet in `kill_label`.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -22,6 +20,12 @@ pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessUnlink || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
     ||| l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable
     ||| l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
+}
+
+/// The five killed-thread reclaim labels of `kill_process`.
+pub open spec fn kill_reclaim_label(l: StepLabel) -> bool {
+    ||| l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed
+    ||| l is KillProcessEndpointReleased
 }
 
 /// `c` is inside `kill_process`: its cpu is write-locked and its running thread records `KillProcess` progress.

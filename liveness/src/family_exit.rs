@@ -1,4 +1,4 @@
-//! Round 10: `thread_exit` in the world, without its five killed-thread reclaim steps. A cpu inside holds its cpu, its
+//! Round 10: `thread_exit` in the world; its five killed-thread reclaim steps joined in round 24 (`reclaim`). A cpu inside holds its cpu, its
 //! thread, its process, and, for its container's root process, its container; a process's last thread also holds the
 //! process's tables while it reclaims them (it is a `table_killer` then). `exit_holds` lists what each stage keeps, `exit_wanted_free` the objects the next step
 //! locks or needs, and `exit_holds_wanted_free_implies_enabled` shows that some step is then enabled.
@@ -12,11 +12,18 @@ use crate::kill_frame::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 
 verus! {
-/// The `thread_exit` steps in the world: all but the five killed-thread reclaim steps.
+/// The `thread_exit` steps in the world, the five killed-thread reclaim steps included (round 24).
 pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden
     ||| l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota
     ||| l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish || l is ThreadExitZombie
+    ||| exit_reclaim_label(l)
+}
+
+/// The five killed-thread reclaim labels of `thread_exit`.
+pub open spec fn exit_reclaim_label(l: StepLabel) -> bool {
+    ||| l is ThreadExitDescriptorDropped || l is ThreadExitCallerWoken || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed
+    ||| l is ThreadExitEndpointReleased
 }
 
 pub open spec fn exit_progress(p: SyscallProgress) -> bool { p is ThreadExit || p is ThreadExitReclaim || p is ThreadExitQuota || p is ThreadExitTablesEmptied }

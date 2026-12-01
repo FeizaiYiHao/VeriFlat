@@ -53,9 +53,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| schedule_label(l) // schedule, rebalance_pull, rebalance_orphan_pull
     ||| split_merge_label(l) // split_2m, merge_2m
     ||| env_label(l) // trap entry, return, and divert, register changes, TLB and context-cache fills
-    ||| kill_label(l) // kill_process without its five killed-thread reclaim steps (`kill_label`)
+    ||| kill_label(l) // kill_process without its five killed-thread reclaim steps (`kill_reclaim_label`)
     ||| new_process_label(l) // new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
-    ||| exit_label(l) // thread_exit without its five killed-thread reclaim steps (`exit_label`)
+    ||| exit_label(l) // thread_exit, its five killed-thread reclaim steps included
     ||| offline_label(l) // cpu_offline_check
     ||| ipc_label(l) // ordinary IPC: block and rendezvous, PCI payload included
     ||| call_reply_label(l) // call, page-fault entry, receive_call, reply_and_receive and reply to a live caller, set_pager (caller_pcid records no step)
@@ -160,11 +160,11 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else if pci_label(l) { pci_step_implies_frame(u, u2, l, d); }
     else if schedule_label(l) { schedule_step_implies_frame(u, u2, l, d); }
     else if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
-    else if kill_label(l) { kill_step_implies_kill_world_inv_kept(u, u2, l, d); }
+    else if kill_label(l) { kill_step_implies_others_kept(u, u2, l, d); }
     else if share_caller_step(u, l, d) { share_caller_step_implies_frame(u, u2, l, d); }
     else if ipc_pages_step(u, l, d) { ipc_pages_step_implies_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_not_downgrader(u, u2, l, d); new_process_step_implies_others_kept(u, u2, l, d); }
-    else if exit_label(l) { exit_step_implies_kill_world_inv_kept(u, u2, l, d); }
+    else if exit_label(l) { exit_step_implies_others_kept(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
     else if call_reply_label(l) { call_reply_step_implies_frame(u, u2, l, d); }
@@ -281,7 +281,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// A kill step keeps the base invariant: the killer is outside every other syscall, and the tables are kept or change only
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
     kill_step_implies_kill_world_inv_kept(u, u2, l, d);
@@ -311,7 +311,7 @@ proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// An exit step keeps the base invariant: the exiting cpu is outside every other syscall, and the tables are kept or
 /// change only at its own process.
 proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), exit_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), exit_label(l), labeled_step(l, u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2), others_kept(u, u2, d),
 {
     exit_step_implies_kill_world_inv_kept(u, u2, l, d);
@@ -338,9 +338,12 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
     frame_implies_ipc_pages_hold_kept(u, u2, d);
 }
 
-/// Every world step keeps the world invariant.
+/// Every world step keeps the world invariant. Like every state of a world behaviour, the successor is well formed
+/// (`kernel_u_ownership_wf`); a killed-thread reclaim step needs it to show that the thread it removes belongs to no process.
 pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_allowed(u, l, d), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+    requires
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_allowed(u, l, d), world_post_allowed(u, u2, l, d),
+        labeled_step(l, u, u2, d),
     ensures world_inv(u2),
 {
     if kill_label(l) {
@@ -569,7 +572,7 @@ pub proof fn world_behavior_implies_world_inv_kept(b: Execution<Snap>, i: nat, k
     if k > i {
         let j = (k - 1) as nat;
         world_behavior_implies_world_inv_kept(b, i, j);
-        assert(world_step(b(j), b(j + 1)));
+        assert(world_step(b(j), b(j + 1)) && world_step(b(k), b(k + 1)));
         world_step_implies_world_inv_kept(b(j).u, b(k).u, b(j).label, b(j).cpu);
     }
 }
