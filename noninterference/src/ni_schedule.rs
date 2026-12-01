@@ -29,6 +29,44 @@ pub proof fn schedule_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// Equal views of `b` and the same switch, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the cpu, its
+/// container's shard `cpu_id`, its head, and the thread it requeues all lie in `b`.
+pub proof fn schedule_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    flushed_pcid: Option<Pcid>, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        schedule_step_pre(u1, cpu_id), schedule_step(u1, n1, cpu_id, flushed_pcid),
+        schedule_step_pre(u2, cpu_id), schedule_step(u2, n2, cpu_id, flushed_pcid),
+        step_choice(StepLabel::Schedule { flushed_pcid }, u1, n1, cpu_id, b) == step_choice(StepLabel::Schedule { flushed_pcid }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Schedule { flushed_pcid }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let c = v.containers[cpu.owning_container];
+        let queue = c.scheduler[cpu_id as int];
+        let next = v.threads[queue[0]];
+        let requeued = match cpu.current_thread {
+            Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, error_code: None, ..v.threads[prev] }),
+            None => v.threads,
+        };
+        DomainView {
+            containers: v.containers.insert(cpu.owning_container, ContainerU {
+                scheduler: c.scheduler.update(cpu_id as int, match cpu.current_thread { Some(prev) => queue.skip(1).push(prev), None => queue.skip(1) }), ..c
+            }),
+            threads: requeued.insert(queue[0], ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, error_code: None, ..next }),
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU {
+                state: CpuState::Running, op: CpuOpState::Trap, current_process: Some(next.owning_proc), current_thread: Some(queue[0]), ..cpu
+            })),
+            ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// The step of `schedule_step_lr` preserves isolation.
 pub proof fn schedule_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_pcid: Option<Pcid>, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
