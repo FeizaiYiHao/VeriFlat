@@ -120,6 +120,7 @@ pub mod exit_own;
 pub mod family_offline;
 pub mod family_ipc;
 pub mod family_call_reply;
+pub mod family_map_1g;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;
