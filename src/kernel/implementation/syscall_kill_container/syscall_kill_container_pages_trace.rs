@@ -81,7 +81,9 @@ pub(crate) proof fn kill_container_move_page_step_from_u(
                 ..pre
             })
         }),
-    ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+    ensures
+        kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+        kill_container_move_page_step(pre, post, cpu_id, size),
 {
     let owned = pre.container_map[ctn_ptr].owned_pages;
     assert(post.container_map[ctn_ptr].owned_pages == owned.difference(moved) && owned.difference(owned.difference(moved)) =~= moved) by { reveal(kill_container_step_pre); };

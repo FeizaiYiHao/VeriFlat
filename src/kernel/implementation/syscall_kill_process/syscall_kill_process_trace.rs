@@ -1,14 +1,14 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_kill_process_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_partial_trace, kill_container_stage, kill_container_table_count, kill_container_retire_count};
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_trace::{
-    trace_push_implies_kill_container_table_count_step_added, trace_push_implies_kill_container_retire_count_step_added,
-    steps_extended_outside_table_phase_implies_kill_container_table_count_unchanged,
+use super::super::syscall_kill_container::syscall_kill_container_spec::{
+    kill_container_partial_trace, kill_container_stage, kill_container_table_count, kill_container_retire_count, kill_container_own_count, kill_container_other_count,
+    kill_container_thread_count, kill_container_reclaim_count,
 };
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_kill_container::syscall_kill_container_trace::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_walk_spec::{KillScope, kill_scope_progress};
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
@@ -522,7 +522,9 @@ pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_i
                 ..pre
             })
         }),
-    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+    ensures
+        kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+        kill_process_dangling_step(pre, post, cpu_id),
 { reveal(kill_process_dangling_step); }
 
 /// Marking and write-locking the first thread `victim_ptr` of the childless target, not waiting for a reply, and
@@ -549,7 +551,9 @@ pub(crate) proof fn kill_mark_thread_step_from_u(
             thread_map: marked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Thread { thread: victim_ptr }), ..marked.thread_map[thrd_ptr] }),
             ..marked
         }),
-    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+    ensures
+        kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+        kill_process_mark_thread_step(pre, post, cpu_id),
 { reveal(kill_process_mark_thread_step); }
 
 /// The recorded victim leaving shard `shard` of its container's scheduler and becoming killed is a middle step.
@@ -1054,14 +1058,25 @@ pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>
             ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_stage(step_pre, cpu_id) is Process && kill_process_retire_step(step_pre, step_post, cpu_id)
             ==> kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        kill_container_stage(step_pre, cpu_id) is Process && kill_process_table_phase_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id) ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_stage(step_pre, cpu_id) is Process && (kill_process_dangling_step(step_pre, step_post, cpu_id) || kill_process_mark_thread_step(step_pre, step_post, cpu_id))
+            ==> kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) + 1,
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
+    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(step));
     trace_push_implies_kill_process_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_process_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_container_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_container_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_own_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_other_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_thread_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+    trace_push_implies_kill_container_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
 }
 
 /// Steps reclaiming killed threads of `victim_container`, the target's container, recorded after the partial trace that
@@ -1107,8 +1122,15 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
         stage is Walk || stage is Thread ==> kill_process_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_process_table_count(before.subrange(start, before.len() as int), cpu_id),
         stage is Walk || stage is Thread ==> kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_table_count(before.subrange(start, before.len() as int), cpu_id),
         kill_process_retire_count(before.subrange(start, before.len() as int), cpu_id) <= kill_process_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_other_count(before.subrange(start, before.len() as int), cpu_id) + kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre); reveal(kernel_steps_prefix_unchanged);
+    steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
+    steps_extended_implies_kill_container_other_count_le_len_added(before, steps.view(), start, cpu_id);
+    reclaim_steps_extended_implies_kill_container_reclaim_count_added(before, steps.view(), start, cpu_id);
+    steps_extended_implies_kill_container_thread_count_monotone(before, steps.view(), start, cpu_id);
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_implies_kill_process_retire_count_monotone(before, steps.view(), start, cpu_id);
     if stage is Walk || stage is Thread {
@@ -1183,11 +1205,19 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
     ensures
         kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
         before.len() <= steps.view().len() <= before.len() + 1,
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_stage(step_pre, cpu_id) is Process ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
     if step_pre == step_post { assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
-        assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
+        let step = KernelStep { old_u: step_pre, new_u: step_post };
+        assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(step));
+        reveal(kill_process_step_pre);
+        trace_push_implies_kill_container_own_count_step_added(before.subrange(start, before.len() as int), step, cpu_id); trace_push_implies_kill_container_other_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
+        trace_push_implies_kill_container_thread_count_step_added(before.subrange(start, before.len() as int), step, cpu_id); trace_push_implies_kill_container_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     }
 }
 
@@ -1237,20 +1267,31 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
             &&& held_cpus_unchanged(entry.cpu_arr, hidden[k].1.cpu_arr, &lctx) && held_containers_unchanged(entry.ctn_mp, hidden[k].1.ctn_mp, &lctx)
             &&& held_processes_unchanged(entry.prc_mp, hidden[k].1.prc_mp, &lctx) && held_threads_unchanged(entry.thrd_mp, hidden[k].1.thrd_mp, &lctx)
         },
-    ensures kill_partial_trace(steps.subrange(start, before.len() + count), pre, cpu_id, ctx),
+    ensures
+        kill_partial_trace(steps.subrange(start, before.len() + count), pre, cpu_id, ctx),
+        kill_container_own_count(steps.subrange(start, before.len() + count), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(steps.subrange(start, before.len() + count), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.subrange(start, before.len() + count), cpu_id),
+        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.subrange(start, before.len() + count), cpu_id),
     decreases count,
 {
     if count == 0 { assert(steps.subrange(start, before.len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
         hidden_root_steps_implies_kill_trace(steps, before, start, pre, cpu_id, ctx, entry, lctx, prc_ptr, thrd_ptr, target, scope, pagetable, iommu_table, hidden, count - 1);
         let h = hidden[count - 1];
+        let shorter = steps.subrange(start, before.len() + count - 1);
+        assert_seqs_equal!(steps.subrange(start, before.len() + count), shorter.push(steps[before.len() + count - 1]));
         kill_step_pre_from_k(&h.1, &lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: false }, scope);
         kill_reclaim_pre_from_k(&h.1, &lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: false }, pagetable, iommu_table);
         process_pagetable_wf_process_at(h.1.prc_mp, h.1.pt_mp, target);
         hide_user_l4_entries_hide_step_from_k(&h.1, &h.2, pagetable, h.0);
         pagetable_user_roots_below_unresolved_implies_u_pagetable_keys_at_or_above(&h.1, pagetable, h.0);
         kill_table_hidden_step_from_u(kernel_k_to_kernel_u(h.1), kernel_k_to_kernel_u(h.2), cpu_id, target, h.0);
-        reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
+        reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
+        trace_push_implies_kill_container_own_count_step_added(shorter, steps[before.len() + count - 1], cpu_id);
+        trace_push_implies_kill_container_other_count_step_added(shorter, steps[before.len() + count - 1], cpu_id);
+        trace_push_implies_kill_container_thread_count_step_added(shorter, steps[before.len() + count - 1], cpu_id);
+        trace_push_implies_kill_container_reclaim_count_step_added(shorter, steps[before.len() + count - 1], cpu_id);
     }
 }
 
@@ -1289,12 +1330,22 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& old_u.process_map[target].killed == entry.process_map[target].killed
             &&& old_u.process_map[target].owning_container == entry.process_map[target].owning_container
         },
-    ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+    ensures
+        kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
     assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
         implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    assert(kernel_steps_prefix_unchanged(before, steps.view())) by { reveal(kernel_steps_prefix_unchanged); assert_seqs_equal!(steps.view().subrange(0, before.len() as int), before); };
+    steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
+    if scope is Container { steps_extended_in_table_phase_implies_kill_container_other_count_unchanged(before, steps.view(), start, cpu_id); }
+    steps_extended_implies_kill_container_thread_count_monotone(before, steps.view(), start, cpu_id);
+    steps_extended_implies_kill_container_reclaim_count_monotone(before, steps.view(), start, cpu_id);
 }
 
 /// One step pushed after the partial trace that starts at `start`, from the projection of `krnl` while the kill holds its
@@ -1327,7 +1378,12 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
         scope is Subtree ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
         scope matches KillScope::Container { container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == container
             && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
-    ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+    ensures
+        kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(target).view_rodata().view().owning_container);
     kill_refund_step_from_u(kernel_k_to_kernel_u(*krnl), post_u, cpu_id); kill_trace_push(steps, before, start, pre, kernel_k_to_kernel_u(*krnl), post_u, cpu_id, ctx);
