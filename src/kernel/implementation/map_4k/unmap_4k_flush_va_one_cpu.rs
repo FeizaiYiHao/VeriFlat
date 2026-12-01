@@ -38,6 +38,7 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).locking_thread() is Read,
         old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u()
             == old(steps).snapshot_k().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u().with_reader(local_cpu),
+        !(old(steps).snapshot_k().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u() is WriteLocked),
         old(krnl).inv(),
         entry.inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -167,7 +168,7 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         krnl.kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, va, count, stride_2m, cpu_id == local_cpu || (hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid), ctn_ptr);
         unmap_4k_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
-            unmap_4k_tlb_va_flush_step_from_k(&entry, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, ctn_ptr, pcid, va, count, stride_2m);
+            unmap_4k_tlb_va_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, ctn_ptr, pcid, va, count, stride_2m);
         }
     }
     Ghost(if steps.view().len() > before.len() { seq![snap] } else { Seq::empty() })

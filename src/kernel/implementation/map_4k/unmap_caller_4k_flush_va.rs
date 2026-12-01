@@ -204,6 +204,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             krnl.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.view().contains(local_cpu),
             krnl.cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u() == steps.snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().with_reader(local_cpu),
             local_cpu < cpu_id ==> steps.snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().read_held_by(local_cpu),
+            !(steps.snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u() is WriteLocked),
             krnl.cpu_set_mp.spec_index(cpu_set_ptr).read_lock_perm_match(&cpu_set_perm),
             cpu_set_perm.state() is ReadLock,
             cpu_set_perm.thread_id() == lctx.thread_id(),

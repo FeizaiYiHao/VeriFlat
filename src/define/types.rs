@@ -456,6 +456,36 @@ impl VaRange2M {
     pub open spec fn covering_4k_range(&self) -> VaRange4K {
         VaRange4K { start: self.start, len: (self.len * 512) as usize, view: Ghost(Seq::new((self.len * 512) as nat, |i: int| spec_va_add_range(self.start, i as usize))) }
     }
+
+    /// The covering 4K range of a well-formed 2M range is well formed.
+    pub proof fn wf_implies_covering_4k_range_wf(&self)
+        requires
+            self.wf(),
+        ensures
+            self.covering_4k_range().wf(),
+    {
+        va_2m_range_valid_implies_covering_4k_range_valid(self.start, self.len);
+    }
+}
+
+/// The one-page 4K range at a valid 4K address is well formed.
+pub proof fn va_4k_valid_implies_one_page_range_wf(va: VAddr)
+    requires
+        spec_va_4k_valid(va),
+    ensures
+        spec_va_range_4k(va, 1).wf(),
+{
+    assert(va < usize::MAX - 4096) by (bit_vector) requires va & (!MEM_4K_MASK) as usize == 0;
+}
+
+/// A valid 2M address is a valid 4K address.
+pub proof fn va_2m_valid_implies_va_4k_valid(va: VAddr)
+    requires
+        spec_va_2m_valid(va),
+    ensures
+        spec_va_4k_valid(va),
+{
+    assert(spec_va_4k_valid(va)) by (bit_vector) requires (va & (!MEM_2M_MASK) as usize == 0) && (va as u64 >> 39u64 & 0x1ffu64) >= 1u64;
 }
 
 /// A sequence of `len` consecutive 1G-aligned VAs starting at `start`.

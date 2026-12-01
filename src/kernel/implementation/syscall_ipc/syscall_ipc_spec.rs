@@ -196,16 +196,19 @@ pub open spec fn ipc_ordinary_syscall_trace(
     }
 }
 
-/// The endpoint queue head waits in the opposite direction with an Endpoint payload and the endpoint rendezvous
-/// succeeds: the sender holds a descriptor at its source index and the receiver's target index is free.
+/// The running thread sends or receives (it does not call), the endpoint queue head waits in the opposite direction
+/// with an Endpoint payload, and the endpoint rendezvous succeeds: the sender holds a descriptor at its source index,
+/// the receiver's target index is free, and a receiving thread's peer records a valid descriptor index as its source.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_transit_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx) -> bool {
     let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
     let peer = old_u.thread_map[old_u.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0]];
+    &&& waiting_state is SENDING || waiting_state is RECEIVING
     &&& ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index })
     &&& ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index }) is Success
     &&& edp_idx_valid(payload_index)
     &&& peer.ipc_payload is Endpoint
+    &&& waiting_state is RECEIVING ==> edp_idx_valid(peer.ipc_payload->Endpoint_endpoint_index)
 }
 
 /// Write-lock the cpu, the caller, and the queue head, move the head into transit with the caller as its partner, and record it

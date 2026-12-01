@@ -35,6 +35,11 @@ captured by the repository instructions or obvious from one implementation.
   `kernel_walk_state_preserved_for_held_objects_unchanged`-style names are fine)
   to the `<premise>_implies_<conclusion>` form, repo-wide, as a separate
   rlimit-neutral rename round (user request 2026-10-29).
+- The process-retire steps of `kill_process` and of `kill_container`'s root
+  state only that the 4K quota grows (3 or 5 pages in K). Making them exact
+  needs the IOMMU-table bit in `ProcessU`, a change of the K-to-U projection
+  that touches the noninterference and liveness crates; design it and get
+  approval first.
 
 ## Deliberately omitted
 
