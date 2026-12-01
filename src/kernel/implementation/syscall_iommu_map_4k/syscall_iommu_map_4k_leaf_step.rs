@@ -42,7 +42,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         lctx0.holds_no_allocator_locks(PageSize::SZ4k) && lctx0.holds_no_allocator_locks(PageSize::SZ2m) && lctx0.holds_no_allocator_locks(PageSize::SZ1g),
         va_range.wf() && iova_range.wf() && iova_range.len == va_range.len,
         va_4k_valid(va_range.view()[i as int]) && va_4k_valid(iova_range.view()[i as int]),
-        lctx0.pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va_range.view()[i as int]))),
+        typed_lock_map_contains_mode(lctx0.pagetable_window_lock_map(), (pagetable_ptr, window_of(va_range.view()[i as int])), TypedLockMode::Write),
         whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va_range.start),
         whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable_ptr).mapping_4k().dom().contains(va_range.view()[i as int]),
         whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable_ptr).mapping_4k()[va_range.view()[i as int]].present,
