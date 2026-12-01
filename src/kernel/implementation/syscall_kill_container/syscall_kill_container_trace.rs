@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::*;
@@ -123,7 +124,7 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
 {
     reveal(kill_partial_trace); reveal(kill_container_partial_trace);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(step));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(step));
     trace_push_implies_kill_container_table_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_container_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
 }
@@ -163,7 +164,7 @@ pub(crate) proof fn steps_extended_implies_kill_container_table_count_le_len_add
         let shorter = after.drop_last();
         steps_extended_implies_kill_container_table_count_le_len_added(before, shorter, start, cpu_id);
         reveal(kill_container_table_count);
-        assert(after.subrange(start, after.len() as int).drop_last() =~= shorter.subrange(start, shorter.len() as int));
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
     }
 }
 
@@ -181,10 +182,10 @@ pub(crate) proof fn steps_extended_outside_table_phase_implies_kill_container_ta
     if after.len() == before.len() { assert(after.subrange(start, after.len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
         let shorter = after.drop_last();
-        assert(shorter.subrange(0, before.len() as int) =~= before);
+        assert_seqs_equal!(shorter.subrange(0, before.len() as int), before);
         steps_extended_outside_table_phase_implies_kill_container_table_count_unchanged(before, shorter, start, cpu_id);
         reveal(kill_container_table_count);
-        assert(after.subrange(start, after.len() as int).drop_last() =~= shorter.subrange(start, shorter.len() as int));
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
     }
 }
 
@@ -202,7 +203,7 @@ pub(crate) proof fn steps_extended_implies_kill_container_retire_count_monotone(
         let shorter = after.drop_last();
         steps_extended_implies_kill_container_retire_count_monotone(before, shorter, start, cpu_id);
         reveal(kill_container_retire_count);
-        assert(after.subrange(start, after.len() as int).drop_last() =~= shorter.subrange(start, shorter.len() as int));
+        assert_seqs_equal!(after.subrange(start, after.len() as int).drop_last(), shorter.subrange(start, shorter.len() as int));
     }
 }
 } // verus!
