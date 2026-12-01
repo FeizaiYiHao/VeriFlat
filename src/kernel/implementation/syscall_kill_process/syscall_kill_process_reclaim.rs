@@ -49,7 +49,8 @@ pub(crate) fn kill_reclaim_target(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+            <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         scope is Subtree
             ==> kill_process_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
                 <= kill_process_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + process_tables_step_bound(),
@@ -220,7 +221,8 @@ pub(crate) fn kill_reclaim_live(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+            <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + 68_853_694_464 + 4 * MAX_CONTAINER_TREE_DEPTH + NUM_CPUS + 523,
         scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 68_719_214_591 + 2 * 68_853_694_463 + NUM_CPUS + 519,
         kill_walk_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, None, KillStage::Retire, *cpu_perm, *process_perm, *thread_perm, *chain_perms),
@@ -420,7 +422,8 @@ pub(crate) fn kill_reclaim_unown_functions(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, ret.view()),
         (ret.view() is Some) == (iommu_table is Some),
