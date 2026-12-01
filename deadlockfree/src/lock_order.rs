@@ -2,23 +2,24 @@
 //!
 //! `kernel_obj_lock_id` per family (arm; locker whose `lock_id_acyclic` check uses it, under
 //! `src/kernel/implementation/locker_unlocker/`; a waiter's wanted id against the K id):
-//! - Page `pg_arr.lock_id_by_index`, locker_unlocker_page.rs:85, `=`
-//! - Cpu `cpu_arr.lock_id_by_index`, locker_unlocker_cpu.rs:61, `=`
-//! - PcidNeedFlush `pcid_needflush.lock_id_by_index`, locker_unlocker_pcid_needflush.rs:48, `=`
-//! - CpuOfflineFlag `cpu_offline_mp[f].flags.lock_id_by_index`, locker_unlocker_cpu_offline_flag.rs:82, `=`
-//! - Container `ctn_mp.lock_id_by_key`, locker_unlocker_container.rs:174 (`dynamic_container_lock_id` of the requested
-//!   owner), `<=`: a waiter spins only on a holder whose recorded owner is at or above the requested one
-//!   (`src/locks/lock_inner_t.rs:164`)
+//! - Page `pg_arr.lock_id_by_index`, `wlock_page`, `=` (for a mapped page see the guard lemmas below)
+//! - Cpu `cpu_arr.lock_id_by_index`, `wlock_own_cpu`, `wlock_cpu`, `wlock_off_cpu`, `=`
+//! - PcidNeedFlush `pcid_needflush.lock_id_by_index`, `wlock_pcid_needflush`, `=`
+//! - CpuOfflineFlag `cpu_offline_mp[f].flags.lock_id_by_index`, `wlock_cpu_offline_flag`, `=`
+//! - Container `ctn_mp.lock_id_by_key`, `wlock_container_unless_killed` and `try_wlock_container_and_mark_kill`
+//!   (`dynamic_container_lock_id` of the requested owner), `<=`: a waiter spins only on a holder whose recorded owner is
+//!   at or above the requested one (`dynamic_wlock` in `src/locks/lock_inner_t.rs`)
 //! - Process / Thread / Endpoint / PcidAllocator / CpuSet / PageTable / IommuTable `*_mp.lock_id_by_key`,
-//!   locker_unlocker_process.rs:102, _thread.rs:15 and :155, _endpoint.rs:159, _pcid_allocator.rs:111, _cpu_set.rs:41
-//!   (and :332, `rlock_cpu_set_unless_killed`, unmarked sets only),
-//!   _pagetable.rs:79, _iommu_table.rs:47, `=`
-//! - SchedulerShard `sched_mp[s].shards.lock_id_by_index`, locker_unlocker_scheduler.rs:51, `=`
-//! - PageTableWindow `window_lock_id_of`, locker_unlocker_pagetable_window.rs:118 and
-//!   `src/pagetable_concurrent/pagetable_concurrent_lock.rs:21` (`window_lock_id` of the same window), `=`
-//! - IommuRootTable `irt.lock_id()`, locker_unlocker_iommu_root_table.rs:39, `=`
+//!   `wlock_process_unless_killed`, `wlock_thread_unless_killed` and `wlock_current_running_thread_unless_killed`,
+//!   `wlock_endpoint`, `wlock_pcid_allocator`, `wlock_cpu_set` (and `rlock_cpu_set_unless_killed`, unmarked sets only),
+//!   `wlock_pagetable`, `wlock_iommu_table`, `=`
+//! - SchedulerShard `sched_mp[s].shards.lock_id_by_index`, `wlock_scheduler_shard`, `=`
+//! - PageTableWindow `window_lock_id_of`, `lock_pagetable_window` and `lock_window`
+//!   (`src/pagetable_concurrent/pagetable_concurrent_lock.rs`, `window_lock_id` of the same window), `=`
+//! - IommuRootTable `irt.lock_id()`, `wlock_iommu_root_table`, `=`
 //! - Allocator quota / cache / global pool per size `allc_*_mp[a].{quota.lock_id(), cpu_caches.lock_id_by_index,
-//!   global_pool.lock_id()}`, locker_unlocker_quota_ordered.rs:45, _allocator_cache*.rs, _allocator_global_pool*.rs, `=`
+//!   global_pool.lock_id()}`, `wlock_allocator_quota_*`, `wlock_allocator_cache_*`,
+//!   `wlock_allocator_global_pool_*`, `=`
 //!
 //! What these theorems leave to the TCB or to written argument is listed in the crate docs (`lib.rs`).
 use vstd::prelude::*;
@@ -100,6 +101,72 @@ pub proof fn aligned_holder_of_ordered_want_implies_holder_want_above(krnl: &Ker
     assert(holder_want.spec_gt(kernel_obj_lock_id(krnl, obj))) by { reveal(LocalContext::lock_id_acyclic); };
     if want != kernel_obj_lock_id(krnl, obj) { lock_id_gt_transitive(holder_want, kernel_obj_lock_id(krnl, obj), want); }
 }
+
+/// A cpu aligned with `krnl` that holds the guard of the 4K leaf `va` of `pt` (the table write lock, or the leaf's
+/// window write lock) wants that leaf's page at exactly the id `krnl` gives it. `index_valid` is needed because
+/// `page_index2page_ptr` wraps, so the leaf's address alone does not fix `pg_idx`.
+pub proof fn aligned_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id(krnl: &KernelK, lctx: &LocalContext,
+    pt: RwLockPageTableRoot, va: VAddr, pg_idx: PageIndex)
+    requires
+        krnl.inv(),
+        typed_lock_maps_aligned(krnl, lctx),
+        krnl.pt_mp.dom().contains(pt),
+        va_4k_valid(va),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_4k().dom().contains(va),
+        !whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_4k().spec_index(va).is_io,
+        index_valid(NUM_PAGES, pg_idx),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_4k().spec_index(va).addr == page_index2page_ptr(pg_idx),
+        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write)
+            || typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pt, window_of(va)), TypedLockMode::Write),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+{ mapped_4k_page_pagetable_wf_pagetable_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, va); }
+
+/// As above for the 2M leaf `va` of `pt`, guarded by the table write lock or the leaf's window write lock.
+pub proof fn aligned_2m_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id(krnl: &KernelK, lctx: &LocalContext,
+    pt: RwLockPageTableRoot, va: VAddr, pg_idx: PageIndex)
+    requires
+        krnl.inv(),
+        typed_lock_maps_aligned(krnl, lctx),
+        krnl.pt_mp.dom().contains(pt),
+        va_2m_valid(va),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_2m().dom().contains(va),
+        !whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_2m().spec_index(va).is_io,
+        index_valid(NUM_PAGES, pg_idx),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_2m().spec_index(va).addr == page_index2page_ptr(pg_idx),
+        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write)
+            || typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pt, window_of(va)), TypedLockMode::Write),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+{ reveal(mapped_2m_page_pagetable_wf); }
+
+/// As above for the 1G leaf `va` of `pt`, guarded by the table write lock.
+pub proof fn aligned_1g_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id(krnl: &KernelK, lctx: &LocalContext,
+    pt: RwLockPageTableRoot, va: VAddr, pg_idx: PageIndex)
+    requires
+        krnl.inv(),
+        typed_lock_maps_aligned(krnl, lctx),
+        krnl.pt_mp.dom().contains(pt),
+        va_1g_valid(va),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_1g().dom().contains(va),
+        index_valid(NUM_PAGES, pg_idx),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_1g().spec_index(va).addr == page_index2page_ptr(pg_idx),
+        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+{ reveal(mapped_1g_page_pagetable_wf); }
+
+/// As above for the 4K leaf `iova` of the IOMMU table `it`, guarded by the IOMMU table write lock.
+pub proof fn aligned_iommu_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id(krnl: &KernelK, lctx: &LocalContext,
+    it: RwLockPageTableRoot, iova: VAddr, pg_idx: PageIndex)
+    requires
+        krnl.inv(),
+        typed_lock_maps_aligned(krnl, lctx),
+        krnl.it_mp.dom().contains(it),
+        va_4k_valid(iova),
+        krnl.it_mp.spec_index(it).view().mapping_4k().dom().contains(iova),
+        index_valid(NUM_PAGES, pg_idx),
+        krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(pg_idx),
+        typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+{ page_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, it, iova); }
 
 /// No lock minor is below itself.
 pub proof fn lock_minor_lt_self_implies_false(m: LockMinorId)

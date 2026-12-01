@@ -10,12 +10,13 @@
 //! - `krnl.inv()`: **Verified**, every locker requires `old(self).inv()` and `kernel_step_boundary_raw` re-establishes it.
 //! - `typed_lock_maps_aligned(krnl, lctx_i)` for every cpu: **Verified** per cpu by every locker, unlocker and
 //!   `kernel_step_boundary_raw`; that all cpus align with the same `KernelK` at one instant is **TCB** (a).
-//! - each cpu is in the Acquire phase: **Verified**, `wlock_requires` (`src/locks/lock_cell.rs:285`) and each locker
+//! - each cpu is in the Acquire phase: **Verified**, `wlock_requires` (`src/locks/lock_cell.rs`) and each locker
 //!   require it (the deletion test shows the theorems do not use it).
 //! - holder edge, `typed_lock_entry(obj) is Some` for the next cpu's wanted object: follows from alignment once the
 //!   physical lock word is held, which is **TCB** (b).
-//! - each wanted id is at most `kernel_obj_lock_id(krnl, obj)` (equal except for containers): **Argued** (a), with the
-//!   one re-key residual listed there as open.
+//! - each wanted id is at most `kernel_obj_lock_id(krnl, obj)` (equal except for containers): for mapped pages, the guard
+//!   lemmas of section 4 (**Verified**) plus the guard each waiter holds (section 4 lists where that is in `requires`
+//!   and where it is argued); for containers, **TCB** (b) (section 5); for the other families, **Argued** (a).
 //! - `lock_id_acyclic(want)` for each cpu: **Verified** at every call site of a blocking primitive, **Argued** (b).
 //! - same-want edge (a cpu waits behind a per-cpu reader-lock writer that has not taken every slot): **TCB** (b).
 //!
@@ -23,105 +24,143 @@
 //!
 //! - (a) Step atomicity. At any instant every cpu's `LocalContext` aligns with the same `KernelK`: each top-level field of
 //!   `KernelK` is touched only under its lock (the `&mut KernelK` aliasing argument), and the external_body
-//!   `kernel_step_boundary_raw` (`src/kernel/kernel_k_define_spec.rs:288`) hands each cpu a state that satisfies `inv`,
-//!   keeps its held objects (`kernel_step_boundary_framing`, :321) and stays aligned with its context.
+//!   `kernel_step_boundary_raw` (`src/kernel/kernel_k_define_spec.rs`) hands each cpu a state that satisfies `inv`,
+//!   keeps its held objects (`kernel_step_boundary_framing`, same file) and stays aligned with its context. In
+//!   particular a cpu spinning in a lock word still holds, at every instant, what it held when it called the locker.
 //! - (b) The external_body lock words in `src/locks/lock_inner_t.rs` implement their contracts: a cpu holding the word
 //!   has the typed entry, and a waiter spins only while another cpu holds it. This includes the per-cpu reader-lock
-//!   writer (`wlock_unless_killed_with`, :200-232), which sets `SLOT_PENDING` and takes the slots one by one; the pending
-//!   state is not in `KernelK`, so a cpu blocked behind it enters the theorem as a same-want edge. It also includes the
-//!   per-cpu reader-lock reader that gives up on a mark (`rlock_unless_killed`, :288-317): it spins only while its own
-//!   slot is busy, polls slot 0's kill mark while spinning, and returns as soon as it sees the mark.
-//! - (c) The NMI handler (`boot/kernel/src/platform.rs:220`) serves every pending flush request, takes no lock, and NMIs
-//!   arrive whatever the interrupt flag, so the flush waits at :134 and :152 end.
-//! - (d) `ipi_remote_running_to_idle_raw` (`src/cpu/atomic_pcid_cr3.rs:73`): its contract requires the target outside a
+//!   writer (`wlock_unless_killed_with`), which sets `SLOT_PENDING` and takes the slots one by one; the pending state is
+//!   not in `KernelK`, so a cpu blocked behind it enters the theorem as a same-want edge. It also includes the per-cpu
+//!   reader-lock reader that gives up on a mark (`rlock_unless_killed`): it spins only while its own slot is busy, polls
+//!   slot 0's kill mark while spinning, and returns as soon as it sees the mark. It also includes the dynamic container
+//!   lock word (`dynamic_wlock`) and the killable lock words of section 5.
+//! - (c) The NMI handler (`handle_nmi` in `boot/kernel/src/platform.rs`) serves every pending flush request, takes no
+//!   lock, and NMIs arrive whatever the interrupt flag, so the flush waits in `veriflat_remote_flush_pcid` and
+//!   `veriflat_remote_flush_va_range` (same file) end.
+//! - (d) `ipi_remote_running_to_idle_raw` (`src/cpu/atomic_pcid_cr3.rs`): its contract requires the target outside a
 //!   kernel step (`!(cpu_op[cpu_id] is InStep)`, so its interrupt flag is set) with its cpu lock marked; the target takes
-//!   the IPI and acknowledges in its idle loop (`platform.rs:212`).
-//! - (e) The IOMMU completes every queued invalidation, so the holder of `INVALIDATION_LOCK`
-//!   (`boot/kernel/src/iommu.rs:275`), a leaf lock outside `LocalContext` whose holder only polls hardware, releases it.
-//! - (f) Interrupts are delivered: the maskable IPIs of (d) and the wake IPI of `ipi_wake` (`src/cpu/cpu_ipi.rs:15`) reach
+//!   the IPI and acknowledges in its idle loop (`acknowledge_running_to_idle` in `platform.rs`).
+//! - (e) The IOMMU completes every queued invalidation, so the holder of `INVALIDATION_LOCK` (`boot/kernel/src/iommu.rs`,
+//!   taken by `acquire_invalidation_lock`), a leaf lock outside `LocalContext` whose holder only polls hardware,
+//!   releases it.
+//! - (f) Interrupts are delivered: the maskable IPIs of (d) and the wake IPI of `ipi_wake` (`src/cpu/cpu_ipi.rs`) reach
 //!   their targets.
+//! - (g) `halt_until_ipi` (`src/cpu/cpu_ipi.rs`) halts the cpu and returns on an IPI.
 //!
 //! # 3. Argued
 //!
 //! - (a) A spinning cpu's wanted id stays the K id. The locker computes the id from the current `KernelK` in the step that
 //!   starts the spin (`lock_id_acyclic(k.<family>.lock_id_by_*(obj))`, the locker per family is in `lock_order.rs`), and
 //!   the waiter reaches the object only through objects it holds or their read-only owner data, which the step boundary
-//!   keeps. A container waiter asks with `dynamic_container_lock_id` of its own owner and spins only while the holder's
-//!   recorded owner is at or above it (`lock_inner_t.rs:164`), so its want is at most the K id. A victim thread of a
-//!   killer whose state is unknown is ordered by depth: `wlock_kill_victim_thread`
-//!   (`locker_unlocker_thread.rs:436`) requires the victim deeper than the killer's cpu (`killer_any_thread_lock_context`)
+//!   keeps. A victim thread of a killer whose state is unknown is ordered by depth: `wlock_kill_victim_thread`
+//!   (`locker_unlocker_thread.rs`) requires the victim deeper than the killer's cpu (`killer_any_thread_lock_context`)
 //!   and proves `lock_id_acyclic` from that before spinning, for every non-killed state of the victim.
-//!   Re-keying: an id changes only by `update_lock_id` (`src/locks/local_context.rs:318`), in the Release phase, on an
+//!   Re-keying: an id changes only by `update_lock_id` (`src/locks/local_context.rs`), in the Release phase, on an
 //!   object the cpu write-holds. The theorems may be instantiated with each want set to the wanted object's current K
 //!   id, so what a waiter needs is that every lock it holds stays below that id; a re-key that raises the id keeps this,
 //!   and so does any re-key of an object whose locker proves `lock_id_acyclic` from depth for every state (killed-victim
 //!   threads, `wlock_cpu` targets in a deeper container). Ids order owner first (Some below None), then the major.
+//!   The sites below are examples of each category, not a complete list of `update_lock_id` calls.
 //!   Raising or equal, no effect: thread RUNNING to SCHEDULED, blocked or idle, blocked or IPC_TRANSIT to SCHEDULED,
-//!   rebalance moves (`syscall_schedule_switch_helpers.rs:267`, `syscall_ipc_endpoint.rs:583`, `rebalance_pull.rs:409`);
-//!   thread RUNNING to ZOMBIE at a refused exit (`syscall_thread_exit_zombie.rs:132`);
-//!   cpu Running to Idle and Idle to Off (`syscall_cpu_offline_commit_helpers.rs:419`, :439); page owned to typed and
-//!   typed to free or merged (`create_endpoint_from_staged_page.rs:121`, `unmap_4k_reclaim.rs:154`).
+//!   rebalance moves (`schedule_switch_commit`, `ipc_finish_endpoint_transit`, `rebalance_pull_move_head`);
+//!   thread RUNNING to ZOMBIE at a refused exit (`thread_exit_running_to_zombie`); cpu Running to Idle and Idle to Off
+//!   (`cpu_offline_commit_take_cpu_off`); page owned to typed, mapped to free, and typed to free or merged
+//!   (`create_endpoint_from_staged_page`, `remove_last_4k_mapping_to_allocator`).
 //!   Lowering, by transition:
 //!   - thread endpoint-waiting to IPC_TRANSIT or RUNNING: no waiter at the old id; others reach the thread through its
-//!     endpoint queue, whose lock the re-keyer holds, or as a kill victim (depth) (`syscall_ipc_endpoint.rs:339`,
-//!     `syscall_ipc_call.rs:195`).
+//!     endpoint queue, whose lock the re-keyer holds, or as a kill victim (depth) (`ipc_begin_endpoint_transfer`,
+//!     `ipc_call_handoff`).
 //!   - thread reply-waiting to RUNNING: no waiter at the old id; only its callee (the re-keyer's held running thread) or
-//!     a dangling-chain reclaimer holding that callee killed reaches it (`syscall_ipc_call_reply.rs:177`).
+//!     a dangling-chain reclaimer holding that callee killed reaches it (`ipc_reply_handoff`).
 //!   - thread SCHEDULED to RUNNING: no waiter at the old id; the re-keyer holds the scheduler shard that queues it, which
-//!     a scheduler user or rebalance (holding every shard up to the victim's) must hold (`syscall_schedule_switch_helpers.rs:273`).
-//!   - thread marked killed (to the minimal id): no edge, Argued (c) (`locker_unlocker_thread.rs:577`).
+//!     a scheduler user or rebalance (holding every shard up to the victim's) must hold (`schedule_switch_commit`).
+//!   - thread marked killed (to the minimal id): no edge, section 5 (`mark_thread_kill`).
 //!   - cpu Off to Idle: no waiter at the old id; `wlock_off_cpu` requires the cpu set write-held, which the re-keyer
-//!     holds, `wlock_cpu` excludes Off, and `wlock_own_cpu` waiters hold nothing (`syscall_cpu_online.rs:107`).
-//!   - cpu Running to Running at another process (`syscall_schedule_switch_helpers.rs:256`,
-//!     `syscall_ipc_call_helpers.rs:178`): no re-key while a waiter spins; `wlock_cpu` has two callers: the kill_process
-//!     one (`syscall_kill_process_victim.rs:340`) write-holds the marked victim thread running there, and a switch must
-//!     re-key that thread under its lock; the kill_container one (`syscall_kill_container_cpus.rs:665`) takes an Idle
-//!     target in a deeper container, ordered by depth for any state.
-//!   - thread DANGLING (None, None, blocked) to KILLED (Some c, None) (`take_over_dangling_caller.rs:76`): no waiter at the
+//!     holds, `wlock_cpu` excludes Off, and `wlock_own_cpu` waiters hold nothing (`syscall_cpu_online`).
+//!   - cpu Running to Running at another process (`schedule_switch_commit`, `ipc_handoff_switch_to_thread`): no re-key
+//!     while a waiter spins; `wlock_cpu` has two callers: the kill_process one (`kill_running_victim_cpu_to_idle`)
+//!     write-holds the marked victim thread running there, and a switch must re-key that thread under its lock; the
+//!     kill_container one (`kill_container_move_cpu_lock`) takes an Idle target in a deeper container, ordered by depth
+//!     for any state.
+//!   - thread DANGLING (None, None, blocked) to KILLED (Some c, None) (`take_over_dangling_caller`): no waiter at the
 //!     old id; a dangling thread is reached only as the caller of its callee, which the re-keyer write-holds, and the
 //!     chain reclaimer (`wlock_killed_chain_caller`) also needs that callee held.
-//!   - `fresh_to_scheduled` (`process_subsystem_mutation.rs:971`, `thread_util_t.rs:667`): raises, RUNNING to SCHEDULED, on a
-//!     thread born held by retype that no other cpu can know yet.
-//!   - idle cpu moved to an ancestor container, (Some c, None) to (Some ancestor, None) (`syscall_kill_container_cpus.rs:795`):
-//!     no waiter at the old id holding a lock; `wlock_own_cpu` waiters hold nothing, the kill_process `wlock_cpu` caller
-//!     needs a running victim on the cpu, the kill_container one needs the cpu's owning set, which the re-keyer write-holds,
-//!     and `wlock_off_cpu` needs Off.
-//!   - page free to owned at allocator pops (`allocate_free_2m_page_pop_impl.rs:155`): no waiter at the old id; the popper
-//!     holds the cache or pool list holding the page, and every free-page locker holds that list: pops, drains and refills
-//!     (both lists), `merge_2m` (`freeze_merge_2m_sources` locks every 4K source list), `split_2m` (the 2M list) and
-//!     kill_container drains and moves (the killed container's lists).
-//!   - page last mapping, Mapped4k to Unavailable (`unmap_4k_remove.rs:93`, :190, `unmap_iommu_4k_remove.rs:87`,
-//!     `unmap_2m_reclaim_in_window.rs:116`): no waiter at the old id, argued: `ref_count` counts CPU and IOMMU mappings
-//!     (`src/page/page_def.rs:39`), so the removed entry is the only path; the re-keyer holds its table (write, or read plus
-//!     the window write, or the IOMMU table), and every mapped-page locker holds a page-table, window or IOMMU-table lock.
-//!     **Open**: that each such locker's held table is the one holding its page's entry is read from requires names,
-//!     not checked caller by caller.
+//!   - `fresh_to_scheduled` (`process_subsystem_create_scheduled_thread`, `retype_boot_root_thread`): raises, RUNNING to
+//!     SCHEDULED, on a thread born held by retype that no other cpu can know yet.
+//!   - idle cpu moved to an ancestor container, (Some c, None) to (Some ancestor, None)
+//!     (`kill_container_move_cpu_commit`): no waiter at the old id holding a lock; `wlock_own_cpu` waiters hold nothing,
+//!     the kill_process `wlock_cpu` caller needs a running victim on the cpu, the kill_container one needs the cpu's
+//!     owning set, which the re-keyer write-holds, and `wlock_off_cpu` needs Off.
+//!   - page free to owned at allocator pops (`pop_stage_2m_page` and the 4K and 1G pops): no waiter at the old id; the
+//!     popper holds the cache or pool list holding the page, and every free-page locker holds that list: pops, drains and
+//!     refills (both lists), `merge_2m` (`freeze_merge_2m_sources` locks every 4K source list), `split_2m` (the 2M list)
+//!     and kill_container drains and moves (the killed container's lists, `kill_container_pages_move_{4k,2m,1g}`).
+//!   - a waiter on a mapped page: section 4.
 //! - (b) Every blocking primitive requires `lock_id_acyclic` of the id it spins on, so every call site proves it
-//!   (Verified); `l2_entry_lock` (`src/pagetable_concurrent/l2_entry_lock_t.rs:14`) does not, and its caller
-//!   `pagetable_concurrent_lock.rs:21` does; `wlock_kill_victim_thread` proves it in its own body. So do, for an
-//!   unmarked object, `rlock_cpu_set_unless_killed` (`locker_unlocker_cpu_set.rs:289`, from its requires: every held
-//!   cpu set is below the wanted one or marked, and no scheduler, needflush or allocator lock is held), which the orphan
-//!   pull calls under its own cpu lock (`rebalance_pull_orphan.rs:150`), and `wlock_scheduled_thread_unless_killed`
-//!   (`locker_unlocker_thread.rs:165`, :242), re-audited with its weaker requires: the cpu's process and thread lock maps
-//!   are only subsets of its current process and thread, and cpu sets may be held; its body still proves the thread's id
-//!   above every held one (callers `syscall_schedule_lock_helpers.rs:461`, `rebalance_pull.rs:504`,
-//!   `rebalance_pull_orphan.rs:656`).
-//! - (c) A marked (killed) object has id (High, High, `KILLED_LOCK_MAJOR`, minor) and killable waiters return as soon as
-//!   they see `WORD_KILLED` or `SLOT_KILLED`, so they add no wait edge; `unkill` requires the Release phase and the
-//!   killer unlocks in that same phase. Plain per-cpu reader-lock readers (`rlock`) do not check the mark, and their
-//!   contracts require `lock_id_acyclic` against the marked (minimal) id. `rlock_unless_killed`
-//!   (`has_kill_state_rlock_unless_killed`, `locked_points_to.rs:425`; wrapper `rlock_cpu_set_unless_killed`) returns as
-//!   soon as it sees the mark, so it adds no wait edge on a marked set and requires `lock_id_acyclic` only when the object
-//!   is unmarked, like `wlock_unless_killed`; a reader stopped by a writer's pending bit is a same-want edge, as for plain
-//!   readers.
-//! - (d) Primitives that never wait add no edge: `downgrade` (`lock_inner_t.rs:331`), locks born held by retype, and
-//!   `l2_entry_lock` of an unpublished L2 page (`pagetable_concurrent_impl_base.rs:224`).
-//! - (e) A halting cpu holds no lock: `halt_until_ipi` (`src/cpu/cpu_ipi.rs:31`) requires `no_locks_held`, so no cpu waits
-//!   on it.
-//! - (f) From no wait cycle to no cpu waiting forever: every holder releases because every syscall finishes in finitely
+//!   (Verified); `l2_entry_lock` (`src/pagetable_concurrent/l2_entry_lock_t.rs`) does not, and its caller `lock_window`
+//!   (`pagetable_concurrent_lock.rs`) does; `wlock_kill_victim_thread` proves it in its own body. So do, for an unmarked
+//!   object, `rlock_cpu_set_unless_killed` (`locker_unlocker_cpu_set.rs`, from its requires: every held cpu set is below
+//!   the wanted one or marked, and no scheduler, needflush or allocator lock is held), which the orphan pull calls under
+//!   its own cpu lock (`rebalance_orphan_pull_lock_cpu_set`), and `wlock_scheduled_thread_unless_killed`
+//!   (`locker_unlocker_thread.rs`), re-audited with its weaker requires: the cpu's process and thread lock maps are only
+//!   subsets of its current process and thread, and cpu sets may be held; its body still proves the thread's id above
+//!   every held one (callers `schedule_lock_queue_head`, `rebalance_pull`, `rebalance_orphan_pull_locked`).
+//! - (c) Primitives that never wait add no edge: `downgrade` (`lock_inner_t.rs`), locks born held by retype, and
+//!   `l2_entry_lock` of an unpublished L2 page (`create_entry_l3` in `pagetable_concurrent_impl_base.rs`).
+//! - (d) From no wait cycle to no cpu waiting forever: every holder releases because every syscall finishes in finitely
 //!   many steps; every exec loop and recursion carries `decreases` (repository rule), and the `liveness` crate gives the
 //!   U-level step bounds per syscall. The spin locks are not fair, so no theorem states that a particular waiter
 //!   eventually wins; that is out of scope.
+//!
+//! # 4. Waiters on a mapped page
+//!
+//! The case: a cpu W computes a mapped page's id (major `MAPPED_PAGE_LOCK_MAJOR`) and spins on it; meanwhile another cpu
+//! removes the page's last mapping (the page becomes free, a raise), and an allocator pop then takes it (owned, major 1, a
+//! lowering). W's wanted id would then be above the page's K id.
+//!
+//! Every kernel function that waits on a mapped page reaches it through a leaf that names it, and holds the guard of
+//! that leaf: the table write lock, the table read lock plus the leaf's window write lock, or the IOMMU table write lock.
+//! Removing the leaf needs the same guard, so while W holds it the page keeps that leaf and stays mapped.
+//!
+//! What is verified, in `lock_order.rs`: `aligned_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id`
+//! (4K leaf), `aligned_2m_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id`,
+//! `aligned_1g_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id` and
+//! `aligned_iommu_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lock_id` state that a cpu aligned with
+//! `krnl` that holds the guard of a leaf naming page `pg_idx` sees that page at exactly the mapped-page id
+//! `(None, None, MAPPED_PAGE_LOCK_MAJOR, [pg_idx])`, which is the id `wlock_page` checks for a mapped page. For mapped
+//! pages these lemmas justify the hypothesis `want <= kernel_obj_lock_id` of the ring theorems of section 1; the ring
+//! theorems themselves keep that hypothesis and are not restated over the guard.
+//!
+//! Where the guard is in the waiting function's own `requires`:
+//! - table write: `reclaim_nonempty_{4k,2m,1g}_page`, `kill_reclaim_nonempty_{4k,2m,1g}_page_scoped`;
+//! - table read plus the leaf's window write: `reclaim_unmapped_4k_page_in_window`,
+//!   `reclaim_unmapped_2m_page_in_window`, `map_shared_page_into_iommu_4k` (its window clause is on `main` from commit
+//!   95333998 and reaches this branch at the next merge of `main`);
+//! - IOMMU table write: `reclaim_unmapped_iommu_4k_page`, `reclaim_detached_iommu_4k_page`,
+//!   `kill_reclaim_unmapped_iommu_4k_page_scoped`.
+//!
+//! Argued, not verified: `share_mapping_4k_source_owner_check_at` and `share_one_mapping_4k_copy_leaf` hold the source
+//! table in either mode and lock the source leaf's page; with the table read-held, the leaf's window is not in their own
+//! `requires`. Their callers (`share_mapping_4k_source_owner_precheck`, `share_mapping_4k_build_and_share`) require the
+//! window of every present source leaf in the window lock map, and windows are only ever taken in write mode.
+//!
+//! What stays trusted: that W, while spinning, still holds the guard it held when it called the locker. That is the
+//! instant-alignment assumption, TCB (a).
+//!
+//! # 5. Side conditions that reduce to the TCB or are verified
+//!
+//! - Containers: the want `dynamic_container_lock_id(.., r)` is at most the K id because the lock word waits only while
+//!   the holder's recorded owner `h >= r` and returns `DepthConflict` when `h < r` (`dynamic_wlock` in
+//!   `lock_inner_t.rs`): **TCB** (b).
+//! - Marked (killed) objects have id (High, High, `KILLED_LOCK_MAJOR`, minor). Killable waiters return as soon as they
+//!   see `WORD_KILLED` or `SLOT_KILLED`, so they add no wait edge: **TCB** (b). `unkill` requires the Release phase and
+//!   the killer unlocks in that same phase, and plain per-cpu reader-lock readers (`rlock`), which do not check the mark,
+//!   require `lock_id_acyclic` against the marked (minimal) id: **Verified**. `rlock_unless_killed`
+//!   (`has_kill_state_rlock_unless_killed` in `locked_points_to.rs`; wrapper `rlock_cpu_set_unless_killed`) returns as
+//!   soon as it sees the mark and requires `lock_id_acyclic` only when the object is unmarked, like
+//!   `wlock_unless_killed`; a reader stopped by a writer's pending bit is a same-want edge, as for plain readers.
+//! - A halting cpu holds no lock: `halt_until_ipi` requires `no_locks_held` (**Verified**), so no cpu waits on it; the
+//!   halt itself is TCB (g).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
