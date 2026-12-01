@@ -44,6 +44,7 @@ use crate::family_pci_bar::*;
 use crate::family_map_2m::*;
 use crate::family_iommu::*;
 use crate::family_new_container::*;
+use crate::family_reply_dangling::*;
 use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
 use crate::family_unmap_caller::*;
 use crate::family_ipc_endpoint::*;
@@ -434,12 +435,15 @@ proof fn exit_enter_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLoc
 
 /// The reclaim step of a kill or an exit that wakes the caller of a killed thread pushes it onto shard `d` of its container.
 proof fn reclaim_caller_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
-    requires kernel_u_ownership_wf(u), queue_inv(u), l is KillProcessCallerWoken || l is ThreadExitCallerWoken, labeled_step(l, u, u2, d),
+    requires
+        kernel_u_ownership_wf(u), queue_inv(u), labeled_step(l, u, u2, d),
+        l is KillProcessCallerWoken || l is ThreadExitCallerWoken || l is IpcReplyDanglingReclaimed && kernel_u_killed_caller_woken(u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
 {
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_caller_woken(u, u2, d)) by {
         if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_step_pre); }
-        else { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
+        else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
+        else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
     };
     reveal(kernel_u_killed_caller_woken); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
     let woken = u.thread_map.dom().filter(|x: RwLockThreadPtr| u.thread_map[x].state is WAITING_REPLY && u2.thread_map[x].state is SCHEDULED);
@@ -461,10 +465,13 @@ proof fn reclaim_not_woken_implies_sched_frame(u: KernelU, u2: KernelU, l: StepL
     requires
         kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
         l is KillProcessDescriptorDropped || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed || l is KillProcessEndpointReleased
-            || l is ThreadExitDescriptorDropped || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased,
+            || l is ThreadExitDescriptorDropped || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
+            || l is IpcReplyDanglingReclaimed && !kernel_u_killed_caller_woken(u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    if kill_reclaim_label(l) { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); } else { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); }
+    if kill_reclaim_label(l) { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); }
+    else if exit_reclaim_label(l) { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); }
+    else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
     reclaim_step_not_woken_implies_frames(u, u2, d);
     reclaim_frame_implies_kill_d_frame(u, u2, d);
     assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x)
@@ -613,6 +620,23 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     }
 }
 
+/// Taking over a dangling caller and releasing after reclaiming touch no run queue: the taken-over thread becomes killed.
+proof fn reply_dangling_hold_release_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
+        l is IpcReplyDanglingCallerTakenOver || l is IpcReplyWakeDanglingCallerTakenOver || l is IpcReplyDanglingCallerReleased,
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step); },
+        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => {
+            reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step);
+        },
+        _ => { reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); },
+    }
+}
+
 /// Container creation pushes the root process's first thread at the tail of the creating cpu's shard of the child container.
 proof fn new_container_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr)
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::NewContainerFinish, u, u2, d),
@@ -749,6 +773,11 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::ThreadExitEnter => { exit_enter_implies_run_step(u, u2, d, t); return; },
         StepLabel::KillProcessCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
         StepLabel::ThreadExitCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
+        StepLabel::IpcReplyDanglingReclaimed => {
+            if kernel_u_killed_caller_woken(u, u2, d) { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); }
+            else { reclaim_not_woken_implies_sched_frame(u, u2, l, d); sched_frame_implies_run_step(u, u2, l, d, t); }
+            return;
+        },
         _ => {},
     }
     if kill_reclaim_label(l) || exit_reclaim_label(l) {
@@ -765,6 +794,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if env_label(l) { env_step_implies_sched_frame(u, u2, l, d); }
     else if kill_label(l) { kill_step_implies_sched_frame(u, u2, l, d); }
     else if new_container_label(l) { new_container_step_implies_sched_frame(u, u2, l, d); }
+    else if reply_dangling_label(l) { reply_dangling_hold_release_implies_sched_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
     else if exit_label(l) { exit_step_implies_sched_frame(u, u2, l, d); }
     else if offline_label(l) { offline_hold_release_implies_sched_frame(u, u2, l, d); }

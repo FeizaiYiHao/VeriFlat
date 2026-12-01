@@ -128,6 +128,11 @@
 //! only of write-locked cpus, since publishing moves an unlocked Off cpu. The family stays out of `in_world`: its
 //! conditional theorem `world_quiescent_behavior_implies_new_container_never_blocked` takes `new_container_transfer_ready`
 //! (G35).
+//! Round 26 (dangling-caller reply, family 11): `family_reply_dangling` adds the take-over, reclaim, and release steps of a
+//! reply to a dangling caller. Its reclaim step is any killed-thread reclaim step, whose `reclaim` frame gives the kill
+//! frame of its cpu; the run-step lemmas of the reclaim chain take it, woken or not. Its release pre names only the cpu and
+//! its running thread, so `world_quiescent_behavior_implies_reply_dangling_never_blocked` needs no hypothesis; its trace
+//! specification bounds no number of reclaim steps, so it stays out of `in_world` and `WorldCall`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -164,6 +169,7 @@ pub mod reclaim_enabled;
 pub mod sharer_tables;
 pub mod family_new_process;
 pub mod family_new_container;
+pub mod family_reply_dangling;
 pub mod family_exit;
 pub mod exit_own;
 pub mod family_offline;

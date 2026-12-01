@@ -71,7 +71,10 @@ and its running thread, both write-held by the cpu, and no progress. `Mmap2mRele
 section that was rejected after taking the page-table lock; in U it needs no table lock. `in_world` counts the held cpu
 as inside `mmap_4k` (`src/family_split_merge.rs`), so "never blocked" for a held cpu rests on this always-enabled U
 step, not on the table lock being free. The same holds for the offline check's release
-(`cpu_offline_check_release_step_pre`). This is not a restriction; it qualifies the never-blocked claim for held cpus.
+(`cpu_offline_check_release_step_pre`), and for the dangling-caller reply path: `ipc_reply_dangling_caller_held_step_pre`
+(`syscall_ipc/syscall_ipc_call_spec.rs:245`) names only the cpu and its running thread, so its release is enabled at any
+point of the reclaim chain (`world_quiescent_behavior_implies_reply_dangling_never_blocked`). This is not a restriction;
+it qualifies the never-blocked claim for held cpus.
 
 ## Convention: a flush cpu's next pre while a cpu set is write-held
 

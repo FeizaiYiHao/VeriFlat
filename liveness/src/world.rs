@@ -24,6 +24,8 @@ use crate::kill_own::*;
 use crate::kill_enabled::*;
 use crate::family_new_process::*;
 use crate::family_new_container::*;
+use crate::family_reply_dangling::*;
+use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_dangling_caller_held_step_pre;
 use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
@@ -70,6 +72,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| share_caller_label(l) // share_caller_4k, whose share steps are the Share4k labels of `new_process_label` taken by a pager
     ||| ipc_pages_label(l) // send_pages, receive_pages meeting a waiting peer (not in `in_world`: conditional theorem); shares as above
     ||| new_container_label(l) // new_container, new_container_with_endpoint (not in `in_world`: conditional theorem); shares as above
+    ||| reply_dangling_label(l) // reply, reply_and_receive to a dangling caller (not in `in_world`: no step bound)
 }
 
 /// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20),
@@ -157,6 +160,7 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else if share_caller_step(u, l, d) { share_caller_step_implies_frame(u, u2, l, d); }
     else if ipc_pages_step(u, l, d) { ipc_pages_step_implies_frame(u, u2, l, d); }
     else if new_container_step(u, l, d) { new_container_step_implies_others_kept(u, u2, l, d); }
+    else if reply_dangling_label(l) { reply_dangling_step_implies_d_frame(u, u2, l, d); kill_d_frame_implies_others_kept(u, u2, d); }
     else if new_process_label(l) { new_process_step_implies_not_downgrader(u, u2, l, d); new_process_step_implies_others_kept(u, u2, l, d); }
     else if exit_label(l) { exit_step_implies_others_kept(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
@@ -342,6 +346,42 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
     frame_implies_new_container_locks_held_kept(u, u2, d);
 }
 
+/// A step of the dangling-caller reply path keeps the world invariant: it holds no process, keeps every page table, and
+/// changes, besides its cpu and running thread, what a killed-thread reclaim step changes.
+proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d),
+    ensures world_inv(u2),
+{
+    reply_dangling_step_implies_own_post(u, u2, l, d);
+    kill_d_frame_implies_others_kept(u, u2, d);
+    kill_d_frame_implies_held_procs_kept(u, u2, d);
+    kill_d_frame_implies_empty_held_procs_kept(u, u2, d);
+    assert(!in_exit(u2, d) && !in_kill(u2, d) && !in_exit(u, d) && !in_kill(u, d));
+    frame_implies_exit_locks_held_kept(u, u2, d);
+    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
+    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies {
+        &&& cpu_outside(u2, x) ==> !(u2.cpu_array[x as int].op is InStep)
+        &&& !cpu_outside(u2, x) && u2.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
+    } by {};
+    assert(!table_op(u, d) && !table_op(u2, d) && !in_new_endpoint(u2, d) && !in_new_thread(u2, d) && !table_sharer(u, d) && !table_sharer(u2, d));
+    assert(!table_killer(u, d) && !table_killer(u2, d));
+    frame_implies_new_endpoint_locks_held_kept(u, u2, d);
+    frame_implies_new_thread_locks_held_kept(u, u2, d);
+    frame_implies_new_process_locks_held_kept(u, u2, d);
+    op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
+    tables_kept_implies_table_invariants_kept(u, u2, d);
+    tables_kept_implies_fill_quota_kept(u, u2, d);
+    tables_kept_implies_fill_quota_2m_kept(u, u2, d);
+    kill_d_frame_implies_iommu_tables_kept(u, u2, d);
+    frame_implies_iommu_ops_hold_kept(u, u2, d);
+    kill_frames_implies_held_threads_kept(u, u2, d);
+    frame_implies_unmap_callers_hold_kept(u, u2, d);
+    frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
+    frame_implies_ipc_pages_hold_kept(u, u2, d);
+    frame_implies_new_container_locks_held_kept(u, u2, d);
+}
+
 /// Every world step keeps the world invariant. Like every state of a world behaviour, the successor is well formed
 /// (`kernel_u_ownership_wf`); a killed-thread reclaim step needs it to show that the thread it removes belongs to no process.
 pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
@@ -361,6 +401,10 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
     }
     if exit_label(l) {
         exit_step_implies_world_base_inv_kept(u, u2, l, d);
+        return;
+    }
+    if reply_dangling_label(l) {
+        reply_dangling_step_implies_world_inv_kept(u, u2, l, d);
         return;
     }
     world_step_implies_others_kept(u, u2, l, d);
@@ -718,6 +762,18 @@ pub proof fn world_quiescent_behavior_implies_new_container_never_blocked(b: Exe
     let u = b(k).u;
     assert(table_sharer(u, c) && new_container_holds(u, c) && sharer_holds_tables(u, c) && sharer_vas(u, c));
     new_container_holds_implies_next_pre(u, c);
+}
+
+/// Property (a) for the dangling-caller reply path over a behaviour from a quiescent start: a cpu inside it has its release
+/// step enabled.
+pub proof fn world_quiescent_behavior_implies_reply_dangling_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
+    requires world_behavior(b), world_quiescent(b(0).u), in_reply_dangling(b(k).u, c),
+    ensures ipc_reply_dangling_caller_held_step_pre(b(k).u, c),
+{
+    world_quiescent_implies_world_inv(b(0).u);
+    world_behavior_implies_world_inv_kept(b, 0, k);
+    assert(world_step(b(k), b(k + 1)));
+    in_reply_dangling_implies_release_enabled(b(k).u, c);
 }
 
 /// One world syscall invocation with its arguments, by family.
