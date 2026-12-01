@@ -691,8 +691,13 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 **Flush**
 
 - Pre: `unmap_4k_locked`, `prog is Unmap4k`, `unmapped == R.len`, `!flushed`.
-- Effect: exactly one `(cpu', u.process_map[P].pcid)` TLB entry becomes empty
-  (`kernel_u_cpu_tlb_cleared`).
+- Effect: `CS(C)` becomes or stays read-held by `cpu_id`, which the step
+  allows only when `CS(C)` is not write-locked; exactly one
+  `(cpu', u.process_map[P].pcid)` TLB entry becomes empty
+  (`kernel_u_cpu_tlb_cleared`). The same guard is part of
+  `unmap_4k_tlb_va_flush_step` and of the caller variants (§11e), so it holds
+  for every flush step of unmap_2m, mmap_2m, mmap_1g, unmap_1g, and the PCI BAR
+  map and unmap paths, which reuse these step relations.
 
 **Flushed**
 
@@ -1447,7 +1452,8 @@ Status: conforms (ipc package run #41464; monolith run #41413, all 0 errors; dom
 (`unmap_caller_4k_enter_step`), one leaf step per page
 (`unmap_caller_4k_leaf_step`), at most one TLB flush step per cpu for the
 PCID of `F`'s process, or per-address flushes for a short range
-(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`), the
+(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`; each
+read-holds `CS(C)` and requires it not write-locked), the
 flushed step, the refund steps, and **Exit** (`unmap_caller_4k_exit_step`),
 which clears the progress, unlocks `cpu`, `T`, `F` and the windows and drops
 this cpu's read hold on `F`'s table. `F` stays blocked until `T` replies.
