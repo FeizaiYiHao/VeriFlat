@@ -87,7 +87,6 @@ pub proof fn schedule_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, fl
 pub proof fn schedule_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1),
-        kernel_u_cpu_current_pair_wf(u1),
         steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures schedule_syscall_result(u1, cpu_id) == schedule_syscall_result(u2, cpu_id),

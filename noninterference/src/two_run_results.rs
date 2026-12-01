@@ -30,8 +30,8 @@ verus! {
 /// Under the hypotheses of `two_runs_with_equal_domain_steps_implies_equal_domain_views`, with well-formed first states (which the
 /// traces give whenever they take a step), at a state `i` of the first run and `j` of the second between the same two steps of `b`
 /// (segment `k`), a cpu `cpu_id` of `b` reads the same result of every syscall in both runs. Each conjunct carries the conditions
-/// of its `*_oc` lemma on the first state: a running cpu, the step's precondition, the IPC peer-side objects outside `b` that the
-/// result reads, and for the schedule and offline-check results `kernel_u_cpu_current_pair_wf`.
+/// of its `*_oc` lemma on the first state: a running cpu, the step's precondition, and the IPC peer-side objects outside `b` that the
+/// result reads.
 pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
     us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
     us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
@@ -117,8 +117,8 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         forall|c: usize| #![trigger kill_process_syscall_result(us1[i], cpu_id, c)] kill_process_syscall_result(us1[i], cpu_id, c) == kill_process_syscall_result(us2[j], cpu_id, c),
         thread_exit_syscall_result(us1[i], cpu_id) == thread_exit_syscall_result(us2[j], cpu_id),
         rebalance_pull_syscall_result(us1[i], cpu_id) == rebalance_pull_syscall_result(us2[j], cpu_id),
-        kernel_u_cpu_current_pair_wf(us1[i]) ==> schedule_syscall_result(us1[i], cpu_id) == schedule_syscall_result(us2[j], cpu_id),
-        kernel_u_cpu_current_pair_wf(us1[i]) ==> cpu_offline_check_result(us1[i], cpu_id) == cpu_offline_check_result(us2[j], cpu_id),
+        schedule_syscall_result(us1[i], cpu_id) == schedule_syscall_result(us2[j], cpu_id),
+        cpu_offline_check_result(us1[i], cpu_id) == cpu_offline_check_result(us2[j], cpu_id),
         forall|e: EndpointIdx| #![trigger ipc_accept_call_result(us1[i], cpu_id, e)]
             ipc_accept_call_step_pre(us1[i], cpu_id, e) && ({
                 let peer = us1[i].endpoint_map[us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
@@ -259,7 +259,7 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
     };
     thread_exit_syscall_result_oc(u1, u2, cpu_id, b);
     rebalance_pull_syscall_result_oc(u1, u2, cpu_id, b);
-    if kernel_u_cpu_current_pair_wf(u1) { schedule_syscall_result_oc(u1, u2, cpu_id, b); cpu_offline_check_result_oc(u1, u2, cpu_id, b); }
+    schedule_syscall_result_oc(u1, u2, cpu_id, b); cpu_offline_check_result_oc(u1, u2, cpu_id, b);
     assert forall|e: EndpointIdx| #![trigger ipc_accept_call_result(u1, cpu_id, e)]
         ipc_accept_call_step_pre(u1, cpu_id, e) && ({
             let peer = u1.endpoint_map[u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];

@@ -478,7 +478,6 @@ pub proof fn cpu_online_child_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id
 pub proof fn cpu_offline_check_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1),
-        kernel_u_cpu_current_pair_wf(u1),
         steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures cpu_offline_check_result(u1, cpu_id) == cpu_offline_check_result(u2, cpu_id),
