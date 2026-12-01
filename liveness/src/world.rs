@@ -48,6 +48,7 @@ use crate::run_steps::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_finish_step_pre;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
+use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 use veriflat_syscall_new_thread::syscall_new_thread::syscall_new_thread_spec::*;
 
 verus! {
@@ -739,6 +740,33 @@ pub proof fn world_quiescent_behavior_implies_kill_never_blocked(b: Execution<Sn
     assert(world_step(b(k), b(k + 1)));
     assert(kc_allowed(b(k).u));
     kill_world_inv_wanted_free_implies_kill_enabled(b(k).u, c);
+}
+
+/// Property (a) for `kill_container` over a behaviour from a quiescent start: a cpu inside a container kill, at any of its
+/// stages, whose wanted locks are free has an enabled kill step (`kill_wanted_free` names, for its container stages, the
+/// first child container, the root process, the target's cpu set, its lowest cpu, and its PCID allocator, and, at its
+/// process stage, what it names for `kill_process`).
+pub proof fn world_quiescent_behavior_implies_kill_container_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
+    requires world_behavior(b), world_quiescent(b(0).u), in_kill(b(k).u, c), kill_ctn(b(k).u, c), kill_wanted_free(b(k).u, c),
+    ensures kill_enabled(b(k).u, c),
+{ world_quiescent_behavior_implies_kill_never_blocked(b, k, c); }
+
+/// For a process killer the container labels that `kill_enabled` admits are never enabled: their pres require an unlocked
+/// cpu or `KillContainer` progress. So for `kill_process` the conclusion of `world_quiescent_behavior_implies_kill_never_blocked`
+/// is that of round 8, a `kill_process` step.
+pub proof fn process_killer_enabled_implies_kill_label_enabled(u: KernelU, c: CpuId)
+    requires in_kill(u, c), !kill_ctn(u, c), kill_enabled(u, c),
+    ensures exists|l: StepLabel, u2: KernelU| #[trigger] labeled_step(l, u, u2, c) && kill_label(l),
+{
+    let (l, u2) = choose|l: StepLabel, u2: KernelU| #[trigger] labeled_step(l, u, u2, c) && (kill_label(l) || kc_label(l));
+    if kc_label(l) {
+        reveal(kill_container_step_pre); reveal(kill_container_enter_step_pre); reveal(kill_container_finish_step_pre);
+        match l {
+            StepLabel::KillContainerEnter { .. } => {},
+            StepLabel::KillContainerFinish => { assert(cur_thread(u, c).syscall_progress->Some_0 is KillContainer); },
+            _ => { assert(cur_thread(u, c).syscall_progress->Some_0 is KillContainer); },
+        }
+    }
 }
 
 /// Property (a) for `thread_exit` over a behaviour from a quiescent start: an exiting cpu whose wanted objects are free has
