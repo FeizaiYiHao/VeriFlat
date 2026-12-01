@@ -11,15 +11,13 @@ proof fn publish_staged_container_root_eof_container_uppertree_seq_positions(
     funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
 )
     requires
-        pre.inv(),
+        container_perms_wf(pre.ctn_mp),
+        container_uppertree_seq_wf(pre.rt_ctn, pre.ctn_mp),
+        pre.ctn_mp.dom().contains(parent_ctn_ptr),
+        !pre.ctn_mp.dom().contains(container_page),
         container_perms_wf(post.ctn_mp),
         publish_staged_container_root_eof_transition_framing(
             pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
             allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
             allocator_quota_4k, process_quota_4k,
         ),
@@ -33,7 +31,8 @@ proof fn publish_staged_container_root_eof_container_uppertree_seq_positions(
 {
     assert(container_tree_fields_wf(pre.ctn_mp)) by { reveal(container_perms_wf); };
     assert(container_tree_fields_wf(post.ctn_mp)) by { reveal(container_perms_wf); };
-    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf);
+    assert(!pre.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().contains(parent_ctn_ptr)) by { container_uppertree_seq_not_self(pre.rt_ctn, pre.ctn_mp, parent_ctn_ptr); };
+    reveal(publish_staged_container_root_eof_transition_framing); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf);
     seq_push_implies_contains::<RwLockContainerPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockContainerPtr>();
 }
 
