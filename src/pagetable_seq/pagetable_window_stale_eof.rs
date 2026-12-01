@@ -93,7 +93,6 @@ pub open spec fn window_stale_cpus_update_eof_transition_framing(pre: KernelK, p
     }
     &&& post.pt_lower.view() =~= pre.pt_lower.view().insert(root, post.pt_lower.view().spec_index(root))
     &&& post.pt_lower.view().dom() =~= pre.pt_lower.view().dom()
-    &&& after.higher == before.higher
     &&& after.lower == (PageTableLower { window_stale_cpus: after.lower.window_stale_cpus, ..before.lower })
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()

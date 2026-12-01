@@ -627,7 +627,8 @@ pub proof fn unmap_4k_range_steps_from_flushed(steps: &KernelSteps, before: Seq<
 /// Quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
 /// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
 /// leave only range steps.
-pub proof fn unmap_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>, quota: usize, direct: usize)
+pub proof fn unmap_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
+    prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>, quota: usize, direct: usize)
     requires
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),

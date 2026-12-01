@@ -567,7 +567,9 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
     }
 
     // 7. The cpu objects and the empty CPU TLB and IOTLB models.
-    let cpu_array = Cpu::new_boot_array(layout.root_container, default_pagetable.borrow().cr3);
+    // The tracked argument is the kernel-call permissions, which `new_boot_array` requires to hold, for every cpu id,
+    // one permission carrying that id.
+    let cpu_array = Cpu::new_boot_array(layout.root_container, default_pagetable.borrow().cr3, Tracked::assume_new());
     let cpu_tlb = CpuTLB::new_empty();
     let iommu_tlb = IommuTLB::new_empty();
 

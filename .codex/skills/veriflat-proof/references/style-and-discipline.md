@@ -166,7 +166,10 @@
   `pci_bar_entry_of_page`; `pci_function_mapping_count_lt_usize_max` and
   `mapped_4k_page_ref_count_lt_usize_max` in `kernel_cardinality_axioms.rs`
   are proved lemmas, not axioms. The
-  user-register model trusts `CpuRegsArray::new_boot` (init only), the
+  user-register model trusts the register array, the cpu-op array and the
+  kernel-call permissions, created only by the unverified boot glue as
+  `Tracked::assume_new()` arguments of `finish_init_from_boot` /
+  `Cpu::new_boot_array`, whose `requires` state what the glue guarantees, the
   trap-handler env events (`kernel_k_trap_enter`, `kernel_k_trap_return`,
   `kernel_k_trap_divert`, `kernel_k_regs_changed`,
   `kernel_k_trap_return_values_written`), and

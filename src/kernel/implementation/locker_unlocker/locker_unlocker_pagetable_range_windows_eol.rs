@@ -33,7 +33,6 @@ pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: Kerne
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.higher == before.higher
     &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -133,7 +132,6 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -202,7 +200,6 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -292,7 +289,6 @@ pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(p
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.higher == before.higher
     &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -396,7 +392,6 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom()
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -465,7 +460,6 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -557,7 +551,6 @@ pub(super) open spec fn unlock_pagetable_range_windows_eol_loop_framing(pre: Ker
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.higher == before.higher
     &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -641,7 +634,6 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -701,7 +693,6 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -775,7 +766,6 @@ pub(super) open spec fn unlock_pagetable_range_existing_windows_eol_loop_framing
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.higher == before.higher
     &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -866,7 +856,6 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom()
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
@@ -931,7 +920,6 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)

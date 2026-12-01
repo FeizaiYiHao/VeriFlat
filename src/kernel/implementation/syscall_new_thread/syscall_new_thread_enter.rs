@@ -85,7 +85,6 @@ pub(super) fn enter_new_thread_commit(
         final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
-        final(krnl).prc_mp.spec_index(prc_ptr).view().uppertree_seq == old(krnl).prc_mp.spec_index(prc_ptr).view().uppertree_seq,
         final(krnl).sched_mp.dom().contains(sched_ptr),
         final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id) == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id),
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
