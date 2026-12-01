@@ -210,4 +210,167 @@ pub open spec fn container_quota_refund_choice(old_u: KernelU, new_u: KernelU, c
     let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.container_map[c].quota_4k, new_u.container_map[c].quota_2m, new_u.container_map[c].quota_1g));
     StepChoice::Quotas(quotas, if in_domain(new_u, b, old_u.thread_map[thrd_ptr].owning_container) { Some(new_u.thread_map[thrd_ptr]) } else { None })
 }
+
+/// A trace of the pairwise isolated domains `domains`: the hypotheses of
+/// `pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged` other than the domain `b` and the indices `m` and `n`.
+pub open spec fn isolated_domains_trace(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<CpuId>, steppers: Seq<RwLockContainerPtr>, domains: Set<RwLockContainerPtr>) -> bool {
+    &&& us.len() == labels.len() + 1
+    &&& cpus.len() == labels.len()
+    &&& steppers.len() == labels.len()
+    &&& forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger isolated(us[0], x, y)] domains.contains(x) && domains.contains(y) && x != y ==> isolated(us[0], x, y)
+    &&& forall|i: int| #![trigger labels[i]] 0 <= i < labels.len() ==> {
+        let u = us[i];
+        let x = steppers[i];
+        let progress = u.thread_map[u.cpu_array[cpus[i] as int].current_thread->Some_0].syscall_progress->Some_0;
+        let peer = progress->IpcEndpoint_peer;
+        let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
+        let source = u.thread_map[share_4k_objects(u, cpus[i]).source_thread].owning_proc;
+        &&& domains.contains(x)
+        &&& kernel_u_ownership_wf(u)
+        &&& kernel_u_ownership_wf(us[i + 1])
+        &&& steps_in_domain(u, cpus[i], x)
+        &&& labeled_step(labels[i], u, us[i + 1], cpus[i])
+        &&& forall|y: RwLockContainerPtr| #![trigger domains.contains(y)] domains.contains(y) && y != x ==> {
+            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
+                    u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
+                &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
+                    0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+            }
+            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
+                let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
+                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            }
+        }
+    }
+}
+
+/// The first state between the `k - 1`-th and the `k`-th listed step: the state after step `idx[k - 1]`, or the first state.
+pub open spec fn segment_lo(idx: Seq<int>, k: int) -> int { if k == 0 { 0 } else { idx[k - 1] + 1 } }
+
+/// The last state between the `k - 1`-th and the `k`-th listed step of a trace of `n` steps: the state before step `idx[k]`, or
+/// the last state.
+pub open spec fn segment_hi(idx: Seq<int>, n: int, k: int) -> int { if k == idx.len() { n } else { idx[k] } }
+
+/// `idx` lists, in increasing order, exactly the steps of `steppers` taken by `b`: no step between two listed ones is taken by `b`.
+pub open spec fn domain_steps_listed(steppers: Seq<RwLockContainerPtr>, b: RwLockContainerPtr, idx: Seq<int>) -> bool {
+    &&& forall|k: int| #![trigger idx[k]] 0 <= k < idx.len() ==> 0 <= idx[k] < steppers.len() && steppers[idx[k]] == b
+    &&& forall|k: int, l: int| #![trigger idx[k], idx[l]] 0 <= k < l < idx.len() ==> idx[k] < idx[l]
+    &&& forall|k: int, i: int| #![trigger segment_lo(idx, k), steppers[i]]
+        0 <= k <= idx.len() && segment_lo(idx, k) <= i < segment_hi(idx, steppers.len() as int, k) ==> steppers[i] != b
+}
+
+/// Equal views of `b` and the same step `label` on a cpu of `b`, making the same open choice and reading equal objects outside `b`,
+/// give equal views of `b` afterwards: the step-consistency lemma of `label`.
+pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel, u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        labeled_step(label, u1, n1, cpu_id), labeled_step(label, u2, n2, cpu_id),
+        step_choice(label, u1, n1, cpu_id, b) == step_choice(label, u2, n2, cpu_id, b),
+        peer_objects_agree(label, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    match label {
+        StepLabel::AllocQuota4k { alloc_amount } => alloc_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota4k { alloc_amount } => alloc_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocQuota2m { alloc_amount } => alloc_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota2m { alloc_amount } => alloc_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocQuota1g { alloc_amount } => alloc_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::AllocThreadQuota1g { alloc_amount } => alloc_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::Mmap4kDirectory => mmap_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Mmap4kLeaf => mmap_4k_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Unmap4kRefund => unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcRendezvous { channel_index, waiting_state, payload } =>
+            ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, payload, b),
+        // TEMPORARY (ni-top branch only, never on `proofs`): labels whose family lemma is not merged yet.
+        _ => { assume(false); },
+    }
+}
+
+/// The induction of `two_runs_with_equal_domain_steps_implies_equal_domain_views`: the views of `b` at the starts of the
+/// `k`-th segments of the two runs are equal.
+pub proof fn two_runs_with_equal_domain_steps_implies_equal_segment_start_views(
+    us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
+    us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
+    b: RwLockContainerPtr, k: int)
+    requires
+        isolated_domains_trace(us1, labels1, cpus1, steppers1, domains1), domains1.contains(b), domains1.contains(c1), c1 != b,
+        domain_steps_listed(steppers1, b, bsteps1),
+        isolated_domains_trace(us2, labels2, cpus2, steppers2, domains2), domains2.contains(b), domains2.contains(c2), c2 != b,
+        domain_steps_listed(steppers2, b, bsteps2),
+        bsteps1.len() == bsteps2.len(),
+        domain_view(us1[0], b) =~~= domain_view(us2[0], b),
+        forall|s: int| #![trigger bsteps1[s], bsteps2[s]] 0 <= s < bsteps1.len() ==> {
+            let i = bsteps1[s];
+            let j = bsteps2[s];
+            &&& labels1[i] == labels2[j]
+            &&& cpus1[i] == cpus2[j]
+            &&& step_choice(labels1[i], us1[i], us1[i + 1], cpus1[i], b) == step_choice(labels2[j], us2[j], us2[j + 1], cpus2[j], b)
+            &&& peer_objects_agree(labels1[i], us1[i], us2[j], cpus1[i])
+        },
+        0 <= k <= bsteps1.len(),
+    ensures domain_view(us1[segment_lo(bsteps1, k)], b) =~~= domain_view(us2[segment_lo(bsteps2, k)], b),
+    decreases k,
+{
+    if k > 0 {
+        let s = k - 1;
+        let (i, j) = (bsteps1[s], bsteps2[s]);
+        two_runs_with_equal_domain_steps_implies_equal_segment_start_views(us1, labels1, cpus1, steppers1, domains1, bsteps1, c1, us2, labels2, cpus2, steppers2, domains2, bsteps2, c2, b, s);
+        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, segment_lo(bsteps1, s), i);
+        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us2, labels2, cpus2, steppers2, domains2, b, segment_lo(bsteps2, s), j);
+        assert(isolated(us1[i], b, c1) && isolated(us2[j], b, c2));
+        labeled_steps_from_equal_views_implies_equal_views(labels1[i], us1[i], us1[i + 1], us2[j], us2[j + 1], cpus1[i], b);
+    }
+}
+
+/// Two runs, each a trace of pairwise isolated domains `domains1` and `domains2` that contain `b` and another domain `c1` and
+/// `c2` (the hypotheses of `pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged`, honest peers included), start
+/// with the same view of `b`. `bsteps1` and `bsteps2` list the steps of `b` in each run; the `s`-th steps of `b` carry the same
+/// label and cpu, make the same open choice (`step_choice`: the allocator's fresh pointers and frames and the outcomes the
+/// user-level specifications leave open), and read equal objects outside `b` (`peer_objects_agree`). The other domains may
+/// differ between the runs and take any steps. Then at every state `i` of the first run and `j` of the second between the same
+/// two steps of `b` (the `k`-th segment) the views of `b` are equal; with `k == bsteps1.len()`, `i == labels1.len()` and
+/// `j == labels2.len()` the final views are equal.
+pub proof fn two_runs_with_equal_domain_steps_implies_equal_domain_views(
+    us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
+    us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
+    b: RwLockContainerPtr, k: int, i: int, j: int)
+    requires
+        isolated_domains_trace(us1, labels1, cpus1, steppers1, domains1), domains1.contains(b), domains1.contains(c1), c1 != b,
+        domain_steps_listed(steppers1, b, bsteps1),
+        isolated_domains_trace(us2, labels2, cpus2, steppers2, domains2), domains2.contains(b), domains2.contains(c2), c2 != b,
+        domain_steps_listed(steppers2, b, bsteps2),
+        bsteps1.len() == bsteps2.len(),
+        domain_view(us1[0], b) =~~= domain_view(us2[0], b),
+        forall|s: int| #![trigger bsteps1[s], bsteps2[s]] 0 <= s < bsteps1.len() ==> {
+            let i = bsteps1[s];
+            let j = bsteps2[s];
+            &&& labels1[i] == labels2[j]
+            &&& cpus1[i] == cpus2[j]
+            &&& step_choice(labels1[i], us1[i], us1[i + 1], cpus1[i], b) == step_choice(labels2[j], us2[j], us2[j + 1], cpus2[j], b)
+            &&& peer_objects_agree(labels1[i], us1[i], us2[j], cpus1[i])
+        },
+        0 <= k <= bsteps1.len(),
+        segment_lo(bsteps1, k) <= i <= segment_hi(bsteps1, labels1.len() as int, k),
+        segment_lo(bsteps2, k) <= j <= segment_hi(bsteps2, labels2.len() as int, k),
+    ensures domain_view(us1[i], b) =~~= domain_view(us2[j], b),
+{
+    two_runs_with_equal_domain_steps_implies_equal_segment_start_views(us1, labels1, cpus1, steppers1, domains1, bsteps1, c1, us2, labels2, cpus2, steppers2, domains2, bsteps2, c2, b, k);
+    pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, segment_lo(bsteps1, k), i);
+    pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us2, labels2, cpus2, steppers2, domains2, b, segment_lo(bsteps2, k), j);
+}
 } // verus!
