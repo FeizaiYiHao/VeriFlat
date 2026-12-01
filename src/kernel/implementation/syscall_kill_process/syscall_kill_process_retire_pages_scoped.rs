@@ -10,6 +10,8 @@ use super::syscall_kill_process_retire_table_page_lock::kill_retire_lock_table_p
 use super::syscall_kill_process_reclaim_scoped_spec::kill_retire_table_page_scoped_eof_transition_framing;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_reclaim_scoped_eof::kill_retire_table_page_scoped_eof;
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_own_count, kill_container_other_count};
 
 verus! {
 /// Retire the table page `pg_ptr` that `scan` names from the write-held table `table` of the zombie `target` (its
@@ -92,6 +94,8 @@ pub(crate) fn kill_retire_next_table_page_scoped(
         final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),

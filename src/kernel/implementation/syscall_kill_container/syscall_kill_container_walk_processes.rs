@@ -8,7 +8,7 @@ use super::syscall_kill_container_retire_root::kill_container_retire_root;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_trace::{kill_container_trace_push, steps_extended_implies_kill_container_retire_count_monotone, steps_extended_implies_kill_container_table_count_le_len_added};
+use super::syscall_kill_container_trace::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_cpus_trace::kill_container_cpus_pre_from_k;
 #[cfg(verus_keep_ghost)]
@@ -62,6 +62,15 @@ pub(crate) fn kill_container_kill_processes(
             + 3 * process_tables_step_bound() * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
                 + 3 * process_tables_step_bound() * kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
+        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+        kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+            + 2 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            + 3 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+                + 2 * kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+                + 3 * kill_container_thread_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+                + kill_container_reclaim_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_container_walk_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain, *cpu_perm, *process_perm, *thread_perm, *owner_perm,
             *chain_perms),
         final(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
@@ -77,6 +86,8 @@ pub(crate) fn kill_container_kill_processes(
     proof {
         assert(kernel_steps_prefix_unchanged(old(steps).view(), old(steps).view())) by { reveal(kernel_steps_prefix_unchanged); };
         steps_extended_implies_kill_container_retire_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
+        steps_extended_implies_kill_container_thread_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
+        steps_extended_implies_kill_container_reclaim_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
         let ri = kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id);
         let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
         assert(3 * process_tables_step_bound() * ri <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri <= rc;
@@ -98,6 +109,15 @@ pub(crate) fn kill_container_kill_processes(
                 + 3 * process_tables_step_bound() * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
                 <= kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
                     + 3 * process_tables_step_bound() * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+            kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
+            kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                + 2 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+                + 3 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+                + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1
+                <= kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+                    + 2 * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                    + 3 * kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                    + kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) + pchain.len(),
             ctx is Container,
             scope == (KillScope::Container { container: target }),
             kill_walk_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, pchain, None, KillStage::Walk, *cpu_perm, *process_perm, *thread_perm, pchain_perms),
@@ -169,6 +189,8 @@ pub(crate) fn kill_container_kill_processes(
         proof {
             assert(kernel_steps_prefix_unchanged(iter_steps, iter_steps)) by { reveal(kernel_steps_prefix_unchanged); };
             steps_extended_implies_kill_container_retire_count_monotone(iter_steps, steps.view(), start, cpu_id);
+            steps_extended_implies_kill_container_thread_count_monotone(iter_steps, steps.view(), start, cpu_id);
+            steps_extended_implies_kill_container_reclaim_count_monotone(iter_steps, steps.view(), start, cpu_id);
             let ri = kill_container_retire_count(iter_steps.subrange(start, iter_steps.len() as int), cpu_id);
             let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
             assert(3 * process_tables_step_bound() * ri <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri <= rc;
@@ -191,11 +213,18 @@ pub(crate) fn kill_container_kill_processes(
         kill_reclaim_live(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ptarget, Ghost(pchain), Tracked(&pchain_perms), Tracked(cpu_perm),
             Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     }
-    proof { process_perms_wf_at(krnl.prc_mp, ptarget); steps_extended_implies_kill_container_retire_count_monotone(loop_steps, steps.view(), start, cpu_id); }
+    proof {
+        process_perms_wf_at(krnl.prc_mp, ptarget); steps_extended_implies_kill_container_retire_count_monotone(loop_steps, steps.view(), start, cpu_id);
+        steps_extended_implies_kill_container_thread_count_monotone(loop_steps, steps.view(), start, cpu_id); steps_extended_implies_kill_container_reclaim_count_monotone(loop_steps, steps.view(), start, cpu_id);
+    }
+    let ghost root_steps = steps.view();
     kill_container_retire_root(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ptarget, Ghost(pchain), Tracked(&mut pchain_perms),
         Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     proof {
         steps_extended_implies_kill_container_table_count_le_len_added(loop_steps, steps.view(), start, cpu_id);
+        assert(kernel_steps_prefix_unchanged(root_steps, root_steps)) by { reveal(kernel_steps_prefix_unchanged); };
+        steps_extended_implies_kill_container_thread_count_monotone(root_steps, steps.view(), start, cpu_id);
+        steps_extended_implies_kill_container_reclaim_count_monotone(root_steps, steps.view(), start, cpu_id);
         let ri = kill_container_retire_count(loop_steps.subrange(start, loop_steps.len() as int), cpu_id);
         let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
         assert(3 * process_tables_step_bound() * ri + 3 * process_tables_step_bound() <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri < rc;
@@ -237,6 +266,8 @@ pub(crate) fn kill_container_mark_root(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
+        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         kill_walk_state(*final(krnl), *final(lctx), cpu_id, KillScope::Container { container: target }, prc_ptr, thrd_ptr, seq![ret.0], None, KillStage::Walk, *cpu_perm,
             *process_perm, *thread_perm, ret.1.view()),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
