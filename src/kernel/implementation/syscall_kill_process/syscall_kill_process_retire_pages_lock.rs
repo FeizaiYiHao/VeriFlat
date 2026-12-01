@@ -168,6 +168,8 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         ret.view().dom() == final(lctx).page_lock_map().dom(),
+        forall|p: PageIndex| #![trigger sorted.view().to_set().contains(p)] sorted.view().to_set().contains(p)
+            ==> final(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(final(lctx).thread_id()),
         forall|p: PageIndex| #![trigger ret.view().dom().contains(p)] ret.view().dom().contains(p) ==> {
             let page = final(krnl).pg_arr.spec_index(p).view().view();
             &&& typed_lock_map_contains_mode(final(lctx).page_lock_map(), p, TypedLockMode::Write)
@@ -207,6 +209,8 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             },
             lctx.page_lock_map().dom() =~= old(lctx).page_lock_map().dom() + sorted.view().subrange(0, k as int).to_set(),
             perms.dom() == lctx.page_lock_map().dom(),
+            forall|p: PageIndex| #![trigger sorted.view().subrange(0, k as int).to_set().contains(p)] sorted.view().subrange(0, k as int).to_set().contains(p)
+                ==> krnl.pg_arr.spec_index(p).view().wlocked_by_thread(lctx.thread_id()),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
             lctx.endpoint_lock_map().dom().is_empty(),
             lctx.scheduler_lock_map().dom().is_empty(),
@@ -309,6 +313,10 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
             &&& perms.spec_index(p).lock_id() == old(krnl).pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
         },
     ensures
+        forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
+            index_valid(NUM_PAGES, p) && pages.view().to_set().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
+        forall|p: PageIndex| #![trigger final(krnl).pg_arr.spec_index(p).view().locking_thread()]
+            index_valid(NUM_PAGES, p) && pages.view().to_set().contains(p) ==> final(krnl).pg_arr.spec_index(p).view().locking_thread() is None,
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -349,6 +357,10 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
     proof { assert(pages.view().subrange(0, 0).to_set() =~= Set::<PageIndex>::empty()) by { pages.view().subrange(0, 0).to_set_ensures(); }; }
     while k < pages.len()
         invariant
+            forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
+                index_valid(NUM_PAGES, p) && pages.view().subrange(0, k as int).to_set().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
+            forall|p: PageIndex| #![trigger krnl.pg_arr.spec_index(p).view().locking_thread()]
+                index_valid(NUM_PAGES, p) && pages.view().subrange(0, k as int).to_set().contains(p) ==> krnl.pg_arr.spec_index(p).view().locking_thread() is None,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, &*lctx),
             lctx.thread_id() == old(lctx).thread_id(),

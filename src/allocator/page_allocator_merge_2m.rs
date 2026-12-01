@@ -24,6 +24,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
             source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
+            (source as usize) < NUM_CPUS ==> old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().wlocked_by_thread(lctx.thread_id()),
+            source as usize == NUM_CPUS ==> old(self).spec_index(allocator).global_pool.wlocked_by_thread(lctx.thread_id()),
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),
             final(self).spec_index(allocator).wf(),
@@ -75,6 +77,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
             source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
+            (source as usize) < NUM_CPUS ==> old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().wlocked_by_thread(lctx.thread_id()),
+            source as usize == NUM_CPUS ==> old(self).spec_index(allocator).global_pool.wlocked_by_thread(lctx.thread_id()),
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),
             final(self).spec_index(allocator).wf(),

@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::set::lemma_set_remove_len;
@@ -96,6 +98,7 @@ use super::mmap_4k_create_entry_install_eof::*;
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(indices.0, indices.1), indices.2),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -360,7 +363,7 @@ use super::mmap_4k_create_entry_install_eof::*;
             lctx.update_lock_id(KernelObjId::Page(pg_idx), old_page_lock_id, krnl.pg_arr.lock_id_by_index(pg_idx));
             assert(krnl.pt_lower.view() =~= staged_k.pt_lower.view().insert(pagetable_ptr, krnl.pt_lower.view().spec_index(pagetable_ptr)));
             assert(install_staged_4k_page_table_page_eof_transition_framing(staged_k, *krnl, level, pg_ptr, quota_thrd_ptr, pagetable_ptr)) by { reveal(install_staged_4k_page_table_page_eof_transition_framing); };
-            install_staged_4k_page_table_page_eof(staged_k, *krnl, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
+            install_staged_4k_page_table_page_eof(staged_k, *krnl, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, indices, write_held, old(lctx).thread_id());
             held_pagetables_unchanged_except_for_unchanged_except(old(krnl).pt_mp, krnl.pt_mp, old(lctx), pagetable_ptr);
         }
         Tracked(windows)

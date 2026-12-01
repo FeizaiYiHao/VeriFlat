@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::attach_endpoint_reference_and_unlock_eof::{attach_endpoint_reference_and_unlock_eof, attach_endpoint_reference_and_unlock_eof_transition_framing};
 
 verus! {
@@ -41,6 +43,7 @@ verus! {
             old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, thrd_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
         ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(0, Some(ep_ptr)),
@@ -107,5 +110,11 @@ verus! {
         }
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+        };
+    }
     }
 }

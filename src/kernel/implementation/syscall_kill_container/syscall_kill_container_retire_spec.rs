@@ -115,7 +115,55 @@ pub open spec fn kill_container_retire_held_locks(
     &&& lctx.page_lock_map().dom() == page_perms.dom()
     &&& forall|p: PageIndex| #![trigger page_perms.dom().contains(p)] page_perms.dom().contains(p) ==> {
         &&& typed_lock_map_contains_mode(lctx.page_lock_map(), p, TypedLockMode::Write)
+        &&& k.pg_arr.spec_index(p).view().wlocked_by_thread(lctx.thread_id())
         &&& page_perms[p].state() is WriteLock && page_perms[p].thread_id() == lctx.thread_id() && page_perms[p].lock_id() == k.pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
     }
+}
+
+/// Exact K-field changes made by detaching a processless container and retiring its objects.
+pub(crate) open spec fn kill_container_retire_detach_eof_transition_framing(
+    pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
+) -> bool {
+    let target = pre.ctn_mp.spec_index(ctn_ptr);
+    let ro = target.view_rodata().view();
+    &&& post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp,
+        cpu_offline_mp: post.cpu_offline_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..pre })
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom().remove(ctn_ptr)
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] post.ctn_mp.dom().contains(c) ==> {
+        let old_c = pre.ctn_mp.spec_index(c);
+        let new_c = post.ctn_mp.spec_index(c);
+        &&& new_c.is_init() == old_c.is_init()
+        &&& new_c.view_rodata() == old_c.view_rodata()
+        &&& new_c.locking_thread() == old_c.locking_thread()
+        &&& new_c.control() == old_c.control()
+        &&& c != parent_ptr && c != owner_ptr ==> new_c.view_lock() == old_c.view_lock()
+        &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
+        &&& new_c.view() == (Container { children: new_c.view().children, owned_pages: new_c.view().owned_pages, ..old_c.view() })
+        &&& c != parent_ptr ==> new_c.view().children == old_c.view().children
+        &&& new_c.view().owned_pages.view() == if c == owner_ptr { old_c.view().owned_pages.view().union(target.view().owned_pages.view()) } else { old_c.view().owned_pages.view() }
+        &&& new_c.view_ghost() == (ContainerGhost { subtree_set: new_c.view_ghost().subtree_set, ..old_c.view_ghost() })
+        &&& new_c.view_ghost().subtree_set.view()
+            == if target.view().uppertree_seq.view().contains(c) { old_c.view_ghost().subtree_set.view().remove(ctn_ptr) } else { old_c.view_ghost().subtree_set.view() }
+    }
+    &&& post.ctn_mp.spec_index(parent_ptr).view().children.view() == pre.ctn_mp.spec_index(parent_ptr).view().children.view().remove_value(ctn_ptr)
+    &&& post.ctn_mp.spec_index(parent_ptr).view().children.map() == pre.ctn_mp.spec_index(parent_ptr).view().children.map().remove(target.view().parent_linkedlist_node.addr())
+    &&& post.sched_mp.dom() == pre.sched_mp.dom().remove(ro.scheduler)
+    &&& forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)] post.sched_mp.dom().contains(s) ==> post.sched_mp.spec_index(s) == pre.sched_mp.spec_index(s)
+    &&& post.cpu_set_mp.dom() == pre.cpu_set_mp.dom().remove(ro.cpu_set)
+    &&& forall|s: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(s)] post.cpu_set_mp.dom().contains(s) ==> post.cpu_set_mp.spec_index(s) == pre.cpu_set_mp.spec_index(s)
+    &&& forall|s: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.lock_id_by_key(s)] post.cpu_set_mp.dom().contains(s) ==> post.cpu_set_mp.lock_id_by_key(s) == pre.cpu_set_mp.lock_id_by_key(s)
+    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allocator)
+    &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.lock_id_by_key(a)]
+        post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.lock_id_by_key(a) == pre.pcid_allc_mp.lock_id_by_key(a)
+    &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a)
+    &&& post.cpu_offline_mp.dom() == pre.cpu_offline_mp.dom().remove(cpu_offline_flags_ptr(ctn_ptr))
+    &&& forall|f: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(f)]
+        post.cpu_offline_mp.dom().contains(f) ==> post.cpu_offline_mp.spec_index(f) == pre.cpu_offline_mp.spec_index(f)
+    &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().remove(ro.allocator_ptr_4k)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)] post.allc_4k_mp.dom().contains(a) ==> post.allc_4k_mp.spec_index(a) == pre.allc_4k_mp.spec_index(a)
+    &&& post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().remove(ro.allocator_ptr_2m)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a)] post.allc_2m_mp.dom().contains(a) ==> post.allc_2m_mp.spec_index(a) == pre.allc_2m_mp.spec_index(a)
+    &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().remove(ro.allocator_ptr_1g)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)] post.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a) == pre.allc_1g_mp.spec_index(a)
 }
 } // verus!

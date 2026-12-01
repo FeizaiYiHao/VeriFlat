@@ -46,11 +46,25 @@ impl WholePageTable {
                 #![trigger pre.window_locked_by_thread(l4i, l3i, l2i, thread_id)]
                 pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> post.window_locked_by_thread(l4i, l3i, l2i, thread_id) == pre.window_locked_by_thread(l4i, l3i, l2i, thread_id),
             pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows(),
+            forall|w: WindowVa| #![trigger post.window_view(w)]
+                ({
+                    let idx = (spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va));
+                    &&& pre.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
+                    &&& pre.window_exists(idx.0, idx.1)
+                    &&& (pre.window_l2_page(idx.0, idx.1), idx.2) != (target_l2_p, target_l2i)
+                }) ==> post.window_view(w) == pre.window_view(w),
     {
         Self::remove_l2_entry_eof_frame(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::remove_l2_entry_eof_wf_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::remove_l2_entry_eof_mappings(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::remove_l2_entry_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        assert(forall|w: WindowVa| #![trigger post.window_view(w)]
+                ({
+                    let idx = (spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va));
+                    &&& pre.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
+                    &&& pre.window_exists(idx.0, idx.1)
+                    &&& (pre.window_l2_page(idx.0, idx.1), idx.2) != (target_l2_p, target_l2i)
+                }) ==> post.window_view(w) == pre.window_view(w)) by { reveal(WholePageTable::remove_l2_entry_eof_transition_framing); };
         assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::remove_l2_entry_eof_transition_framing); };
     }
 

@@ -3,6 +3,8 @@ use super::locker_unlocker_scheduler_eof::{scheduler_shard_lock_op_eof};
 use vstd::prelude::*;
 use vstd::assert_seqs_equal;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -25,6 +27,7 @@ impl KernelK {
             forall|held_scheduler: RwLockSchedulerPtr, held_cpu: CpuId| #![trigger old(lctx).scheduler_lock_map().dom().contains((held_scheduler, held_cpu))] old(lctx).scheduler_lock_map().dom().contains((held_scheduler, held_cpu)) ==> held_cpu < cpu_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -64,6 +67,10 @@ impl KernelK {
                 assert_seqs_equal!(scheduler_shards_of(self.sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(old(self).sched_mp.spec_index(sched_ptr)));
             };
             scheduler_shard_lock_op_eof(*old(self), *self, sched_ptr, cpu_id);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         ret
     }
@@ -79,6 +86,8 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            old(self).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -117,6 +126,10 @@ impl KernelK {
                 assert_seqs_equal!(scheduler_shards_of(self.sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(old(self).sched_mp.spec_index(sched_ptr)));
             };
             scheduler_shard_lock_op_eof(*old(self), *self, sched_ptr, cpu_id);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

@@ -287,6 +287,14 @@ impl IommuRootTable {
             }
     }
 
+    proof fn owner_bit_wf_at(&self, slot: usize)
+        requires
+            self.wf(),
+            slot < PCI_BDF_COUNT,
+        ensures
+            self.owned.spec_index(slot) == (self.owner_procs.view()[slot as int] is Some),
+    { reveal(IommuRootTable::wf); }
+
     /// A present context entry carries both a root and a valid domain ID.
     pub broadcast proof fn wf_context_entry_at(&self, bus: usize, device: usize, function: usize)
         requires
@@ -443,6 +451,12 @@ impl IommuRootTable {
         proof { reveal(IommuRootTable::wf); }
         let slot = Self::pci_bdf_slot(bus, device, function);
         self.owned.set(slot, owned);
+        assert(self.owned.spec_index(slot) == owned
+            && (owned != (old(self).owner_procs.view()[slot as int] is Some) ==> !self.wf())) by {
+            if self.wf() {
+                self.owner_bit_wf_at(slot);
+            }
+        };
         self.owner_procs = Ghost(self.owner_procs.view().update(slot as int, owner.view()));
         proof {
             let pre = old(self).owners();
@@ -795,6 +809,32 @@ pub open spec fn iommu_root_table_typed_lock_map_aligned(lock: IommuRootTableLoc
     }
     &&& lock.locked_by_thread(thread_id) ==> held_locks.dom().contains(lock.view().table_base())
 }
+
+#[cfg(verus_keep_ghost)]
+fn root_table_owned_flag_set_carries_holdings(
+    section_start: KernelK, krnl: &mut KernelK, slot: usize, owned: bool,
+    Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>,
+)
+    requires
+        crate::kernel::other_threads_holdings_kept(section_start, *old(krnl), lctx.thread_id()),
+        old(krnl).irt.wlocked_by(lctx),
+        old(krnl).irt.is_init(),
+        lock_perm.view().state() is WriteLock,
+        lock_perm.view().thread_id() == lctx.thread_id(),
+        lock_perm.view().lock_id() == old(krnl).irt.locking_thread()->Write_lock_id,
+        old(krnl).irt.view().owned.wf(),
+        slot < PCI_BDF_COUNT,
+    ensures
+        crate::kernel::other_threads_holdings_kept(section_start, *final(krnl), lctx.thread_id()),
+{
+    let table = krnl.irt.borrow_mut(Tracked(lctx), lock_perm);
+    table.owned.set(slot, owned);
+    assert(crate::kernel::other_threads_holdings_kept(section_start, *krnl, lctx.thread_id())) by {
+        reveal(crate::kernel::other_threads_holdings_kept);
+        reveal(iommu_table_tlb_entries_present);
+    };
+}
+
 }
 
 // Compile-time checks for the hardware layout and the stated memory budget.

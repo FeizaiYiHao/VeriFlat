@@ -401,7 +401,14 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         post.allc_2m_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allocator_4k).wf(),
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
+        forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index).view().locking_thread()]
+            head <= index < head + 512 ==> pre.pg_arr.spec_index(index).view().wlocked_by_thread(lctx.thread_id()),
+        post.thrd_mp.spec_index(thread).wlocked_by(lctx),
+        post.allc_4k_mp.spec_index(allocator_4k).global_pool.wlocked_by(lctx),
+        source == NUM_CPUS ==> post.allc_2m_mp.spec_index(allocator_2m).global_pool.wlocked_by(lctx),
+        source < NUM_CPUS ==> post.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(source).view().wlocked_by(lctx),
     ensures
+        crate::kernel::other_threads_holdings_kept(pre, post, lctx.thread_id()),
         post.inv(),
         typed_lock_maps_aligned(&post, lctx),
 {
@@ -425,5 +432,18 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
     split_2m_commit_eof_implies_process_management_inv(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_typed_lock_maps_aligned(pre, post, thread, allocator_4k, allocator_2m, head, source, lctx);
     assert(post.inv()) by { reveal(split_2m_commit_eof_transition_framing); };
+    assert(crate::kernel::other_threads_holdings_kept(pre, post, lctx.thread_id())) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, lctx.thread_id());
+        reveal(split_2m_commit_eof_transition_framing);
+        reveal(crate::kernel::other_threads_holdings_kept);
+        assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, lctx.thread_id())) by {
+            thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        };
+        assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, lctx.thread_id())) by {
+            broadcast use cpu_op_wf_at;
+            broadcast use container_owned_pages_wf_backward_at;
+        };
+    };
 }
 }

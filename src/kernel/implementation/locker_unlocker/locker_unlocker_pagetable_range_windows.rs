@@ -5,6 +5,8 @@ use super::locker_unlocker_pagetable_range_windows_eol::{lock_pagetable_range_wi
     unlock_pagetable_range_existing_windows_eol_loop_framing, unlock_pagetable_range_existing_windows_eol_step, unlock_pagetable_range_existing_windows_eol_exit};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// The successor window index `succ` of window index `n` lies above `n`, and an index path lies at or above `succ` exactly when it
@@ -58,6 +60,7 @@ impl KernelK {
             big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -153,11 +156,17 @@ impl KernelK {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
             };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+            };
+        }
         let mut l4i = first_l4i;
         let mut l3i = first_l3i;
         let mut l2i = first_l2i;
         while l4i < last_l4i || (l4i == last_l4i && (l3i < last_l3i || (l3i == last_l3i && l2i <= last_l2i)))
             invariant
+                other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id()),
                 WRITE == (big.state() is WriteLock),
                 (first_l4i, first_l3i, first_l2i) == (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2),
                 (last_l4i, last_l3i, last_l2i) == (spec_va2index(range.view().spec_index(range.len - 1)).0, spec_va2index(range.view().spec_index(range.len - 1)).1,
@@ -260,6 +269,7 @@ impl KernelK {
                 },
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -339,11 +349,17 @@ impl KernelK {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
             };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+            };
+        }
         let mut l4i = first_l4i;
         let mut l3i = first_l3i;
         let mut l2i = first_l2i;
         while l4i < last_l4i || (l4i == last_l4i && (l3i < last_l3i || (l3i == last_l3i && l2i <= last_l2i)))
             invariant
+                other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id()),
                 WRITE == (big.state() is WriteLock),
                 (first_l4i, first_l3i, first_l2i) == (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2),
                 (last_l4i, last_l3i, last_l2i) == (spec_va2index(range.view().spec_index(range.len - 1)).0, spec_va2index(range.view().spec_index(range.len - 1)).1,
@@ -456,6 +472,7 @@ impl KernelK {
             big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -554,11 +571,17 @@ impl KernelK {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
             };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+            };
+        }
         let mut l4i = first_l4i;
         let mut l3i = first_l3i;
         let mut l2i = first_l2i;
         while l4i < last_l4i || (l4i == last_l4i && (l3i < last_l3i || (l3i == last_l3i && l2i <= last_l2i)))
             invariant
+                other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id()),
                 WRITE == (big.state() is WriteLock),
                 (first_l4i, first_l3i, first_l2i) == (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2),
                 (last_l4i, last_l3i, last_l2i) == (spec_va2index(range.view().spec_index(range.len - 1)).0, spec_va2index(range.view().spec_index(range.len - 1)).1,
@@ -615,6 +638,13 @@ impl KernelK {
                 }
                 let Tracked(perm) = self.lock_pagetable_window::<WRITE>(root, l4i, l3i, l2i, Tracked(big), Tracked(&mut *lctx));
                 proof { perms.tracked_insert(window_va, perm); }
+            }
+            proof {
+                if !l2_exists {
+                    assert(other_threads_holdings_kept(krnl_i, *self, lctx_i.thread_id())) by {
+                        kernel_invariant_implies_other_threads_holdings_kept_reflexive(krnl_i, lctx_i.thread_id());
+                    };
+                }
             }
             let ghost prev = (l4i, l3i, l2i);
             if l2i < 511 {
@@ -676,6 +706,7 @@ impl KernelK {
                 },
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release || final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -757,11 +788,17 @@ impl KernelK {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
             };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+            };
+        }
         let mut l4i = first_l4i;
         let mut l3i = first_l3i;
         let mut l2i = first_l2i;
         while l4i < last_l4i || (l4i == last_l4i && (l3i < last_l3i || (l3i == last_l3i && l2i <= last_l2i)))
             invariant
+                other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id()),
                 WRITE == (big.state() is WriteLock),
                 (first_l4i, first_l3i, first_l2i) == (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2),
                 (last_l4i, last_l3i, last_l2i) == (spec_va2index(range.view().spec_index(range.len - 1)).0, spec_va2index(range.view().spec_index(range.len - 1)).1,
@@ -835,6 +872,13 @@ impl KernelK {
                 }
                 let tracked perm = remaining.tracked_remove(window_va);
                 self.unlock_pagetable_window::<WRITE>(root, l4i, l3i, l2i, Tracked(big), Tracked(&mut *lctx), Tracked(perm));
+            }
+            proof {
+                if !l2_exists {
+                    assert(other_threads_holdings_kept(krnl_i, *self, lctx_i.thread_id())) by {
+                        kernel_invariant_implies_other_threads_holdings_kept_reflexive(krnl_i, lctx_i.thread_id());
+                    };
+                }
             }
             let ghost prev = (l4i, l3i, l2i);
             if l2i < 511 {

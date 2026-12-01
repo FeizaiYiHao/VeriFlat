@@ -809,6 +809,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            old(self).thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),

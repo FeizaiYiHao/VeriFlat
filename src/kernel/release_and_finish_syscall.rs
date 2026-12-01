@@ -314,6 +314,7 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         ensures
+            kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), final(krnl)),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), final(krnl)),
@@ -349,7 +350,9 @@ verus! {
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl) && kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl)) by {
+                broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
         }

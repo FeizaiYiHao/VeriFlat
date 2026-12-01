@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -29,6 +31,7 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
                 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i) is None,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
     ensures
+        other_threads_holdings_kept(*old(krnl), hidden.view(), old(lctx).thread_id()),
         hide_user_l4_entry_eof_transition_framing(*old(krnl), hidden.view(), pagetable, l4i),
         final(krnl).inv(),
         held_containers_unchanged(hidden.view().ctn_mp, final(krnl).ctn_mp, old(lctx)),

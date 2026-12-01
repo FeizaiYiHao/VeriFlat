@@ -25,11 +25,12 @@ impl PageTableHigher {
             self.l4_table.view().spec_index(self.cr3).value().wf(),
     { reveal(PageTableHigher::wf_l4); }
 
-    pub proof fn wf_l4_at(&self, l4i: L4Index)
+    pub broadcast proof fn wf_l4_at(&self, l4i: L4Index)
         requires
             self.wf_l4(),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
         ensures
+            #![trigger self.l4_entry(l4i)]
             self.l4_entry(l4i).perm.present || self.l4_entry(l4i).perm.kernel_present ==> !self.l4_entry(l4i).perm.ps,
             self.l4_entry(l4i).perm.present || self.l4_entry(l4i).perm.kernel_present ==> self.l3_tables.view().dom().contains(self.l4_entry(l4i).addr),
     { reveal(PageTableHigher::wf_l4); }
@@ -161,12 +162,13 @@ impl PageTableHigher {
 }
 
 impl WholePageTable {
-    pub proof fn l3_links_l2_wf_at(&self, p: PageMapPtr, l3i: L3Index)
+    pub broadcast proof fn l3_links_l2_wf_at(&self, p: PageMapPtr, l3i: L3Index)
         requires
             self.l3_links_l2_wf(),
             self.higher.l3_tables.view().dom().contains(p),
             pei_valid(l3i),
         ensures
+            #![trigger self.higher.l3_entry(p, l3i), self.lower.l2_perms.dom().contains(self.higher.l3_entry(p, l3i).addr)]
             (self.higher.l3_entry(p, l3i).perm.present || self.higher.l3_entry(p, l3i).perm.kernel_present) && !self.higher.l3_entry(p, l3i).perm.ps
                 ==> self.lower.l2_perms.dom().contains(self.higher.l3_entry(p, l3i).addr),
     { reveal(WholePageTable::l3_links_l2_wf); }

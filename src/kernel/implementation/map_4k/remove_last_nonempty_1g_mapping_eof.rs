@@ -167,6 +167,17 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
+    assert(forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p).view().higher]
+        pre.pt_mp.dom().contains(p) ==> {
+            let old_table = pre.pt_mp.spec_index(p).view().higher;
+            let new_table = post.pt_mp.spec_index(p).view().higher;
+            &&& new_table.proc_ptr == old_table.proc_ptr
+            &&& new_table.cr3 == old_table.cr3
+            &&& new_table.pcid == old_table.pcid
+            &&& new_table.pci == old_table.pci
+        }) by {
+        reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
+    };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }

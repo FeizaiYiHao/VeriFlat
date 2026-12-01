@@ -84,6 +84,7 @@ verus! {
             old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).quota.view().value >= alloc_amount,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
@@ -147,6 +148,12 @@ verus! {
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
                 alloc_quota_1g_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, alloc_amount, RetValueType::Success);
             }
+        }
+        proof {
+            assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
         }
     }
 
@@ -228,6 +235,7 @@ verus! {
             alloc_amount <= usize::MAX - old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
@@ -272,6 +280,12 @@ verus! {
                 kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, RetValueType::Success)) by {
                 alloc_thread_quota_1g_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, alloc_amount);
                 alloc_thread_quota_1g_trace_step(&*steps, quota_before, kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount);
+            };
+        }
+        proof {
+            assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+                reveal(crate::kernel::other_threads_holdings_kept);
             };
         }
     }

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::simple_pptr::*;
 pub use super::pagetable_window_stale_eof::*;
 use super::pagetable_table_stale_eof::*;
@@ -245,6 +247,9 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            forall|l4i: L4Index| #![trigger whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
+                whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None,
+            old(self).pt_mp.spec_index(pagetable_ptr).wlocked_by_thread(old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -305,6 +310,7 @@ impl KernelK {
             forall|b: usize, d: usize, f: usize| #![trigger old(self).irt.view().spec_index_iommu_root(b, d, f)]
                 pci_bdf_valid(b, d, f) ==> old(self).irt.view().spec_index_iommu_root(b, d, f) != Some(old(self).it_mp.spec_index(iommu_table_ptr).view().cr3),
         ensures
+            old(self).it_mp.spec_index(iommu_table_ptr).wlocked_by_thread(old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -380,7 +386,9 @@ impl KernelK {
                 window_stale_cpus: window_stale_cpus_after(update, whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), WRITE, lctx.thread_id()),
                 ..whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower }), old(self).cpu_arr, old(self).pcid_needflush),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             !WRITE ==> final(self).pt_mp.spec_index(root).view() == old(self).pt_mp.spec_index(root).view(),
+            !WRITE ==> final(self).pt_mp == old(self).pt_mp,
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -418,9 +426,8 @@ impl KernelK {
             pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
             pagetable_perms_wf_at(old(self).pt_mp, root);
             pagetable_lower_wf_at(old(self).pt_mp, old(self).pt_lower.view(), root);
-            let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
+            let tracked lower = self.pt_lower.borrow_mut().tracked_borrow_mut(root);
             lower.window_stale_cpus = new_map;
-            self.pt_lower.borrow_mut().tracked_insert(root, lower);
         }
         if WRITE {
             let tracked write_perm = table_perm.tracked_unwrap();
@@ -488,6 +495,7 @@ impl KernelK {
                 ||| single_structure_cache_subset_of_present_pagetable(old(self).cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
             }),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),

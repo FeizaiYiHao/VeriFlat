@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use vstd::assert_seqs_equal;
 
@@ -60,6 +62,7 @@ pub fn install_staged_4k_iommu_table_page(
             },
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -201,6 +204,12 @@ pub fn install_staged_4k_iommu_table_page(
             reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
         };
         install_staged_4k_iommu_table_page_eof(staged_k, *krnl, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(iommu_table_tlb_entries_present);
+            iommu_table_perms_wf_implies_map_perms_wf(old(krnl).it_mp);
+        };
     }
 }
 }

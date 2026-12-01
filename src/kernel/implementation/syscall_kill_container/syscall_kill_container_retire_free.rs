@@ -38,6 +38,9 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& !old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
         },
     ensures
+        forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
+            pages.view().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
+        pages.view().len() > 0 ==> old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -107,6 +110,9 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
     let mut k: usize = 0;
     while k < pages.len()
         invariant
+            forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
+                pages.view().subrange(0, k as int).contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
+            k > 0 ==> old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
             pages.wf(),
             pages.view().no_duplicates(),
             0 <= k <= pages.view().len(),
@@ -251,6 +257,8 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
         page_perm.addr() == page_index2page_ptr(head),
         !old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(head)),
     ensures
+        old(krnl).pg_arr.spec_index(head).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,

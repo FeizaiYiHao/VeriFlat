@@ -73,6 +73,11 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
     &&& post.allc_2m_mp.spec_index(allocator_2m).quota == pre.allc_2m_mp.spec_index(allocator_2m).quota
+    &&& source < NUM_CPUS ==> {
+        &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool == pre.allc_2m_mp.spec_index(allocator_2m).global_pool
+        &&& post.allc_2m_mp.spec_index(allocator_2m).cpu_caches.entries_unchanged_except(&pre.allc_2m_mp.spec_index(allocator_2m).cpu_caches, source)
+    }
+    &&& source == NUM_CPUS ==> post.allc_2m_mp.spec_index(allocator_2m).cpu_caches == pre.allc_2m_mp.spec_index(allocator_2m).cpu_caches
     &&& post.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.allc_2m_mp.spec_index(allocator_2m).owning_container
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.is_init() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.is_init()
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()

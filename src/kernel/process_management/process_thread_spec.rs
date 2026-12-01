@@ -98,6 +98,15 @@ pub proof fn process_thread_wf_thread_at(prc_mp: ProcessLockedMap, thrd_mp: Thre
 { reveal(process_thread_wf); }
 
 /// A thread `thrd_ptr` being killed is write-held and not reply-waiting, and its killer also write-holds its process in the thread's
+/// A non-dangling thread occurs in the owned list of its recorded process.
+pub broadcast proof fn process_thread_wf_owned_thread_at(prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, t: RwLockThreadPtr)
+    requires
+        #[trigger] process_thread_wf(prc_mp, thrd_mp),
+        thrd_mp.dom().contains(t),
+        !thread_is_dangling(thrd_mp.spec_index(t)),
+    ensures prc_mp.spec_index(#[trigger] thrd_mp.spec_index(t).view().owning_proc).view().owned_threads.view().contains(t),
+{ reveal(process_thread_wf); }
+
 /// container.
 pub proof fn process_thread_wf_killed_thread_at(prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires

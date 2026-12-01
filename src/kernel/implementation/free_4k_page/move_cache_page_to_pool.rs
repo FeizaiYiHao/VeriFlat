@@ -27,6 +27,7 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
         page_perm.view().thread_id() == old(lctx).thread_id(),
         page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -72,6 +73,18 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
         lctx.enter_kernel_view_release();
         assert(move_cache_page_to_pool_eof_transition_framing(*old(krnl), *krnl, allocator, cpu_id, pg_ptr, node_addr)) by { reveal(move_cache_page_to_pool_eof_transition_framing); };
         move_cache_page_to_pool_eof(*old(krnl), *krnl, allocator, cpu_id, pg_ptr, node_addr);
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(move_cache_page_to_pool_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(move_cache_page_to_pool_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 }

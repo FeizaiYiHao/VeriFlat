@@ -3,6 +3,12 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_endpoint_spec::{ipc_begin_transit_eof_transition_framing, ipc_copy_endpoint_reference_eof_transition_framing, ipc_finish_transit_eof_transition_framing};
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+
+#[cfg(verus_keep_ghost)]
+use super::syscall_ipc_endpoint_spec::ipc_finish_endpoint_transit_release_eof_transition_framing;
+
 verus! {
 /// The receiver's descriptor slot bound to the payload endpoint and the payload endpoint's new owning entry keep the
 /// thread-endpoint reference relation.
@@ -179,4 +185,43 @@ pub(super) proof fn ipc_finish_transit_eof(
         };
     };
 }
+pub(super) proof fn ipc_finish_endpoint_transit_release_eof_implies_other_threads_holdings_kept(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr,
+    payload_ep_ptr: RwLockEndpointPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        cpu_id == actor,
+        pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(current_thrd_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(peer_thrd_ptr).wlocked_by_thread(actor),
+        pre.ep_mp.spec_index(payload_ep_ptr).wlocked_by_thread(actor),
+        pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().wlocked_by_thread(actor),
+        ipc_finish_endpoint_transit_release_eof_transition_framing(pre, post, cpu_id, current_thrd_ptr, peer_thrd_ptr, payload_ep_ptr, peer_sched_ptr, wake_cpu),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+{
+    reveal(ipc_finish_endpoint_transit_release_eof_transition_framing);
+    kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    assert(process_objects_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+        thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        endpoint_perms_wf_implies_map_perms_wf(pre.ep_mp);
+        endpoint_perms_wf_implies_map_perms_wf(post.ep_mp);
+    };
+    assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        cpu_array_wf_implies_array_inv(pre.cpu_arr, pre.dflt_pt.view());
+        cpu_array_wf_implies_array_inv(post.cpu_arr, post.dflt_pt.view());
+    };
+    assert(scheduler_and_offline_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        scheduler_perms_wf_implies_map_perms_wf(pre.sched_mp);
+        scheduler_perms_wf_implies_map_perms_wf(post.sched_mp);
+    };
+    reveal(other_threads_holdings_kept);
+}
+
 } // verus!

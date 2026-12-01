@@ -549,6 +549,10 @@ pub proof fn process_insert_child_into_ancestor_subtree_sets(tracked prc_mp: &mu
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).killer_info() == old(prc_mp).spec_index(p).killer_info(),
         forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).is_init()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).is_init() == old(prc_mp).spec_index(p).is_init(),
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).view_lock()] #![trigger old(prc_mp).spec_index(p).view_lock()]
+            old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).view_lock() == old(prc_mp).spec_index(p).view_lock(),
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).control()] #![trigger old(prc_mp).spec_index(p).control()]
+            old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).control() == old(prc_mp).spec_index(p).control(),
     decreases ancestors.len(),
 {
     if ancestors.len() > 0 {
@@ -597,6 +601,10 @@ pub proof fn process_remove_child_from_ancestor_subtree_sets(tracked prc_mp: &mu
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).killer_info() == old(prc_mp).spec_index(p).killer_info(),
         forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).is_init()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).is_init() == old(prc_mp).spec_index(p).is_init(),
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).view_lock()] #![trigger old(prc_mp).spec_index(p).view_lock()]
+            old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).view_lock() == old(prc_mp).spec_index(p).view_lock(),
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).control()] #![trigger old(prc_mp).spec_index(p).control()]
+            old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).control() == old(prc_mp).spec_index(p).control(),
     decreases ancestors.len(),
 {
     if ancestors.len() > 0 {

@@ -48,6 +48,7 @@ pub(super) fn ipc_copy_endpoint_reference(
             }
         },
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).thrd_mp.spec_index(receiver_thrd_ptr).view() == (Thread {
             endpoint_descriptors: final(krnl).thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors,
             ..old(krnl).thrd_mp.spec_index(receiver_thrd_ptr).view()
@@ -113,6 +114,13 @@ pub(super) fn ipc_copy_endpoint_reference(
             &&& krnl.ep_mp.lock_id_by_key(payload_ep_ptr) == old(krnl).ep_mp.lock_id_by_key(payload_ep_ptr)
         }) by { lock_id_fields_eq_implies_eq(); };
     }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+    }
+
 }
 
 #[verifier::spinoff_prover]

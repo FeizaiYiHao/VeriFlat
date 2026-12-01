@@ -3,6 +3,8 @@ use super::locker_unlocker_cpu_offline_flag_eof::{cpu_offline_flag_lock_op_eof};
 use vstd::prelude::*;
 use vstd::assert_seqs_equal;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 
@@ -55,6 +57,7 @@ impl KernelK {
                 }
             }),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -103,6 +106,10 @@ impl KernelK {
                 assert_seqs_equal!(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)));
             };
             cpu_offline_flag_lock_op_eof(*old(self), *self, flags_ptr, cpu_id);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         ret
     }
@@ -118,6 +125,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (flags_ptr, cpu_id), TypedLockMode::Write),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
             kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
@@ -149,6 +157,10 @@ impl KernelK {
                 assert_seqs_equal!(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)));
             };
             cpu_offline_flag_lock_op_eof(*old(self), *self, flags_ptr, cpu_id);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

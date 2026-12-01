@@ -1,7 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::release_endpoint_spec::release_endpoint_eof_transition_framing;
+use super::release_endpoint_spec::{release_endpoint_eof_transition_framing, release_endpoint_last_reference_eof_transition_framing};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 proof fn release_endpoint_eof_subsystems_inv(
@@ -287,4 +289,37 @@ pub(super) proof fn release_endpoint_eof_fields(
     page_ptr_roundtrip();
     reveal(container_owned_pages_wf); reveal(container_allocator_wf);
 }
+
+pub(super) proof fn release_endpoint_last_reference_eof_implies_other_threads_holdings_kept(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, allc_ptr: RwLockPageAllocatorPtr, actor: LockThreadId)
+    requires
+        pre.inv(),
+        post.inv(),
+        release_endpoint_last_reference_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, allc_ptr, actor),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+{
+    reveal(release_endpoint_last_reference_eof_transition_framing);
+    kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    assert(process_objects_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
+        container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+        thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+        thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        endpoint_perms_wf_implies_map_perms_wf(pre.ep_mp);
+        endpoint_perms_wf_implies_map_perms_wf(post.ep_mp);
+    };
+    assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        page_array_wf_implies_page_array_inv(pre.pg_arr);
+        page_array_wf_implies_page_array_inv(post.pg_arr);
+    };
+    assert(allocator_4k_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        allocator_perms_wf_implies_map_perms_wf(pre.allc_4k_mp);
+        allocator_perms_wf_implies_map_perms_wf(post.allc_4k_mp);
+    };
+    reveal(other_threads_holdings_kept);
+}
+
 } // verus!

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_new_container_cpu_spec::new_container_cpu_transfer_eof_transition_framing;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_container_cpu_eof::new_container_cpu_transfer_eof;
@@ -40,6 +42,7 @@ pub(super) fn transfer_new_container_cpu(
         child_cpu_set_lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(child_cpu_set).locking_thread()->Write_lock_id,
         !old(krnl).cpu_set_mp.spec_index(parent_cpu_set).being_killed() && !old(krnl).cpu_set_mp.spec_index(child_cpu_set).being_killed(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view() == (CpuView {
             owning_container: child_ctn_ptr, container_depth: old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().depth,
             ..old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view()
@@ -127,5 +130,11 @@ pub(super) fn transfer_new_container_cpu(
     krnl.wunlock_cpu(transfer_cpu_id, Tracked(&mut *lctx), Tracked(transfer_cpu_lock_perm));
     krnl.wunlock_cpu_set(child_cpu_set, Tracked(&mut *lctx), Tracked(child_cpu_set_lock_perm));
     krnl.wunlock_cpu_set(parent_cpu_set, Tracked(&mut *lctx), Tracked(parent_cpu_set_lock_perm));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+        };
+    }
 }
 }

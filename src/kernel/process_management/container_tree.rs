@@ -358,6 +358,8 @@ pub proof fn container_insert_child_into_ancestor_subtree_sets(tracked ctn_mp: &
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view().retire_ready.view() == old(ctn_mp).spec_index(c).view().retire_ready.view(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).is_init()]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).is_init() == old(ctn_mp).spec_index(c).is_init(),
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_lock()] #![trigger old(ctn_mp).spec_index(c).view_lock()]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_lock() == old(ctn_mp).spec_index(c).view_lock(),
     decreases ancestors.len(),
 {
     if ancestors.len() > 0 {
@@ -385,6 +387,8 @@ pub proof fn container_remove_child_from_ancestor_subtree_sets(tracked ctn_mp: &
         ancestors.no_duplicates(),
         old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
     ensures
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_lock()]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_lock() == old(ctn_mp).spec_index(c).view_lock(),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
         final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),

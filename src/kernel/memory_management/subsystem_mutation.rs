@@ -20,6 +20,7 @@ pub fn page_array_retype_owned_4k(
         page_array_wf(*final(page_array)),
         final(page_array).inv(),
         final(page_array).spec_index(pg_idx).view().inv(),
+        old(page_array).spec_index(pg_idx).view().wlocked_by_thread(lctx.thread_id()),
         final(page_array).entries_unchanged_except(old(page_array), pg_idx),
         final(page_array).typed_lock_map_aligned(page_locks.insert(pg_idx, TypedHeldLock { lock_id: final(page_array).lock_id_by_index(pg_idx), mode: TypedLockMode::Write }), lctx.thread_id()),
         final(page_array).spec_index(pg_idx).view().locking_thread() == old(page_array).spec_index(pg_idx).view().locking_thread(),
@@ -653,6 +654,7 @@ pub fn page_array_retype_owned_4k_for_container(pages: &mut PageLockedArray, chi
         page_lock_perm.thread_id() == lctx.thread_id(),
         page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(pages).entries_unchanged_except(old(pages), page_ptr2page_index(pg_ptr)),
@@ -700,6 +702,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
         page_lock_perm.thread_id() == lctx.thread_id(),
         page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(pages).entries_unchanged_except(old(pages), page_ptr2page_index(pg_ptr)),

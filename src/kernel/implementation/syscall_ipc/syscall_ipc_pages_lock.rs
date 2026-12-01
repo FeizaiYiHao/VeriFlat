@@ -527,6 +527,8 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
         final(krnl).pt_mp.spec_index(source_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().with_reader(cpu_id),
         final(krnl).pt_mp.spec_index(target_pagetable).lock_state_u()
             == if WRITE { LockStateU::WriteLocked { writer: cpu_id } } else { old(krnl).pt_mp.spec_index(target_pagetable).lock_state_u().with_reader(cpu_id) },
+        final(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().without_reader(cpu_id) == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u(),
+        final(krnl).pt_mp.spec_index(target_pagetable).lock_state_u().without_reader(cpu_id) == old(krnl).pt_mp.spec_index(target_pagetable).lock_state_u(),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -613,6 +615,22 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
     proof {
         krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable);
         krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
+        let source = krnl.pt_mp.spec_index(source_pagetable).lock_state_u();
+        let target = krnl.pt_mp.spec_index(target_pagetable).lock_state_u();
+        assert(!(source is WriteLocked) ==> source.with_reader(cpu_id).without_reader(cpu_id) == source) by {
+            if source is ReadLocked {
+                pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
+                let readers = source.readers();
+                assert(readers.insert(cpu_id).remove(cpu_id) =~= readers);
+            }
+        };
+        assert(!WRITE && !(target is WriteLocked) ==> target.with_reader(cpu_id).without_reader(cpu_id) == target) by {
+            if !WRITE && target is ReadLocked {
+                pagetable_perms_wf_at(krnl.pt_mp, target_pagetable);
+                let readers = target.readers();
+                assert(readers.insert(cpu_id).remove(cpu_id) =~= readers);
+            }
+        };
     }
     let (Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm)) = if WRITE {
         krnl.rlock_wlock_pagetable_pair(cpu_id, source_pagetable, target_pagetable, Tracked(&mut *lctx))
@@ -628,6 +646,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
         }
         assert(krnl.pt_mp.dom() == old(krnl).pt_mp.dom()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); };
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+
     }
     let source_user = ipc_pages_range_user(&*krnl, source_range, source_pagetable, Tracked(&*lctx), Tracked(&source_pagetable_lock_perm));
     let target_user = ipc_pages_range_user(&*krnl, target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_pagetable_lock_perm));

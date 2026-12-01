@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -439,9 +441,12 @@ proof fn map_owned_1g_page_eof_tlb_caches(pre: KernelK, post: KernelK, pg_ptr: P
 }
 
 /// The published 1G leaf, the consumed staged page, and the charged thread quota keep the kernel invariant.
-pub(super) proof fn map_owned_1g_page_eof(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
+pub(super) proof fn map_owned_1g_page_eof(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, actor: LockThreadId)
     requires
         pre.inv(),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
+        pre.pt_mp.spec_index(pagetable_ptr).wlocked_by_thread(actor),
         map_owned_1g_page_eof_transition_framing(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va),
         page_ptr_valid(pg_ptr),
         va_1g_valid(va),
@@ -470,7 +475,9 @@ pub(super) proof fn map_owned_1g_page_eof(pre: KernelK, post: KernelK, pg_ptr: P
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-    ensures post.inv(),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+        post.inv(),
 {
     reveal(map_owned_1g_page_eof_transition_framing);
     let old_pt = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
@@ -483,5 +490,15 @@ pub(super) proof fn map_owned_1g_page_eof(pre: KernelK, post: KernelK, pg_ptr: P
     map_owned_1g_page_eof_process_management_inv(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_1g_page_eof_tlb_caches(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(process_objects_kept(pre, post, actor)) by { thread_perms_wf_implies_map_perms_wf(pre.thrd_mp); };
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by { reveal(pagetable_window_holders_hold_pagetable); };
+    };
 }
 } // verus!

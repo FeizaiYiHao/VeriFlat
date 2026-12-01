@@ -123,4 +123,32 @@ pub(crate) proof fn kill_container_retire_root_eof(
     kill_retire_eof_iommu(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_tlb(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
 }
+/// The root and its tables leave their maps before the outer allocator and page unlocks.
+pub(crate) proof fn kill_container_retire_root_eof_implies_table_holdings(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
+    actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        pre.prc_mp.dom().contains(target),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).wlocked_by_thread(actor),
+        pre.prc_mp.spec_index(target).view().iommu_table is Some
+            ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).wlocked_by_thread(actor),
+        kill_retire_eof_transition_framing(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr),
+    ensures
+        crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor),
+        crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor),
+{
+    assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
+        broadcast use pagetable_window_holders_hold_pagetable_at;
+        process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, target);
+        reveal(kill_retire_eof_transition_framing);
+    };
+    assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
+        reveal(iommu_table_tlb_entries_present);
+        reveal(kill_retire_eof_transition_framing);
+    };
+}
+
 } // verus!

@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
@@ -61,6 +63,7 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -118,7 +121,7 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
         pagetable_perm);
     proof {
         assert(hide_empty_l1_in_window_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(hide_empty_l1_in_window_eof_transition_framing); };
-        hide_empty_l1_in_window_eof(locked, *krnl, pagetable, va, l2_ptr);
+        hide_empty_l1_in_window_eof(*old(krnl), locked, *krnl, pagetable, va, l2_ptr, old(lctx).thread_id());
         hide_empty_l1_in_window_eof_hidden_l1_empty(locked, *krnl, pagetable, va, l2_ptr);
         hide_empty_l1_in_window_eof_held_windows(*old(krnl), *krnl, pagetable, va, l2_ptr, *old(lctx));
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
@@ -157,6 +160,7 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -216,7 +220,7 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
         pagetable_perm);
     proof {
         assert(hide_empty_l1_in_window_wlocked_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing); };
-        hide_empty_l1_in_window_wlocked_eof(locked, *krnl, pagetable, va, l2_ptr);
+        hide_empty_l1_in_window_wlocked_eof(*old(krnl), locked, *krnl, pagetable, va, l2_ptr);
         hide_empty_l1_in_window_wlocked_eof_hidden_l1_tables(locked, *krnl, pagetable, va, l2_ptr);
         hide_empty_l1_in_window_wlocked_eof_no_nonempty_4k(locked, *krnl, pagetable, va, l2_ptr);
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));

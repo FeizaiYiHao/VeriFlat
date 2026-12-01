@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -18,6 +20,7 @@ pub fn flush_iommu_tlb_for_table(krnl: &mut KernelK, iommu_table: RwLockPageTabl
         iommu_table_perm.view().thread_id() == lctx.thread_id(),
         iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
         *final(krnl) == (KernelK { iommu_tlb: final(krnl).iommu_tlb, ..*old(krnl) }),
@@ -36,6 +39,6 @@ pub fn flush_iommu_tlb_for_table(krnl: &mut KernelK, iommu_table: RwLockPageTabl
     };
     let did = krnl.it_mp.borrow_typed(iommu_table, Ghost(lctx.iommu_table_lock_map()), Tracked(lctx), iommu_table_perm).did;
     if let Some(d) = did { krnl.iommu_tlb.invalidate_iotlb_domain(d, Ghost(*krnl), Tracked(lctx)); }
-    proof { flush_iommu_tlb_for_table_eof(*old(krnl), *krnl, iommu_table); }
+    proof { flush_iommu_tlb_for_table_eof(*old(krnl), *krnl, iommu_table, lctx.thread_id()); }
 }
 }

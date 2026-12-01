@@ -2,6 +2,8 @@
 use super::locker_unlocker_iommu_eof::{wlock_iommu_table_eof, wunlock_iommu_table_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -26,6 +28,7 @@ impl KernelK {
             forall|held_iommu_table: RwLockPageTableRoot| #![trigger old(lctx).iommu_table_lock_map().dom().contains(held_iommu_table)] old(lctx).iommu_table_lock_map().dom().contains(held_iommu_table) ==> held_iommu_table < iommu_table_ptr,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(self).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
@@ -79,6 +82,7 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
             kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),

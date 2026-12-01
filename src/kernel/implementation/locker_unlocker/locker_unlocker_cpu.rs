@@ -2,6 +2,8 @@
 use super::locker_unlocker_cpu_eof::{wlock_cpu_eof, wunlock_cpu_eof, wunlock_own_cpu_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -18,6 +20,7 @@ impl KernelK {
             old(lctx).no_locks_held(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             (ret is None) == old(self).cpu_arr.spec_index(cpu_id).view().being_killed(),
             ret is None ==> *final(self) == *old(self) && *final(lctx) == *old(lctx),
@@ -72,6 +75,7 @@ impl KernelK {
                 };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             }
+            proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id()); }
             return ret;
         }
         proof {
@@ -83,6 +87,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wlock_cpu_eof(*old(self), *self, cpu_id, cpu_id, true);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         ret
     }
@@ -107,6 +117,7 @@ impl KernelK {
             },
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             (ret is None) == old(self).cpu_arr.spec_index(cpu_id).view().being_killed(),
             ret is None ==> *final(self) == *old(self) && *final(lctx) == *old(lctx),
@@ -176,6 +187,7 @@ impl KernelK {
                 };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             }
+            proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id()); }
             return ret;
         }
         let Tracked(perm) = ret.unwrap();
@@ -189,6 +201,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wlock_cpu_eof(*old(self), *self, cpu_id, lctx.cpu_id(), false);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         Some(Tracked(perm))
     }
@@ -207,6 +225,7 @@ impl KernelK {
             !old(lctx).cpu_lock_map().dom().contains(cpu_id),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -266,6 +285,12 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wlock_cpu_eof(*old(self), *self, cpu_id, lctx.cpu_id(), false);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
         Tracked(perm)
     }
 
@@ -286,6 +311,8 @@ impl KernelK {
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         ensures
+            old(self).cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             final(self).inv(),
@@ -335,6 +362,12 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wunlock_own_cpu_eof(*old(self), *self, cpu_id);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
     }
 
     /// Release the remote cpu `cpu_id`, which this thread write-holds with its own cpu recorded as holder, and clear the
@@ -352,6 +385,7 @@ impl KernelK {
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             // ---- Kernel-wide invariant re-established ----
@@ -409,6 +443,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wunlock_cpu_eof(*old(self), *self, cpu_id);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

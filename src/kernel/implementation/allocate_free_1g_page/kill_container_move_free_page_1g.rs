@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::super::free_4k_page::kill_container_quota_fold::container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages;
 #[cfg(verus_keep_ghost)]
 use super::allocate_free_1g_page_lemmas::{allocator_free_1g_pages_wf_at, kernel_inv_implies_container_allocator_1g_quota_bounded};
@@ -62,6 +64,7 @@ pub fn kill_container_move_free_page_1g(
         old(krnl).allc_1g_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
         page_index_1g_valid(page_ptr2page_index(pg_ptr)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -158,6 +161,13 @@ pub fn kill_container_move_free_page_1g(
             seq_skip_one_implies_contains_and_index_shift::<PagePtr>(); old(krnl).allc_1g_mp.spec_index(dst_allocator).global_pool.view().view().insert_ensures(0, pg_ptr);
         };
         kill_container_move_free_page_1g_eof(*old(krnl), *krnl, src, dst, src_allocator, dst_allocator, pg_ptr, node_addr);
+        let pre = *old(krnl);
+        let post = *krnl;
+        let actor = old(lctx).thread_id();
+        assert(other_threads_holdings_kept(pre, post, actor)) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 } // verus!

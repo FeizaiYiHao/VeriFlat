@@ -463,6 +463,11 @@ pub(crate) fn kill_reclaim_unown_functions(
                 let Tracked(perm) = krnl.wlock_iommu_table(it, Tracked(&mut *lctx));
                 let ghost locked = *krnl;
                 proof { iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); }
+                assert(locked.it_mp.spec_index(it).view().did matches Some(did)
+                    ==> locked.pt_mp.spec_index(pagetable).view().higher.pci.view().dom().contains(pci_bdf_of_did(did))) by {
+                    iommu_root_table_process_and_pci_function_ownership_wf_table_at(
+                        locked.irt.view(), locked.prc_mp, locked.it_mp, locked.pt_mp, it);
+                };
                 iommu_root_table_detach_array(&mut krnl.irt, &mut krnl.iommu_tlb, &mut krnl.it_mp, it,
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_perm)).higher.pci, Ghost(locked), Tracked(&*lctx),
                     Tracked(&irt_perm), Tracked(&perm));

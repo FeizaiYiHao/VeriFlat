@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 
@@ -109,7 +111,9 @@ pub(super) proof fn remove_nonempty_io_4k_mapping_eof(pre: KernelK, post: Kernel
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
@@ -135,6 +139,18 @@ pub(super) proof fn remove_nonempty_io_4k_mapping_eof(pre: KernelK, post: Kernel
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            broadcast use pagetable_window_holders_hold_pagetable_at;
+        };
+    };
 }
 
 /// Clears the non-empty, unresolvable IO 2M leaf `va` of `pagetable`; every other non-empty entry of the table and every other kernel field,
@@ -246,7 +262,9 @@ pub(super) proof fn remove_nonempty_io_2m_mapping_eof(pre: KernelK, post: Kernel
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
@@ -272,6 +290,18 @@ pub(super) proof fn remove_nonempty_io_2m_mapping_eof(pre: KernelK, post: Kernel
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            broadcast use pagetable_window_holders_hold_pagetable_at;
+        };
+    };
 }
 
 /// Removes the hidden IO 4K leaf `va` of the write-held `pagetable` under its window and drops its BAR mapping `(va, 4K)` from the
@@ -306,6 +336,9 @@ pub(super) open spec fn remove_io_4k_mapping_eof_transition_framing(pre: KernelK
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page(p).entry_lock(i).l1()]
+        pei_valid(i) && (p, i) != (old_c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
+            ==> new_c.lower.l2_page(p).entry_lock(i).l1() == old_c.lower.l2_page(p).entry_lock(i).l1()
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
         old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> new_c.spec_nonempty_l2(l4i, l3i, l2i) == old_c.spec_nonempty_l2(l4i, l3i, l2i)
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
@@ -397,7 +430,15 @@ pub(super) proof fn remove_io_4k_mapping_eof(pre: KernelK, post: KernelK, pageta
         pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
+        ({
+            let c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            let owner = c.lower.l2_owner(c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va));
+            &&& owner is Write
+            &&& owner->Write_thread_id == pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id
+        }),
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -417,6 +458,19 @@ pub(super) proof fn remove_io_4k_mapping_eof(pre: KernelK, post: KernelK, pageta
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            broadcast use spec_va_2m_valid_index_roundtrip;
+            reveal(pagetable_window_holders_hold_pagetable);
+        };
+    };
 }
 
 /// Removes the hidden IO 2M leaf `va` of the write-held `pagetable` under its window and drops its BAR mapping `(va, 2M)` from the
@@ -453,6 +507,9 @@ pub(super) open spec fn remove_io_2m_mapping_eof_transition_framing(pre: KernelK
     &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_owner(p, i)] new_c.lower.l2_owner(p, i) == old_c.lower.l2_owner(p, i)
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] (p, i) != (l2_ptr, spec_v2l2index(va)) ==> new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page(p).entry_lock(i).l1()]
+        pei_valid(i) && (p, i) != (l2_ptr, spec_v2l2index(va))
+            ==> new_c.lower.l2_page(p).entry_lock(i).l1() == old_c.lower.l2_page(p).entry_lock(i).l1()
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
         old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> new_c.spec_nonempty_l2(l4i, l3i, l2i) == old_c.spec_nonempty_l2(l4i, l3i, l2i)
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
@@ -545,7 +602,12 @@ pub(super) proof fn remove_io_2m_mapping_eof(pre: KernelK, post: KernelK, pageta
         pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_owner(l2_ptr, spec_v2l2index(va)) is Write,
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_owner(l2_ptr, spec_v2l2index(va))->Write_thread_id
+            == pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id,
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -570,5 +632,18 @@ pub(super) proof fn remove_io_2m_mapping_eof(pre: KernelK, post: KernelK, pageta
     };
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            broadcast use spec_va_2m_valid_index_roundtrip;
+            reveal(pagetable_window_holders_hold_pagetable);
+        };
+    };
 }
 }

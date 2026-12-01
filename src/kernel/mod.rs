@@ -1,4 +1,5 @@
 pub mod kernel_k_define_spec;
+pub mod step_boundary_holdings;
 pub mod kernel_u_define_spec;
 pub mod kernel_total_define_spec;
 pub mod kernel_step_wrappers;
@@ -18,6 +19,7 @@ pub mod release_and_finish_syscall;
 pub mod implementation;
 
 pub use kernel_k_define_spec::*;
+pub use step_boundary_holdings::*;
 pub use kernel_u_define_spec::*;
 pub use kernel_total_define_spec::*;
 pub use kernel_step_wrappers::*;

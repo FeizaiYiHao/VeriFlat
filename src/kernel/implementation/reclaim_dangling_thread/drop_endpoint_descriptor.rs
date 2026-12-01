@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::release_endpoint::release_endpoint_last_reference;
 #[cfg(verus_keep_ghost)]
 use super::drop_endpoint_descriptor_eof::{drop_endpoint_descriptor_eof, drop_endpoint_descriptor_eof_transition_framing};
@@ -26,6 +28,11 @@ pub fn drop_endpoint_descriptor(
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        forall|observer: LocalContext| #![trigger held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, &observer)]
+            observer.container_lock_map().dom().subset_of(old(krnl).ctn_mp.dom()) ==> held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, &observer),
+        forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.lock_id_by_key(c)]
+            old(krnl).ctn_mp.dom().contains(c) ==> final(krnl).ctn_mp.lock_id_by_key(c) == old(krnl).ctn_mp.lock_id_by_key(c),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -96,6 +103,8 @@ pub fn drop_endpoint_descriptor(
         }
         release_endpoint_last_reference(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm));
         proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
+
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); }; }
         return true;
     }
     {
@@ -115,6 +124,16 @@ pub fn drop_endpoint_descriptor(
     }
     krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
     proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            assert(process_objects_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                thread_perms_wf_implies_map_perms_wf(old(krnl).thrd_mp);
+                endpoint_perms_wf_implies_map_perms_wf(old(krnl).ep_mp);
+            };
+        };
+    }
     false
 }
 } // verus!

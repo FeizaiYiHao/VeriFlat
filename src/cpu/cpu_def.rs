@@ -1,3 +1,8 @@
+// The storage fields and raw CR3/IPI interfaces are private to the CPU module.
+#[cfg(verus_keep_ghost)]
+#[path = "../../stepboundary/src/private_cpu_payload_writebacks.rs"]
+mod payload_proof_fixtures;
+
 use vstd::prelude::*;
 use crate::*;
 use super::cpu_cr3_pcid::CpuCr3Pcid;
@@ -543,6 +548,8 @@ impl CpuLockedArray {
             needflush_perm.view().lock_id() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
             old(hw_cr3_pcid)[cpu_id as int].owner_cpu() == cpu_id,
         ensures
+            old(self).spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
+            old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).wlocked_by_thread(old(lctx).thread_id()),
             pcid_needflush_wf(*old(needflush)) ==> pcid_needflush_wf(*final(needflush)),
             final(needflush).inv(),
             cpu_hw_cr3_pcid_wf(*old(hw_cr3_pcid), *old(self), *old(needflush), cpu_op) ==> cpu_hw_cr3_pcid_wf(*final(hw_cr3_pcid), *final(self), *final(needflush), cpu_op),
@@ -553,6 +560,7 @@ impl CpuLockedArray {
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == (PcidNeedFlush { needflush: false, ..old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() }),
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).is_init(),
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread(),
+            old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: needflush_perm.view().lock_id() }),
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_ghost() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_ghost(),
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_rodata() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_rodata(),
             final(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).being_killed() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).being_killed(),
@@ -638,6 +646,7 @@ impl CpuLockedArray {
             cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(hw_cr3_pcid)[cpu_id as int].owner_cpu() == cpu_id,
         ensures
+            old(self).spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
             final(hw_cr3_pcid)[cpu_id as int].inv(),
             final(hw_cr3_pcid)[cpu_id as int].view() == (default_cr3, KERNEL_DEFAULT_PCID),
             final(hw_cr3_pcid)[cpu_id as int].owner_cpu() == old(hw_cr3_pcid)[cpu_id as int].owner_cpu(),
@@ -700,6 +709,7 @@ impl CpuLockedArray {
             cpu_lock_perm.view().thread_id() == lctx.thread_id(),
             cpu_lock_perm.view().lock_id() == self.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
+            self.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id()),
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
     {
@@ -741,6 +751,8 @@ impl CpuLockedArray {
             k.pt_mp.dom().contains(pagetable_ptr),
             k.pt_mp.spec_index(pagetable_ptr).view().higher.cr3 == cr3,
         ensures
+            final(self).spec_index(cpu_id).view().wlocked_by(final(lctx)),
+            final(needflush).spec_index(cpu_id, pcid).wlocked_by(final(lctx)),
             pcid_needflush_wf(*old(needflush)) ==> pcid_needflush_wf(*final(needflush)),
             final(needflush).inv(),
             cpu_hw_cr3_pcid_wf(*old(hw_cr3_pcid), *old(self), *old(needflush), k.cpu_op.view().view()) ==> cpu_hw_cr3_pcid_wf(*final(hw_cr3_pcid), *final(self), *final(needflush), k.cpu_op.view().view()),
@@ -752,6 +764,7 @@ impl CpuLockedArray {
             final(needflush).spec_index(cpu_id, pcid).view().index() == old(needflush).spec_index(cpu_id, pcid).view().index(),
             final(needflush).spec_index(cpu_id, pcid).is_init(),
             final(needflush).spec_index(cpu_id, pcid).locking_thread() == old(needflush).spec_index(cpu_id, pcid).locking_thread(),
+            old(needflush).spec_index(cpu_id, pcid).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: needflush_perm.view().lock_id() }),
             final(needflush).spec_index(cpu_id, pcid).view_ghost() == old(needflush).spec_index(cpu_id, pcid).view_ghost(),
             final(needflush).spec_index(cpu_id, pcid).view_rodata() == old(needflush).spec_index(cpu_id, pcid).view_rodata(),
             final(needflush).spec_index(cpu_id, pcid).being_killed() == old(needflush).spec_index(cpu_id, pcid).being_killed(),
@@ -840,6 +853,7 @@ impl CpuLockedArray {
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
             cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
+            final(self).spec_index(cpu_id).view().wlocked_by(final(lctx)),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,

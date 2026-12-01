@@ -44,6 +44,7 @@ pub(super) fn thread_exit_return_quota_4k(
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -101,6 +102,12 @@ pub(super) fn thread_exit_return_quota_4k(
     proof { assert(lctx.allocator_quota_4k_lock_map() =~= old(lctx).allocator_quota_4k_lock_map()); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::ThreadExitQuota { returned: PageSize::SZ4k })), Tracked(&*lctx), Tracked(thread_lock_perm));
     proof { assert(kernel_thread_exit_quota_returned(old(krnl), &*krnl, thrd_ptr, PageSize::SZ4k)) by { reveal(kernel_thread_exit_quota_returned); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+    }
 }
 
 /// Return the whole 2M quota of the running last thread `thrd_ptr` and of its process `prc_ptr` to the 2M
@@ -141,6 +148,7 @@ pub(super) fn thread_exit_return_quota_2m(
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -198,6 +206,12 @@ pub(super) fn thread_exit_return_quota_2m(
     proof { assert(lctx.allocator_quota_2m_lock_map() =~= old(lctx).allocator_quota_2m_lock_map()); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::ThreadExitQuota { returned: PageSize::SZ2m })), Tracked(&*lctx), Tracked(thread_lock_perm));
     proof { assert(kernel_thread_exit_quota_returned(old(krnl), &*krnl, thrd_ptr, PageSize::SZ2m)) by { reveal(kernel_thread_exit_quota_returned); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+    }
 }
 
 /// Return the whole 1G quota of the running last thread `thrd_ptr` and of its process `prc_ptr` to the 1G
@@ -238,6 +252,7 @@ pub(super) fn thread_exit_return_quota_1g(
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -295,5 +310,11 @@ pub(super) fn thread_exit_return_quota_1g(
     proof { assert(lctx.allocator_quota_1g_lock_map() =~= old(lctx).allocator_quota_1g_lock_map()); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::ThreadExitQuota { returned: PageSize::SZ1g })), Tracked(&*lctx), Tracked(thread_lock_perm));
     proof { assert(kernel_thread_exit_quota_returned(old(krnl), &*krnl, thrd_ptr, PageSize::SZ1g)) by { reveal(kernel_thread_exit_quota_returned); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+    }
 }
 } // verus!

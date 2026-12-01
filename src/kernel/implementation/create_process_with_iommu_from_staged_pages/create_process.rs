@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::assert_seqs_equal;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::*;
 
 verus! {
@@ -100,6 +102,7 @@ pub fn create_process_with_iommu_from_staged_pages(
         iommu_l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
         iommu_l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         *final(krnl) == (KernelK {
             pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, it_mp: final(krnl).it_mp,
             ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl)
@@ -344,8 +347,35 @@ pub fn create_process_with_iommu_from_staged_pages(
     proof {
         create_process_with_iommu_from_staged_pages_eof_inv(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr,
-            parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
+            parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid, old(lctx).thread_id(),
         );
+    }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            reveal(create_process_from_staged_pages_eof_transition_framing);
+            assert(process_objects_kept(pre, post, actor)) by {
+                process_perms_wf_implies_map_perms_wf(pre.prc_mp);
+                process_perms_wf_implies_map_perms_wf(post.prc_mp);
+                container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
+                container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+                pcid_allocator_perms_wf_implies_map_perms_wf(pre.pcid_allc_mp);
+                pcid_allocator_perms_wf_implies_map_perms_wf(post.pcid_allc_mp);
+            };
+            assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+                reveal(other_threads_holdings_kept);
+            };
+            assert(table_owners_and_windows_kept(pre, post, actor)) by {
+                pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr);
+            };
+        };
     }
     (process_pg_ptr, pagetable_pg_ptr, iommu_table_pg_ptr, Tracked(process_lock_perm), Tracked(pagetable_lock_perm), Tracked(iommu_table_lock_perm))
 }

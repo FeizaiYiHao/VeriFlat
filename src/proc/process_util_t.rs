@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{other_threads_holdings_kept, process_objects_kept, table_owners_and_windows_kept};
 use vstd::simple_pptr::*;
 use super::process_util_t_eof::*;
 
@@ -340,6 +342,16 @@ impl KernelK {
             typed_lock_maps_aligned(final(self), final(lctx)),
             ret.view().is_init(),
             ret.view().addr() == prc_ptr,
+            ({
+                let pre = *old(self);
+                let actor = old(lctx).thread_id();
+                let table = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable;
+                &&& other_threads_holdings_kept(pre, pre, actor)
+                &&& forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.dom().contains(t)]
+                    pre.thrd_mp.dom().contains(t) && !thread_is_dangling(pre.thrd_mp.spec_index(t))
+                        ==> pre.thrd_mp.spec_index(t).view().owning_proc != prc_ptr
+                &&& pre.pt_mp.spec_index(table).wlocked_by_thread(actor)
+            }) ==> other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
     {
         proof { self.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); }
         let Tracked(process_perm) = self.prc_mp.remove_with_perm(prc_ptr, Tracked(&*lctx));
@@ -347,6 +359,22 @@ impl KernelK {
         proof {
             remove_process_and_reclaim_4k_page_perm_eof(old(self).prc_mp, self.prc_mp, prc_ptr);
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
+        }
+        proof {
+            let pre = *old(self);
+            let actor = old(lctx).thread_id();
+            let table = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable;
+            if other_threads_holdings_kept(pre, pre, actor)
+                && (forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.dom().contains(t)]
+                    pre.thrd_mp.dom().contains(t) && !thread_is_dangling(pre.thrd_mp.spec_index(t))
+                        ==> pre.thrd_mp.spec_index(t).view().owning_proc != prc_ptr)
+                && pre.pt_mp.spec_index(table).wlocked_by_thread(actor) {
+                assert(process_objects_kept(pre, *self, actor)) by {
+                    reveal(other_threads_holdings_kept);
+                };
+                assert(table_owners_and_windows_kept(pre, *self, actor)) by { reveal(other_threads_holdings_kept); };
+                assert(other_threads_holdings_kept(pre, *self, actor)) by { reveal(other_threads_holdings_kept); };
+            }
         }
         ret
     }

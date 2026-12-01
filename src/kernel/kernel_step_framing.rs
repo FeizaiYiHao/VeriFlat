@@ -105,7 +105,15 @@ pub broadcast proof fn kernel_cpu_process_thread_nonlock_fields_unchanged_for_eq
 { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); }
 
 pub broadcast proof fn kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(pre: &KernelK, post: &KernelK)
-    requires *pre == *post,
+    requires
+        pre.ctn_mp == post.ctn_mp,
+        pre.sched_mp == post.sched_mp,
+        pre.pcid_allc_mp == post.pcid_allc_mp,
+        pre.allc_4k_mp == post.allc_4k_mp,
+        pre.allc_2m_mp == post.allc_2m_mp,
+        pre.allc_1g_mp == post.allc_1g_mp,
+        pre.cpu_set_mp == post.cpu_set_mp,
+        pre.cpu_offline_mp == post.cpu_offline_mp,
     ensures #[trigger] kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
 { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }
 

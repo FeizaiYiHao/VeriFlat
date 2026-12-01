@@ -867,6 +867,7 @@ pub(super) fn link_new_container_into_tree(
                 &&& final(containers).spec_index(ctn_ptr).view_rodata() == base_containers.spec_index(ctn_ptr).view_rodata()
                 &&& final(containers).spec_index(ctn_ptr).locking_thread() == base_containers.spec_index(ctn_ptr).locking_thread()
                 &&& final(containers).spec_index(ctn_ptr).control() == base_containers.spec_index(ctn_ptr).control()
+                &&& ctn_ptr != parent_ctn_ptr ==> final(containers).spec_index(ctn_ptr).view_lock() == base_containers.spec_index(ctn_ptr).view_lock()
                 &&& final(containers).spec_index(ctn_ptr).view().parent_linkedlist_node == base_containers.spec_index(ctn_ptr).view().parent_linkedlist_node
                 &&& final(containers).spec_index(ctn_ptr).view_ghost().owned_threads == base_containers.spec_index(ctn_ptr).view_ghost().owned_threads
                 &&& final(containers).spec_index(ctn_ptr).view_ghost().owned_processes == base_containers.spec_index(ctn_ptr).view_ghost().owned_processes

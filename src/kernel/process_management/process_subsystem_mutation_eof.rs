@@ -172,6 +172,27 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_1g_eof_thread_pe
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
+pub(super) broadcast proof fn thread_map_consume_new_container_staging_eof_peer_lock_id(
+    pre: ThreadLockedMap, post: ThreadLockedMap, target: RwLockThreadPtr, peer: RwLockThreadPtr,
+)
+    requires
+        pre.perms_wf(),
+        post.perms_wf(),
+        #[trigger] post.unchanged_except(&pre, target),
+        pre.dom().contains(peer),
+        peer != target,
+    ensures
+        #[trigger] post.lock_id_by_key(peer) == pre.lock_id_by_key(peer),
+{
+    assert(post.spec_index(peer) == pre.spec_index(peer)) by { reveal(LockedMap::unchanged_except); };
+    assert(post.view().spec_index(peer).addr() == pre.view().spec_index(peer).addr()) by {
+        reveal(LockedMap::perms_wf);
+    };
+    assert(post.lock_id_by_key(peer) == pre.lock_id_by_key(peer)) by {
+        reveal(LockedMap::lock_id_by_key);
+    };
+}
+
 pub(super) proof fn thread_map_consume_new_container_staging_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
         thread_perms_wf(pre),

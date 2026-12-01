@@ -2,6 +2,8 @@
 use super::locker_unlocker_endpoint_eof::{endpoint_lock_op_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -140,6 +142,7 @@ impl KernelK {
             } || killed_thread_reclaim_lock_context(*old(self), *old(lctx))),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -178,6 +181,10 @@ impl KernelK {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             endpoint_lock_op_eof(*old(self), *self, ep_ptr);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         ret
     }
@@ -192,6 +199,8 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            old(self).ep_mp.spec_index(ep_ptr).wlocked_by_thread(old(lctx).thread_id()),
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -218,6 +227,10 @@ impl KernelK {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             endpoint_lock_op_eof(*old(self), *self, ep_ptr);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

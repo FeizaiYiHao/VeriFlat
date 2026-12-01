@@ -259,7 +259,12 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
-    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_free_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
+        reveal(allocator_free_1g_pages_wf);
+        reveal(allocator_cpu_cache_1g_pages_wf);
+        reveal(allocator_1g_cpu_caches_empty_wf);
+        broadcast use vstd::seq_lib::lemma_seq_empty_contains_nothing;
+    };
     kill_reclaim_nonempty_1g_page_scoped_eof_global_pool_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     reveal(allocator_free_1g_pages_wf);
 }

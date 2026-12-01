@@ -42,6 +42,17 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
         forall|i1: L1Index| #![trigger whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, i1)] pei_valid(i1)
             ==> whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, i1) is None,
     ensures
+        forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
+            #![trigger whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i
+                && whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
+                ==> thread_id == old(lctx).thread_id(),
+        forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
+            #![trigger whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i
+                && whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
+                ==> thread_id == old(lctx).thread_id(),
+        old(pagetable_map).spec_index(pagetable_ptr).wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -49,7 +60,10 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
         pagetable_perms_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
-        final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
+        forall|root: RwLockPageTableRoot|
+            #![trigger final(pagetable_map).lock_id_by_key(root)]
+            #![trigger old(pagetable_map).lock_id_by_key(root)]
+            old(pagetable_map).dom().contains(root) ==> final(pagetable_map).lock_id_by_key(root) == old(pagetable_map).lock_id_by_key(root),
         final(pagetable_map).spec_index(pagetable_ptr).locking_thread() == old(pagetable_map).spec_index(pagetable_ptr).locking_thread(),
         final(pagetable_map).spec_index(pagetable_ptr).being_killed() == old(pagetable_map).spec_index(pagetable_ptr).being_killed(),
         final(pagetable_map).spec_index(pagetable_ptr).view().lower_backup.view() == final(pt_lower).spec_index(pagetable_ptr),
@@ -110,6 +124,7 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
         pagetable_map_unlink_hidden_l3_l1_page_eof(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, *page_array, lctx.pagetable_window_lock_map(),
             lctx.pagetable_lock_map(), lctx.thread_id());
     }
+    proof { broadcast use pagetable_window_holders_hold_pagetable_at; }
     ret
 }
 
@@ -153,6 +168,17 @@ pub fn pagetable_map_remove_l3_entry(
             pei_valid(i) ==> whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, i) is None,
         table_page_unreferenced_by_structure_caches(*cpu_tlb, *cpu_arr, *needflush, l2_p),
     ensures
+        forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
+            #![trigger whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i
+                && whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
+                ==> thread_id == old(lctx).thread_id(),
+        forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
+            #![trigger whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i
+                && whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
+                ==> thread_id == old(lctx).thread_id(),
+        old(pagetable_map).spec_index(pagetable_ptr).wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -160,7 +186,10 @@ pub fn pagetable_map_remove_l3_entry(
         pagetable_perms_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
-        final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
+        forall|root: RwLockPageTableRoot|
+            #![trigger final(pagetable_map).lock_id_by_key(root)]
+            #![trigger old(pagetable_map).lock_id_by_key(root)]
+            old(pagetable_map).dom().contains(root) ==> final(pagetable_map).lock_id_by_key(root) == old(pagetable_map).lock_id_by_key(root),
         final(pagetable_map).spec_index(pagetable_ptr).locking_thread() == old(pagetable_map).spec_index(pagetable_ptr).locking_thread(),
         final(pagetable_map).spec_index(pagetable_ptr).being_killed() == old(pagetable_map).spec_index(pagetable_ptr).being_killed(),
         final(pagetable_map).spec_index(pagetable_ptr).view_rodata() == old(pagetable_map).spec_index(pagetable_ptr).view_rodata(),
@@ -243,6 +272,7 @@ pub fn pagetable_map_remove_l3_entry(
         pagetable_map_remove_l3_entry_eof(*old(pagetable_map), *old(pt_lower), *pagetable_map, *pt_lower, pagetable_ptr, l4i, l3i, *page_array, lctx.pagetable_window_lock_map(),
             lctx.pagetable_lock_map(), lctx.thread_id());
     }
+    proof { broadcast use pagetable_window_holders_hold_pagetable_at; }
     ret
 }
 }

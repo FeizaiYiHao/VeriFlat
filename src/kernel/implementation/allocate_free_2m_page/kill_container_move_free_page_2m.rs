@@ -59,6 +59,7 @@ pub fn kill_container_move_free_page_2m(
         old(krnl).allc_2m_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
         page_index_2m_valid(page_ptr2page_index(pg_ptr)),
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -155,6 +156,12 @@ pub fn kill_container_move_free_page_2m(
             seq_skip_one_implies_contains_and_index_shift::<PagePtr>(); old(krnl).allc_2m_mp.spec_index(dst_allocator).global_pool.view().view().insert_ensures(0, pg_ptr);
         };
         kill_container_move_free_page_2m_eof(*old(krnl), *krnl, src, dst, src_allocator, dst_allocator, pg_ptr, node_addr);
+    }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 } // verus!

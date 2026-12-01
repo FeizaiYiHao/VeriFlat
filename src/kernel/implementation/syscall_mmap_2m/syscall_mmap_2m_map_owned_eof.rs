@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -24,6 +26,15 @@ pub(super) open spec fn map_owned_2m_page_eof_transition_framing(pre: KernelK, p
     &&& new_pt.mapping_4k() == old_pt.mapping_4k()
     &&& new_pt.mapping_1g() == old_pt.mapping_1g()
     &&& new_pt.page_closure() == old_pt.page_closure()
+    &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, t: LockThreadId|
+        #![trigger new_pt.window_locked_by_thread(l4i, l3i, l2i, t)]
+        new_pt.window_locked_by_thread(l4i, l3i, l2i, t) == old_pt.window_locked_by_thread(l4i, l3i, l2i, t)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_pt.lower.l2_page(p).entry_lock(i).l1()]
+        old_pt.lower.l2_perms.dom().contains(p) && pei_valid(i)
+            ==> new_pt.lower.l2_page(p).entry_lock(i).l1() == old_pt.lower.l2_page(p).entry_lock(i).l1()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_pt.lower.l2_entry(p, i)]
+        old_pt.lower.l2_perms.dom().contains(p) && pei_valid(i) && (p, i) != (old_pt.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
+            ==> new_pt.lower.l2_entry(p, i) == old_pt.lower.l2_entry(p, i)
     &&& new_pt.lower.window_stale_cpus == old_pt.lower.window_stale_cpus
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_pt.lower.l2_owner(p, i)] new_pt.lower.l2_owner(p, i) == old_pt.lower.l2_owner(p, i)
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_pt.spec_resolve_mapping_l2(l4i, l3i, l2i)]
@@ -393,9 +404,12 @@ proof fn map_owned_2m_page_eof_tlb_caches(pre: KernelK, post: KernelK, pg_ptr: P
     };
 }
 /// The published 2M leaf, the consumed staged page, and the charged thread quota keep the kernel invariant.
-pub(super) proof fn map_owned_2m_page_eof(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
+pub(super) proof fn map_owned_2m_page_eof(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, actor: LockThreadId)
     requires
         pre.inv(),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).window_locked_by_thread(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), actor),
         map_owned_2m_page_eof_transition_framing(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).wf(),
         page_ptr_valid(pg_ptr),
@@ -424,13 +438,27 @@ pub(super) proof fn map_owned_2m_page_eof(pre: KernelK, post: KernelK, pg_ptr: P
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-    ensures post.inv(),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+        post.inv(),
 {
     reveal(map_owned_2m_page_eof_transition_framing);
     map_owned_2m_page_eof_subsystems_inv(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_memory_management_inv(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_process_management_inv(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_tlb_caches(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(process_objects_kept(pre, post, actor)) by { thread_perms_wf_implies_map_perms_wf(pre.thrd_mp); };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
+            pre.default_pagetable_wf_at(pagetable_ptr);
+            reveal(WholePageTable::l3_links_l2_wf);
+            reveal(PageTableHigher::wf_l4);
+            broadcast use spec_index2va_2m_valid, spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+        };
+    };
 }
 /// Every window under a resolved L3 entry of `pagetable_ptr` keeps its lock state and stale CPUs across the published leaf,
 /// and a window that linked no L1 table still links none.

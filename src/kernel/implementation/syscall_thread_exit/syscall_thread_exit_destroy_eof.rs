@@ -3,6 +3,9 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_thread_exit_destroy_spec::thread_exit_destroy_eof_transition_framing;
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+
 verus! {
 proof fn thread_exit_destroy_eof_subsystems_inv(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
@@ -709,4 +712,60 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
         }
     };
 }
+pub(super) proof fn thread_exit_destroy_eof_implies_other_threads_holdings_kept(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        cpu_id == actor,
+        pre.prc_mp.dom().contains(prc_ptr),
+        post.prc_mp.dom().contains(prc_ptr),
+        thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
+        pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
+        pre.prc_mp.spec_index(prc_ptr).wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).quota.wlocked_by_thread(actor),
+        post.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0 ==> {
+            &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(actor)
+            &&& pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).wlocked_by_thread(actor)
+        },
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+{
+    reveal(thread_exit_destroy_eof_transition_framing);
+    kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    assert(cpu_operations_kept(pre, post, actor)) by {
+        broadcast use vstd::map::axiom_map_remove_different;
+    };
+    assert(process_objects_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
+        container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+        process_perms_wf_implies_map_perms_wf(pre.prc_mp);
+        process_perms_wf_implies_map_perms_wf(post.prc_mp);
+        thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+        thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        pcid_allocator_perms_wf_implies_map_perms_wf(pre.pcid_allc_mp);
+        pcid_allocator_perms_wf_implies_map_perms_wf(post.pcid_allc_mp);
+    };
+    assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        cpu_array_wf_implies_array_inv(pre.cpu_arr, pre.dflt_pt.view());
+        cpu_array_wf_implies_array_inv(post.cpu_arr, post.dflt_pt.view());
+        page_array_wf_implies_page_array_inv(pre.pg_arr);
+        page_array_wf_implies_page_array_inv(post.pg_arr);
+    };
+    assert(allocator_4k_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        allocator_perms_wf_implies_map_perms_wf(pre.allc_4k_mp);
+        allocator_perms_wf_implies_map_perms_wf(post.allc_4k_mp);
+    };
+    reveal(other_threads_holdings_kept);
+}
+
 } // verus!

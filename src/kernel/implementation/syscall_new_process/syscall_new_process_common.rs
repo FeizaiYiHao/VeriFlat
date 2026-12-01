@@ -231,7 +231,6 @@ fn new_process_lock_entry(
     let Tracked(parent_lock_perm) = parent_lock_perm;
     let Tracked(current_thread_lock_perm) = current_thread_lock_perm;
     let Tracked(pcid_allocator_lock_perm) = pcid_allocator_lock_perm;
-    let ghost owner_k = *krnl;
     let base_quota: usize = if with_iommu { 6usize } else { 4usize };
     let pcid_allocator = krnl.pcid_allc_mp.borrow_typed(pcid_allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(&*lctx), Tracked(&pcid_allocator_lock_perm));
     let free_pcid = pcid_allocator.find_lowest_free_nonzero();
@@ -282,12 +281,8 @@ fn new_process_lock_entry(
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&owner_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..owner_k }, &KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..*krnl })) by {
-            reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
-        };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..*krnl })) by {
-            broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
+            reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
     }
     proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::Success, pcid); }

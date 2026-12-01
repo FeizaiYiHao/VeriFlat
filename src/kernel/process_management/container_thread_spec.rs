@@ -56,10 +56,10 @@ pub proof fn container_thread_wf_owned_thread_at(ctn_mp: ContainerLockedMap, thr
         },
 { reveal(container_thread_wf); }
 
-pub proof fn container_thread_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub broadcast proof fn container_thread_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        container_thread_wf(ctn_mp, thrd_mp),
-        thrd_mp.dom().contains(thrd_ptr),
+        #[trigger] container_thread_wf(ctn_mp, thrd_mp),
+        #[trigger] thrd_mp.dom().contains(thrd_ptr),
     ensures
         ({
             let ctn_ptr = thrd_mp.spec_index(thrd_ptr).view().owning_container;
@@ -70,13 +70,13 @@ pub proof fn container_thread_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: 
 { reveal(container_thread_wf); }
 
 /// Indirect thread `thrd_ptr` of container `ctn_ptr` is in the thread map and has `ctn_ptr` among its upper containers.
-pub proof fn container_thread_wf_indirect_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr)
+pub broadcast proof fn container_thread_wf_indirect_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr)
     requires
-        container_thread_wf(ctn_mp, thrd_mp),
+        #[trigger] container_thread_wf(ctn_mp, thrd_mp),
         ctn_mp.dom().contains(ctn_ptr),
     ensures
         ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view().contains(thrd_ptr)
-            ==> thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().contains(ctn_ptr),
+            == (thrd_mp.dom().contains(thrd_ptr) && #[trigger] thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().contains(ctn_ptr)),
 { reveal(container_thread_wf); }
 
 /// Thread `thrd_ptr`'s owning container exists and its uppertree is the thread's recorded upper-container sequence.

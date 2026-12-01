@@ -131,6 +131,10 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         kernel_thread_syscall_progress_changed_implies_u_step(&base, &*krnl, thrd_ptr);
         kill_container_retire_stage_step_from_u(pre_u, post_u, cpu_id, thrd_ptr, ctn_ptr);
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(crate::kernel::other_threads_holdings_kept(drained, *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(drained, old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, base_steps, start, pre, pre_u, post_u, cpu_id, ctx);
     }

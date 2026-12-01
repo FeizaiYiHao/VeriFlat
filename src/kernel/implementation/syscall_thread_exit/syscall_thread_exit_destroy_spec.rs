@@ -73,6 +73,10 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
             let before = pre.ctn_mp.spec_index(c);
             let after = post.ctn_mp.spec_index(c);
             &&& after.is_init() == before.is_init()
+            &&& (c != ctn_ptr || !(zombie && root)) ==> {
+                &&& after.view_lock() == before.view_lock()
+                &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
+            }
             &&& after.view() == if c == ctn_ptr { Container { zombie: before.view().zombie || (zombie && root), ..before.view() } } else { before.view() }
             &&& after.view_rodata() == before.view_rodata()
             &&& after.locking_thread() == before.locking_thread()

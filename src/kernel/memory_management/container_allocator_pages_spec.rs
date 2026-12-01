@@ -156,11 +156,11 @@ pub open spec fn container_owned_pages_wf(ctn_mp: ContainerLockedMap, pg_arr: Pa
     &&& container_owned_pages_1g_region_wf(ctn_mp, pg_arr)
 }
 
-pub proof fn container_owned_pages_wf_backward_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, pg_idx: PageIndex)
+pub broadcast proof fn container_owned_pages_wf_backward_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, pg_idx: PageIndex)
     requires
-        container_owned_pages_wf(ctn_mp, pg_arr),
+        #[trigger] container_owned_pages_wf(ctn_mp, pg_arr),
         index_valid(NUM_PAGES, pg_idx),
-        !pg_arr.spec_index(pg_idx).view().view().is_merged(),
+        !#[trigger] pg_arr.spec_index(pg_idx).view().view().is_merged(),
     ensures
         ctn_mp.dom().contains(pg_arr.spec_index(pg_idx).view().view().owning_container),
         ctn_mp.spec_index(pg_arr.spec_index(pg_idx).view().view().owning_container).view().owned_pages.view().contains(page_index2page_ptr(pg_idx)),

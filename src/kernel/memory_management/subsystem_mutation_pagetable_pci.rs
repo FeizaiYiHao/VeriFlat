@@ -41,8 +41,11 @@ pub fn pagetable_map_update_pci_mapping(
         pagetable_window_typed_lock_map_aligned(*final(pagetable_map), *pt_lower, lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id()),
         pagetable_lower_backup_wf(*final(pagetable_map), *pt_lower),
         final(pagetable_map).typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id()),
+        old(pagetable_map).spec_index(pagetable_ptr).wlocked_by_thread(lctx.thread_id()),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
+        forall|ptr: RwLockPageTableRoot| #![trigger final(pagetable_map).lock_id_by_key(ptr)]
+            old(pagetable_map).dom().contains(ptr) ==> final(pagetable_map).lock_id_by_key(ptr) == old(pagetable_map).lock_id_by_key(ptr),
         final(pagetable_map).spec_index(pagetable_ptr).locking_thread() == old(pagetable_map).spec_index(pagetable_ptr).locking_thread(),
         final(pagetable_map).spec_index(pagetable_ptr).being_killed() == old(pagetable_map).spec_index(pagetable_ptr).being_killed(),
         final(pagetable_map).spec_index(pagetable_ptr).view().lower_backup == old(pagetable_map).spec_index(pagetable_ptr).view().lower_backup,

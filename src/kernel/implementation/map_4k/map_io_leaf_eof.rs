@@ -1,3 +1,4 @@
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 
@@ -162,6 +163,7 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pre.inv(),
         install_io_4k_mapping_eof_transition_framing(pre, mid, post, pagetable, va, f, entry),
         pre.pt_mp.dom().contains(pagetable),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
         va_4k_valid(va),
         pre.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= spec_va2index(va).0,
         entry.is_io,
@@ -179,6 +181,7 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -193,6 +196,16 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by { reveal(pagetable_window_holders_hold_pagetable); };
+    };
 }
 
 /// Installs the present IO 2M leaf `entry` at `va` in the write-held `pagetable` (from `pre` to `mid`, which keeps the big-lock
@@ -338,6 +351,7 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pre.inv(),
         install_io_2m_mapping_eof_transition_framing(pre, mid, post, pagetable, va, f, entry),
         pre.pt_mp.dom().contains(pagetable),
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
         va_2m_valid(va),
         pre.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= spec_v2l4index(va),
         entry.is_io,
@@ -356,6 +370,7 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -377,5 +392,15 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
     install_io_2m_mapping_eof_structure_cache(pre, mid, post, pagetable, va, f, entry);
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by { reveal(pagetable_window_holders_hold_pagetable); };
+    };
 }
 }

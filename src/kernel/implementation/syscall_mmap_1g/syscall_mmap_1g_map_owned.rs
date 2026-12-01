@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 
 verus! {
@@ -49,6 +51,7 @@ use super::syscall_mmap_1g_map_owned_eof::{map_owned_1g_page_eof, map_owned_1g_p
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(spec_v2l4index(va)) is Some,
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_nonempty_l3(spec_v2l4index(va), spec_v2l3index(va)) is None,
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(krnl).inv(),
@@ -156,7 +159,7 @@ use super::syscall_mmap_1g_map_owned_eof::{map_owned_1g_page_eof, map_owned_1g_p
         proof {
             lctx.update_lock_id(KernelObjId::Page(pg_idx), old_page_lock_id, krnl.pg_arr.lock_id_by_index(pg_idx));
             assert(map_owned_1g_page_eof_transition_framing(*old(krnl), *krnl, pg_ptr, thrd_ptr, pagetable_ptr, va)) by { reveal(map_owned_1g_page_eof_transition_framing); };
-            map_owned_1g_page_eof(*old(krnl), *krnl, pg_ptr, thrd_ptr, pagetable_ptr, va);
+            map_owned_1g_page_eof(*old(krnl), *krnl, pg_ptr, thrd_ptr, pagetable_ptr, va, old(lctx).thread_id());
         }
     }
 }

@@ -130,4 +130,42 @@ pub(super) open spec fn ipc_finish_transit_eof_transition_framing(
     &&& !shards_before.shard(wake_cpu).queue.map().dom().contains(node)
     &&& scheduler_shards_of(shards_after) == scheduler_shards_of(shards_before).update(wake_cpu as int, scheduler_shards_of(shards_before)[wake_cpu as int].push(peer_thrd_ptr))
 }
+/// Complete release of the scheduled peer, current thread, payload endpoint, scheduler shard, and CPU.
+#[verifier::opaque]
+pub(super) open spec fn ipc_finish_endpoint_transit_release_eof_transition_framing(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr,
+    payload_ep_ptr: RwLockEndpointPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId,
+) -> bool {
+    let before = pre.sched_mp.spec_index(peer_sched_ptr);
+    let after = post.sched_mp.spec_index(peer_sched_ptr);
+    let old_shard = before.shards.spec_index(wake_cpu).view();
+    let new_shard = after.shards.spec_index(wake_cpu).view();
+    &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, sched_mp: post.sched_mp, cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre })
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t)] #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) && t != current_thrd_ptr && t != peer_thrd_ptr
+            ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
+    &&& post.thrd_mp.spec_index(current_thrd_ptr).locking_thread() == RwLockState::None
+    &&& post.thrd_mp.spec_index(peer_thrd_ptr).locking_thread() == RwLockState::None
+    &&& post.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
+        syscall_progress: Ghost(None), ..pre.thrd_mp.spec_index(current_thrd_ptr).view()
+    })
+    &&& post.thrd_mp.spec_index(peer_thrd_ptr).view() == pre.thrd_mp.spec_index(peer_thrd_ptr).view()
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, payload_ep_ptr)
+    &&& post.ep_mp.spec_index(payload_ep_ptr).locking_thread() == RwLockState::None
+    &&& post.ep_mp.spec_index(payload_ep_ptr).view() == pre.ep_mp.spec_index(payload_ep_ptr).view()
+    &&& post.sched_mp.unchanged_except(&pre.sched_mp, peer_sched_ptr)
+    &&& after.owning_container == before.owning_container
+    &&& after.shards.unchanged_except(&before.shards, wake_cpu)
+    &&& new_shard.locking_thread() == RwLockState::None
+    &&& new_shard.view() == old_shard.view()
+    &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id)
+    &&& post.cpu_arr.spec_index(cpu_id).view().locking_thread() == RwLockState::None
+    &&& post.cpu_arr.spec_index(cpu_id).view().view().view() == pre.cpu_arr.spec_index(cpu_id).view().view().view()
+    &&& post.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id)
+    &&& post.cpu_arr.spec_index(cpu_id).view().view_ghost() is None
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(
+        cpu_id as int, cpu_op_after_step(pre.cpu_arr.spec_index(cpu_id).view().view().view().state))
+}
+
 } // verus!

@@ -3,7 +3,9 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_thread_exit_destroy_spec::thread_exit_destroy_eof_transition_framing;
 #[cfg(verus_keep_ghost)]
-use super::syscall_thread_exit_destroy_eof::thread_exit_destroy_eof;
+use super::syscall_thread_exit_destroy_eof::{
+    thread_exit_destroy_eof, thread_exit_destroy_eof_implies_other_threads_holdings_kept,
+};
 
 verus! {
 /// Destroy the running exiting thread while every lock of the finish step is held: `cpu_id` goes idle on the default
@@ -120,6 +122,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
         old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() < ALLOCATOR_MAX_WATERMARK,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -276,6 +279,10 @@ pub(super) fn thread_exit_destroy_remove_thread(
             reveal(LockedMap::typed_lock_map_aligned);
             thread_exit_destroy_eof(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
         };
+    }
+    proof {
+        thread_exit_destroy_eof_implies_other_threads_holdings_kept(
+            *old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr, old(lctx).thread_id());
     }
     zombie
 }

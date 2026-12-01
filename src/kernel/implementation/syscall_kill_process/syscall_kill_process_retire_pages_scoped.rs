@@ -320,6 +320,7 @@ pub(crate) fn kill_retire_table_page_scoped_to_cache(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)),
@@ -407,7 +408,8 @@ pub(crate) fn kill_retire_table_page_scoped_to_cache(
     }
     proof {
         assert(kill_retire_table_page_scoped_eof_transition_framing(*old(krnl), *krnl, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr)) by { reveal(kill_retire_table_page_scoped_eof_transition_framing); };
-        kill_retire_table_page_scoped_eof(*old(krnl), *krnl, iommu, table, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
+        kill_retire_table_page_scoped_eof(*old(krnl), *krnl, iommu, table, pg_ptr, owner, allc_ptr, cpu_id, node_addr, old(lctx).thread_id());
     }
+
 }
 } // verus!

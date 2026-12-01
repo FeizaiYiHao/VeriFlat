@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::mmap_4k_create_entry_install::install_staged_4k_page_table_page;
 use super::mmap_4k_build_structure::MissingPageTableLevel;
 use super::mmap_4k_build_structure_spec::*;
@@ -1032,6 +1034,7 @@ verus! {
                 &&& transfer_target_lock_perm->Some_0.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id
             },
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(krnl).inv(),
             *final(lctx) == *old(lctx),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -1069,6 +1072,8 @@ verus! {
             let tracked target_lock_perm = transfer_target_lock_perm.tracked_unwrap();
             proof { assert(krnl.ctn_mp.spec_index(source).view().owned_pages.view().contains(pg_ptr)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, page_ptr2page_index(pg_ptr)); }; }
             transfer_staged_4k_page_to_child_container(krnl, Tracked(&mut *lctx), pg_ptr, quota_thrd_ptr, source, ctn_ptr, Tracked(page_lock_perm), Tracked(source_lock_perm), Tracked(target_lock_perm));
+        } else {
+            proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
         }
     }
 

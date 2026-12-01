@@ -132,42 +132,26 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
         source_range.wf(),
         target_range.wf(),
         target_range.len > 0,
-        ({
+        {
             let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
             let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
-            let target_start = spec_va2index(target_range.start);
-            let target_end = spec_va2index(target_range.view().spec_index(target_range.len - 1));
-            let target_clear = target_table.spec_mapping_4k_range_empty(target_start, target_end) && forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
-                let indices = spec_va2index(target_range.view().spec_index(j));
-                &&& !target_table.mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
-                &&& !target_table.mapping_2m().dom().contains(spec_index2va((indices.0, indices.1, indices.2, 0)))
-                &&& !target_table.mapping_4k().dom().contains(target_range.view().spec_index(j))
-            };
-            &&& ret == if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() { RetValueType::ErrorIpcRangeNotUser }
-                else if !(forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
-                    &&& source_table.mapping_4k().dom().contains(source_range.view().spec_index(j))
-                    &&& source_table.mapping_4k().spec_index(source_range.view().spec_index(j)).present
-                }) { RetValueType::ErrorIpcSourceUnmapped }
-                else if !source_table.spec_mapping_4k_va_range_ram(&source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
-                else if !target_clear { RetValueType::ErrorVaInUse }
-                else { RetValueType::Success }
-            &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
+            if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
+                ret == RetValueType::ErrorIpcRangeNotUser
+            } else {
+                share_caller_4k_leaf_checks(source_table, target_table, source_range, target_range, ret, found)
+            }
+        },
+        {
+            let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+            ret is ErrorVaInUse ==> target_table.leaves_present() || {
                 &&& !(krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
                 &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
                     va_range_2m_windows(target_range).contains(w) && target_table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_table.window_leaves_present(w)
             }
-            &&& ret is ErrorVaInUse && found is Some ==> {
-                let f = found->Some_0;
-                &&& pei_valid(f.0) && pei_valid(f.1) && pei_valid(f.2) && pei_valid(f.3)
-                &&& spec_l4_index_path_le(target_start, f)
-                &&& spec_l4_index_path_le(f, target_end)
-                &&& target_table.mapping_4k().dom().contains(spec_index2va(f))
-            }
-            &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_range_empty(target_start, target_end)
-            &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
-        }),
+        },
     ensures share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
 {
+    reveal(share_caller_4k_leaf_checks);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(krnl, target_process);
     kernel_l4_end_projection_at(krnl, source_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);

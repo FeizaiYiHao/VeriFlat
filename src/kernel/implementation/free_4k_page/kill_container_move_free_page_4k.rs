@@ -61,6 +61,7 @@ pub fn kill_container_move_free_page_4k(
         old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view().len() > 0,
         old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -155,6 +156,12 @@ pub fn kill_container_move_free_page_4k(
             reveal(kill_container_move_free_page_4k_eof_transition_framing);
         };
         kill_container_move_free_page_4k_eof(*old(krnl), *krnl, src, dst, src_allocator, dst_allocator, pg_ptr, node_addr);
+    }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 } // verus!

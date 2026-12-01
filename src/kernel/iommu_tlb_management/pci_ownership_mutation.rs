@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::{assert_sets_equal, assert_sets_equal_internal};
 #[cfg(verus_keep_ghost)]
 use super::pci_ownership_mutation_eof::*;
@@ -71,6 +73,7 @@ impl KernelK {
                     ==> old(self).irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
             },
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             *final(self) == (KernelK { irt: final(self).irt, pt_mp: final(self).pt_mp, ..*old(self) }),
@@ -138,6 +141,20 @@ impl KernelK {
             PciEntryUpdate::Claim { .. } => { pagetable.higher.pci.insert(index, bus, device, function); },
             PciEntryUpdate::Release => { pagetable.higher.pci.remove(index); },
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, lctx.thread_id())) by {
+                assert(update_pci_entry_eof_transition_framing(*old(self), *self, pagetable_ptr, index as int, update)) by {
+                    reveal(update_pci_entry_eof_transition_framing);
+                };
+                update_pci_entry_eof_tables_unchanged(*old(self), *self, pagetable_ptr, index as int, update);
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), lctx.thread_id());
+                reveal(update_pci_entry_eof_transition_framing);
+                reveal(other_threads_holdings_kept);
+                assert(table_owners_and_windows_kept(*old(self), *self, lctx.thread_id())) by {
+                    broadcast use pagetable_window_holders_hold_pagetable_at;
+                };
+            };
+        }
         match update {
             PciEntryUpdate::Claim { .. } => { self.irt.borrow_mut(Tracked(lctx), Tracked(irt_perm)).claim(bus, device, function, Ghost(proc_ptr)); },
             PciEntryUpdate::Release => { self.irt.borrow_mut(Tracked(lctx), Tracked(irt_perm)).release(bus, device, function); },
@@ -145,7 +162,7 @@ impl KernelK {
         proof {
             assert(update_pci_entry_eof_transition_framing(*old(self), *self, pagetable_ptr, index as int, update)) by { reveal(update_pci_entry_eof_transition_framing); };
             assert(update_pci_entry_eof_owner_update(*old(self), *self, pagetable_ptr, index as int, update)) by { reveal(update_pci_entry_eof_owner_update); };
-            update_pci_entry_eof(*old(self), *self, pagetable_ptr, index as int, update);
+            update_pci_entry_eof(*old(self), *self, pagetable_ptr, index as int, update, lctx.thread_id());
             assert(iommu_root_table_typed_lock_map_aligned(self.irt, lctx.iommu_root_table_lock_map(), lctx.thread_id())) by { reveal(iommu_root_table_typed_lock_map_aligned); };
             assert(typed_lock_maps_aligned(self, lctx)) by {
                 update_pci_entry_eof_tables_unchanged(*old(self), *self, pagetable_ptr, index as int, update);

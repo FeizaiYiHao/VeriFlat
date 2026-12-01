@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -32,6 +34,7 @@ pub fn take_over_dangling_caller(
         dangling_lock_perm.thread_id() == old(lctx).thread_id(),
         dangling_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -76,6 +79,11 @@ pub fn take_over_dangling_caller(
         lctx.update_lock_id(KernelObjId::Thread(dangling_ptr), old_dangling_lock_id, krnl.thrd_mp.lock_id_by_key(dangling_ptr));
         assert(take_over_dangling_caller_eof_transition_framing(pre, *krnl, thrd_ptr, dangling_ptr)) by { reveal(take_over_dangling_caller_eof_transition_framing); };
         take_over_dangling_caller_eof(pre, *krnl, thrd_ptr, dangling_ptr);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(take_over_dangling_caller_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 } // verus!

@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -37,6 +39,7 @@ pub fn install_io_4k_mapping(
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).used,
         pci_bar_function_of_page(old(krnl).pci_bars.view(), entry.addr) == Some(old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).bdf),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         (forall|l4i: L4Index| #![trigger old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i)]
             old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= l4i && pei_valid(l4i) && old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i) is Some
                 ==> old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_resolve_mapping_l4(l4i) is Some)
@@ -140,6 +143,7 @@ pub fn install_io_2m_mapping(
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).used,
         pci_bar_2m_chunk_of(old(krnl).pci_bars.view(), entry.addr, old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).bdf),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         (forall|l4i: L4Index| #![trigger old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i)]
             old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= l4i && pei_valid(l4i) && old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i) is Some
                 ==> old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_resolve_mapping_l4(l4i) is Some)

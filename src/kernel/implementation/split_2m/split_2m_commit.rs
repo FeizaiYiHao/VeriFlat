@@ -56,7 +56,7 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         old(krnl).thrd_mp.spec_index(thread).locking_thread() is Write,
         thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thread).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thread, TypedLockMode::Write),
-        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] head <= index < head + 512 ==> {
+        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()] head <= index < head + 512 ==> {
             &&& page_perms.dom().contains(index)
             &&& page_perms.spec_index(index).state() is WriteLock
             &&& page_perms.spec_index(index).thread_id() == lctx.thread_id()
@@ -65,9 +65,10 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             &&& typed_lock_map_contains_mode(lctx.page_lock_map(), index, TypedLockMode::Write)
         },
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
-        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] head <= index < head + 512 ==> {
+        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()] head <= index < head + 512 ==> {
             &&& page_perms.dom().contains(index)
             &&& page_perms.spec_index(index).state() is WriteLock
             &&& page_perms.spec_index(index).thread_id() == lctx.thread_id()
@@ -131,6 +132,9 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
     };
     let page = krnl.pg_arr.borrow_mut_typed(head, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_perms.tracked_borrow(head)));
     let Tracked(mut children) = split_2m_head(page, Ghost(head), Ghost(allocator_4k), Ghost(old(krnl).pg_arr));
+    assert(old(krnl).pg_arr.spec_index(head).view().wlocked_by_thread(lctx.thread_id())) by {
+        page_array_wf_at(old(krnl).pg_arr, head);
+    };
     assert(!krnl.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view().contains(spec_page_index2page_ptr(head))) by {
         allocator_free_4k_pages_wf_global_at(old(krnl).allc_4k_mp, old(krnl).pg_arr, allocator_4k, spec_page_index2page_ptr(head));
         page_index_roundtrip();
@@ -140,6 +144,14 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
     let mut offset = 1usize;
     while offset < 512
         invariant
+            forall|index: PageIndex| #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()]
+                head <= index < head + offset ==> old(krnl).pg_arr.spec_index(index).view().wlocked_by_thread(lctx.thread_id()),
+            krnl.allc_4k_mp.spec_index(allocator_4k).global_pool.wlocked_by(lctx),
+            source == NUM_CPUS ==> krnl.allc_2m_mp.spec_index(allocator_2m).global_pool.wlocked_by(lctx),
+            source < NUM_CPUS ==> krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(source).view().wlocked_by(lctx),
+            source < NUM_CPUS ==> krnl.allc_2m_mp.spec_index(allocator_2m).global_pool == old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool,
+            source < NUM_CPUS ==> krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.entries_unchanged_except(&old(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches, source),
+            source == NUM_CPUS ==> krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches == old(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches,
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), lctx),
             lctx.kernel_view_locking_state() is Acquire,
@@ -179,7 +191,7 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             old(krnl).thrd_mp.spec_index(thread).locking_thread() is Write,
             thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thread).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.thread_lock_map(), thread, TypedLockMode::Write),
-            forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] head <= index < head + 512 ==> {
+            forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()] head <= index < head + 512 ==> {
                 &&& page_perms.dom().contains(index)
                 &&& page_perms.spec_index(index).state() is WriteLock
                 &&& page_perms.spec_index(index).thread_id() == lctx.thread_id()
@@ -317,6 +329,9 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         let tracked child = children.tracked_remove(offset);
         let page = krnl.pg_arr.borrow_mut_typed(index, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_perms.tracked_borrow(index)));
         let (node_addr, node_perm) = split_2m_tail(page, allocator_4k, owner, Tracked(child));
+        assert(old(krnl).pg_arr.spec_index(index).view().wlocked_by_thread(lctx.thread_id())) by {
+            page_array_wf_at(old(krnl).pg_arr, index);
+        };
         krnl.allc_4k_mp.push_global_pool_page_typed(allocator_4k, node_addr, node_perm,
             Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()), Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(lctx), Tracked(pool4_perm));
         offset += 1;

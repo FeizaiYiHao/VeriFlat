@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_dispatch::{ipc_lock_entry, IpcEntryLocked};
@@ -12,7 +14,7 @@ use super::syscall_ipc_call_trace::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_trace::ipc_rendezvous_result_from_k;
 #[cfg(verus_keep_ghost)]
-use super::syscall_ipc_call_eof::{ipc_accept_call_eof, ipc_call_handoff_eof};
+use super::syscall_ipc_call_eof::{ipc_accept_call_eof, ipc_accept_call_unlock_eof_implies_other_threads_holdings_kept, ipc_call_handoff_eof};
 pub use super::syscall_ipc_call_reply::syscall_reply_and_receive;
 
 verus! {
@@ -343,6 +345,7 @@ verus! {
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
@@ -396,7 +399,10 @@ verus! {
         proof {
             lctx.update_lock_id(KernelObjId::Thread(callee_ptr), old(krnl).thrd_mp.lock_id_by_key(callee_ptr), krnl.thrd_mp.lock_id_by_key(callee_ptr));
             assert(ipc_accept_call_eof_transition_framing(*old(krnl), *krnl, cpu_id, callee_ptr, ep_ptr, caller_ptr)) by { reveal(ipc_accept_call_eof_transition_framing); };
-            assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); ipc_accept_call_eof(*old(krnl), *krnl, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr); };
+            assert(krnl.inv() && other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(LockedMap::typed_lock_map_aligned);
+                ipc_accept_call_eof(*old(krnl), *krnl, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, old(lctx).thread_id());
+            };
         }
         krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
         krnl.wunlock_thread(callee_ptr, Tracked(&mut *lctx), Tracked(callee_lock_perm));
@@ -408,6 +414,10 @@ verus! {
                 reveal(kernel_ipc_accept_call_fields); reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
                 reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
             };
+            assert(ipc_accept_call_unlock_eof_transition_framing(*old(krnl), *krnl, cpu_id, callee_ptr, ep_ptr, caller_ptr, old(lctx).thread_id())) by {
+                reveal(ipc_accept_call_unlock_eof_transition_framing);
+            };
+            ipc_accept_call_unlock_eof_implies_other_threads_holdings_kept(*old(krnl), *krnl, cpu_id, callee_ptr, ep_ptr, caller_ptr, old(lctx).thread_id());
             steps.end_kernel_step_ipc_accept_call(&*krnl, &*lctx, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
             assert(!old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); };
             ipc_accept_call_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, old(steps).snapshot_k());

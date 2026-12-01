@@ -30,10 +30,10 @@ pub open spec fn cpu_op_wf(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray) -> 
 }
 
 /// The running-state facts of cpu `cpu_id`.
-pub proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_id: CpuId)
+pub broadcast proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_id: CpuId)
     requires
-        cpu_op_wf(cpu_op, cpu_arr),
-        index_valid(NUM_CPUS, cpu_id),
+        #[trigger] cpu_op_wf(cpu_op, cpu_arr),
+        #[trigger] index_valid(NUM_CPUS, cpu_id),
     ensures
         ({
             let lock = cpu_arr.spec_index(cpu_id).view();

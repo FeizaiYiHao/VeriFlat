@@ -20,6 +20,49 @@ pub open spec fn share_caller_4k_tables_result(u: KernelU, cpu_id: CpuId, source
     else { RetValueType::Success }
 }
 
+/// The leaf checks on the two held tables after both user-range checks pass.
+#[verifier::opaque]
+pub(super) open spec fn share_caller_4k_leaf_checks(
+    source_table: WholePageTable, target_table: WholePageTable, source_range: VaRange4K, target_range: VaRange4K,
+    ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
+) -> bool {
+    let target_start = spec_va2index(target_range.start);
+    let target_end = spec_va2index(target_range.view().spec_index(target_range.len - 1));
+    let target_clear = target_table.spec_mapping_4k_range_empty(target_start, target_end) && forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
+        let indices = spec_va2index(target_range.view().spec_index(j));
+        &&& !target_table.mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
+        &&& !target_table.mapping_2m().dom().contains(spec_index2va((indices.0, indices.1, indices.2, 0)))
+        &&& !target_table.mapping_4k().dom().contains(target_range.view().spec_index(j))
+    };
+    &&& ret == if !(forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+            &&& source_table.mapping_4k().dom().contains(source_range.view().spec_index(j))
+            &&& source_table.mapping_4k().spec_index(source_range.view().spec_index(j)).present
+        }) { RetValueType::ErrorIpcSourceUnmapped }
+        else if !source_table.spec_mapping_4k_va_range_ram(&source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
+        else if !target_clear { RetValueType::ErrorVaInUse }
+        else { RetValueType::Success }
+    &&& ret is ErrorVaInUse && found is Some ==> {
+        let f = found->Some_0;
+        &&& pei_valid(f.0) && pei_valid(f.1) && pei_valid(f.2) && pei_valid(f.3)
+        &&& spec_l4_index_path_le(target_start, f)
+        &&& spec_l4_index_path_le(f, target_end)
+        &&& target_table.mapping_4k().dom().contains(spec_index2va(f))
+    }
+    &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_range_empty(target_start, target_end)
+    &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
+}
+
+/// Each checked source page is present under an actor-held window.
+#[verifier::opaque]
+pub(super) open spec fn share_caller_4k_source_windows_mapped(krnl: &KernelK, lctx: &LocalContext, source_pagetable: RwLockPageTableRoot,
+    source_range: &VaRange4K) -> bool {
+    forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+        &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
+        &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
+        &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
+    }
+}
+
 /// The result of `syscall_share_caller_4k` from the state `pre` of the section that decided it, in `phase`: malformed arguments, the
 /// rejections of `page_fault_caller_entry_result`, the checks under both page tables, and, only on the fill attempt, less than three
 /// 4K quota of the caller per page. The read attempt checks no quota. The fill attempt gives this result when a page-table page is

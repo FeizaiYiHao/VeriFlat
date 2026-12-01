@@ -38,11 +38,11 @@ pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: Proces
         }
 }
 
-pub proof fn container_process_wf_process_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
+pub broadcast proof fn container_process_wf_process_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
     requires
-        container_process_wf(ctn_mp, prc_mp),
+        #[trigger] container_process_wf(ctn_mp, prc_mp),
     ensures
-        prc_mp.dom().contains(prc_ptr) ==> ({
+        #[trigger] prc_mp.dom().contains(prc_ptr) ==> ({
             let ctn_ptr = prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
             &&& ctn_mp.dom().contains(ctn_ptr)
             &&& ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr)

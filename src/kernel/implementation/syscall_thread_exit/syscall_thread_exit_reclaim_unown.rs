@@ -158,6 +158,11 @@ pub(super) fn thread_exit_reclaim_unown(
             Some(it) => {
                 let Tracked(perm) = krnl.wlock_iommu_table(it, Tracked(&mut *lctx));
                 let ghost locked_k = *krnl;
+                assert(locked_k.it_mp.spec_index(it).view().did matches Some(did)
+                    ==> locked_k.pt_mp.spec_index(pagetable).view().higher.pci.view().dom().contains(pci_bdf_of_did(did))) by {
+                    iommu_root_table_process_and_pci_function_ownership_wf_table_at(
+                        locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, locked_k.pt_mp, it);
+                };
                 iommu_root_table_detach_array(&mut krnl.irt, &mut krnl.iommu_tlb, &mut krnl.it_mp, it,
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm)).higher.pci, Ghost(locked_k), Tracked(&*lctx),
                     Tracked(&irt_lock_perm), Tracked(&perm));

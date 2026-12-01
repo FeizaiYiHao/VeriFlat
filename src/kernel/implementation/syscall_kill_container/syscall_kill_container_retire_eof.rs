@@ -3,7 +3,7 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_retire_eof_entry::kill_container_retire_eof_target_empty;
+use super::syscall_kill_container_retire_eof_entry::{kill_container_retire_eof_object_pages, kill_container_retire_eof_owned_page, kill_container_retire_eof_target_empty};
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_eof_tree::*;
 #[cfg(verus_keep_ghost)]
@@ -173,4 +173,115 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_allocator_quotas(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     reveal(kill_container_retire_eof_transition_framing); reveal(KernelK::default_pagetable_wf);
 }
+/// Close the detach operation after the container's kernel objects leave their maps.
+pub(crate) proof fn kill_container_retire_detach_eof_implies_other_threads_holdings_kept(
+    start: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
+    actor: LockThreadId, page_perms: Map<PageIndex, LockPerm>,
+)
+    requires
+        start.inv(),
+        kill_container_retire_eof_target_empty(start, ctn_ptr, parent_ptr, owner_ptr),
+        kill_container_retire_detach_eof_transition_framing(start, post, ctn_ptr, parent_ptr, owner_ptr),
+        start.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(actor),
+        start.ctn_mp.spec_index(parent_ptr).wlocked_by_thread(actor),
+        start.ctn_mp.spec_index(owner_ptr).wlocked_by_thread(actor),
+        start.pcid_allc_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).wlocked_by_thread(actor),
+        post.ctn_mp.perms_wf(),
+        page_perms.dom() == kill_container_retire_pages_4k(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view()).to_set()
+            .insert(page_ptr2page_index(ctn_ptr)).insert(page_ptr2page_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator)),
+        forall|p: PageIndex| #![trigger page_perms.dom().contains(p)] page_perms.dom().contains(p)
+            ==> start.pg_arr.spec_index(p).view().wlocked_by_thread(actor),
+        crate::kernel::step_boundary_holdings::table_roots_kept(start, post, actor),
+        crate::kernel::step_boundary_holdings::scheduler_and_offline_kept(start, post, actor),
+        start.allc_4k_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.wlocked_by_thread(actor),
+        start.allc_4k_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).global_pool.wlocked_by_thread(actor),
+        forall|i: CpuId| #![trigger start.allc_4k_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).cpu_caches.spec_index(i)]
+            index_valid(NUM_CPUS, i) ==> start.allc_4k_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).cpu_caches.spec_index(i).view().wlocked_by_thread(actor),
+        start.allc_2m_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m).quota.wlocked_by_thread(actor),
+        start.allc_2m_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m).global_pool.wlocked_by_thread(actor),
+        forall|i: CpuId| #![trigger start.allc_2m_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m).cpu_caches.spec_index(i)]
+            index_valid(NUM_CPUS, i) ==> start.allc_2m_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m).cpu_caches.spec_index(i).view().wlocked_by_thread(actor),
+        start.allc_1g_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g).quota.wlocked_by_thread(actor),
+        start.allc_1g_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g).global_pool.wlocked_by_thread(actor),
+        forall|i: CpuId| #![trigger start.allc_1g_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g).cpu_caches.spec_index(i)]
+            index_valid(NUM_CPUS, i) ==> start.allc_1g_mp.spec_index(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g).cpu_caches.spec_index(i).view().wlocked_by_thread(actor),
+    ensures
+        crate::kernel::other_threads_holdings_kept(start, post, actor),
+        crate::kernel::step_boundary_holdings::process_objects_kept(post, post, actor),
+        cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr),
+        forall|p: PageIndex| #![trigger post.pg_arr.spec_index(p).view().view().owning_container]
+            index_valid(NUM_PAGES, p) && !post.pg_arr.spec_index(p).view().view().is_merged()
+            && !kill_container_retire_pages_4k(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view()).contains(p)
+            && !kill_container_retire_heads(ctn_ptr, start.ctn_mp.spec_index(ctn_ptr).view_rodata().view()).contains(p)
+            ==> post.ctn_mp.dom().contains(post.pg_arr.spec_index(p).view().view().owning_container),
+{
+    let ro = start.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
+    assert(
+        page_perms.dom().contains(page_ptr2page_index(ro.scheduler))
+        && page_perms.dom().contains(page_ptr2page_index(ro.cpu_set))
+        && page_perms.dom().contains(page_ptr2page_index(ro.allocator_ptr_4k))
+        && page_perms.dom().contains(page_ptr2page_index(ro.allocator_ptr_2m))
+        && page_perms.dom().contains(page_ptr2page_index(ro.allocator_ptr_1g))
+        && page_perms.dom().contains(page_ptr2page_index(ctn_ptr))
+        && page_perms.dom().contains(page_ptr2page_index(ro.pcid_allocator))
+    ) by {
+        let object_pages = kill_container_retire_pages_4k(ro);
+        object_pages.to_set_ensures();
+        broadcast use Seq::lemma_index_contains;
+    };
+    assert(forall|p: PageIndex| #![trigger start.pg_arr.spec_index(p).view().view().owning_container]
+        index_valid(NUM_PAGES, p) && !start.pg_arr.spec_index(p).view().view().is_merged()
+            && start.pg_arr.spec_index(p).view().view().owning_container == ctn_ptr
+            ==> start.pg_arr.spec_index(p).view().wlocked_by_thread(actor)) by {
+        kill_container_retire_eof_object_pages(start, ctn_ptr, parent_ptr, owner_ptr);
+        broadcast use kill_container_retire_eof_owned_page;
+    };
+    assert(crate::kernel::step_boundary_holdings::process_objects_kept(start, post, actor)
+        && crate::kernel::step_boundary_holdings::process_objects_kept(post, post, actor)) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(start, actor);
+        container_perms_wf_implies_map_perms_wf(start.ctn_mp);
+        reveal(crate::kernel::other_threads_holdings_kept);
+        broadcast use container_process_wf_process_at;
+        broadcast use container_thread_wf_thread_at;
+        broadcast use container_thread_wf_indirect_thread_at;
+        broadcast use Seq::lemma_index_contains;
+    };
+    assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)
+        && (forall|p: PageIndex| #![trigger post.pg_arr.spec_index(p).view().view().owning_container]
+            index_valid(NUM_PAGES, p) && !post.pg_arr.spec_index(p).view().view().is_merged()
+            && !kill_container_retire_pages_4k(start.ctn_mp.spec_index(ctn_ptr).view_rodata().view()).contains(p)
+            && !kill_container_retire_heads(ctn_ptr, start.ctn_mp.spec_index(ctn_ptr).view_rodata().view()).contains(p)
+            ==> post.ctn_mp.dom().contains(post.pg_arr.spec_index(p).view().view().owning_container))) by {
+        kill_container_retire_eof_object_pages(start, ctn_ptr, parent_ptr, owner_ptr);
+        broadcast use kill_container_retire_eof_owned_page;
+        broadcast use container_owned_pages_wf_backward_at;
+        broadcast use Seq::lemma_index_contains;
+    };
+    assert(forall|p: PageIndex| #![trigger start.pg_arr.spec_index(p).view().view().owning_container]
+        index_valid(NUM_PAGES, p) && !start.pg_arr.spec_index(p).view().view().is_merged()
+            && start.pg_arr.spec_index(p).view().view().owning_container != ctn_ptr ==> {
+            let owner = start.pg_arr.spec_index(p).view().view().owning_container;
+            &&& post.ctn_mp.dom().contains(owner)
+            &&& post.ctn_mp.spec_index(owner).view_rodata() == start.ctn_mp.spec_index(owner).view_rodata()
+        }) by {
+        broadcast use container_owned_pages_wf_backward_at;
+    };
+    assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(start, post, actor)) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(start, actor);
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
+    assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(start, post, actor)) by {
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
+    assert(crate::kernel::step_boundary_holdings::allocator_2m_kept(start, post, actor)) by {
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
+    assert(crate::kernel::step_boundary_holdings::allocator_1g_kept(start, post, actor)) by {
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
+    assert(crate::kernel::other_threads_holdings_kept(start, post, actor)) by {
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
+}
+
 } // verus!

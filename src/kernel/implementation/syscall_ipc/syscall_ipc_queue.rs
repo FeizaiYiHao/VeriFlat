@@ -96,6 +96,7 @@ pub(super) fn ipc_enqueue_endpoint_waiter(
         endpoint_perms_wf(*final(endpoint_map)),
         final(endpoint_map).typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id()),
         final(endpoint_map).unchanged_except(old(endpoint_map), ep_ptr),
+        old(endpoint_map).spec_index(ep_ptr).wlocked_by_thread(lctx.thread_id()),
         final(endpoint_map).spec_index(ep_ptr).locking_thread() == old(endpoint_map).spec_index(ep_ptr).locking_thread(),
         final(endpoint_map).spec_index(ep_ptr).being_killed() == old(endpoint_map).spec_index(ep_ptr).being_killed(),
         final(endpoint_map).lock_id_by_key(ep_ptr) == old(endpoint_map).lock_id_by_key(ep_ptr),
@@ -140,6 +141,7 @@ pub(super) fn ipc_schedule_endpoint_waiter(
         endpoint_node_perm.view().addr() == old(thread_map).spec_index(thrd_ptr).view().endpoint_linkedlist_node.addr(),
         endpoint_node_perm.view().value().view() == thrd_ptr,
     ensures
+        final(thread_map).spec_index(thrd_ptr).wlocked_by(lctx),
         forall|key: usize| #![trigger old(thread_map).view().spec_index(key)] #![trigger final(thread_map).view().spec_index(key)] old(thread_map).dom().contains(key) ==> {
             &&& final(thread_map).view().spec_index(key).is_init() == old(thread_map).view().spec_index(key).is_init()
             &&& final(thread_map).view().spec_index(key).addr() == old(thread_map).view().spec_index(key).addr()
@@ -301,6 +303,7 @@ pub(super) fn ipc_dequeue_endpoint_waiter(endpoint_map: &mut EndpointLockedMap, 
         old(endpoint_map).spec_index(ep_ptr).view().queue.len() != 0,
         old(endpoint_map).spec_index(ep_ptr).view().queue.view().spec_index(0) == thrd_ptr,
     ensures
+        final(endpoint_map).spec_index(ep_ptr).wlocked_by(lctx),
         forall|key: usize| #![trigger old(endpoint_map).view().spec_index(key)] #![trigger final(endpoint_map).view().spec_index(key)] old(endpoint_map).dom().contains(key) ==> {
             &&& final(endpoint_map).view().spec_index(key).is_init() == old(endpoint_map).view().spec_index(key).is_init()
             &&& final(endpoint_map).view().spec_index(key).addr() == old(endpoint_map).view().spec_index(key).addr()

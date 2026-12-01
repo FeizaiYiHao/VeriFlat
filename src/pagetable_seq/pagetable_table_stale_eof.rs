@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 /// S of `KernelK::replace_table_stale_cpus`: only the table stale-CPU record of page table `root` moved; its lock state,
 /// ghost slot, the rest of its big-lock payload, and so its mappings, non-empty 4K and 2M leaves, root resolution, pages, and window
@@ -109,6 +111,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(root).locking_thread()->Write_thread_id),
         post.inv(),
 {
     table_stale_cpus_update_eof_tlb_wf(pre, post, root, update);
@@ -132,6 +135,19 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
     process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    let actor = pre.pt_mp.spec_index(root).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(pagetable_window_holders_hold_pagetable);
+            pre.default_pagetable_wf_at(root);
+            broadcast use spec_index2va_2m_valid, spec_va_2m_valid_index_roundtrip;
+        };
+    };
 }
 
 /// EOF closure of `KernelK::replace_table_stale_cpus` for the big-lock payload: no payload invariant reads the table record.

@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use vstd::assert_maps_equal;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 /// The stale-CPU map after window `(l2_page, l2i)` is recorded with the stale CPUs `cpus`.
 pub open spec fn window_stale_cpus_after_set(stale: Map<(PageMapPtr, L2Index), Set<CpuId>>, l2_page: PageMapPtr, l2i: L2Index, cpus: Set<CpuId>) -> Map<(PageMapPtr, L2Index), Set<CpuId>> {
@@ -82,6 +84,7 @@ pub open spec fn window_stale_cpus_update_eof_transition_framing(pre: KernelK, p
     let after = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
     &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
+    &&& !root_write_held ==> post.pt_mp == pre.pt_mp
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)] pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == pre.pt_mp.spec_index(r).view().higher
     &&& {
         &&& post.pt_mp.spec_index(root).is_init() == pre.pt_mp.spec_index(root).is_init()
@@ -168,6 +171,7 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }) || structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
+        other_threads_holdings_kept(pre, post, thread_id),
         post.inv(),
 {
     window_stale_cpus_update_eof_tlb_wf_new_map(pre, post, root, update, root_write_held, thread_id);
@@ -232,6 +236,19 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
+    let actor = thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(pagetable_window_holders_hold_pagetable);
+            pre.default_pagetable_wf_at(root);
+            broadcast use spec_index2va_2m_valid, spec_va_2m_valid_index_roundtrip;
+        };
+    };
 }
 
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the windows of `root` this thread holds: each names an L2 lock

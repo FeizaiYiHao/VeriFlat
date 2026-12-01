@@ -137,6 +137,7 @@ impl PageTableHigher {
             table_page_unreferenced_by_structure_caches(*cpu_tlb, *cpu_arr, *needflush, scan.spec_table_page()->Some_0),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            scan is L3 ==> *final(lower) == *old(lower),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,

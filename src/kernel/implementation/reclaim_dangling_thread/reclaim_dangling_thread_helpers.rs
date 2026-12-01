@@ -59,6 +59,7 @@ pub(super) fn reclaim_dangling_thread_commit(
         quota_lock_perm.thread_id() == old(lctx).thread_id(),
         quota_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -99,6 +100,13 @@ pub(super) fn reclaim_dangling_thread_commit(
         dangling_mut.take_proc_node()
     };
     let Tracked(page_perm) = krnl.remove_thread_and_reclaim_4k_page_perm(dangling_ptr, Tracked(proc_node_perm), Tracked(dangling_lock_perm), Tracked(&mut *lctx));
+    proof {
+        let actor = old(lctx).thread_id();
+        assert(crate::kernel::other_threads_holdings_kept(entry, *krnl, actor)) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(entry, actor);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+    }
     let ghost removed_lctx = *lctx;
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     let (cache_node_addr, cache_node_perm) = page_array_retire_kernel_object_4k_to_cache(&mut krnl.pg_arr, pg_idx, Tracked(page_perm), allc_ptr, cpu_id, Tracked(&*lctx), Tracked(page_lock_perm));
@@ -114,6 +122,12 @@ pub(super) fn reclaim_dangling_thread_commit(
         remove_thread_from_container_sets(&mut krnl.ctn_mp, ctn_ptr, dangling_ptr, uppers, lctx.container_lock_map(), lctx.thread_id());
         assert(reclaim_dangling_thread_eof_transition_framing(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr)) by { reveal(reclaim_dangling_thread_eof_transition_framing); };
         reclaim_dangling_thread_eof(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
+        let actor = old(lctx).thread_id();
+        assert(crate::kernel::other_threads_holdings_kept(entry, *krnl, actor)) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(entry, actor);
+            reveal(crate::kernel::other_threads_holdings_kept);
+            reveal(reclaim_dangling_thread_eof_transition_framing);
+        };
     }
     (cache_node_addr, Ghost(removed_lctx))
 }

@@ -82,6 +82,7 @@ pub fn iommu_table_map_set_did(
         iommu_table_lock_perm.lock_id() == old(iommu_table_map).spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         did matches Some(d) ==> vtd_domain_id_valid(d),
     ensures
+        final(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by(lctx),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         final(iommu_table_map).typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id()),
@@ -120,6 +121,7 @@ pub fn iommu_table_map_unmap_4k_kernel(iommu_table_map: &mut IommuTableLockedMap
         old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(spec_index2va(indices)),
         !old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().spec_index(spec_index2va(indices)).present || old(iommu_table_map).spec_index(iommu_table_ptr).view().did is None,
     ensures
+        old(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by_thread(old(lctx).thread_id()),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
@@ -251,6 +253,7 @@ pub fn iommu_table_map_create_entry_l4(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
+        final(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by(final(lctx)),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
@@ -318,6 +321,7 @@ pub fn iommu_table_map_create_entry_l3(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
+        final(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by(final(lctx)),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
@@ -386,6 +390,7 @@ pub fn iommu_table_map_create_entry_l2(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
+        final(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by(final(lctx)),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
@@ -442,6 +447,7 @@ pub fn iommu_table_map_remove_table_page(
         old(iommu_table_map).spec_index(iommu_table_ptr).view().structure_scan_wf(scan),
         scan.spec_table_page() is Some,
     ensures
+        old(iommu_table_map).spec_index(iommu_table_ptr).wlocked_by_thread(old(lctx).thread_id()),
         iommu_table_perms_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),

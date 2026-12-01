@@ -1,0 +1,21 @@
+# Step-boundary framing proofs over the kernel's KernelK and LocalContext.
+# Verify this standalone workspace with stepboundary/verify-stepboundary.sh.
+[workspace]
+members = ["."]
+
+[package]
+name = "veriflat_stepboundary"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vstd = { path = "../verus/source/vstd" }
+veriflat_kernel_core = { path = "../crates/veriflat_kernel_core" }
+veriflat_alloc_page = { path = "../crates/veriflat_alloc_page" }
+
+[package.metadata.verus]
+verify = true

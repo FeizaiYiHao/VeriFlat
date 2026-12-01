@@ -276,6 +276,10 @@ pub(super) fn thread_exit_reclaim_release_tables(
     proof {
         let unlocked_k = *krnl;
         let unlocked_lctx = *lctx;
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {
             thread_exit_unlock_table_step_pre_from_k(&unlock_k, &unlock_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table);

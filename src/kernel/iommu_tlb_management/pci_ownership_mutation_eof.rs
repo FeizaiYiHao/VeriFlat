@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 
 /// S of `KernelK::update_pci_entry`: only the PCI function array of page table `root` and the root table moved; the table's lock
@@ -384,12 +386,14 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
 }
 
 /// EOF closure of `KernelK::update_pci_entry`: every kernel invariant holds after the update.
-pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
+pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate, actor: LockThreadId)
     requires
         pre.inv(),
         pre.pt_mp.dom().contains(root),
         0 <= index < PCI_FUNCTIONS_PER_PROCESS,
-        pre.pt_mp.spec_index(root).locking_thread() is Write,
+        pre.pt_mp.spec_index(root).wlocked_by_thread(actor),
+        pre.irt.wlocked_by_thread(actor),
+        post.irt.locking_thread() == pre.irt.locking_thread(),
         post.pt_mp.perms_wf(),
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
@@ -411,6 +415,7 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
             &&& pre.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
         },
     ensures
+        other_threads_holdings_kept(pre, post, actor),
         post.inv(),
 {
     update_pci_entry_eof_page_tables(pre, post, root, index, update);
@@ -421,6 +426,17 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
     reveal(update_pci_entry_eof_transition_framing);
     reveal(update_pci_entry_eof_owner_update);
     process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        reveal(update_pci_entry_eof_transition_framing);
+        reveal(iommu_table_tlb_entries_present);
+        pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+        update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(pagetable_window_holders_hold_pagetable);
+        };
+    };
 }
 
 /// EOL closure of the `KernelK::release_pci_functions` loop for the root-table owners: releasing `g` after the functions

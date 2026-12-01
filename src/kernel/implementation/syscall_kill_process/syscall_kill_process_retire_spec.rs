@@ -118,6 +118,47 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& post_allocator.quota.being_killed() == pre_allocator.quota.being_killed()
 }
 
+/// The complete nonroot retirement, including the releases of quota, cache, and the retired pages.
+#[verifier::opaque]
+pub(crate) open spec fn kill_retire_commit_eof_transition_framing(
+    entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId,
+    target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
+) -> bool {
+    let mid_allocator = mid.allc_4k_mp.spec_index(allc_ptr);
+    let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
+    let mid_cache = mid_allocator.cpu_caches.spec_index(cpu_id).view();
+    let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
+    &&& kill_retire_eof_transition_framing(entry, mid, cpu_id, target, Some(parent_ptr), ctn_ptr, allc_ptr)
+    &&& post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..mid })
+    &&& post.allc_4k_mp.unchanged_except(&mid.allc_4k_mp, allc_ptr)
+    &&& post_allocator.global_pool == mid_allocator.global_pool
+    &&& post_allocator.cpu_caches.unchanged_except(&mid_allocator.cpu_caches, cpu_id)
+    &&& post_allocator.quota.locking_thread() is None
+    &&& post_allocator.quota.view() == mid_allocator.quota.view()
+    &&& post_allocator.quota.view_rodata() == mid_allocator.quota.view_rodata()
+    &&& post_allocator.quota.view_ghost() == mid_allocator.quota.view_ghost()
+    &&& post_allocator.quota.control() == mid_allocator.quota.control()
+    &&& post_cache.locking_thread() is None
+    &&& post_cache.view() == mid_cache.view()
+    &&& post_cache.view_rodata() == mid_cache.view_rodata()
+    &&& post_cache.view_ghost() == mid_cache.view_ghost()
+    &&& post_cache.control() == mid_cache.control()
+    &&& post_allocator.owning_container == mid_allocator.owning_container
+    &&& post_allocator.total_free_pages == mid_allocator.total_free_pages
+    &&& forall|p: PageIndex| #![trigger post.pg_arr.spec_index(p).view().locking_thread()]
+            index_valid(NUM_PAGES, p) && kill_retire_pages(entry, target).to_set().contains(p) ==> {
+                let a = mid.pg_arr.spec_index(p).view();
+                let b = post.pg_arr.spec_index(p).view();
+                &&& b.locking_thread() is None
+                &&& b.view() == a.view()
+                &&& b.view_rodata() == a.view_rodata()
+                &&& b.view_ghost() == a.view_ghost()
+                &&& b.being_killed() == a.being_killed()
+            }
+    &&& forall|p: PageIndex| #![trigger post.pg_arr.spec_index(p)]
+            index_valid(NUM_PAGES, p) && !kill_retire_pages(entry, target).to_set().contains(p) ==> post.pg_arr.spec_index(p) == mid.pg_arr.spec_index(p)
+}
+
 /// The pages the killer write-holds from before it locks the zombie `target`'s tables until it retires `target`: the
 /// process page and the object pages of its page table and, if any, its IOMMU table.
 pub open spec fn kill_retire_held_pages(k: KernelK, target: RwLockProcessPtr) -> Set<PageIndex> {

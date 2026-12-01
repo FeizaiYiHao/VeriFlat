@@ -76,4 +76,41 @@ pub open spec fn release_endpoint_eof_transition_framing(
     &&& post_allocator.quota.locking_thread() == pre_allocator.quota.locking_thread()
     &&& post_allocator.quota.being_killed() == pre_allocator.quota.being_killed()
 }
+
+/// Framing at the last-reference return after the page, quota, and pool are unlocked.
+#[verifier::opaque]
+pub(super) open spec fn release_endpoint_last_reference_eof_transition_framing(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, allc_ptr: RwLockPageAllocatorPtr, actor: LockThreadId) -> bool {
+    let page = page_ptr2page_index(ep_ptr);
+    &&& post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] #![trigger pre.ctn_mp.spec_index(c)]
+        pre.ctn_mp.dom().contains(c) ==> {
+            let a = pre.ctn_mp.spec_index(c);
+            let b = post.ctn_mp.spec_index(c);
+            &&& b.view_lock() == a.view_lock()
+            &&& b.is_init() == a.is_init()
+            &&& b.view() == a.view()
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.control() == a.control()
+            &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
+        }
+    &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr)
+    &&& pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor)
+    &&& post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread()
+    &&& post.ep_mp.dom() == pre.ep_mp.dom().remove(ep_ptr)
+    &&& pre.ep_mp.spec_index(ep_ptr).wlocked_by_thread(actor)
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)] #![trigger pre.ep_mp.spec_index(e)]
+        post.ep_mp.dom().contains(e) ==> post.ep_mp.spec_index(e) == pre.ep_mp.spec_index(e)
+    &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, page)
+    &&& pre.pg_arr.spec_index(page).view().locking_thread() == RwLockState::None
+    &&& post.pg_arr.spec_index(page).view().locking_thread() == RwLockState::None
+    &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
+    &&& post.allc_4k_mp.spec_index(allc_ptr).cpu_caches == pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches
+    &&& pre.allc_4k_mp.spec_index(allc_ptr).quota.locking_thread() == RwLockState::None
+    &&& post.allc_4k_mp.spec_index(allc_ptr).quota.locking_thread() == RwLockState::None
+    &&& pre.allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread() == RwLockState::None
+    &&& post.allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread() == RwLockState::None
+}
+
 } // verus!

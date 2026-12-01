@@ -185,13 +185,14 @@ pub open spec fn pagetable_window_holders_hold_pagetable(pt_mp: PageTableLockedM
             pt_mp.spec_index(pt).locked_by_thread(thread_id)
 }
 
-pub proof fn pagetable_window_holders_hold_pagetable_at(
+pub broadcast proof fn pagetable_window_holders_hold_pagetable_at(
     pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt_ptr: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId,
 )
     requires
         pagetable_window_holders_hold_pagetable(pt_mp, pt_lower),
         pt_mp.dom().contains(pt_ptr),
     ensures
+        #![trigger whole_pagetable(pt_mp, pt_lower, pt_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, pt_lower, pt_ptr).kernel_l4_end() <= l4i
             && pei_valid(l4i)
             && pei_valid(l3i)

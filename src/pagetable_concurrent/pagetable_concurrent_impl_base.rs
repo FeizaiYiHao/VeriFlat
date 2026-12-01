@@ -279,6 +279,9 @@ impl PageTableHigher {
                 pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page(p).entry_lock(i)]
+                old(lower).l2_perms.dom().contains(p) && pei_valid(i) && (p, i) != (target_l2_p, target_l2i)
+                    ==> final(lower).l2_page(p).entry_lock(i) == old(lower).l2_page(p).entry_lock(i),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,

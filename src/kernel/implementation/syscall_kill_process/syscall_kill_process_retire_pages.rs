@@ -844,6 +844,7 @@ pub(crate) fn kill_retire_table_page_to_cache(
         cache_perm.thread_id() == old(lctx).thread_id(),
         cache_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)),
@@ -937,7 +938,7 @@ pub(crate) fn kill_retire_table_page_to_cache(
     thread_map_add_free_quota_pending_4k(&mut krnl.thrd_mp, thrd_ptr, depth, direct, Tracked(&*lctx), Tracked(thread_perm));
     proof {
         assert(kill_retire_table_page_eof_transition_framing(*old(krnl), *krnl, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr)) by { reveal(kill_retire_table_page_eof_transition_framing); };
-        kill_retire_table_page_eof(*old(krnl), *krnl, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr);
+        kill_retire_table_page_eof(*old(krnl), *krnl, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr, old(lctx).thread_id());
     }
 }
 

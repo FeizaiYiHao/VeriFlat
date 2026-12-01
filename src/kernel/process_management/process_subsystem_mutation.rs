@@ -108,6 +108,7 @@ pub fn thread_map_clear_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thr
         depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth),
     ensures
+        old(thrd_mp).spec_index(thrd_ptr).wlocked_by_thread(lctx.thread_id()),
         thread_perms_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
@@ -240,6 +241,7 @@ pub fn thread_map_clear_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thr
         depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
     ensures
+        old(thrd_mp).spec_index(thrd_ptr).wlocked_by_thread(lctx.thread_id()),
         thread_perms_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
@@ -372,6 +374,7 @@ pub fn thread_map_clear_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thr
         depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth),
     ensures
+        old(thrd_mp).spec_index(thrd_ptr).wlocked_by_thread(lctx.thread_id()),
         thread_perms_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
@@ -462,6 +465,7 @@ pub fn process_map_add_owned_thread(prc_mp: &mut ProcessLockedMap, prc_ptr: RwLo
         !old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().contains(thrd_ptr),
         old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().len() < usize::MAX,
     ensures
+        old(prc_mp).spec_index(prc_ptr).wlocked_by_thread(lctx.thread_id()),
         process_perms_wf(*final(prc_mp)),
         final(prc_mp).unchanged_except(old(prc_mp), prc_ptr),
         final(prc_mp).dom() == old(prc_mp).dom(),
@@ -519,6 +523,7 @@ pub fn scheduler_map_enqueue_scheduled_thread(
         !old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr),
         old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.length != usize::MAX,
     ensures
+        old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id()),
         scheduler_perms_wf(*final(sched_mp)),
         final(sched_mp).perms_wf(),
         final(sched_mp).spec_index(sched_ptr).inv(),
@@ -665,6 +670,8 @@ pub fn pcid_allocator_map_alloc(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
         old(pcid_allc_mp).spec_index(allc_ptr).view().pcid_is_free(pcid),
         old(pcid_allc_mp).spec_index(allc_ptr).view().process_is_unallocated(prc_ptr),
     ensures
+        old(pcid_allc_mp).spec_index(allc_ptr).wlocked_by_thread(lctx.thread_id()),
+        final(pcid_allc_mp).spec_index(allc_ptr).wlocked_by(lctx),
         pcid_allocator_perms_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).perms_wf(),
         final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
@@ -704,6 +711,7 @@ pub fn pcid_allocator_map_release(pcid_allc_mp: &mut PcidAllocatorLockedMap, all
         pcid != KERNEL_DEFAULT_PCID,
         old(pcid_allc_mp).spec_index(allc_ptr).view().id_to_proc.view().spec_index(pcid as int).contains(prc_ptr),
     ensures
+        old(pcid_allc_mp).spec_index(allc_ptr).wlocked_by_thread(lctx.thread_id()),
         pcid_allocator_perms_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).perms_wf(),
         final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
@@ -757,6 +765,8 @@ pub fn process_map_link_new_child(
         ancestors.no_duplicates(),
         !ancestors.to_set().contains(child_ptr),
     ensures
+        final(prc_mp).spec_index(parent_ptr).wlocked_by(lctx),
+        final(prc_mp).spec_index(child_ptr).wlocked_by(lctx),
         process_perms_wf(*final(prc_mp)),
         final(prc_mp).perms_wf(),
         final(prc_mp).spec_index(parent_ptr).inv(),
@@ -778,6 +788,8 @@ pub fn process_map_link_new_child(
                 &&& final(prc_mp).spec_index(ptr).view_rodata() == old(prc_mp).spec_index(ptr).view_rodata()
                 &&& final(prc_mp).spec_index(ptr).view().uppertree_seq == old(prc_mp).spec_index(ptr).view().uppertree_seq
                 &&& final(prc_mp).spec_index(ptr).locking_thread() == old(prc_mp).spec_index(ptr).locking_thread()
+                &&& ptr != parent_ptr && ptr != child_ptr ==> final(prc_mp).spec_index(ptr).view_lock() == old(prc_mp).spec_index(ptr).view_lock()
+                &&& final(prc_mp).spec_index(ptr).control() == old(prc_mp).spec_index(ptr).control()
                 &&& final(prc_mp).spec_index(ptr).being_killed() == old(prc_mp).spec_index(ptr).being_killed()
                 &&& ptr != parent_ptr && ptr != child_ptr ==> final(prc_mp).spec_index(ptr).view() == old(prc_mp).spec_index(ptr).view()
                 &&& ptr != parent_ptr && ptr != child_ptr ==> final(prc_mp).spec_index(ptr).killer_info() == old(prc_mp).spec_index(ptr).killer_info()
@@ -835,6 +847,8 @@ pub fn process_map_unlink_child(
         ancestors.to_set().subset_of(old(prc_mp).dom()),
         ancestors.no_duplicates(),
     ensures
+        old(prc_mp).spec_index(parent_ptr).write_lock_perm_match(parent_lock_perm),
+        old(prc_mp).spec_index(child_ptr).write_lock_perm_match(child_lock_perm),
         process_perms_wf(*final(prc_mp)),
         final(prc_mp).perms_wf(),
         final(prc_mp).spec_index(parent_ptr).inv(),
@@ -853,6 +867,8 @@ pub fn process_map_unlink_child(
                 &&& final(prc_mp).spec_index(ptr).locking_thread() == old(prc_mp).spec_index(ptr).locking_thread()
                 &&& final(prc_mp).spec_index(ptr).being_killed() == old(prc_mp).spec_index(ptr).being_killed()
                 &&& final(prc_mp).spec_index(ptr).killer_info() == old(prc_mp).spec_index(ptr).killer_info()
+                &&& ptr != parent_ptr ==> final(prc_mp).spec_index(ptr).view_lock() == old(prc_mp).spec_index(ptr).view_lock()
+                &&& final(prc_mp).spec_index(ptr).control() == old(prc_mp).spec_index(ptr).control()
                 &&& ptr != parent_ptr ==> final(prc_mp).spec_index(ptr).view() == old(prc_mp).spec_index(ptr).view()
             },
         forall|ptr: RwLockProcessPtr|
@@ -960,6 +976,9 @@ pub fn process_subsystem_create_scheduled_thread(
         shard_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(lctx).kernel_view_locking_state() is Acquire,
     ensures
+        old(prc_mp).spec_index(prc_ptr).wlocked_by_thread(old(lctx).thread_id()),
+        old(thrd_mp).spec_index(staging_thrd_ptr).wlocked_by_thread(old(lctx).thread_id()),
+        old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
         process_perms_wf(*final(prc_mp)),
         thread_perms_wf(*final(thrd_mp)),
         scheduler_perms_wf(*final(sched_mp)),
@@ -1096,9 +1115,13 @@ pub fn thread_map_consume_new_container_staging(
         old(threads).spec_index(current_thrd_ptr).view().quota_2m >= 2,
     ensures
         final(threads).spec_index(current_thrd_ptr).inv(),
+        final(threads).spec_index(current_thrd_ptr).wlocked_by(lctx),
         final(threads).perms_wf(),
         thread_perms_wf(*final(threads)),
         final(threads).unchanged_except(old(threads), current_thrd_ptr),
+        forall|key: RwLockThreadPtr| #![trigger final(threads).lock_id_by_key(key)]
+            old(threads).dom().contains(key) && key != current_thrd_ptr
+                ==> final(threads).lock_id_by_key(key) == old(threads).lock_id_by_key(key),
         final(threads).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         final(threads).spec_index(current_thrd_ptr).locking_thread() == old(threads).spec_index(current_thrd_ptr).locking_thread(),
         final(threads).spec_index(current_thrd_ptr).being_killed() == old(threads).spec_index(current_thrd_ptr).being_killed(),
@@ -1119,6 +1142,12 @@ pub fn thread_map_consume_new_container_staging(
     thread.quota_4k = thread.quota_4k - 8 - funding_page_count;
     thread.quota_2m = thread.quota_2m - 2;
     proof {
+        assert(forall|key: RwLockThreadPtr| #![trigger threads.lock_id_by_key(key)]
+            old(threads).dom().contains(key) && key != current_thrd_ptr
+                ==> threads.lock_id_by_key(key) == old(threads).lock_id_by_key(key)) by {
+            thread_perms_wf_implies_map_perms_wf(*old(threads));
+            broadcast use thread_map_consume_new_container_staging_eof_peer_lock_id;
+        };
         thread_map_consume_new_container_staging_eof_thread_perms_wf(*old(threads), *threads, current_thrd_ptr);
         assert(threads.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         assert(thread_quota_4k_fields_unchanged(*old(threads), *threads)) by { vstd::set::lemma_set_insert_len(consumed_4k_pages, thread_page); };

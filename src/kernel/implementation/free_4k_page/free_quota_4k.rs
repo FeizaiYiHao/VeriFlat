@@ -26,6 +26,7 @@ pub fn return_free_quota_4k(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner
         quota_perm.view().thread_id() == old(lctx).thread_id(),
         quota_perm.view().lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -74,6 +75,24 @@ pub fn return_free_quota_4k(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner
         };
         assert(return_free_quota_4k_eof_transition_framing(*old(krnl), *krnl, thrd_ptr, depth, allc_ptr, amount)) by { reveal(return_free_quota_4k_eof_transition_framing); };
         return_free_quota_4k_eof(*old(krnl), *krnl, thrd_ptr, owner, depth, allc_ptr, amount);
+    }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, actor)) by {
+                reveal(crate::kernel::other_threads_holdings_kept);
+                reveal(return_free_quota_4k_eof_transition_framing);
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            };
+            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+                reveal(return_free_quota_4k_eof_transition_framing);
+            };
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 }

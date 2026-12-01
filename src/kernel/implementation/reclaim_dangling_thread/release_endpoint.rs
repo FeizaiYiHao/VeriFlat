@@ -1,9 +1,11 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::release_endpoint_spec::release_endpoint_eof_transition_framing;
+use crate::kernel::step_boundary_holdings::*;
 #[cfg(verus_keep_ghost)]
-use super::release_endpoint_eof::{release_endpoint_eof, release_endpoint_eof_fields};
+use super::release_endpoint_spec::{release_endpoint_eof_transition_framing, release_endpoint_last_reference_eof_transition_framing};
+#[cfg(verus_keep_ghost)]
+use super::release_endpoint_eof::{release_endpoint_eof, release_endpoint_eof_fields, release_endpoint_last_reference_eof_implies_other_threads_holdings_kept};
 
 verus! {
 /// Release the write-held endpoint `ep_ptr` whose only reference is descriptor `index` of the write-held thread
@@ -51,6 +53,11 @@ pub fn release_endpoint_last_reference(
         endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
         endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        forall|observer: LocalContext| #![trigger held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, &observer)]
+            observer.container_lock_map().dom().subset_of(old(krnl).ctn_mp.dom()) ==> held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, &observer),
+        forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.lock_id_by_key(c)]
+            old(krnl).ctn_mp.dom().contains(c) ==> final(krnl).ctn_mp.lock_id_by_key(c) == old(krnl).ctn_mp.lock_id_by_key(c),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -153,6 +160,12 @@ pub fn release_endpoint_last_reference(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         release_endpoint_eof_fields(*old(krnl), entry, mid, *krnl, thrd_ptr, ep_ptr, index, owner, allc_ptr, node_addr);
         assert(lctx.page_lock_map() =~= old(lctx).page_lock_map());
+    }
+    proof {
+        assert(release_endpoint_last_reference_eof_transition_framing(*old(krnl), *krnl, thrd_ptr, ep_ptr, allc_ptr, old(lctx).thread_id())) by {
+            reveal(release_endpoint_last_reference_eof_transition_framing);
+        };
+        release_endpoint_last_reference_eof_implies_other_threads_holdings_kept(*old(krnl), *krnl, thrd_ptr, ep_ptr, allc_ptr, old(lctx).thread_id());
     }
 }
 } // verus!

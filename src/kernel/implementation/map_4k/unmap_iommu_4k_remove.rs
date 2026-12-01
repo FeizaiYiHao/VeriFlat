@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -38,6 +40,7 @@ pub fn remove_iommu_4k_mapping_without_free(
         iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
         !was_present ==> iommu_table_tlb_entries_present(old(krnl).iommu_tlb, old(krnl).irt.view(), old(krnl).it_mp, iommu_table),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -83,6 +86,12 @@ pub fn remove_iommu_4k_mapping_without_free(
         old(krnl).it_mp.typed_lock_map_aligned_write_at(old(lctx).iommu_table_lock_map(), old(lctx).thread_id(), iommu_table);
         assert(remove_iommu_4k_mapping_without_free_eof_transition_framing(*old(krnl), *krnl, iommu_table, spec_index2va(indices), pg_ptr)) by { reveal(remove_iommu_4k_mapping_without_free_eof_transition_framing); };
         remove_iommu_4k_mapping_without_free_eof(*old(krnl), *krnl, iommu_table, spec_index2va(indices), pg_ptr, was_present);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(iommu_table_tlb_entries_present);
+            iommu_table_perms_wf_implies_map_perms_wf(old(krnl).it_mp);
+        };
     }
 }
 }

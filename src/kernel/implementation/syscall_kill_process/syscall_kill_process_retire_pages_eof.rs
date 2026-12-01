@@ -285,7 +285,7 @@ proof fn kill_retire_table_page_eof_tlb_caches(
 /// keeps the kernel invariant and every non-lock field the projection reads.
 pub(crate) proof fn kill_retire_table_page_eof(
     pre: KernelK, post: KernelK, iommu: bool, table: RwLockPageTableRoot, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
-    node_addr: usize,
+    node_addr: usize, actor: LockThreadId,
 )
     requires
         pre.inv(),
@@ -324,7 +324,13 @@ pub(crate) proof fn kill_retire_table_page_eof(
         thread_perms_wf(post.thrd_mp),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        !iommu ==> pre.pt_mp.spec_index(table).wlocked_by_thread(actor),
+        iommu ==> pre.it_mp.spec_index(table).wlocked_by_thread(actor),
     ensures
+        crate::kernel::other_threads_holdings_kept(pre, post, actor),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
@@ -354,5 +360,36 @@ pub(crate) proof fn kill_retire_table_page_eof(
     };
     kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
+    assert(crate::kernel::other_threads_holdings_kept(pre, post, actor)) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
+            reveal(kill_retire_table_page_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+            reveal(kill_retire_table_page_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, actor)) by {
+            thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            reveal(kill_retire_table_page_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            iommu_table_perms_wf_implies_map_perms_wf(pre.it_mp);
+            iommu_table_perms_wf_implies_map_perms_wf(post.it_mp);
+            reveal(kill_retire_table_page_eof_transition_framing);
+            reveal(iommu_table_tlb_entries_present);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(kill_retire_table_page_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
 }
 } // verus!

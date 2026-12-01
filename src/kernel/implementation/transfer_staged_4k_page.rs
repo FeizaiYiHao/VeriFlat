@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::transfer_staged_4k_page_eof::{transfer_staged_4k_page_to_child_container_eof_transition_framing, staged_4k_page_container_transfer_eof_inv};
 
 verus! {
@@ -41,6 +43,7 @@ pub fn transfer_staged_4k_page_to_child_container(
         page_lock_perm.thread_id() == old(lctx).thread_id(),
         page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         *final(lctx) == *old(lctx),
@@ -93,6 +96,14 @@ pub fn transfer_staged_4k_page_to_child_container(
     proof {
         assert(transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, *krnl, pg_ptr, staging_thrd_ptr, parent_ctn_ptr, child_ctn_ptr)) by { reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing); };
         staged_4k_page_container_transfer_eof_inv(pre, *krnl, pg_ptr, staging_thrd_ptr, parent_ctn_ptr, child_ctn_ptr);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
+            container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+        };
     }
 }
 } // verus!

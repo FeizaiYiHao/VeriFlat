@@ -132,6 +132,10 @@ pub(crate) fn kill_container_retire(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&entry, &mid)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&entry, &mid)) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
     }
+    assert(forall|p: PageIndex| #![trigger page_perms.dom().contains(p)] page_perms.dom().contains(p)
+        ==> krnl.pg_arr.spec_index(p).view().wlocked_by_thread(lctx.thread_id())) by {
+        reveal(LockCell::wlocked_by_thread);
+    };
     kill_container_retire_commit_and_record(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr, cpu_set_ptr,
         Tracked(thread_perm), Tracked(container_perm), Tracked(parent_perm), Tracked(owner_perm), Tracked(cpu_set_perm), Tracked(flag_perms), Tracked(pcid_perm), Tracked(shard_perms),
         Tracked(caches_4k), Tracked(caches_2m), Tracked(caches_1g), Tracked(pools_4k), Tracked(pools_2m), Tracked(pool_1g), Tracked(quotas_4k), Tracked(quotas_2m), Tracked(quota_1g),

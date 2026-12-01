@@ -42,42 +42,15 @@ pub(super) fn share_caller_4k_check(
             && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
             ==> lctx.pagetable_window_lock_map().dom().contains((source_pagetable, w)),
     ensures
-        ({
-            let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
-            let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
-            let target_start = spec_va2index(target_range.start);
-            let target_end = spec_va2index(target_range.view().spec_index(target_range.len - 1));
-            let target_clear = target_table.spec_mapping_4k_range_empty(target_start, target_end) && forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
-                let indices = spec_va2index(target_range.view().spec_index(j));
-                &&& !target_table.mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
-                &&& !target_table.mapping_2m().dom().contains(spec_index2va((indices.0, indices.1, indices.2, 0)))
-                &&& !target_table.mapping_4k().dom().contains(target_range.view().spec_index(j))
-            };
-            let found = ret.1.view();
-            &&& ret.0 == if !(forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
-                    &&& source_table.mapping_4k().dom().contains(source_range.view().spec_index(j))
-                    &&& source_table.mapping_4k().spec_index(source_range.view().spec_index(j)).present
-                }) { RetValueType::ErrorIpcSourceUnmapped }
-                else if !source_table.spec_mapping_4k_va_range_ram(source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
-                else if !target_clear { RetValueType::ErrorVaInUse }
-                else { RetValueType::Success }
-            &&& ret.0 is ErrorVaInUse && found is Some ==> {
-                let f = found->Some_0;
-                &&& pei_valid(f.0) && pei_valid(f.1) && pei_valid(f.2) && pei_valid(f.3)
-                &&& spec_l4_index_path_le(target_start, f)
-                &&& spec_l4_index_path_le(f, target_end)
-                &&& target_table.mapping_4k().dom().contains(spec_index2va(f))
-            }
-            &&& ret.0 is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_range_empty(target_start, target_end)
-            &&& ret.0 is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
-            &&& ret.0 is Success ==> share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range)
-        }),
-        ret.0 is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
-            &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
-            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
-        },
+        share_caller_4k_leaf_checks(
+            whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable),
+            whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable), *source_range, *target_range, ret.0, ret.1.view(),
+        ),
+        ret.0 is Success ==> share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range),
+        ret.0 is Success ==> share_caller_4k_source_windows_mapped(krnl, lctx, source_pagetable, source_range),
 {
+    reveal(share_caller_4k_leaf_checks);
+    reveal(share_caller_4k_source_windows_mapped);
     let (present, ram) = share_mapping_4k_source_precheck(krnl, source_range, source_pagetable, Tracked(lctx), Tracked(source_pagetable_lock_perm));
     if !present {
         return (RetValueType::ErrorIpcSourceUnmapped, Ghost(None));

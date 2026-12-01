@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -53,6 +55,7 @@ pub fn map_shared_page_into_iommu_4k(
         !old(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova),
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(spec_va2index(iova).0, spec_va2index(iova).1, spec_va2index(iova).2) is Some,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -130,6 +133,12 @@ pub fn map_shared_page_into_iommu_4k(
     proof {
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by {
             absent_key_implies_map_insert_remove_eq_map(old(lctx).page_lock_map(), pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pg_idx), mode: TypedLockMode::Write });
+        };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(iommu_table_tlb_entries_present);
+            iommu_table_perms_wf_implies_map_perms_wf(old(krnl).it_mp);
         };
     }
 }

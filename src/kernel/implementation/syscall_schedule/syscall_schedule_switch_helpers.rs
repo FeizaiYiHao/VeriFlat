@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_schedule_spec::*;
@@ -164,6 +166,7 @@ pub(super) fn schedule_switch_commit(
             &&& perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         scheduler_context_switch_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, sched_ptr, next_thread),
         *final(krnl) == (KernelK {
             cpu_arr: final(krnl).cpu_arr, pcid_needflush: final(krnl).pcid_needflush, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, sched_mp: final(krnl).sched_mp, thrd_mp: final(krnl).thrd_mp,
@@ -277,6 +280,13 @@ pub(super) fn schedule_switch_commit(
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
         assert(scheduler_context_switch_eof_transition_framing(*old(krnl), *krnl, cpu_id, sched_ptr, next_thread)) by {
             reveal(scheduler_context_switch_eof_transition_framing); assert(krnl.cpu_trap_frame.view().view() =~= old(krnl).cpu_trap_frame.view().view().insert(cpu_id, krnl.cpu_trap_frame.view().view()[cpu_id]));
+        };
+    }
+    proof {
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(scheduler_context_switch_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
         };
     }
     syscall_return

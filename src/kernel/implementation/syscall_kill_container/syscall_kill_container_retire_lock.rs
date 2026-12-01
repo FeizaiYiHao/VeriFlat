@@ -288,6 +288,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
         }),
         forall|p: PageIndex| #![trigger ret.view().dom().contains(p)] ret.view().dom().contains(p) ==> {
             &&& index_valid(NUM_PAGES, p)
+            &&& final(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(final(lctx).thread_id())
             &&& typed_lock_map_contains_mode(final(lctx).page_lock_map(), p, TypedLockMode::Write)
             &&& ret.view()[p].state() is WriteLock && ret.view()[p].thread_id() == final(lctx).thread_id()
             &&& ret.view()[p].lock_id() == final(krnl).pg_arr.spec_index(p).view().locking_thread()->Write_lock_id

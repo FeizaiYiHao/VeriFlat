@@ -4,6 +4,8 @@ use crate::pagetable_concurrent::pagetable_concurrent_lock_eof::lock_window_eof_
 use super::locker_unlocker_pagetable_window_eof::{lock_pagetable_window_eof, unlock_pagetable_window_eof, lock_pagetable_window_eof_transition_framing, unlock_pagetable_window_eof_transition_framing};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -43,6 +45,7 @@ impl KernelK {
             big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -137,11 +140,8 @@ impl KernelK {
             assert(pre_c.lower.pagetable_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
         }
         let higher = self.pt_mp.borrow_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
-        let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
-        let ret = higher.higher.lock_window(Tracked(&mut lower), Ghost(root), l4i, l3i, l2i, Tracked(&mut *lctx));
-        proof {
-            self.pt_lower.borrow_mut().tracked_insert(root, lower);
-        }
+        let tracked lower = self.pt_lower.borrow_mut().tracked_borrow_mut(root);
+        let ret = higher.higher.lock_window(Tracked(lower), Ghost(root), l4i, l3i, l2i, Tracked(&mut *lctx));
         if WRITE {
             let higher = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
             higher.lower_backup = Ghost(self.pt_lower.view().spec_index(root));
@@ -210,6 +210,7 @@ impl KernelK {
             !(big.state() is WriteLock) ==> !whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -280,11 +281,8 @@ impl KernelK {
             assert(pre_c.lower.pagetable_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
         }
         let higher = self.pt_mp.borrow_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
-        let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
-        higher.higher.unlock_window(Tracked(&mut lower), Ghost(root), l4i, l3i, l2i, Tracked(&mut *lctx), lp);
-        proof {
-            self.pt_lower.borrow_mut().tracked_insert(root, lower);
-        }
+        let tracked lower = self.pt_lower.borrow_mut().tracked_borrow_mut(root);
+        higher.higher.unlock_window(Tracked(lower), Ghost(root), l4i, l3i, l2i, Tracked(&mut *lctx), lp);
         if WRITE {
             let higher = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
             higher.lower_backup = Ghost(self.pt_lower.view().spec_index(root));
@@ -293,7 +291,7 @@ impl KernelK {
             assert(unlock_pagetable_window_eof_transition_framing(*old(self), *self, root, l4i, l3i, l2i)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing);
             };
-            unlock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i);
+            unlock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i, old(lctx).thread_id());
             assert(self.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(typed_lock_maps_aligned(self, &*lctx)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective();

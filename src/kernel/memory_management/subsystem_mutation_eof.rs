@@ -2082,6 +2082,12 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_nonempty_1g_leaf_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
     ensures
+        forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post_pt, pt_lower, r)] #![trigger whole_pagetable(pre_pt, pt_lower, r)]
+            pre_pt.dom().contains(r) && r != pagetable_ptr ==> whole_pagetable(post_pt, pt_lower, r) == whole_pagetable(pre_pt, pt_lower, r),
+        forall|l4: L4Index, l3: L3Index, l2: L2Index, t: LockThreadId|
+            #![trigger whole_pagetable(pre_pt, pt_lower, pagetable_ptr).window_locked_by_thread(l4, l3, l2, t)]
+            whole_pagetable(pre_pt, pt_lower, pagetable_ptr).kernel_l4_end() <= l4 && pei_valid(l4) && pei_valid(l3) && pei_valid(l2) && t != pre_pt.spec_index(pagetable_ptr).locking_thread()->Write_thread_id
+                ==> !whole_pagetable(pre_pt, pt_lower, pagetable_ptr).window_locked_by_thread(l4, l3, l2, t),
         pagetable_perms_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
@@ -2094,6 +2100,7 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
         pagetable_table_stale_cpus_only_when_write_locked(post_pt),
 {
     reveal(pagetable_map_clear_nonempty_1g_leaf_eof_transition_framing);
+    reveal(pagetable_window_holders_hold_pagetable);
     assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
     assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
@@ -2101,7 +2108,6 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
     };
     assert(pagetable_lower_wf(post_pt, pt_lower)) by { reveal(pagetable_lower_wf); };
-    assert(pagetable_window_holders_hold_pagetable(post_pt, pt_lower)) by { reveal(pagetable_window_holders_hold_pagetable); };
     assert(pagetable_hidden_leaves_only_when_locked(post_pt, pt_lower)) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post_pt, pt_lower)) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post_pt, pt_lower)) by { reveal(pagetable_window_stale_cpus_only_when_locked); };

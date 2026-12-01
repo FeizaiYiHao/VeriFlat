@@ -83,7 +83,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         old(krnl).thrd_mp.spec_index(thread).locking_thread() is Write,
         thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thread).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thread, TypedLockMode::Write),
-        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] candidate.head <= index < candidate.head + 512 ==> {
+        forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()] candidate.head <= index < candidate.head + 512 ==> {
             &&& page_perms.dom().contains(index)
             &&& page_perms.spec_index(index).state() is WriteLock
             &&& page_perms.spec_index(index).thread_id() == lctx.thread_id()
@@ -92,6 +92,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             &&& typed_lock_map_contains_mode(lctx.page_lock_map(), index, TypedLockMode::Write)
         },
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         scanner.wf(final(krnl).allc_4k_mp.spec_index(allocator_4k)),
         merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allocator_4k)))
@@ -148,6 +149,9 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
     };
     while offset < 512
         invariant
+            crate::kernel::step_boundary_holdings::allocator_4k_kept(*old(krnl), *krnl, lctx.thread_id()),
+            forall|index: PageIndex| #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()]
+                head < index < head + offset ==> old(krnl).pg_arr.spec_index(index).view().wlocked_by_thread(lctx.thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), lctx),
             lctx.kernel_view_locking_state() is Acquire,
@@ -193,7 +197,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             old(krnl).thrd_mp.spec_index(thread).locking_thread() is Write,
             thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thread).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.thread_lock_map(), thread, TypedLockMode::Write),
-            forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] candidate.head <= index < candidate.head + 512 ==> {
+            forall|index: PageIndex| #![trigger page_perms.spec_index(index)] #![trigger page_perms.dom().contains(index)] #![trigger old(krnl).pg_arr.spec_index(index).view().locking_thread()] candidate.head <= index < candidate.head + 512 ==> {
                 &&& page_perms.dom().contains(index)
                 &&& page_perms.spec_index(index).state() is WriteLock
                 &&& page_perms.spec_index(index).thread_id() == lctx.thread_id()
@@ -248,6 +252,11 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         } else {
             let page = krnl.pg_arr.borrow_mut_typed(index, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_perms.tracked_borrow(index)));
             let Tracked(perm) = merge_2m_tail(page, Tracked(node_perm));
+            proof {
+                assert(old(krnl).pg_arr.spec_index(index).view().wlocked_by_thread(lctx.thread_id())) by {
+                    reveal(merge_2m_commit_eol_loop_framing);
+                };
+            }
             proof { tail_perms.tracked_insert(offset, perm); }
         }
         proof {
@@ -262,6 +271,11 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
     }
     let page = krnl.pg_arr.borrow_mut_typed(head, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_perms.tracked_borrow(head)));
     merge_2m_head(page, Ghost(head), Ghost(allocator_2m), Ghost(old(krnl).pg_arr), Tracked(tail_perms));
+    proof {
+        assert(old(krnl).pg_arr.spec_index(head).view().wlocked_by_thread(lctx.thread_id())) by {
+            reveal(merge_2m_commit_eol_loop_framing);
+        };
+    }
     let tracked node_perm = head_node_perm.tracked_take();
     krnl.allc_2m_mp.push_global_pool_page_typed(allocator_2m, head_node_addr, Tracked(node_perm),
         Ghost(lctx.allocator_quota_2m_lock_map()), Ghost(lctx.allocator_cache_2m_lock_map()), Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(lctx), Tracked(pool2_perm));

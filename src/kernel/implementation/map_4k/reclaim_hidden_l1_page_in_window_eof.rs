@@ -330,7 +330,7 @@ proof fn reclaim_hidden_l1_page_to_cache_eof_tlb(
 /// invariant and every non-lock field of processes, threads, CPUs and endpoints.
 pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, l1_ptr: PagePtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
-    node_addr: usize,
+    node_addr: usize, actor: LockThreadId,
 )
     requires
         pre.inv(),
@@ -362,7 +362,12 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof(
         page_array_wf(post.pg_arr),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
+        pre.pg_arr.spec_index(page_ptr2page_index(l1_ptr)).view().wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).quota.wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).window_locked_by_thread(spec_va2index(va).0, spec_va2index(va).1, spec_va2index(va).2, actor),
     ensures
+        crate::kernel::other_threads_holdings_kept(pre, post, actor),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
@@ -384,6 +389,36 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof(
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
     kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    assert(crate::kernel::other_threads_holdings_kept(pre, post, actor)) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
+            reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+            reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
+            reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
+            reveal(pagetable_window_holders_hold_pagetable);
+            pre.default_pagetable_wf_at(pagetable);
+            pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            spec_index2va_injective();
+            broadcast use PageTableHigher::disjoint_l4_l3_implies_resolve_l3_addr_unique_at;
+            reveal(PageTableHigher::wf_l4);
+            reveal(WholePageTable::l3_links_l2_wf);
+            broadcast use spec_index2va_2m_valid;
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
 }
 
 /// The hidden L1 page `l1_ptr` of the window of `va`, whose L2 page is `l2_ptr`, leaves the window half of the write-held

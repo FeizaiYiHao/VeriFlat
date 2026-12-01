@@ -13,6 +13,7 @@ pub fn pcid_needflush_array_clear(needflush: &mut PcidNeedFlushArray, cpu_id: Cp
         needflush_lock_perm.thread_id() == lctx.thread_id(),
         needflush_lock_perm.lock_id() == old(needflush).spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        final(needflush).spec_index(cpu_id, pcid).wlocked_by(lctx),
         pcid_needflush_wf(*final(needflush)),
         final(needflush).typed_lock_map_aligned(lctx.pcid_needflush_lock_map(), lctx.thread_id()),
         final(needflush).lock_id_by_index(cpu_id, pcid) == old(needflush).lock_id_by_index(cpu_id, pcid),

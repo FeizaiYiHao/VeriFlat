@@ -44,11 +44,12 @@ pub open spec fn iommu_root_table_process_wf(irt: IommuRootTable, prc_mp: Proces
 }
 
 /// The DID anchoring of `iommu_root_table_process_wf` at the IOMMU table `it_ptr`.
-pub proof fn iommu_root_table_process_wf_table_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, it_ptr: RwLockPageTableRoot)
+pub broadcast proof fn iommu_root_table_process_wf_table_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, it_ptr: RwLockPageTableRoot)
     requires
         iommu_root_table_process_wf(irt, prc_mp, it_mp),
         it_mp.dom().contains(it_ptr),
     ensures
+        #![trigger iommu_root_table_process_wf(irt, prc_mp, it_mp), it_mp.spec_index(it_ptr).view().did]
         it_mp.spec_index(it_ptr).view().did is Some ==> {
             let table = it_mp.spec_index(it_ptr).view();
             let did = table.did->Some_0;

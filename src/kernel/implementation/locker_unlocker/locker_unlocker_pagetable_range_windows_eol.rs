@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::locker_unlocker_pagetable_range_windows::window_successor_implies_path_le_drops_only_predecessor;
 
 verus! {
@@ -103,6 +105,8 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
     post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
     window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index))
     requires
+        other_threads_holdings_kept(pre, mid, pre_lctx.thread_id()),
+        other_threads_holdings_kept(mid, post, mid_lctx.thread_id()),
         lock_pagetable_range_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, mid_perms, big, cursor),
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((p, w))] pre_lctx.pagetable_window_lock_map().dom().contains((p, w)) ==> p < root,
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_va2index(range.start).0,
@@ -161,11 +165,21 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
         typed_lock_maps_inserted(mid_lctx, post_lctx, KernelObjId::PageTableWindow(root, window_va),
             TypedHeldLock { lock_id: window_lock_id_of(root, window_va), mode: TypedLockMode::Write }),
     ensures
+        other_threads_holdings_kept(pre, post, pre_lctx.thread_id()),
         lock_pagetable_range_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, post_perms, big, next),
 {
     reveal(lock_pagetable_range_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+    assert(other_threads_holdings_kept(pre, post, pre_lctx.thread_id())) by {
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(lock_pagetable_range_windows_eol_loop_framing);
+        };
+        assert(table_owners_and_windows_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(lock_pagetable_range_windows_eol_loop_framing);
+        };
+    };
 }
 
 /// The ensures of `lock_pagetable_range_windows`, other than the kernel invariant and lock-map alignment, from its loop
@@ -360,6 +374,8 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
     post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
     window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index), linked: bool)
     requires
+        other_threads_holdings_kept(pre, mid, pre_lctx.thread_id()),
+        other_threads_holdings_kept(mid, post, mid_lctx.thread_id()),
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, mid_perms, big, cursor),
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((p, w))] pre_lctx.pagetable_window_lock_map().dom().contains((p, w)) ==> p < root,
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_va2index(range.start).0,
@@ -422,11 +438,21 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
                 TypedHeldLock { lock_id: window_lock_id_of(root, window_va), mode: TypedLockMode::Write })
         },
     ensures
+        other_threads_holdings_kept(pre, post, pre_lctx.thread_id()),
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, post_perms, big, next),
 {
     reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+    assert(other_threads_holdings_kept(pre, post, pre_lctx.thread_id())) by {
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
+        };
+        assert(table_owners_and_windows_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
+        };
+    };
 }
 
 /// The ensures of `lock_pagetable_range_existing_windows`, other than the kernel invariant and lock-map alignment, from its loop
@@ -606,6 +632,8 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
     post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
     post_remaining: Map<WindowVa, LockPerm>, window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index))
     requires
+        other_threads_holdings_kept(pre, mid, pre_lctx.thread_id()),
+        other_threads_holdings_kept(mid, post, mid_lctx.thread_id()),
         unlock_pagetable_range_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, perms, mid_remaining, cursor),
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_va2index(range.start).0,
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher.spec_mapping_4k_va_range_windows_exist(range),
@@ -653,11 +681,21 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
                 && whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va)) && w.va != window_va.va
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_view(w) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).window_view(w),
     ensures
+        other_threads_holdings_kept(pre, post, pre_lctx.thread_id()),
         unlock_pagetable_range_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, post_remaining, next),
 {
     reveal(unlock_pagetable_range_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+    assert(other_threads_holdings_kept(pre, post, pre_lctx.thread_id())) by {
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(unlock_pagetable_range_windows_eol_loop_framing);
+        };
+        assert(table_owners_and_windows_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(unlock_pagetable_range_windows_eol_loop_framing);
+        };
+    };
 }
 
 /// The ensures of `unlock_pagetable_range_windows`, other than the kernel invariant and lock-map alignment, from its loop state
@@ -825,6 +863,8 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
     post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
     post_remaining: Map<WindowVa, LockPerm>, window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index), linked: bool)
     requires
+        other_threads_holdings_kept(pre, mid, pre_lctx.thread_id()),
+        other_threads_holdings_kept(mid, post, mid_lctx.thread_id()),
         unlock_pagetable_range_existing_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, perms, mid_remaining, cursor),
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_va2index(range.start).0,
         cursor.0 < 512 && cursor.1 < 512 && cursor.2 < 512,
@@ -876,11 +916,21 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
                     ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_view(w) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).window_view(w)
         },
     ensures
+        other_threads_holdings_kept(pre, post, pre_lctx.thread_id()),
         unlock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, post_remaining, next),
 {
     reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+    assert(other_threads_holdings_kept(pre, post, pre_lctx.thread_id())) by {
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
+        };
+        assert(table_owners_and_windows_kept(pre, post, pre_lctx.thread_id())) by {
+            reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
+        };
+    };
 }
 
 /// The ensures of `unlock_pagetable_range_existing_windows`, other than the kernel invariant and lock-map alignment, from its loop

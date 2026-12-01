@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 
@@ -102,7 +104,9 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
 {
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
         reveal(hide_user_l4_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
@@ -124,6 +128,14 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { hide_user_l4_entry_eof_cpu_tlb(pre, post, pagetable, l4i); };
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };
+    let actor = pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        reveal(pagetable_window_holders_hold_pagetable);
+        pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+        pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+    };
 }
 
 /// Once no user root entry of `pagetable` resolves, the table maps nothing and records no window.

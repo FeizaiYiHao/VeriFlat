@@ -227,6 +227,8 @@ pub(super) proof fn remove_pagetable_and_reclaim_4k_page_perms_eof(old_k: Kernel
         new_lctx.thread_id() == old_lctx.thread_id(),
         typed_lock_maps_removed(&old_lctx, &new_lctx, KernelObjId::PageTable(pagetable_ptr)),
     ensures
+        forall|l4i: L4Index| #![trigger whole_pagetable(old_k.pt_mp, old_k.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
+            whole_pagetable(old_k.pt_mp, old_k.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old_k.pt_mp, old_k.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None,
         pagetable_perms_wf(old_k.pt_mp) ==> pagetable_perms_wf(new_k.pt_mp),
         pagetable_lower_wf(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_lower_wf(new_k.pt_mp, new_k.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(new_k.pt_mp, new_k.pt_lower.view()),
@@ -252,6 +254,10 @@ pub(super) proof fn remove_pagetable_and_reclaim_4k_page_perms_eof(old_k: Kernel
     };
     let removed = old_k.pt_mp.spec_index(pagetable_ptr).view().higher;
     assert(removed.l3_tables.view().dom() =~= Set::<PageMapPtr>::empty()) by { reveal(PageTableHigher::table_pages_wf); reveal(PageTableHigher::wf_l4); };
+    assert(forall|l4i: L4Index| #![trigger removed.spec_resolve_mapping_l4(l4i)]
+        removed.kernel_l4_end <= l4i && pei_valid(l4i) ==> removed.spec_resolve_mapping_l4(l4i) is None) by {
+        reveal(PageTableHigher::wf_l4);
+    };
     assert(pagetable_window_typed_lock_map_aligned(new_k.pt_mp, new_k.pt_lower.view(), new_lctx.pagetable_window_lock_map(), new_lctx.pagetable_lock_map(), new_lctx.thread_id())) by {
         broadcast use spec_va_2m_valid_index_roundtrip; reveal(pagetable_window_typed_lock_map_aligned); reveal(PageTableHigher::wf_l4);
     };

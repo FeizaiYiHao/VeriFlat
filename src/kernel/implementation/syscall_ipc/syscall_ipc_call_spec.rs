@@ -611,4 +611,53 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
 }
+/// Return from accepting a queued call after releasing both threads, the endpoint, and the CPU.
+#[verifier::opaque]
+pub(super) open spec fn ipc_accept_call_unlock_eof_transition_framing(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, caller_ptr: RwLockThreadPtr, actor: LockThreadId,
+) -> bool {
+    &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre })
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(ptr)] #![trigger pre.thrd_mp.spec_index(ptr)]
+        pre.thrd_mp.dom().contains(ptr) && ptr != callee_ptr && ptr != caller_ptr
+            ==> post.thrd_mp.spec_index(ptr) == pre.thrd_mp.spec_index(ptr)
+    &&& pre.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(actor)
+    &&& pre.thrd_mp.spec_index(callee_ptr).wlocked_by_thread(actor)
+    &&& post.thrd_mp.spec_index(caller_ptr).locking_thread() == RwLockState::None
+    &&& post.thrd_mp.spec_index(callee_ptr).locking_thread() == RwLockState::None
+    &&& ({
+        let caller = pre.thrd_mp.spec_index(caller_ptr).view();
+        let returned = post.thrd_mp.spec_index(caller_ptr).view();
+        &&& returned == (Thread {
+            state: ThreadState::WAITING_REPLY { in_interrupt: caller.state->CALLING_in_interrupt },
+            callee: Some(callee_ptr), blocking_endpoint_ptr: None, blocking_endpoint_index: None,
+            endpoint_linkedlist_node: returned.endpoint_linkedlist_node, ..caller
+        })
+        &&& returned.endpoint_linkedlist_node.is_init()
+        &&& returned.endpoint_linkedlist_node.addr() == caller.endpoint_linkedlist_node.addr()
+        &&& post.thrd_mp.spec_index(callee_ptr).view() == (Thread {
+            caller: Some(caller_ptr), call_depth: Ghost(caller.call_depth.view() + 1),
+            ..pre.thrd_mp.spec_index(callee_ptr).view()
+        })
+    })
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, ep_ptr)
+    &&& pre.ep_mp.spec_index(ep_ptr).wlocked_by_thread(actor)
+    &&& post.ep_mp.spec_index(ep_ptr).locking_thread() == RwLockState::None
+    &&& ({
+        let before = pre.ep_mp.spec_index(ep_ptr).view();
+        let after = post.ep_mp.spec_index(ep_ptr).view();
+        &&& after == (Endpoint { queue: after.queue, ..before })
+        &&& after.queue.view() == before.queue.view().skip(1)
+        &&& after.queue.map() == before.queue.map().remove(pre.thrd_mp.spec_index(caller_ptr).view().endpoint_linkedlist_node.addr())
+    })
+    &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id)
+    &&& pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(actor)
+    &&& post.cpu_arr.spec_index(cpu_id).view().locking_thread() == RwLockState::None
+    &&& post.cpu_arr.spec_index(cpu_id).view().view().view() == pre.cpu_arr.spec_index(cpu_id).view().view().view()
+    &&& post.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id)
+    &&& post.cpu_arr.spec_index(cpu_id).view().view_ghost() is None
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(
+        cpu_id as int, cpu_op_after_step(pre.cpu_arr.spec_index(cpu_id).view().view().view().state))
+}
+
 }

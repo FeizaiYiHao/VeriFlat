@@ -140,7 +140,7 @@ pub fn syscall_pci_attach_dma(
     iommu_root_table_attach(
         &mut krnl.irt, &mut krnl.it_mp, iommu_table_ptr, bus, device, function, Tracked(&*lctx), Tracked(&irt_lock_perm), Tracked(&iommu_table_lock_perm),
     );
-    proof { pci_attach_dma_eof(locked, *krnl, prc_ptr, iommu_table_ptr, bus, device, function); }
+    proof { pci_attach_dma_eof(locked, *krnl, prc_ptr, iommu_table_ptr, bus, device, function, lctx.thread_id()); }
     let ghost attached_k = *krnl;
     krnl.wunlock_iommu_table(iommu_table_ptr, Tracked(lctx), Tracked(iommu_table_lock_perm));
     krnl.wunlock_iommu_root_table(Tracked(lctx), Tracked(irt_lock_perm));

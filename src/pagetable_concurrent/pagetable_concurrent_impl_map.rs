@@ -27,6 +27,9 @@ impl PageTableHigher {
             old(lower).l2_owner(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page(p).entry_lock(i).l1()]
+                old(lower).l2_perms.dom().contains(p) && pei_valid(i) && (p, i) != (target_l2_p, target_l2i)
+                    ==> final(lower).l2_page(p).entry_lock(i).l1() == old(lower).l2_page(p).entry_lock(i).l1(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -113,6 +116,12 @@ impl PageTableHigher {
             !old(lower).window_stale_cpus.dom().contains((target_l2_p, target_l2i)),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)]
+                old(lower).l2_perms.dom().contains(p) && pei_valid(i) && (p, i) != (target_l2_p, target_l2i)
+                    ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page(p).entry_lock(i).l1()]
+                old(lower).l2_perms.dom().contains(p) && pei_valid(i)
+                    ==> final(lower).l2_page(p).entry_lock(i).l1() == old(lower).l2_page(p).entry_lock(i).l1(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,

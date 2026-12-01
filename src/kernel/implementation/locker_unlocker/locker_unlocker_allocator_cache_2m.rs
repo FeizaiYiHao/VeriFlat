@@ -2,6 +2,8 @@
 use super::locker_unlocker_allocator_eof::allocator_2m_lock_op_eof;
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -25,6 +27,7 @@ impl KernelK {
             old(lctx).allocator_cache_1g_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             forall|source: usize| #![trigger final(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source)] source <= NUM_CPUS ==>
                 final(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source) == old(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -66,6 +69,10 @@ impl KernelK {
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             allocator_2m_lock_op_eof(*old(self), *self, alloc_ptr_2m);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         ret
     }
@@ -81,6 +88,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).allocator_cache_2m_lock_map(), (alloc_ptr_2m, cache_cpu), TypedLockMode::Write),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             forall|source: usize| #![trigger final(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source)] source <= NUM_CPUS ==>
                 final(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source) == old(self).allc_2m_mp.spec_index(alloc_ptr_2m).merge_2m_source_list(source),
             final(self).inv(),
@@ -112,6 +120,10 @@ impl KernelK {
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             allocator_2m_lock_op_eof(*old(self), *self, alloc_ptr_2m);
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

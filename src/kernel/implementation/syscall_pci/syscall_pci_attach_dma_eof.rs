@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// DMA attach of `(bus, device, function)` to `table`: only the root table and `table` change, and the function's root entry takes the table's root and domain id.
@@ -135,11 +137,13 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
 /// invariant: the entry carries the table's root and DID, which the table keeps or, on first attach, adopts from the
 /// function's candidate domain, empty while that candidate was unanchored. Every cpu, process, thread, and container
 /// field is as before.
-pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize)
+pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize, actor: LockThreadId)
     requires
         pre.inv(),
         post == (KernelK { irt: post.irt, it_mp: post.it_mp, ..pre }),
         post.irt.inv(),
+        pre.irt.wlocked_by_thread(actor),
+        post.irt.locking_thread() == pre.irt.locking_thread(),
         pci_bdf_valid(bus, device, function),
         pre.it_mp.dom().contains(table),
         post.it_mp.unchanged_except(&pre.it_mp, table),
@@ -162,13 +166,14 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
         iommu_table_perms_wf(post.it_mp),
         post.it_mp.spec_index(table).locking_thread() == pre.it_mp.spec_index(table).locking_thread(),
         post.it_mp.spec_index(table).being_killed() == pre.it_mp.spec_index(table).being_killed(),
-        pre.it_mp.spec_index(table).locking_thread() is Write,
+        pre.it_mp.spec_index(table).wlocked_by_thread(actor),
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
     ensures
+        other_threads_holdings_kept(pre, post, actor),
         post.inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post.it_mp.spec_index(table).view().leaves_present(),
@@ -181,5 +186,12 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
     pci_attach_dma_eof_structure_cache(pre, post, prc_ptr, table, bus, device, function);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
     assert(post.inv()) by { reveal(KernelK::default_pagetable_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        reveal(iommu_table_tlb_entries_present);
+        iommu_table_perms_wf_implies_map_perms_wf(pre.it_mp);
+        iommu_table_perms_wf_implies_map_perms_wf(post.it_mp);
+    };
 }
 } // verus!

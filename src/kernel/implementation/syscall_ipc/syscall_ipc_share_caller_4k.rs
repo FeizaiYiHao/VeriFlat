@@ -3,7 +3,8 @@ use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_ipc_page_fault_caller::lock_page_fault_caller;
-use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present, ipc_pages_unlock_pair_windows};
+use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present};
+use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -65,7 +66,6 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     };
     let ghost held_k = locked.held_k.view();
     let ghost locked_k = *krnl;
-    let ghost locked_lctx = *lctx;
     let ghost prc_ptr = locked.process_ptr;
     let thrd_ptr = locked.thread_ptr;
     let source_pagetable = locked.pagetable;
@@ -105,6 +105,8 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             origin: Share4kOrigin::ShareCaller4k })), Tracked(&*lctx), Tracked(&thread_perm));
         let ghost entered_k = *krnl;
         proof {
+            reveal(share_caller_4k_leaf_checks);
+            reveal(share_caller_4k_source_windows_mapped);
             share_caller_4k_enter_step_pre_from_k(&*old(krnl), &tables_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range,
                 target_range, Mmap4kPhase::Read);
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
@@ -130,34 +132,16 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Read), Ghost(false), Ghost(entered));
         return (RetValueType::Success, Ghost(kernel_k_to_kernel_u(*old(krnl))));
     }
-    if user {
-        ipc_pages_unlock_pair_windows::<false>(krnl, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&source_perm),
-            Tracked(&target_perm), Tracked(source_windows), Tracked(target_windows));
-    }
-    proof {
-        if locked_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
-            let readers = locked_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
-            assert(readers.insert(lctx.thread_id(), source_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
-                locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), source_pagetable);
-            };
-        }
-        if locked_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
-            let readers = locked_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
-            assert(readers.insert(lctx.thread_id(), target_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
-                locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), target_pagetable);
-            };
-        }
-    }
-    krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_perm));
-    krnl.runlock_pagetable(cpu_id, target_pagetable, Tracked(&mut *lctx), Tracked(target_perm));
+    share_caller_4k_release_tables(krnl, &source_range, &target_range, source_pagetable, target_pagetable, cpu_id, user, false, Tracked(&mut *lctx),
+        Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&locked_k, krnl) && kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl)) by {
-            broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+            broadcast use kernel_pagetable_nonlock_fields_unchanged_transitive;
         };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&locked_k, krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl)) by {
-            broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
-        };
-        assert(kernel_endpoint_nonlock_fields_unchanged(locked_k.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(&locked_k, krnl);
+        kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(&steps.snapshot_k(), krnl);
+        assert(kernel_endpoint_nonlock_fields_unchanged(locked_k.ep_mp, krnl.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(locked_k.ep_mp, krnl.ep_mp); };
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), source_pagetable).lower.pagetable_window_locks);
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), target_pagetable).lower.pagetable_window_locks);
     }
@@ -182,8 +166,11 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     }
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_perm));
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+            broadcast use kernel_thread_nonlock_fields_unchanged_transitive;
+        };
+        kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(&steps.snapshot_k(), krnl);
     }
     release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_perm), Tracked(cpu_perm));
     proof {

@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -49,6 +51,7 @@ pub fn create_thread_from_staged_page_merged(
         old(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited,
@@ -211,6 +214,22 @@ pub fn create_thread_from_staged_page_merged(
         )) by { reveal(create_thread_from_staged_page_eof_transition_framing); };
         create_thread_from_staged_page_eof_inv(*old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr);
         create_thread_from_staged_page_eof_new_thread_fields(*old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr, *initial_regs);
+    }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(create_thread_from_staged_page_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, actor)) by {
+                process_perms_wf_implies_map_perms_wf(pre.prc_mp);
+                process_perms_wf_implies_map_perms_wf(post.prc_mp);
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            };
+        };
     }
     (pg_ptr, Tracked(thread_perm))
 }

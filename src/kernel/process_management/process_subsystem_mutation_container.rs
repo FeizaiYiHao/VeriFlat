@@ -9,6 +9,10 @@ pub proof fn container_map_add_owned_process(tracked ctn_mp: &mut ContainerLocke
         container_perms_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
+        forall|observer: LocalContext| #![trigger held_containers_unchanged(*old(ctn_mp), *final(ctn_mp), &observer)]
+            observer.container_lock_map().dom().subset_of(old(ctn_mp).dom()) ==> held_containers_unchanged(*old(ctn_mp), *final(ctn_mp), &observer),
+        forall|key: RwLockContainerPtr| #![trigger final(ctn_mp).lock_id_by_key(key)]
+            old(ctn_mp).dom().contains(key) ==> final(ctn_mp).lock_id_by_key(key) == old(ctn_mp).lock_id_by_key(key),
         container_perms_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
@@ -19,6 +23,7 @@ pub proof fn container_map_add_owned_process(tracked ctn_mp: &mut ContainerLocke
             ..old(ctn_mp).spec_index(ctn_ptr).view_ghost() }),
         final(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view() == old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view().insert(prc_ptr),
         final(ctn_mp).spec_index(ctn_ptr).view_rodata() == old(ctn_mp).spec_index(ctn_ptr).view_rodata(),
+        final(ctn_mp).spec_index(ctn_ptr).view_lock() == old(ctn_mp).spec_index(ctn_ptr).view_lock(),
         final(ctn_mp).spec_index(ctn_ptr).locking_thread() == old(ctn_mp).spec_index(ctn_ptr).locking_thread(),
         final(ctn_mp).spec_index(ctn_ptr).control() == old(ctn_mp).spec_index(ctn_ptr).control(),
         final(ctn_mp).spec_index(ctn_ptr).inv(),
@@ -42,6 +47,10 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
         container_perms_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
+        forall|observer: LocalContext| #![trigger held_containers_unchanged(*old(ctn_mp), *final(ctn_mp), &observer)]
+            observer.container_lock_map().dom().subset_of(old(ctn_mp).dom()) ==> held_containers_unchanged(*old(ctn_mp), *final(ctn_mp), &observer),
+        forall|key: RwLockContainerPtr| #![trigger final(ctn_mp).lock_id_by_key(key)]
+            old(ctn_mp).dom().contains(key) ==> final(ctn_mp).lock_id_by_key(key) == old(ctn_mp).lock_id_by_key(key),
         container_perms_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
@@ -53,6 +62,7 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
         final(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view() == old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(prc_ptr),
         final(ctn_mp).spec_index(ctn_ptr).view_rodata() == old(ctn_mp).spec_index(ctn_ptr).view_rodata(),
         final(ctn_mp).spec_index(ctn_ptr).locking_thread() == old(ctn_mp).spec_index(ctn_ptr).locking_thread(),
+        final(ctn_mp).spec_index(ctn_ptr).view_lock() == old(ctn_mp).spec_index(ctn_ptr).view_lock(),
         final(ctn_mp).spec_index(ctn_ptr).control() == old(ctn_mp).spec_index(ctn_ptr).control(),
         final(ctn_mp).spec_index(ctn_ptr).inv(),
         forall|ptr: RwLockContainerPtr|
@@ -96,6 +106,9 @@ pub proof fn add_thread_to_container_sets(
             #![trigger final(ctn_mp).spec_index(c)]
             old(ctn_mp).dom().contains(c) ==> {
                 &&& final(ctn_mp).spec_index(c).view() == old(ctn_mp).spec_index(c).view()
+                &&& final(ctn_mp).lock_id_by_key(c) == old(ctn_mp).lock_id_by_key(c)
+                &&& final(ctn_mp).spec_index(c).view_lock() == old(ctn_mp).spec_index(c).view_lock()
+                &&& final(ctn_mp).spec_index(c).is_init() == old(ctn_mp).spec_index(c).is_init()
                 &&& final(ctn_mp).spec_index(c).view_rodata() == old(ctn_mp).spec_index(c).view_rodata()
                 &&& final(ctn_mp).spec_index(c).locking_thread() == old(ctn_mp).spec_index(c).locking_thread()
                 &&& final(ctn_mp).spec_index(c).control() == old(ctn_mp).spec_index(c).control()
@@ -159,6 +172,8 @@ pub proof fn remove_thread_from_container_sets(
             old(ctn_mp).dom().contains(c) ==> {
                 &&& final(ctn_mp).spec_index(c).view() == old(ctn_mp).spec_index(c).view()
                 &&& final(ctn_mp).spec_index(c).is_init() == old(ctn_mp).spec_index(c).is_init()
+                &&& final(ctn_mp).lock_id_by_key(c) == old(ctn_mp).lock_id_by_key(c)
+                &&& final(ctn_mp).spec_index(c).view_lock() == old(ctn_mp).spec_index(c).view_lock()
                 &&& final(ctn_mp).spec_index(c).view_rodata() == old(ctn_mp).spec_index(c).view_rodata()
                 &&& final(ctn_mp).spec_index(c).locking_thread() == old(ctn_mp).spec_index(c).locking_thread()
                 &&& final(ctn_mp).spec_index(c).control() == old(ctn_mp).spec_index(c).control()
@@ -257,6 +272,18 @@ pub fn container_map_take_parent_node(ctn_mp: &mut ContainerLockedMap, ctn_ptr: 
         container_lock_perm.lock_id() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         old(ctn_mp).spec_index(ctn_ptr).view().parent_linkedlist_node.is_init(),
     ensures
+        forall|key: RwLockContainerPtr, peer: LockThreadId|
+            #![trigger final(ctn_mp).spec_index(key).locked_by_thread(peer)]
+            #![trigger old(ctn_mp).spec_index(key).locked_by_thread(peer)]
+            old(ctn_mp).dom().contains(key) && peer != lctx.thread_id() ==> {
+                let before = old(ctn_mp).spec_index(key);
+                let after = final(ctn_mp).spec_index(key);
+                &&& after.locked_by_thread(peer) == before.locked_by_thread(peer)
+                &&& before.locked_by_thread(peer) ==> {
+                    &&& after == before
+                    &&& final(ctn_mp).lock_id_by_key(key) == old(ctn_mp).lock_id_by_key(key)
+                }
+            },
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -306,6 +333,18 @@ pub fn container_map_push_child(
         !old(ctn_mp).spec_index(ctn_ptr).view().children.view().contains(child_ptr),
         old(ctn_mp).spec_index(ctn_ptr).view().children.length != usize::MAX,
     ensures
+        forall|key: RwLockContainerPtr, peer: LockThreadId|
+            #![trigger final(ctn_mp).spec_index(key).locked_by_thread(peer)]
+            #![trigger old(ctn_mp).spec_index(key).locked_by_thread(peer)]
+            old(ctn_mp).dom().contains(key) && peer != lctx.thread_id() ==> {
+                let before = old(ctn_mp).spec_index(key);
+                let after = final(ctn_mp).spec_index(key);
+                &&& after.locked_by_thread(peer) == before.locked_by_thread(peer)
+                &&& before.locked_by_thread(peer) ==> {
+                    &&& after == before
+                    &&& final(ctn_mp).lock_id_by_key(key) == old(ctn_mp).lock_id_by_key(key)
+                }
+            },
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -360,6 +399,9 @@ pub fn container_map_unlink_child(
         ancestors.to_set().subset_of(old(ctn_mp).dom()),
         ancestors.no_duplicates(),
     ensures
+        old(ctn_mp).spec_index(parent_ptr).wlocked_by_thread(lctx.thread_id()),
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_lock()]
+            old(ctn_mp).dom().contains(c) && c != parent_ptr ==> final(ctn_mp).spec_index(c).view_lock() == old(ctn_mp).spec_index(c).view_lock(),
         container_perms_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -478,6 +520,12 @@ pub proof fn remove_endpoint_from_container_set(
         old(ctn_mp).perms_wf(),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
+        final(ctn_mp).spec_index(ctn_ptr).view_lock() == old(ctn_mp).spec_index(ctn_ptr).view_lock(),
+        final(ctn_mp).spec_index(ctn_ptr).is_init() == old(ctn_mp).spec_index(ctn_ptr).is_init(),
+        forall|observer: LocalContext| #![trigger held_containers_unchanged((*old(ctn_mp)), (*final(ctn_mp)), &observer)]
+            observer.container_lock_map().dom().subset_of((*old(ctn_mp)).dom()) ==> held_containers_unchanged((*old(ctn_mp)), (*final(ctn_mp)), &observer),
+        forall|c: RwLockContainerPtr| #![trigger (*final(ctn_mp)).lock_id_by_key(c)]
+            (*old(ctn_mp)).dom().contains(c) ==> (*final(ctn_mp)).lock_id_by_key(c) == (*old(ctn_mp)).lock_id_by_key(c),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
         container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),

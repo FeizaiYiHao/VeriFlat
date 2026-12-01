@@ -56,6 +56,7 @@ fn reclaim_hidden_l1_page_to_cache(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(l1_ptr)),
@@ -117,10 +118,11 @@ fn reclaim_hidden_l1_page_to_cache(
         assert(reclaim_hidden_l1_page_to_cache_eof_transition_framing(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, allc_ptr, cpu_id, node_addr)) by {
             reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
         };
-        reclaim_hidden_l1_page_to_cache_eof(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, owner, allc_ptr, cpu_id, node_addr);
+        reclaim_hidden_l1_page_to_cache_eof(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, owner, allc_ptr, cpu_id, node_addr, old(lctx).thread_id());
         reclaim_hidden_l1_page_to_cache_eof_held_windows(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, allc_ptr, cpu_id, node_addr, *old(lctx));
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
     }
+
 }
 
 /// Free the L1 page `l1_ptr` that the held window of `va` in the read-held `pagetable`, whose L2 page is `l2_ptr`, hides
@@ -326,6 +328,7 @@ fn reclaim_hidden_l1_page_to_cache_wlocked(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(l1_ptr)),
@@ -396,6 +399,35 @@ fn reclaim_hidden_l1_page_to_cache_wlocked(
         };
         reclaim_hidden_l1_page_to_cache_wlocked_eof(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, owner, allc_ptr, cpu_id, node_addr);
         reclaim_hidden_l1_page_to_cache_wlocked_eof_hidden_l1_tables(pre, *krnl, pagetable, va, l2_ptr, l1_ptr, allc_ptr, cpu_id, node_addr);
+    }
+    proof {
+        let pre = *old(krnl);
+        let post = *krnl;
+        let actor = old(lctx).thread_id();
+        assert(crate::kernel::other_threads_holdings_kept(pre, post, actor)) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
+                reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+                reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
+                reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
+                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
+                reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
+                reveal(pagetable_window_holders_hold_pagetable);
+                broadcast use spec_index2va_2m_valid;
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 

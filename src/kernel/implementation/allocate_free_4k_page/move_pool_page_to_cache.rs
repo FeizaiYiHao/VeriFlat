@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::move_pool_page_to_cache_eof::{move_pool_page_to_cache_eof, move_pool_page_to_cache_eof_transition_framing};
 
 verus! {
@@ -28,6 +30,7 @@ pub fn move_pool_page_to_cache(krnl: &mut KernelK, allocator: RwLockPageAllocato
         page_perm.view().thread_id() == old(lctx).thread_id(),
         page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -75,6 +78,13 @@ pub fn move_pool_page_to_cache(krnl: &mut KernelK, allocator: RwLockPageAllocato
         lctx.enter_kernel_view_release();
         assert(move_pool_page_to_cache_eof_transition_framing(*old(krnl), *krnl, allocator, cpu_id, pg_ptr, node_addr)) by { reveal(move_pool_page_to_cache_eof_transition_framing); };
         move_pool_page_to_cache_eof(*old(krnl), *krnl, allocator, cpu_id, pg_ptr, node_addr);
+        let pre = *old(krnl);
+        let post = *krnl;
+        let actor = old(lctx).thread_id();
+        assert(other_threads_holdings_kept(pre, post, actor)) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 }

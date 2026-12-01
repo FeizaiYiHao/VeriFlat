@@ -2,6 +2,8 @@
 use super::locker_unlocker_thread_eof::{wlock_thread_eof, mark_thread_kill_eof, wunlock_thread_eof, set_thread_syscall_progress_eof, set_thread_pager_endpoint_index_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -15,6 +17,7 @@ impl KernelK {
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> old(lctx).lock_id_acyclic(old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -60,6 +63,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wlock_thread_eof(*old(self), *self, thrd_ptr, *lctx, res);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
         res
     }
@@ -124,6 +133,7 @@ impl KernelK {
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -211,6 +221,7 @@ impl KernelK {
             }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -303,6 +314,7 @@ impl KernelK {
             }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -396,6 +408,7 @@ impl KernelK {
             }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -443,6 +456,7 @@ impl KernelK {
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -496,6 +510,7 @@ impl KernelK {
             killed_thread_reclaim_lock_context(*old(self), *old(lctx)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -549,6 +564,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -578,6 +594,12 @@ impl KernelK {
             map_insert_twice_implies_eq_last_insert(old(lctx).thread_lock_map(), thrd_ptr, entry, TypedHeldLock { lock_id: self.thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write });
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
             mark_thread_kill_eof(*old(self), *self, *old(lctx), thrd_ptr, prc_ptr);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 
@@ -615,6 +637,8 @@ impl KernelK {
                 old(lctx).thread_lock_map().dom().contains(t) ==> !(old(self).thrd_mp.spec_index(t).view().state is KILLED) || old(self).thrd_mp.spec_index(t).being_killed()
                     || old(self).thrd_mp.spec_index(thrd_ptr).view().call_depth.view() < old(self).thrd_mp.spec_index(t).view().call_depth.view(),
         ensures
+            old(self).thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(old(lctx).thread_id()),
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             // ---- Kernel-wide invariant re-established ----
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -649,6 +673,12 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             assert(self.inv()) by { reveal(LockedMap::typed_lock_map_aligned); wunlock_thread_eof(*old(self), *self, thrd_ptr, old(lctx).thread_id()); };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
     }
 
     /// Record the running syscall's progress on its write-locked thread; it keeps naming a peer in transit with the thread.
@@ -664,6 +694,7 @@ impl KernelK {
             progress_peer_of(progress.view()) == progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
                 || (progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(old(self).thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
@@ -683,6 +714,12 @@ impl KernelK {
             assert(typed_lock_maps_aligned(self, lctx) && self.thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr)) by { lock_id_fields_eq_implies_eq(); };
             set_thread_syscall_progress_eof(*old(self), *self, *lctx, thrd_ptr, progress);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, lctx.thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), lctx.thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
     }
 
     /// Names descriptor slot `pager_endpoint_index` (or none) as the pager endpoint of the write-held thread `thrd_ptr`.
@@ -697,6 +734,7 @@ impl KernelK {
             typed_lock_maps_aligned(old(self), lctx),
             pager_endpoint_index matches Some(i) ==> edp_idx_valid(i),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
@@ -713,6 +751,12 @@ impl KernelK {
             thread.pager_endpoint_index = pager_endpoint_index;
         }
         proof { set_thread_pager_endpoint_index_eof(*old(self), *self, *lctx, thrd_ptr, pager_endpoint_index); }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, lctx.thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), lctx.thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
     }
 }
 } // verus!

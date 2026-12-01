@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_spec::*;
@@ -192,6 +194,7 @@ pub(super) fn ipc_schedule_peer_on_shard(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         ipc_schedule_waiting_peer_eof_transition_framing(*old(krnl), *final(krnl), current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, result, old(lctx).thread_id()),
         final(krnl).inv(),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited,
@@ -265,6 +268,24 @@ pub(super) fn ipc_schedule_peer_on_shard(
             reveal(ipc_schedule_waiting_peer_eof_transition_framing);
         };
         ipc_schedule_waiting_peer_eof(*old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, result, lctx.thread_id());
+    }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            assert(crate::kernel::process_objects_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                thread_perms_wf_implies_map_perms_wf(old(krnl).thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+                endpoint_perms_wf_implies_map_perms_wf(old(krnl).ep_mp);
+                endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp);
+                reveal(ipc_schedule_waiting_peer_eof_transition_framing);
+                reveal(other_threads_holdings_kept);
+            };
+            assert(crate::kernel::scheduler_and_offline_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(ipc_schedule_waiting_peer_eof_transition_framing);
+            };
+            reveal(ipc_schedule_waiting_peer_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+        };
     }
     Tracked(peer_scheduler_lock_perm)
 }

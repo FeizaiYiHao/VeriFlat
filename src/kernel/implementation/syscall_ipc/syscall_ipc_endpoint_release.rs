@@ -1,7 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_ipc_endpoint_spec::ipc_finish_transit_eof_transition_framing;
+use super::syscall_ipc_endpoint_spec::{ipc_finish_transit_eof_transition_framing, ipc_finish_endpoint_transit_release_eof_transition_framing};
+#[cfg(verus_keep_ghost)]
+use super::syscall_ipc_endpoint_eof::ipc_finish_endpoint_transit_release_eof_implies_other_threads_holdings_kept;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 
@@ -151,6 +153,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
         ipc_endpoint_finish_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
@@ -171,6 +174,12 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
     krnl.wunlock_scheduler_shard(peer_sched_ptr, wake_cpu, Tracked(&mut *lctx), Tracked(peer_scheduler_lock_perm));
     krnl.wunlock_endpoint(payload_ep_ptr, Tracked(&mut *lctx), Tracked(payload_endpoint_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    proof {
+        assert(ipc_finish_endpoint_transit_release_eof_transition_framing(*old(krnl), *krnl, cpu_id, current_thrd_ptr, peer_thrd_ptr, payload_ep_ptr, peer_sched_ptr, wake_cpu)) by {
+            reveal(ipc_finish_endpoint_transit_release_eof_transition_framing);
+        };
+        ipc_finish_endpoint_transit_release_eof_implies_other_threads_holdings_kept(*old(krnl), *krnl, cpu_id, current_thrd_ptr, peer_thrd_ptr, payload_ep_ptr, peer_sched_ptr, wake_cpu, old(lctx).thread_id());
+    }
     proof {
         reveal(ipc_finish_transit_eof_transition_framing);
         assert(kernel_thread_state_changed(&steps.snapshot_k(), &*krnl, peer_thrd_ptr)) by { reveal(kernel_thread_state_changed); };

@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -17,6 +19,7 @@ pub fn mark_pcid_needflush_and_load(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pci
         needflush_perm.view().thread_id() == old(lctx).thread_id(),
         needflush_perm.view().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -55,6 +58,7 @@ pub fn flush_remote_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid
         needflush_perm.view().thread_id() == lctx.thread_id(),
         needflush_perm.view().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -77,6 +81,10 @@ pub fn flush_remote_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid
         assert(flush_remote_pcid_and_clear_eof_transition_framing(*old(krnl), *krnl, cpu_id, pcid)) by { reveal(flush_remote_pcid_and_clear_eof_transition_framing); };
         flush_remote_pcid_and_clear_eof(*old(krnl), *krnl, cpu_id, pcid);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 
@@ -102,6 +110,7 @@ pub fn flush_local_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid,
         needflush_perm.view().thread_id() == lctx.thread_id(),
         needflush_perm.view().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -136,6 +145,10 @@ pub fn flush_local_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid,
         flush_local_pcid_and_clear_eof(*old(krnl), *krnl, cpu_id, pcid);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(typed_lock_maps_aligned(&*krnl, lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 
@@ -161,6 +174,7 @@ pub fn flush_local_va_range_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: P
         needflush_perm.view().thread_id() == lctx.thread_id(),
         needflush_perm.view().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -181,6 +195,10 @@ pub fn flush_local_va_range_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: P
         assert(flush_local_va_range_and_clear_eof_transition_framing(*old(krnl), *krnl, cpu_id, pcid, va, count, stride_2m)) by { reveal(flush_local_va_range_and_clear_eof_transition_framing); };
         flush_local_va_range_and_clear_eof(*old(krnl), *krnl, cpu_id, pcid, va, count, stride_2m);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 
@@ -213,6 +231,7 @@ pub fn flush_remote_va_range_and_restore_needflush(krnl: &mut KernelK, cpu_id: C
         needflush_perm.view().thread_id() == lctx.thread_id(),
         needflush_perm.view().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -237,6 +256,10 @@ pub fn flush_remote_va_range_and_restore_needflush(krnl: &mut KernelK, cpu_id: C
         assert(flush_remote_va_range_and_restore_needflush_eof_transition_framing(unmarked, *krnl, cpu_id, pcid, va, count, stride_2m)) by { reveal(flush_remote_va_range_and_restore_needflush_eof_transition_framing); };
         flush_remote_va_range_and_restore_needflush_eof(unmarked, *krnl, cpu_id, pcid, va, count, stride_2m);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(other_threads_holdings_kept);
+        };
     }
 }
 }

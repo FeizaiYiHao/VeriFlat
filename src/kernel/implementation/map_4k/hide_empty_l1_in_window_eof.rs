@@ -1,3 +1,4 @@
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 
@@ -20,6 +21,14 @@ pub(super) open spec fn hide_empty_l1_in_window_eof_transition_framing(pre: Kern
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
     &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks
+    &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, observer: LockThreadId|
+        #![trigger new_c.window_locked_by_thread(l4i, l3i, l2i, observer)]
+        new_c.window_locked_by_thread(l4i, l3i, l2i, observer) == old_c.window_locked_by_thread(l4i, l3i, l2i, observer)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_owner(p, i)]
+        new_c.lower.l2_owner(p, i) == old_c.lower.l2_owner(p, i)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page(p).entry_lock(i).l1()]
+        old_c.lower.l2_perms.dom().contains(p) && (p, i) != (l2_ptr, target.2) ==>
+            new_c.lower.l2_page(p).entry_lock(i).l1() == old_c.lower.l2_page(p).entry_lock(i).l1()
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& new_c.lower.l2_entry(l2_ptr, target.2).addr == old_c.lower.l2_entry(l2_ptr, target.2).addr
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
@@ -143,8 +152,20 @@ proof fn hide_empty_l1_in_window_eof_cpu_tlb(pre: KernelK, post: KernelK, pageta
     reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-pub(super) proof fn hide_empty_l1_in_window_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+pub(super) proof fn hide_empty_l1_in_window_eof(entry: KernelK, pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, actor: LockThreadId)
     requires
+        entry.inv(),
+        pre == (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..entry }),
+        pre.pt_mp == entry.pt_mp,
+        pre.pt_lower.view() == entry.pt_lower.view().insert(pagetable, pre.pt_lower.view().spec_index(pagetable)),
+        ({
+            let before = whole_pagetable(entry.pt_mp, entry.pt_lower.view(), pagetable);
+            let after = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            let i = spec_v2l2index(va);
+            &&& after.lower == (PageTableLower { window_stale_cpus: before.lower.window_stale_cpus.insert((l2_ptr, i), Set::range(0usize, NUM_CPUS)), ..before.lower })
+            &&& before.lower.l2_owner(l2_ptr, i) is Write
+            &&& before.lower.l2_owner(l2_ptr, i)->Write_thread_id == actor
+        }),
         pre.inv(),
         hide_empty_l1_in_window_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
         pre.pt_mp.dom().contains(pagetable),
@@ -163,6 +184,7 @@ pub(super) proof fn hide_empty_l1_in_window_eof(pre: KernelK, post: KernelK, pag
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
+        other_threads_holdings_kept(entry, post, actor),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -191,6 +213,17 @@ pub(super) proof fn hide_empty_l1_in_window_eof(pre: KernelK, post: KernelK, pag
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    assert(other_threads_holdings_kept(entry, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(entry, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_owners_and_windows_kept(entry, post, actor)) by {
+            pagetable_lower_wf_at(entry.pt_mp, entry.pt_lower.view(), pagetable);
+            entry.default_pagetable_wf_at(pagetable);
+            reveal(WholePageTable::l3_links_l2_wf);
+            reveal(PageTableHigher::wf_l4);
+            broadcast use spec_index2va_2m_valid, spec_va_2m_valid_index_roundtrip;
+        };
+    };
 }
 /// The hide changes only the L2 entry and the stale-CPU record of the window of `va`, so every other window this thread holds
 /// keeps its view.
@@ -391,11 +424,17 @@ proof fn hide_empty_l1_in_window_wlocked_eof_cpu_tlb(pre: KernelK, post: KernelK
     reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(entry: KernelK, pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
     requires
+        entry.inv(),
+        pre == (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..entry }),
+        pre.pt_mp.unchanged_except(&entry.pt_mp, pagetable),
+        pre.pt_mp.spec_index(pagetable).locking_thread() == entry.pt_mp.spec_index(pagetable).locking_thread(),
+        pre.pt_lower.view() == entry.pt_lower.view().insert(pagetable, pre.pt_lower.view().spec_index(pagetable)),
         pre.inv(),
         hide_empty_l1_in_window_wlocked_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
         pre.pt_mp.dom().contains(pagetable),
+        entry.pt_mp.spec_index(pagetable).locking_thread() is Write,
         va_4k_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= spec_va2index(va).0,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_va2index(va).0, spec_va2index(va).1) is Some,
@@ -411,6 +450,7 @@ pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: Kern
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
+        other_threads_holdings_kept(entry, post, entry.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
@@ -440,5 +480,15 @@ pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: Kern
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+    let actor = entry.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id;
+    assert(other_threads_holdings_kept(entry, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(entry, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(entry, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(entry.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(entry, post, actor)) by { reveal(pagetable_window_holders_hold_pagetable); };
+    };
 }
 }

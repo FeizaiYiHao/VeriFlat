@@ -258,6 +258,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Read),
             lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
         ensures
+            lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
             ret == self.spec_index(index).view().view(),
     {
         assert({

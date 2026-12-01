@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_call_spec::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// The cpu and emptied-thread relations close after the transition.
@@ -635,9 +637,12 @@ proof fn ipc_accept_call_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_id
 
 /// Closes every invariant after the call acceptance from the entry invariants, the summary, and the
 /// representation facts produced by the dequeue.
-pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr, actor: LockThreadId)
     requires
         pre.inv(),
+        pre.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(callee_ptr).wlocked_by_thread(actor),
+        pre.ep_mp.spec_index(ep_ptr).wlocked_by_thread(actor),
         index_valid(NUM_CPUS, cpu_id),
         caller_ptr != callee_ptr,
         pre.thrd_mp.dom().contains(caller_ptr),
@@ -665,7 +670,9 @@ pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
         !pre.ep_mp.spec_index(ep_ptr).view().queue.view().contains(callee_ptr),
         ipc_accept_call_eof_transition_framing(pre, post, cpu_id, callee_ptr, ep_ptr, caller_ptr),
         endpoint_perms_wf(post.ep_mp),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
 {
     reveal(ipc_accept_call_eof_transition_framing);
     ipc_accept_call_eof_thread_perms_wf(pre, post, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
@@ -673,6 +680,10 @@ pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     ipc_accept_call_eof_process_management_inv(pre, post, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
     assert(post.inv()) by { reveal(cpu_array_wf); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+    };
 }
 
 /// The reply handoff leaves the cpu and emptied-thread relations closed.
@@ -1023,4 +1034,32 @@ pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: C
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
 }
+pub(super) proof fn ipc_accept_call_unlock_eof_implies_other_threads_holdings_kept(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, caller_ptr: RwLockThreadPtr, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        cpu_id == actor,
+        ipc_accept_call_unlock_eof_transition_framing(pre, post, cpu_id, callee_ptr, ep_ptr, caller_ptr, actor),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+{
+    reveal(ipc_accept_call_unlock_eof_transition_framing);
+    kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    assert(process_objects_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+        thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        endpoint_perms_wf_implies_map_perms_wf(pre.ep_mp);
+        endpoint_perms_wf_implies_map_perms_wf(post.ep_mp);
+    };
+    assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+        reveal(other_threads_holdings_kept);
+        cpu_array_wf_implies_array_inv(pre.cpu_arr, pre.dflt_pt.view());
+        cpu_array_wf_implies_array_inv(post.cpu_arr, post.dflt_pt.view());
+    };
+    reveal(other_threads_holdings_kept);
+}
+
 }

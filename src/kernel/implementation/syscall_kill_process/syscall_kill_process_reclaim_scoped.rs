@@ -66,6 +66,7 @@ pub(crate) fn kill_reclaim_last_nonempty_4k_mapping_scoped_to_cache(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)),
@@ -139,6 +140,32 @@ pub(crate) fn kill_reclaim_last_nonempty_4k_mapping_scoped_to_cache(
         };
         old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
         kill_reclaim_nonempty_4k_page_scoped_eof(*old(krnl), *krnl, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
+    }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_roots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
+                reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use spec_index2va_2m_valid;
+                reveal(pagetable_window_holders_hold_pagetable);
+                reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 
@@ -332,6 +359,7 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped_to_cache(
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
         iommu_table_tlb_entries_present(old(krnl).iommu_tlb, old(krnl).irt.view(), old(krnl).it_mp, iommu_table),
     ensures
+        crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -387,6 +415,31 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped_to_cache(
         assert(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing(*old(krnl), *krnl, iommu_table, indices, pg_ptr, allc_ptr, cpu_id,
             node_addr)) by { reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing); };
         kill_reclaim_unmapped_iommu_4k_page_scoped_eof(*old(krnl), *krnl, iommu_table, indices, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
+    }
+    proof {
+        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_roots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                iommu_table_perms_wf_implies_map_perms_wf(old(krnl).it_mp);
+                iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp);
+                reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
+                reveal(iommu_table_tlb_entries_present);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
     }
 }
 

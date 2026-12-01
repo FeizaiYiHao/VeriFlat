@@ -1,3 +1,5 @@
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;
 use super::mmap_4k_build_structure::MissingPageTableLevel;
@@ -524,10 +526,27 @@ proof fn install_staged_4k_page_table_page_eof_structure_cache_present_windows_a
 }
 pub(super) proof fn install_staged_4k_page_table_page_eof(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
-    pagetable_ptr: RwLockPageTableRoot,
+    pagetable_ptr: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index), write_held: bool, actor: LockThreadId,
 )
     requires
         pre.inv(),
+        write_held ==> pre.pt_mp.spec_index(pagetable_ptr).wlocked_by_thread(actor),
+        !write_held ==> ({
+            let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
+            let after = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr);
+            &&& post.pt_mp == pre.pt_mp
+            &&& before.window_locked_by_thread(indices.0, indices.1, indices.2, actor)
+            &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, observer: LockThreadId|
+                #![trigger after.window_locked_by_thread(l4i, l3i, l2i, observer)]
+                after.window_locked_by_thread(l4i, l3i, l2i, observer) == before.window_locked_by_thread(l4i, l3i, l2i, observer)
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger after.lower.l2_owner(p, i)]
+                after.lower.l2_owner(p, i) == before.lower.l2_owner(p, i)
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger after.lower.l2_page(p).entry_lock(i)]
+                before.lower.l2_perms.dom().contains(p) && pei_valid(i) && (p, i) != (before.window_l2_page(indices.0, indices.1), indices.2)
+                    ==> after.lower.l2_page(p).entry_lock(i) == before.lower.l2_page(p).entry_lock(i)
+        }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(quota_thrd_ptr).wlocked_by_thread(actor),
         install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
@@ -553,7 +572,9 @@ pub(super) proof fn install_staged_4k_page_table_page_eof(
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() is Write,
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(quota_thrd_ptr).locking_thread() is Write,
-    ensures post.inv(),
+    ensures
+        other_threads_holdings_kept(pre, post, actor),
+        post.inv(),
 {
     install_staged_4k_page_table_page_eof_subsystems_inv(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
     install_staged_4k_page_table_page_eof_pagetable_pages(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
@@ -571,6 +592,25 @@ pub(super) proof fn install_staged_4k_page_table_page_eof(
     };
     assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); broadcast use install_staged_4k_page_table_page_eof_structure_cache_at; };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(process_objects_kept(pre, post, actor)) by { thread_perms_wf_implies_map_perms_wf(pre.thrd_mp); };
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            if write_held {
+                reveal(pagetable_window_holders_hold_pagetable);
+            } else {
+                pre.default_pagetable_wf_at(pagetable_ptr);
+                reveal(WholePageTable::l3_links_l2_wf);
+                reveal(PageTableHigher::wf_l4);
+                broadcast use spec_index2va_2m_valid;
+            }
+        };
+    };
 }
 
 /// An L3 install at `indices` keeps every non-empty L3 entry of a user root resolvable: a non-empty entry other than the new one names an

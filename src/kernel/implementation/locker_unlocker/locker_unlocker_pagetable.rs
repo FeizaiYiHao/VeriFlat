@@ -2,6 +2,8 @@
 use super::locker_unlocker_pagetable_eof::{downgrade_pagetable_eof, downgrade_pagetable_eof_transition_framing, pagetable_lock_state_eof, runlock_pagetable_eof, wlock_pagetable_eof_l2_entries_unlocked, wunlock_pagetable_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 impl KernelK {
@@ -26,6 +28,7 @@ impl KernelK {
             forall|held_pagetable: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(held_pagetable)] old(lctx).pagetable_lock_map().dom().contains(held_pagetable) ==> held_pagetable < pagetable_ptr,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             pagetable_tlb_entries_present(final(self).cpu_tlb, final(self).cpu_arr, final(self).pcid_needflush, pagetable_ptr, whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr)),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).leaves_present(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).lower.hidden_l1_tables_in_locked_windows(),
@@ -101,6 +104,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
         Tracked(ret)
     }
 
@@ -127,6 +136,7 @@ impl KernelK {
             forall|held_pagetable: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(held_pagetable)] old(lctx).pagetable_lock_map().dom().contains(held_pagetable) ==> held_pagetable < source_pagetable && held_pagetable < target_pagetable,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             old(self).pt_mp.spec_index(source_pagetable).locking_thread() is None,
             old(self).pt_mp.spec_index(target_pagetable).locking_thread() is None,
             final(self).pt_mp.spec_index(source_pagetable).view().higher == old(self).pt_mp.spec_index(source_pagetable).view().higher,
@@ -201,6 +211,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(source_perm), Tracked(target_perm))
         } else {
@@ -209,6 +223,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(source_perm), Tracked(target_perm))
         }
@@ -231,6 +249,7 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -264,6 +283,12 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wunlock_pagetable_eof(*old(self), *self, *old(lctx), pagetable_ptr);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
     }
 
     /// Turn this thread's write lock on `pagetable_ptr` into a read lock under the same token; any window of the table
@@ -285,6 +310,7 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -319,6 +345,12 @@ impl KernelK {
             assert(downgrade_pagetable_eof_transition_framing(*old(self), *self, old(lctx).thread_id(), pagetable_ptr)) by { reveal(downgrade_pagetable_eof_transition_framing); };
             downgrade_pagetable_eof(*old(self), *self, old(lctx).thread_id(), pagetable_ptr);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
         ret
     }
 
@@ -348,6 +380,7 @@ impl KernelK {
             forall|held_pagetable: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(held_pagetable)] old(lctx).pagetable_lock_map().dom().contains(held_pagetable) ==> held_pagetable < source_pagetable && held_pagetable < target_pagetable,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             rlock_ensures(old(self).pt_mp.spec_index(source_pagetable), final(self).pt_mp.spec_index(source_pagetable), old(self).pt_mp.lock_id_by_key(source_pagetable), final(lctx), ret.0.view()),
             rlock_ensures(old(self).pt_mp.spec_index(target_pagetable), final(self).pt_mp.spec_index(target_pagetable), old(self).pt_mp.lock_id_by_key(target_pagetable), final(lctx), ret.1.view()),
             forall|p: RwLockPageTableRoot| #![trigger final(self).pt_mp.spec_index(p)] old(self).pt_mp.dom().contains(p) && p != source_pagetable && p != target_pagetable ==> final(self).pt_mp.spec_index(p) == old(self).pt_mp.spec_index(p),
@@ -397,6 +430,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(source_perm), Tracked(target_perm))
         } else {
@@ -405,6 +442,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(source_perm), Tracked(target_perm))
         }
@@ -436,6 +477,7 @@ impl KernelK {
             forall|held_pagetable: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(held_pagetable)] old(lctx).pagetable_lock_map().dom().contains(held_pagetable) ==> held_pagetable < read_pagetable && held_pagetable < write_pagetable,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             rlock_ensures(old(self).pt_mp.spec_index(read_pagetable), final(self).pt_mp.spec_index(read_pagetable), old(self).pt_mp.lock_id_by_key(read_pagetable), final(lctx), ret.0.view()),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), read_pagetable).hidden_leaves_in_locked_windows(),
             !old(self).pt_mp.spec_index(write_pagetable).locked(),
@@ -498,6 +540,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(read_perm), Tracked(write_perm))
         } else {
@@ -506,6 +552,10 @@ impl KernelK {
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                    kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                    reveal(other_threads_holdings_kept);
+                };
             }
             (Tracked(read_perm), Tracked(write_perm))
         }
@@ -533,6 +583,7 @@ impl KernelK {
             forall|held_pagetable: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(held_pagetable)] old(lctx).pagetable_lock_map().dom().contains(held_pagetable) ==> held_pagetable < pagetable_ptr,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).hidden_leaves_in_locked_windows(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
@@ -579,6 +630,12 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             pagetable_lock_state_eof(*old(self), *self, pagetable_ptr);
         }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
         ret
     }
 
@@ -594,6 +651,7 @@ impl KernelK {
             old(self).pt_mp.spec_index(pagetable_ptr).read_lock_perm_match(&lock_perm.view()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -626,6 +684,12 @@ impl KernelK {
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             runlock_pagetable_eof(*old(self), *self, *old(lctx), pagetable_ptr);
+        }
+        proof {
+            assert(other_threads_holdings_kept(*old(self), *self, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), old(lctx).thread_id());
+                reveal(other_threads_holdings_kept);
+            };
         }
     }
 }

@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::*;
 
 verus! {
@@ -828,9 +830,11 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_kernel_pages_ow
 pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr,
     iommu_table_pg_ptr: PagePtr, iommu_l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
+    ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid, actor: LockThreadId,
 )
     requires
+        post.pt_mp.spec_index(pagetable_pg_ptr).wlocked_by_thread(actor),
+        post.it_mp.spec_index(iommu_table_pg_ptr).wlocked_by_thread(actor),
         pre.inv(),
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
@@ -892,6 +896,7 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
     ensures
+        table_roots_kept(pre, post, actor),
         post == (KernelK { pg_arr: post.pg_arr, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pcid_allc_mp: post.pcid_allc_mp, ..pre }),
         post.prc_mp.dom() == pre.prc_mp.dom().insert(process_pg_ptr),
         post.prc_mp.spec_index(parent_ptr).view().owned_threads == pre.prc_mp.spec_index(parent_ptr).view().owned_threads,
@@ -936,6 +941,14 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    assert(table_roots_kept(pre, post, actor)) by {
+        reveal(create_process_from_staged_pages_eof_transition_framing);
+        reveal(iommu_table_tlb_entries_present);
+        pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+        pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        iommu_table_perms_wf_implies_map_perms_wf(pre.it_mp);
+        iommu_table_perms_wf_implies_map_perms_wf(post.it_mp);
+    };
 }
 
 }

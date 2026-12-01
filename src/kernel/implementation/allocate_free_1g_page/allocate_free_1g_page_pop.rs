@@ -39,6 +39,7 @@ verus! {
             forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page)
                 ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),
         ensures
+            crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             page_ptr_valid(ret.0),
@@ -119,6 +120,13 @@ verus! {
             assert(pop_stage_1g_page_eof_transition_framing(*old(krnl), *krnl, alloc_ptr_1g, thrd_ptr, ctn_ptr, pg_ptr, node_addr)) by { reveal(pop_stage_1g_page_eof_transition_framing); };
             pop_stage_1g_page_eof(*old(krnl), *krnl, alloc_ptr_1g, thrd_ptr, ctn_ptr, pg_ptr, node_addr);
             pop_stage_1g_page_eof_postconditions(*old(krnl), *krnl, *old(lctx), alloc_ptr_1g, thrd_ptr, ctn_ptr, pg_ptr, node_addr);
+        }
+        proof {
+            assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+                reveal(pop_stage_1g_page_eof_transition_framing);
+                reveal(crate::kernel::other_threads_holdings_kept);
+            };
         }
         (pg_ptr, Tracked(page_lock_perm))
     }
