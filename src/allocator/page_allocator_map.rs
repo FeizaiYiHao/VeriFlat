@@ -21,6 +21,15 @@ fn retype_4k_page_perm_to_allocator<const SIZE: usize>(pg_ptr: PagePtr, allocato
     Tracked::assume_new()
 }
 
+impl<const SIZE: usize> NestedMapMembership for PageAllocator<SIZE> {
+    open spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool {
+        &&& membership_lock_allows(self.quota.locking_thread(), writer)
+        &&& membership_lock_allows(self.global_pool.locking_thread(), writer)
+        &&& forall|i: CpuId| #![trigger self.cpu_caches.spec_index(i).view().locking_thread()]
+            index_valid(NUM_CPUS, i) ==> membership_lock_allows(self.cpu_caches.spec_index(i).view().locking_thread(), writer)
+    }
+}
+
 impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
     pub fn retype_page_to_allocator_and_insert(&mut self, pg_ptr: PagePtr, allocator: PageAllocator<SIZE>, Tracked(page_perm): Tracked<PagePerm4k>, Tracked(lctx): Tracked<&LocalContext>)
         requires
@@ -29,6 +38,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             page_perm.is_init(),
             page_perm.addr() == pg_ptr,
             allocator.inv(),
+            allocator.membership_locks_allow(None),
             lctx.kernel_view_locking_state() is Acquire,
         ensures
             final(self).perms_wf(),
