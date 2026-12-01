@@ -424,6 +424,7 @@ pub open spec fn put_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old:
 }
 
 pub open spec fn update_ghost_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new_ghost: GhostT) -> bool {
+    &&& new.view_lock() == old.view_lock()
     &&& new.locking_thread() == old.locking_thread()
     &&& new.is_init() == old.is_init()
     &&& new.view() == old.view()

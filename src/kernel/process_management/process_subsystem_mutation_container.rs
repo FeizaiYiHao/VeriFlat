@@ -53,6 +53,7 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
         final(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view() == old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(prc_ptr),
         final(ctn_mp).spec_index(ctn_ptr).view_rodata() == old(ctn_mp).spec_index(ctn_ptr).view_rodata(),
         final(ctn_mp).spec_index(ctn_ptr).locking_thread() == old(ctn_mp).spec_index(ctn_ptr).locking_thread(),
+        final(ctn_mp).spec_index(ctn_ptr).view_lock() == old(ctn_mp).spec_index(ctn_ptr).view_lock(),
         final(ctn_mp).spec_index(ctn_ptr).control() == old(ctn_mp).spec_index(ctn_ptr).control(),
         final(ctn_mp).spec_index(ctn_ptr).inv(),
         forall|ptr: RwLockContainerPtr|
