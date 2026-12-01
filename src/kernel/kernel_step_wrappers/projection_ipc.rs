@@ -296,7 +296,6 @@ pub proof fn kernel_process_map_unchanged_implies_u_map(pre: &KernelK, post: &Ke
     });
 }
 
-#[verifier::spinoff_prover]
 pub proof fn kernel_pagetable_pair_lock_modes_changed_implies_u_map(pre: &KernelK, post: &KernelK, lctx: &LocalContext, source: RwLockProcessPtr, target: RwLockProcessPtr)
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -929,7 +928,6 @@ proof fn kernel_ipc_reply_handoff_fields_implies_u_container_map(
     assert_maps_equal!(post_u.container_map, pre_u.container_map, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
 }
 
-#[verifier::spinoff_prover]
 pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
     ep_idx: EndpointIdx, waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType,

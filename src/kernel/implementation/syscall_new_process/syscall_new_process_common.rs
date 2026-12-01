@@ -26,7 +26,6 @@ pub(super) struct NewProcessEntryLocked {
 /// source pagetable and write-locks its existing windows over the range, rejecting every failing check with all locks
 /// released and a stutter trace; otherwise the locks are returned held with exactly the state both commits require, and the
 /// syscall result is pinned to Success.
-#[verifier::spinoff_prover]
 fn new_process_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr,
     range: usize, ep_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers,

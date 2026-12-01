@@ -728,7 +728,6 @@ fn create_new_container_root_thread_and_unlock(
 
 /// Creates the child's root thread from the staged page, releases every held lock,
 /// and closes the new-thread step.
-#[verifier::spinoff_prover]
 pub(super) fn create_new_container_root_thread_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr,

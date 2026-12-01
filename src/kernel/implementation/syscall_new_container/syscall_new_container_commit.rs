@@ -215,7 +215,6 @@ pub(super) fn commit_new_container(
 }
 
 /// Enters the call, allocates and stages the child's pages, and publishes the child container: the enter and publish steps.
-#[verifier::spinoff_prover]
 fn commit_new_container_publish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, source_pagetable_ptr: RwLockPageTableRoot,
