@@ -94,27 +94,26 @@ pub open spec fn kill_container_ctn_count(t: Seq<KernelStep>, c: CpuId) -> nat
     decreases t.len(),
 { if t.len() <= 1 { 0 } else { kill_container_ctn_count(t.drop_last(), c) + if kill_container_ctn_stage_step(t.last(), c) { 1nat } else { 0nat } } }
 
-/// Steps after the first at the processes of the target that work on the tables of the process target.
-pub open spec fn kill_container_table_count(t: Seq<KernelStep>, c: CpuId) -> nat
-    decreases t.len(),
-{
-    if t.len() <= 1 { 0 }
-    else { kill_container_table_count(t.drop_last(), c) + if !kill_container_ctn_stage_step(t.last(), c) && kill_process_table_phase_step(t.last(), c) { 1nat } else { 0nat } }
-}
-
-/// The other steps after the first at the processes of the target: walking, locking and marking, and the thread stage.
+/// The other steps after the first, outside the container stages and outside the table steps the kernel's
+/// `kill_container_table_count` counts: walking, locking and marking, and the thread stage of the processes of the target.
 pub open spec fn kill_container_walk_other_count(t: Seq<KernelStep>, c: CpuId) -> nat
     decreases t.len(),
 {
     if t.len() <= 1 { 0 }
-    else { kill_container_walk_other_count(t.drop_last(), c) + if !kill_container_ctn_stage_step(t.last(), c) && !kill_process_table_phase_step(t.last(), c) { 1nat } else { 0nat } }
+    else {
+        kill_container_walk_other_count(t.drop_last(), c)
+            + if !kill_container_ctn_stage_step(t.last(), c) && !(kill_container_stage(t.last().old_u, c) is Process && kill_process_table_phase_step(t.last(), c)) { 1nat } else { 0nat }
+    }
 }
 
 proof fn kill_container_len_implies_phase_counts(t: Seq<KernelStep>, c: CpuId)
     requires 1 <= t.len(),
     ensures t.len() == 1 + kill_container_table_count(t, c) + kill_container_walk_other_count(t, c) + kill_container_ctn_count(t, c),
     decreases t.len(),
-{ if t.len() > 1 { kill_container_len_implies_phase_counts(t.drop_last(), c); } }
+{
+    reveal(kill_container_table_count);
+    if t.len() > 1 { kill_container_len_implies_phase_counts(t.drop_last(), c); }
+}
 
 /// A middle step at a container stage is a step of `kill_container` itself: at a container stage the record of the process
 /// kill is not there, so no step of `kill_process` starts.
@@ -123,11 +122,10 @@ pub proof fn kill_container_ctn_stage_middle_step_is_own_step(step: KernelStep, 
     ensures kill_container_step_pre(step.old_u, c), !kill_process_middle_step(step, c),
 { reveal(kill_process_step_pre); }
 
-/// Per-call count of `syscall_kill_container`, in the form of `kill_process_syscall_trace_implies_len_bounded` but with no
-/// level fixed by the kernel: the kernel's trace spec bounds neither the steps on the tables of the processes it kills nor
-/// the steps at its container stages (u_gaps.md G39), so all three counts stay relative to the trace. Its process steps are
-/// those of `kill_process`, whose table-phase steps the kernel bounds there by `process_tables_step_bound()` per retired
-/// process.
+/// Per-call count of `syscall_kill_container`: the trace splits into the kernel's table steps, the other process-stage steps,
+/// and the container-stage steps, all three relative to the trace. The kernel bounds the first relative to the retired
+/// processes (`kill_container_syscall_trace_table_clause_implies_len_bounded`); it bounds no container-stage step (u_gaps.md
+/// G39 part (ii)).
 pub proof fn kill_container_syscall_trace_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, child_index: usize)
     requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
     ensures
@@ -138,29 +136,15 @@ pub proof fn kill_container_syscall_trace_implies_len_bounded(trace: Seq<KernelS
     kill_container_len_implies_phase_counts(trace.drop_last(), c);
 }
 
-/// Steps after the first that retire a process target of the container kill: a process with a parent, or the target
-/// container's root process.
-pub open spec fn kill_container_retire_count(t: Seq<KernelStep>, c: CpuId) -> nat
-    decreases t.len(),
-{
-    if t.len() <= 1 { 0 }
-    else {
-        kill_container_retire_count(t.drop_last(), c)
-            + if kill_process_retire_step(t.last().old_u, t.last().new_u, c) || kill_container_retire_root_step(t.last().old_u, t.last().new_u, c) { 1nat } else { 0nat }
-    }
-}
-
-/// With the clause the kernel states for `kill_process` and lacks for `kill_container` (G39), a table-phase bound per retired
-/// process, the container kill has the two-level bound of `kill_process`: the table steps relative to the retired processes,
-/// the rest relative to the trace.
+/// With the table clause of `kill_container_syscall_trace` (G39 part (i)), at most `3 * process_tables_step_bound()` table
+/// steps per retired process, the container kill has the two-level bound of `kill_process`: the table steps relative to the
+/// retired processes, the rest relative to the trace.
 pub proof fn kill_container_syscall_trace_table_clause_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, child_index: usize)
-    requires
-        kill_container_syscall_trace(trace, pre, post, c, child_index, true),
-        kill_container_table_count(trace.drop_last(), c) <= process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), c),
+    requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
     ensures
-        trace.len() <= 2 + process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), c)
+        trace.len() <= 2 + 3 * process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), c)
             + kill_container_walk_other_count(trace.drop_last(), c) + kill_container_ctn_count(trace.drop_last(), c),
-{ kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); }
+{ kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); reveal(kill_container_syscall_trace); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // BAR map and unmap.
