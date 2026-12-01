@@ -9,6 +9,7 @@ pub open spec fn kill_container_step_choice(label: StepLabel, old_u: KernelU, ne
     match label {
         StepLabel::KillContainerRetireRoot => StepChoice::Quotas(
             map![target => (new_u.container_map[target].quota_4k, new_u.container_map[target].quota_2m, new_u.container_map[target].quota_1g)], None),
+        StepLabel::KillContainerMovePage { .. } => StepChoice::Pages(old_u.container_map[target].owned_pages.difference(new_u.container_map[target].owned_pages)),
         _ => StepChoice::None,
     }
 }
@@ -625,6 +626,61 @@ pub proof fn kill_container_move_page_step_lr(old_u: KernelU, new_u: KernelU, cp
         reveal(kernel_u_container_tree_wf);
         if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
         assert(old_u.container_map[target].uppertree_seq.contains(a));
+    };
+}
+
+/// Equal views of `b` and the same free-page move of a container kill, taken by a cpu of `b` in both states and moving the same
+/// pages, give equal views of `b` afterwards. The target lies below the killer's container, so in `b`.
+pub proof fn kill_container_move_page_steps_from_equal_views_and_pages_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, size: PageSize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        kill_container_step_pre(u1, cpu_id), kill_container_move_page_step(u1, n1, cpu_id, size),
+        kill_container_step_pre(u2, cpu_id), kill_container_move_page_step(u2, n2, cpu_id, size),
+        step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerMovePage { size }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::KillContainerMovePage { size }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let owner_ptr = v.cpus[cpu_id as int]->Some_0.owning_container;
+        let killer = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let target_ptr = v.threads[killer].syscall_progress->Some_0->KillContainer_container;
+        let (target, owner, moved) = (v.containers[target_ptr], v.containers[owner_ptr], choice->Pages_0);
+        let kept = target.owned_pages.difference(moved);
+        let gained = owner.owned_pages.union(moved);
+        DomainView {
+            containers: v.containers.insert(target_ptr, match size {
+                PageSize::SZ4k => ContainerU { owned_pages: kept, quota_4k: (target.quota_4k - 1) as usize, ..target },
+                PageSize::SZ2m => ContainerU { owned_pages: kept, quota_2m: (target.quota_2m - 1) as usize, ..target },
+                PageSize::SZ1g => ContainerU { owned_pages: kept, quota_1g: (target.quota_1g - 1) as usize, ..target },
+            }).insert(owner_ptr, match size {
+                PageSize::SZ4k => ContainerU { owned_pages: gained, quota_4k: (owner.quota_4k + 1) as usize, ..owner },
+                PageSize::SZ2m => ContainerU { owned_pages: gained, quota_2m: (owner.quota_2m + 1) as usize, ..owner },
+                PageSize::SZ1g => ContainerU { owned_pages: gained, quota_1g: (owner.quota_1g + 1) as usize, ..owner },
+            }), ..v
+        }
+    };
+    let owner = u1.cpu_array[cpu_id as int].owning_container;
+    let killer = u1.cpu_array[cpu_id as int].current_thread->Some_0;
+    let target = u1.thread_map[killer].syscall_progress->Some_0->KillContainer_container;
+    let moved = step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b)->Pages_0;
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
+    assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
+        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
+    };
+    assert(n1.container_map[target].owned_pages =~= u1.container_map[target].owned_pages.difference(moved)) by { reveal(kill_container_move_page_step); };
+    assert(n2.container_map[target].owned_pages =~= u2.container_map[target].owned_pages.difference(moved)) by { reveal(kill_container_move_page_step); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b))) by {
+        reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillContainerMovePage { size }, u2, n2, cpu_id, b))) by {
+        reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
 }
 

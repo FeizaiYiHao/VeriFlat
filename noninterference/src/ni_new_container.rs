@@ -9,6 +9,11 @@ pub open spec fn new_container_step_choice(label: StepLabel, old_u: KernelU, new
     let child = thread.syscall_progress->Some_0->Share4k_origin->NewContainer_0.child_container->Some_0;
     match label {
         StepLabel::NewContainerFinish => StepChoice::Thread(new_u.process_map[old_u.container_map[child].root_process].owned_threads.last()),
+        StepLabel::NewContainerPublish => {
+            let created = new_u.container_map[thread.owning_container].children.last();
+            StepChoice::ContainerCreated(created, new_u.container_map[created].root_process, new_u.container_map[created].cpu_set,
+                old_u.container_map[thread.owning_container].owned_pages.difference(new_u.container_map[thread.owning_container].owned_pages))
+        },
         _ => StepChoice::None,
     }
 }
@@ -118,6 +123,106 @@ pub proof fn new_container_publish_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
     reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+}
+
+/// The view of `b` after a container publication on a cpu of `b`, from its view `v` before and the step's `choice`: the new child
+/// container, its root process and cpu set, and the pages it takes from the running thread's container.
+#[verifier::opaque]
+pub open spec fn new_container_publish_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let record = thread.syscall_progress->Some_0->NewContainer_0;
+    let parent = thread.owning_container;
+    let (child, process, cpu_set, moved) = (choice->ContainerCreated_0, choice->ContainerCreated_1, choice->ContainerCreated_2, choice->ContainerCreated_3);
+    let ancestors = v.containers[parent].uppertree_seq.push(parent);
+    let origin = Share4kOrigin::NewContainer(NewContainerProgress { child_container: Some(child), ..record });
+    let sharing = SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Mmap4kDirectory::None, origin };
+    let transfer = record.transfer_cpu;
+    DomainView {
+        containers: Map::new(v.containers.dom().insert(child), |c: RwLockContainerPtr| if c == child {
+            ContainerU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: Some(LockOwnerId::Some(0)), zombie: false, children: Seq::empty(), uppertree_seq: ancestors,
+                subtree_set: Set::empty(), root_process: process, owned_processes: set![process], owned_threads: Set::empty(), owned_endpoints: Set::empty(), owned_pages: moved,
+                parent: Some(parent), depth: (v.containers[parent].depth + 1) as usize, scheduler: Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
+                cpu_set, cpu_set_lock: LockStateU::Unlocked, cpu_offline_requests: Seq::new(NUM_CPUS as nat, |i: int| false),
+                free_pcids: Set::range(1usize, PCID_MAX).remove(1usize), pcid_allocator_lock: LockStateU::Unlocked,
+                quota_4k: (record.funding - record.process_quota) as usize, quota_2m: 0, quota_1g: 0, killed: false, cpu_set_killed: false,
+            }
+        } else {
+            ContainerU {
+                children: if c == parent { v.containers[c].children.push(child) } else { v.containers[c].children },
+                subtree_set: if ancestors.contains(c) { v.containers[c].subtree_set.insert(child) } else { v.containers[c].subtree_set },
+                owned_pages: if c == parent { v.containers[c].owned_pages.difference(moved) } else { v.containers[c].owned_pages },
+                cpu_set_lock: if c == parent { LockStateU::Unlocked } else { v.containers[c].cpu_set_lock },
+                ..v.containers[c]
+            }
+        }),
+        processes: v.processes.insert(process, ProcessU {
+            lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false,
+            pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, mapping_4k: Map::empty(), mapping_2m: Map::empty(),
+                mapping_1g: Map::empty(), pagetable_window_locks: Map::empty(), pci_functions: Map::empty() }),
+            iommu_table: None, pcid: 1usize, owning_container: child, quota_4k: record.process_quota, quota_2m: 0, quota_1g: 0,
+            parent: None, children: Seq::empty(), depth: 0, uppertree_seq: Seq::empty(), subtree_set: Set::empty(), owned_threads: Seq::empty(), killed: false,
+        }),
+        pci_attached: v.pci_attached.insert(process, Map::empty()),
+        threads: v.threads.insert(thrd_ptr, ThreadU {
+            quota_4k: (thread.quota_4k - 8 - record.funding) as usize, quota_2m: (thread.quota_2m - 2) as usize, syscall_progress: Some(sharing), ..thread
+        }),
+        cpus: v.cpus.update(transfer as int, Some(CpuU { lock_state: LockStateU::Unlocked, owning_container: child, ..v.cpus[transfer as int]->Some_0 })),
+        ..v
+    }
+}
+
+/// The view of `b` after a container publication on a cpu of `b` is `new_container_publish_post_view` of its view before.
+pub proof fn new_container_publish_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        new_container_publish_step_pre(u, cpu_id), new_container_publish_step(u, n, cpu_id),
+    ensures domain_view(n, b) == new_container_publish_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::NewContainerPublish, u, n, cpu_id, b)),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+    reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created); reveal(kernel_u_cpu_ownership_wf);
+    let thrd_ptr = u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let parent = u.thread_map[thrd_ptr].owning_container;
+    let choice = step_choice(StepLabel::NewContainerPublish, u, n, cpu_id, b);
+    let child = choice->ContainerCreated_0;
+    let ancestors = u.container_map[parent].uppertree_seq.push(parent);
+    assert(ancestors.contains(b)) by {
+        reveal(kernel_u_container_tree_wf);
+        if parent != b { assert(u.container_map[parent].uppertree_seq.contains(b)); }
+    };
+    assert(n.container_map[parent].owned_pages =~= u.container_map[parent].owned_pages.difference(choice->ContainerCreated_3));
+    assert(n.container_map[b].subtree_set =~= u.container_map[b].subtree_set.insert(child));
+    let (nv, pv) = (domain_view(n, b), new_container_publish_post_view(domain_view(u, b), cpu_id, choice));
+    assert(nv.cpus =~= pv.cpus) by { reveal(new_container_publish_post_view); };
+    assert(nv.containers =~= pv.containers) by { reveal(new_container_publish_post_view); reveal(kernel_u_container_tree_wf); };
+    assert(nv.processes =~= pv.processes) by { reveal(kernel_u_process_ownership_wf); reveal(new_container_publish_post_view); };
+    assert(nv.pci_attached =~~= pv.pci_attached) by { reveal(kernel_u_process_ownership_wf); reveal(new_container_publish_post_view); };
+    assert(nv.threads =~= pv.threads) by { reveal(kernel_u_thread_ownership_wf); reveal(new_container_publish_post_view); };
+    assert(nv.endpoints =~= pv.endpoints) by { reveal(kernel_u_endpoint_ownership_wf); reveal(new_container_publish_post_view); };
+    assert(nv.held_endpoints =~~= pv.held_endpoints) by { reveal(kernel_u_thread_ownership_wf); reveal(new_container_publish_post_view); };
+    assert(nv =~~= pv) by { reveal(new_container_publish_post_view); };
+}
+
+/// Equal views of `b` and the same container publication, taken by a cpu of `b` in both states and creating the same container,
+/// root process and cpu set from the same pages, give equal views of `b` afterwards.
+pub proof fn new_container_publish_steps_from_equal_views_and_container_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        new_container_publish_step_pre(u1, cpu_id), new_container_publish_step(u1, n1, cpu_id),
+        new_container_publish_step_pre(u2, cpu_id), new_container_publish_step(u2, n2, cpu_id),
+        step_choice(StepLabel::NewContainerPublish, u1, n1, cpu_id, b) == step_choice(StepLabel::NewContainerPublish, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::NewContainerPublish, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    new_container_publish_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    new_container_publish_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `new_container_publish_step_lr` preserves isolation.
