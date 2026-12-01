@@ -660,6 +660,7 @@ pub open spec fn kernel_u_cpu_tlb_va_flushed(pre: KernelU, post: KernelU, cpu_id
     &&& post == (KernelU { cpu_tlb: post.cpu_tlb, ..pre })
 }
 
+/// Exactly one container changes: `container` or one of its ancestors gains 4K quota and keeps every other field.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_quota_4k_increased(pre: KernelU, post: KernelU, container: RwLockContainerPtr) -> bool {
     let changed = pre.container_map.dom().filter(|c: RwLockContainerPtr| pre.container_map[c] != post.container_map[c]);
@@ -675,6 +676,7 @@ pub open spec fn kernel_u_container_quota_4k_increased(pre: KernelU, post: Kerne
     &&& post == (KernelU { container_map: post.container_map, ..pre })
 }
 
+/// Exactly one container changes: `container` or one of its ancestors gains 2M quota and keeps every other field.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_quota_2m_increased(pre: KernelU, post: KernelU, container: RwLockContainerPtr) -> bool {
     let changed = pre.container_map.dom().filter(|c: RwLockContainerPtr| pre.container_map[c] != post.container_map[c]);
@@ -690,6 +692,7 @@ pub open spec fn kernel_u_container_quota_2m_increased(pre: KernelU, post: Kerne
     &&& post == (KernelU { container_map: post.container_map, ..pre })
 }
 
+/// Exactly one container changes: `container` or one of its ancestors gains 1G quota and keeps every other field.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_quota_1g_increased(pre: KernelU, post: KernelU, container: RwLockContainerPtr) -> bool {
     let changed = pre.container_map.dom().filter(|c: RwLockContainerPtr| pre.container_map[c] != post.container_map[c]);

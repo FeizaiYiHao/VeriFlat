@@ -423,10 +423,12 @@ pub(super) proof fn unmap_1g_flushed_range_steps_from_k(
     reveal(unmap_1g_range_step);
 }
 
-/// 1G quota refunds to the caller's container chain after range steps that start at `start` leave only range steps.
+/// 1G quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
+/// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
+/// leave only range steps.
 pub(super) proof fn unmap_1g_range_steps_from_refund(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
-    progress: Option<SyscallProgress>,
+    progress: Option<SyscallProgress>, quota: usize, direct: usize,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -437,6 +439,7 @@ pub(super) proof fn unmap_1g_range_steps_from_refund(
         progress->Some_0 is Unmap1g,
         progress->Some_0->Unmap1g_unmapped == progress->Some_0->Unmap1g_range.len,
         progress->Some_0->Unmap1g_flushed,
+        direct == 0 || quota + direct > THREAD_QUOTA_1G_REFUND_CAP,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
@@ -445,6 +448,8 @@ pub(super) proof fn unmap_1g_range_steps_from_refund(
             &&& old_u.thread_map.dom().contains(thrd_ptr)
             &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
             &&& old_u.thread_map[thrd_ptr].owning_container == ctn_ptr
+            &&& old_u.thread_map[thrd_ptr].quota_1g == quota
+            &&& steps.view()[j].new_u.container_map[ctn_ptr] != old_u.container_map[ctn_ptr] ==> 0 < direct && steps.view()[j].new_u.container_map[ctn_ptr].quota_1g == old_u.container_map[ctn_ptr].quota_1g + direct
             &&& old_u.thread_map[thrd_ptr].owning_proc == prc_ptr
             &&& old_u.thread_map[thrd_ptr].syscall_progress == progress
             &&& old_u.process_map.dom().contains(prc_ptr)
