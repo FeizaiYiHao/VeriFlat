@@ -27,14 +27,20 @@ at the start and every world step keeps them:
 - `kill_quiescent` (`src/family_kill.rs`), part of `world_quiescent`: `threads_wf` and `processes_wf`, the thread and
   process-tree well-formedness that `kernel_u_ownership_wf` leaves out.
 
-## Not a gap: the successor's ownership facts in the invariant step
+## The successor's ownership facts in the invariant step (dropped, 234433b9)
 
-`world_step_implies_world_inv_kept` (`src/world.rs`) takes `kernel_u_ownership_wf` of the successor state as well as of
-the current one. Every state of a world behaviour has it (`world_step` requires it of each step's start). It is needed
-because `kernel_u_dangling_thread_reclaimed` admits removing a killed thread that its process still lists (a killer's
-recorded victim at its Thread stage): that removal leaves a state without `kernel_u_process_threads_wf`, so no world
-behaviour takes it, but the U spec alone does not exclude it. The U-side fix would add to that spec that the removed thread
-is listed by no process.
+Until 234433b9 `world_step_implies_world_inv_kept` (`src/world.rs`) took `kernel_u_ownership_wf` of the successor state as
+well, because `kernel_u_dangling_thread_reclaimed` admitted removing a killed thread that its process still lists (a
+killer's recorded victim at its Thread stage). That spec now states that no process lists the removed thread, so
+`reclaim_frame` (`src/reclaim.rs`) records it for a removed thread, and the premise is gone from
+`world_step_implies_world_inv_kept`, the kill, exit, and dangling-reply invariant and own-post lemmas
+(`kill_step_implies_own_post`, `kill_step_implies_kill_world_inv_kept`, `exit_step_implies_own_post`,
+`exit_step_implies_kill_world_inv_kept`, `reply_dangling_step_implies_own_post`, the private base-inv lemmas), and
+`reclaim_frame_implies_processes_wf` and `reclaim_frame_implies_kill_holds_kept`; the invariant `outside_progress_none`
+(`src/run_queue.rs`) now reads a running thread only where the thread map has it, which the ownership facts of every world
+state give. No lemma keeps the premise. The same clause excludes, in the reclaim
+never-blocked theorem, a held thread a process still lists (`reclaim_held`, `src/reclaim_enabled.rs`): U no longer has a
+dangling reclaim step for it, and the kernel reclaims a victim only after unlinking it.
 
 ## Not a gap: what the scheduling theorem assumes about kills
 

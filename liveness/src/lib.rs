@@ -154,6 +154,10 @@
 //! Round 32 (kernel 4d71bd1b, G29 to G31): the pages read-lock pre (user ranges) and downgrade pre require every 2M window of
 //! the target range, and `ipc_pages_held` the channel write-held by the acting cpu, so `ipc_pages_allowed` is gone, and with
 //! it `world_allowed`: the only restriction left is `world_post_allowed` (G26).
+//! Round 33 (kernel 234433b9): `kernel_u_dangling_thread_reclaimed` states that no process lists the removed thread, so
+//! `reclaim_frame` records it and the invariant step and the kill, exit, and dangling-reply lemmas no longer take the
+//! successor state's ownership facts; `outside_progress_none` reads a running thread only where the thread map has it, and
+//! `reclaim_held` asks that no process lists the held thread.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

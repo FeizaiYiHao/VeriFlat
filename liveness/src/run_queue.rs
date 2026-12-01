@@ -141,10 +141,12 @@ pub open spec fn off_cpus_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     }
 }
 
-/// A cpu outside every syscall runs a thread that records no syscall progress.
+/// A cpu outside every syscall runs a thread that records no syscall progress (read where the thread map has the thread,
+/// which the ownership facts give in every world state).
 pub open spec fn outside_progress_none(u: KernelU) -> bool {
     forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !(u.cpu_array[x as int].lock_state is WriteLocked)
-        && u.cpu_array[x as int].current_thread is Some ==> cur_thread(u, x).syscall_progress is None
+        && u.cpu_array[x as int].current_thread is Some && u.thread_map.dom().contains(u.cpu_array[x as int].current_thread->Some_0)
+        ==> cur_thread(u, x).syscall_progress is None
 }
 
 /// What a step of `d` does to syscall progress: a running thread of another cpu keeps its progress.

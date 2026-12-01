@@ -371,11 +371,10 @@ pub proof fn exit_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     }
 }
 
-/// A reclaim step of an exiting cpu keeps its holds, the thread facts, and, given the successor's ownership facts, the
-/// process tree; it keeps the tables.
+/// A reclaim step of an exiting cpu keeps its holds, the thread facts, and the process tree; it keeps the tables.
 proof fn exit_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), kill_world_inv(u), exit_locks_held(u), exit_reclaim_label(l), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
     exit_reclaim_label_implies_reclaim_step(u, u2, l, d);
@@ -399,7 +398,6 @@ proof fn exit_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: Cpu
 pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
-        exit_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
     ensures exit_own_post(u, u2, d),
 {
     if exit_reclaim_label(l) { exit_reclaim_implies_post(u, u2, l, d); return; }
@@ -448,7 +446,6 @@ pub proof fn exit_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel
 pub proof fn exit_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
-        exit_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), exit_own_post(u, u2, d), exit_locks_held(u2),
 {
     exit_step_implies_own_post(u, u2, l, d);

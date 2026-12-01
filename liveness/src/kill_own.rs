@@ -672,10 +672,9 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     }
 }
 
-/// A reclaim step of a killer keeps its holds, the thread facts, and, given the successor's ownership facts, the process tree
-/// and its victim; it keeps the tables.
+/// A reclaim step of a killer keeps its holds, the thread facts, the process tree, and its victim; it keeps the tables.
 proof fn kill_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), kill_world_inv(u), kill_reclaim_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
@@ -691,7 +690,7 @@ proof fn kill_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: Cpu
 /// Every step of `kill_process` in the world proves what its killer owes and keeps the tables or changes only the empty
 /// target's.
 pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d), kill_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     if kill_reclaim_label(l) { kill_reclaim_implies_post(u, u2, l, d); return; }
@@ -745,7 +744,7 @@ pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel
 
 /// A kill step keeps every other cpu, every foreign hold, and the kill invariants.
 pub proof fn kill_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d), kill_reclaim_label(l) ==> kernel_u_ownership_wf(u2),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_step_implies_own_post(u, u2, l, d);

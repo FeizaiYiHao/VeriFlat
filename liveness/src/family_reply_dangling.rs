@@ -55,7 +55,6 @@ pub proof fn reply_dangling_reclaimed_implies_reclaim_step(u: KernelU, u2: Kerne
 pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d),
-        l is IpcReplyDanglingReclaimed ==> kernel_u_ownership_wf(u2),
     ensures reply_dangling_own_post(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);

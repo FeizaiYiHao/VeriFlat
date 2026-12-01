@@ -3,8 +3,8 @@
 //! write-holds (a descriptor or the caller link), the unlocked caller of such a thread (woken onto shard `d`, or, dangling,
 //! taken over as a killed thread `d` write-holds), unlocked endpoints (one reference fewer, or released), and the
 //! containers' run queues, thread and endpoint sets, and 4K quotas; it removes at most one killed thread `d` write-holds
-//! (`reclaim_frame`). The successor's ownership facts show that a removed thread belongs to no process, so the process tree
-//! and a killer's victim stay (`reclaim_frame_implies_processes_wf`, `reclaim_frame_implies_kill_holds_kept`).
+//! (`reclaim_frame`), which no process lists (`kernel_u_dangling_thread_reclaimed`, since 234433b9), so the process tree and
+//! a killer's victim stay (`reclaim_frame_implies_processes_wf`, `reclaim_frame_implies_kill_holds_kept`).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -29,7 +29,7 @@ pub open spec fn reclaim_thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLoc
 }
 
 /// The frame of a reclaim step of `d`: only threads, endpoints, and containers change; no thread or endpoint appears; a
-/// removed thread is killed and write-held by `d`, a remaining one changes as `reclaim_thread_kept` says; a container
+/// removed thread is killed, write-held by `d`, and listed by no process, a remaining one changes as `reclaim_thread_kept` says; a container
 /// changes only its run queues, thread and endpoint sets, and 4K quota; an endpoint changes only its holders, or, unlocked,
 /// is removed.
 pub open spec fn reclaim_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
@@ -38,6 +38,7 @@ pub open spec fn reclaim_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) ==> reclaim_thread_kept(u, u2, d, t)
     &&& forall|t: RwLockThreadPtr| #![trigger u.thread_map[t]] u.thread_map.dom().contains(t) && !u2.thread_map.dom().contains(t)
         ==> u.thread_map[t].state is KILLED && u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d })
+            && forall|p: RwLockProcessPtr| #![trigger u.process_map[p].owned_threads.contains(t)] u.process_map.dom().contains(p) ==> !u.process_map[p].owned_threads.contains(t)
     &&& u2.container_map.dom() == u.container_map.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c] == (ContainerU {
         scheduler: u2.container_map[c].scheduler, owned_threads: u2.container_map[c].owned_threads, owned_endpoints: u2.container_map[c].owned_endpoints,
@@ -224,10 +225,9 @@ pub proof fn reclaim_frame_implies_threads_wf(u: KernelU, u2: KernelU, d: CpuId)
     };
 }
 
-/// With the successor's ownership facts, the reclaim frame keeps the process tree: a thread a process lists stays, so it
-/// is not the removed one.
+/// The reclaim frame keeps the process tree: a thread a process lists is not the removed one, so it stays.
 pub proof fn reclaim_frame_implies_processes_wf(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), processes_wf(u), reclaim_frame(u, u2, d),
+    requires kernel_u_ownership_wf(u), processes_wf(u), reclaim_frame(u, u2, d),
     ensures processes_wf(u2),
 {
     reveal(kernel_u_process_threads_wf);
@@ -236,16 +236,17 @@ pub proof fn reclaim_frame_implies_processes_wf(u: KernelU, u2: KernelU, d: CpuI
         let b = u2.process_map[p];
         assert forall|t: RwLockThreadPtr| #![trigger b.owned_threads.contains(t)] b.owned_threads.contains(t)
             implies !(u2.thread_map[t].state is DANGLING) && u2.thread_map[t].owning_proc == p by {
+            assert(u.thread_map.dom().contains(t) && u.process_map[p].owned_threads.contains(t));
             assert(u2.thread_map.dom().contains(t));
             assert(reclaim_thread_kept(u, u2, d, t));
         };
     };
 }
 
-/// With the successor's ownership facts, the reclaim frame of killer `d` keeps its running thread and its holds; a victim
-/// it records stays, since its target lists it.
+/// The reclaim frame of killer `d` keeps its running thread and its holds; a victim it records stays, since its target
+/// lists it.
 pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), kill_world_inv(u), in_kill(u, d), reclaim_frame(u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, d), reclaim_frame(u, u2, d),
     ensures in_kill(u2, d), kill_holds(u2, d), cur_thread(u2, d) == cur_thread(u, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
@@ -259,7 +260,7 @@ pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: C
     if kill_stage(u, d) is Thread {
         let v = kill_stage(u, d)->Thread_thread;
         let tp = kill_target(u, d);
-        assert(u2.process_map[tp].owned_threads.contains(v));
+        assert(u.process_map.dom().contains(tp) && u.process_map[tp].owned_threads.contains(v));
         assert(u2.thread_map.dom().contains(v));
         proc_wf_at_of(u, tp);
         assert(reclaim_thread_kept(u, u2, d, v));
