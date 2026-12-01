@@ -298,6 +298,8 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
         StepLabel::IommuUnmap4kRefund => {
             reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
+            assert(cur_thread(u2, d).syscall_progress == cur_thread(u, d).syscall_progress);
+            assert(!table_op(u2, d));
         },
         StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         _ => {},
