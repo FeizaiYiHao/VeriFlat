@@ -59,7 +59,12 @@ proof fn not_killer_implies_no_killed_held(u: KernelU, d: CpuId)
     ensures
         forall|p: RwLockProcessPtr| #![trigger u.process_map[p].killed] u.process_map.dom().contains(p) && u.process_map[p].killed
             ==> u.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d }),
-{}
+{
+    assert forall|p: RwLockProcessPtr| #![trigger u.process_map[p].killed] u.process_map.dom().contains(p) && u.process_map[p].killed
+        implies u.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d }) by {
+        if u.process_map[p].lock_state == (LockStateU::WriteLocked { writer: d }) { assert(in_kill(u, d)); }
+    };
+}
 
 proof fn exit_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::ThreadExitEnter, u, u2, d),
@@ -82,6 +87,15 @@ proof fn exit_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     };
     proc_shapes_same_implies_processes_wf(u, u2);
     assert(tables_kept(u, u2));
+    reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);
+    if t.caller is Some {
+        let cp = t.caller->Some_0;
+        assert(u.thread_map.dom().contains(cp) && u.container_map.dom().contains(u.thread_map[cp].owning_container));
+    }
+    assert(u.container_map.dom().contains(cpu.owning_container));
+    assert(u2.container_map.dom() =~= u.container_map.dom());
+    assert(containers_kept(u, u2, d));
+    assert(kill_d_frame(u, u2, d));
 }
 
 /// A refused exit makes the running thread a zombie and idles its cpu, which starts and ends outside.
@@ -454,6 +468,8 @@ pub proof fn exit_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: S
     kill_d_frame_implies_empty_held_procs_kept(u, u2, d);
     frame_implies_exit_locks_held_kept(u, u2, d);
     assert(!in_kill(u2, d));
+    assert(!in_kill(u, d));
+    kill_d_frame_outside_kill_implies_killed_ctns_held(u, u2, d);
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
     assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies {
         &&& cpu_outside(u2, x) ==> !(u2.cpu_array[x as int].op is InStep)

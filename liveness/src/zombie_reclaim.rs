@@ -65,7 +65,7 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
             && (u2.thread_map[t].state is KILLED || u.thread_map[t].state is ZOMBIE && u2.thread_map[t].state is ZOMBIE)
         || !u2.thread_map.dom().contains(t) && u.thread_map[t].state is KILLED,
 {
-    if kill_label(l) { kill_step_implies_d_frame(u, u2, l, d); return; }
+    if kill_label(l) || kc_label(l) { kill_step_implies_d_frame(u, u2, l, d); return; }
     if exit_label(l) { exit_step_implies_d_frame(u, u2, l, d); return; }
     if reply_dangling_label(l) { reply_dangling_step_implies_d_frame(u, u2, l, d); return; }
     if share_caller_step(u, l, d) { share_caller_step_implies_kill_frame(u, u2, l, d); }
@@ -105,8 +105,8 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
     world_step_implies_zombie_killed_threads_kept(u, u2, l, d, t);
     if u2.thread_map.dom().contains(t) && u2.thread_map[t].state is ZOMBIE {
         reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_zombie_wf);
-        if kill_label(l) || exit_label(l) || reply_dangling_label(l) {
-            if kill_label(l) { kill_step_implies_d_frame(u, u2, l, d); }
+        if kill_label(l) || kc_label(l) || exit_label(l) || reply_dangling_label(l) {
+            if kill_label(l) || kc_label(l) { kill_step_implies_d_frame(u, u2, l, d); }
             else if exit_label(l) { exit_step_implies_d_frame(u, u2, l, d); }
             else { reply_dangling_step_implies_d_frame(u, u2, l, d); }
         } else {

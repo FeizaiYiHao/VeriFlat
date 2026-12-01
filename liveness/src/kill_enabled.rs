@@ -4,6 +4,8 @@ use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
 use crate::family_kill::*;
+use crate::kill_container::*;
+use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 
 verus! {
@@ -14,9 +16,10 @@ pub open spec fn kill_moved(u: KernelU, c: CpuId, process: RwLockProcessPtr, sta
 
 /// Back on its own process, the killer finishes.
 proof fn kill_own_implies_finish_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_target(u, c) == kill_own(u, c),
+    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_target(u, c) == kill_own(u, c),
     ensures kill_enabled(u, c),
 {
+    assert(kill_walk_holds(u, c));
     reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[c as int];
     let pp = kill_own(u, c);
@@ -35,9 +38,10 @@ proof fn kill_own_implies_finish_enabled(u: KernelU, c: CpuId)
 proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_target(u, c) != kill_own(u, c),
-        kill_stage(u, c) is Walk, kill_process_step_pre(u, c),
+        kill_stage(u, c) is Walk, kill_process_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
+    assert(kill_walk_holds(u, c));
     reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_children_wf); reveal(kernel_u_process_ownership_wf);
     let tp = kill_target(u, c);
     let t = u.process_map[tp];
@@ -133,9 +137,10 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
 proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_stage(u, c) is Thread,
-        kill_process_step_pre(u, c),
+        kill_process_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
+    assert(kill_walk_holds(u, c));
     reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_wait_wf); reveal(kernel_u_running_thread_cpu_wf); reveal(kernel_u_cpu_ownership_wf);
     let tp = kill_target(u, c);
     let t = u.process_map[tp];
@@ -217,9 +222,10 @@ pub open spec fn kill_quota_witness(u: KernelU, c: CpuId, size: PageSize) -> Ker
 proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_stage_reclaiming(kill_stage(u, c)),
-        kill_process_step_pre(u, c),
+        kill_process_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
+    assert(kill_walk_holds(u, c));
     reveal(kernel_u_process_ownership_wf);
     let tp = kill_target(u, c);
     let t = u.process_map[tp];
@@ -273,14 +279,16 @@ proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
     }
 }
 
-/// A reclaimed target becomes a zombie, and a zombie is retired.
+/// A reclaimed target becomes a zombie, and a zombie is retired: to its parent, or, the parentless root process of a
+/// container kill's target, out of the target container.
 proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_target(u, c) != kill_own(u, c),
-        kill_stage(u, c) is Zombie || kill_stage(u, c) is Retire, kill_process_step_pre(u, c),
+        kill_stage(u, c) is Zombie || kill_stage(u, c) is Retire, kill_process_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     reveal(kernel_u_process_ownership_wf);
+    assert(kill_walk_holds(u, c));
     let tp = kill_target(u, c);
     let t = u.process_map[tp];
     let ctn = t.owning_container;
@@ -295,7 +303,7 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessZombify, u, u2, c));
-    } else {
+    } else if t.parent is Some {
         reveal(kill_process_retire_step);
         proc_wf_at_of(u, tp);
         assert(container.quota_4k < usize::MAX) by { reveal(kernel_u_container_quota_room_wf); };
@@ -312,19 +320,36 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
             thread_map: kill_moved(u, c, parent_ptr, KillStage::Walk),
             ..u
         };
-        assert(t.uppertree_seq.contains(kill_own(u, c)));
         assert(labeled_step(StepLabel::KillProcessRetire, u, u2, c));
+    } else {
+        proc_wf_at_of(u, tp);
+        assert(kill_ctn(u, c)) by { if !kill_ctn(u, c) { assert(t.uppertree_seq.contains(kill_own(u, c))); } };
+        reveal(kill_container_retire_root_step);
+        assert(kc_holds(u, c));
+        kc_holds_implies_step_pre(u, c);
+        let tc = kc_target(u, c);
+        assert(ctn == tc);
+        assert(container.quota_4k < usize::MAX) by { reveal(kernel_u_container_quota_room_wf); };
+        let quota_4k = (container.quota_4k + 1) as usize;
+        let u2 = KernelU {
+            container_map: u.container_map.insert(tc, ContainerU { zombie: false, owned_processes: container.owned_processes.remove(tp), quota_4k, ..container }),
+            process_map: u.process_map.remove(tp),
+            thread_map: u.thread_map.insert(kill_killer(u, c), kill_container_killer_at(u, c, tc, ContainerKillStage::Walk)),
+            ..u
+        };
+        assert(labeled_step(StepLabel::KillContainerRetireRoot, u, u2, c));
     }
 }
 
-/// Property (a) for `kill_process`, never blocked on free locks: under the world's kill invariants, a cpu inside a kill
-/// whose wanted locks are free has an enabled kill step.
+/// Property (a) for `kill_process` and `kill_container`, never blocked on free locks: under the world's kill invariants and
+/// restrictions, a cpu inside a kill whose wanted locks are free has an enabled kill step.
 pub proof fn kill_world_inv_wanted_free_implies_kill_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_wanted_free(u, c),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
     kill_holds_at(u, c);
-    if kill_target(u, c) == kill_own(u, c) { kill_own_implies_finish_enabled(u, c); }
+    if !kill_walking(u, c) { kc_container_stage_implies_enabled(u, c); }
+    else if kill_target(u, c) == kill_own(u, c) { kill_own_implies_finish_enabled(u, c); }
     else {
         kill_holds_implies_step_pre(u, c);
         let st = kill_stage(u, c);

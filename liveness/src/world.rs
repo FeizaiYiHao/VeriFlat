@@ -23,6 +23,7 @@ use crate::kill_frame::*;
 use crate::kill_steps::*;
 use crate::kill_own::*;
 use crate::kill_enabled::*;
+use crate::kill_container::*;
 use crate::family_new_process::*;
 use crate::family_new_container::*;
 use crate::family_reply_dangling::*;
@@ -60,7 +61,8 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| schedule_label(l) // schedule, rebalance_pull, rebalance_orphan_pull
     ||| split_merge_label(l) // split_2m, merge_2m
     ||| env_label(l) // trap entry, return, and divert, register changes, TLB and context-cache fills
-    ||| kill_label(l) // kill_process, its five killed-thread reclaim steps included
+    ||| kill_label(l) // kill_process, its five killed-thread reclaim steps included; kill_container's process steps
+    ||| kc_label(l) // kill_container's own steps
     ||| new_process_label(l) // new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
     ||| exit_label(l) // thread_exit, its five killed-thread reclaim steps included
     ||| offline_label(l) // cpu_offline_check
@@ -78,9 +80,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| reply_dangling_label(l) // reply, reply_and_receive to a dangling caller (not in `in_world`: no step bound)
 }
 
-/// The liveness-side restriction on world steps, a clause U lacks (`u_gaps.md`); it reads the successor state too:
-/// `share_directory_room` (G26). Every restriction that read only the step's start state is closed.
-pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool { share_directory_room(u, u2, l, d) }
+/// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
+/// the successor state too, and the container-kill restrictions `kc_allowed` (G36 to G38), which read the start state.
+pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool { share_directory_room(u, u2, l, d) && kc_allowed(u) }
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
 pub open spec fn world_step(s: Snap, s2: Snap) -> bool {
@@ -157,7 +159,7 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else if pci_label(l) { pci_step_implies_frame(u, u2, l, d); }
     else if schedule_label(l) { schedule_step_implies_frame(u, u2, l, d); }
     else if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
-    else if kill_label(l) { kill_step_implies_others_kept(u, u2, l, d); }
+    else if kill_label(l) || kc_label(l) { kill_step_implies_others_kept(u, u2, l, d); }
     else if share_caller_step(u, l, d) { share_caller_step_implies_frame(u, u2, l, d); }
     else if ipc_pages_step(u, l, d) { ipc_pages_step_implies_frame(u, u2, l, d); }
     else if new_container_step(u, l, d) { new_container_step_implies_others_kept(u, u2, l, d); }
@@ -287,7 +289,9 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// A kill step keeps the base invariant: the killer is outside every other syscall, and the tables are kept or change only
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), kill_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2),
+    requires
+        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
+        outside_progress_none(u2),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -364,6 +368,7 @@ proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: 
     kill_d_frame_implies_held_procs_kept(u, u2, d);
     kill_d_frame_implies_empty_held_procs_kept(u, u2, d);
     assert(!in_exit(u2, d) && !in_kill(u2, d) && !in_exit(u, d) && !in_kill(u, d));
+    kill_d_frame_outside_kill_implies_killed_ctns_held(u, u2, d);
     frame_implies_exit_locks_held_kept(u, u2, d);
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
     assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies {
@@ -424,7 +429,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
     world_step_implies_cpu_frame(u, u2, l, d);
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
     world_step_implies_outside_progress_none_kept(u, u2, l, d);
-    if kill_label(l) {
+    if kill_label(l) || kc_label(l) {
         kill_step_implies_world_base_inv_kept(u, u2, l, d);
         kill_step_implies_kill_world_inv_kept(u, u2, l, d);
         kill_d_frame_implies_held_procs_kept(u, u2, d);
@@ -723,8 +728,8 @@ pub proof fn world_quiescent_behavior_implies_never_blocked(b: Execution<Snap>, 
     world_inv_implies_never_blocked(b(k).u, c);
 }
 
-/// Property (a) for `kill_process` over a behaviour from a quiescent start: a cpu inside a kill whose wanted locks are free
-/// has an enabled kill step.
+/// Property (a) for `kill_process` and `kill_container` over a behaviour from a quiescent start: a cpu inside a kill whose
+/// wanted locks are free has an enabled kill step.
 pub proof fn world_quiescent_behavior_implies_kill_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
     requires world_behavior(b), world_quiescent(b(0).u), in_kill(b(k).u, c), kill_wanted_free(b(k).u, c),
     ensures kill_enabled(b(k).u, c),
@@ -732,6 +737,7 @@ pub proof fn world_quiescent_behavior_implies_kill_never_blocked(b: Execution<Sn
     world_quiescent_implies_world_inv(b(0).u);
     world_behavior_implies_world_inv_kept(b, 0, k);
     assert(world_step(b(k), b(k + 1)));
+    assert(kc_allowed(b(k).u));
     kill_world_inv_wanted_free_implies_kill_enabled(b(k).u, c);
 }
 

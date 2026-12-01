@@ -12,6 +12,7 @@ use vstd::prelude::*;
 use crate::*;
 use crate::pagetable_locks::*;
 use crate::family_new_container::*;
+use crate::family_kill::*;
 
 verus! {
 /// `t` waits in a run queue: it exists, is not killed, and is SCHEDULED.
@@ -138,7 +139,14 @@ pub open spec fn off_cpus_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         &&& u.cpu_array[x as int].state is Off && !(u2.cpu_array[x as int].state is Off && u2.cpu_array[x as int].owning_container == u.cpu_array[x as int].owning_container)
             ==> u.container_map[u.cpu_array[x as int].owning_container].cpu_set_lock is Unlocked
                 || in_new_container(u, d) && table_progress(u, d) is NewContainer && container_record(u, d).transfer_cpu == x
+                || kc_moving_cpus_of(u, d, u.cpu_array[x as int].owning_container)
     }
+}
+
+/// `d` is a container killer at its cpus stage whose target is `ctn`, whose cpu set it write-holds.
+pub open spec fn kc_moving_cpus_of(u: KernelU, d: CpuId, ctn: RwLockContainerPtr) -> bool {
+    &&& in_kill(u, d) && kill_ctn(u, d) && kc_stage(u, d) is Cpus && kc_target(u, d) == ctn
+    &&& u.container_map[ctn].cpu_set_lock == (LockStateU::WriteLocked { writer: d })
 }
 
 /// A cpu outside every syscall runs a thread that records no syscall progress (read where the thread map has the thread,
@@ -181,8 +189,11 @@ pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> b
     &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
         && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
             || u2.cpu_array[c as int].current_thread == u.cpu_array[c as int].current_thread && u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process)
-    &&& u.container_map.dom().subset_of(u2.container_map.dom())
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed
+    &&& !(l is KillContainerRetire) ==> u.container_map.dom().subset_of(u2.container_map.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) && u2.container_map.dom().contains(c) ==> {
+        &&& u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed || l is KillContainerCpus && u.container_map[c].owned_processes.is_empty()
+        &&& u.container_map[c].owned_processes.is_empty() ==> u2.container_map[c].owned_processes.is_empty()
+    }
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c) ==> !u2.container_map[c].cpu_set_killed
     &&& off_cpus_frame(u, u2, d)
     &&& progress_frame(u, u2, d)

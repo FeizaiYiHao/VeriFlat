@@ -207,7 +207,7 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
 pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
         kernel_u_ownership_wf(u), new_container_locks_held(u), others_kept(u, u2, d), foreign_holds_kept(u, u2, d), empty_held_procs_kept(u, u2, d),
-        containers_kept(u, u2), off_cpus_frame(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+        containers_kept(u, u2, d), off_cpus_frame(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
     ensures new_container_locks_held(u2),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -313,7 +313,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
         || !cpu_outside(u, d) && u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
             && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
     assert(u.process_map.dom().subset_of(u2.process_map.dom()) && u.thread_map.dom().subset_of(u2.thread_map.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
-    assert(containers_kept(u, u2));
+    assert(containers_kept(u, u2, d));
 }
 
 /// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.

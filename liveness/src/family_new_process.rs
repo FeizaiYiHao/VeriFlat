@@ -114,7 +114,7 @@ pub proof fn kill_frames_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: Cp
             && (u.container_map.dom().contains(sharer_child_container(u, x))
                 ==> u2.container_map[sharer_child_container(u, x)].root_process == u.container_map[sharer_child_container(u, x)].root_process) by {
         assert(in_new_container(u, x) && new_container_holds(u, x));
-        assert(containers_kept(u, u2));
+        assert(containers_kept(u, u2, d));
     };
 }
 

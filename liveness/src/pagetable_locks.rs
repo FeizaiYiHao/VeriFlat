@@ -231,13 +231,18 @@ pub open spec fn table_killer(u: KernelU, x: CpuId) -> bool {
     &&& {
         let prog = cur_thread(u, x).syscall_progress->Some_0;
         ||| prog is KillProcess && (prog->KillProcess_stage is Reclaim || prog->KillProcess_stage is Quota)
+        ||| prog is KillContainer && prog->KillContainer_stage is Process
+            && (prog->KillContainer_stage->Process_stage is Reclaim || prog->KillContainer_stage->Process_stage is Quota)
         ||| prog is ThreadExitReclaim || prog is ThreadExitQuota
     }
 }
 
 /// The target whose page table killer `x` holds.
 pub open spec fn table_killer_proc(u: KernelU, x: CpuId) -> RwLockProcessPtr {
-    if cur_thread(u, x).syscall_progress->Some_0 is KillProcess { cur_thread(u, x).syscall_progress->Some_0->KillProcess_process } else { cur_thread(u, x).owning_proc }
+    let prog = cur_thread(u, x).syscall_progress->Some_0;
+    if prog is KillProcess { prog->KillProcess_process }
+    else if prog is KillContainer { prog->KillContainer_stage->Process_process }
+    else { cur_thread(u, x).owning_proc }
 }
 
 /// Lock holder consistency of process `p`: the writer of its pagetable is a table op on `p` that fills it or writes it for

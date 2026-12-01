@@ -189,6 +189,7 @@ pub mod kill_enabled;
 pub mod kill_frame;
 pub mod kill_steps;
 pub mod kill_own;
+pub mod kill_container;
 pub mod reclaim;
 pub mod reclaim_enabled;
 pub mod sharer_tables;

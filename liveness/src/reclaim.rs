@@ -246,8 +246,8 @@ pub proof fn reclaim_frame_implies_processes_wf(u: KernelU, u2: KernelU, d: CpuI
 /// The reclaim frame of killer `d` keeps its running thread and its holds; a victim it records stays, since its target
 /// lists it.
 pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, d), reclaim_frame(u, u2, d),
-    ensures in_kill(u2, d), kill_holds(u2, d), cur_thread(u2, d) == cur_thread(u, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, d), kill_walking(u, d), reclaim_frame(u, u2, d),
+    ensures in_kill(u2, d), kill_holds(u2, d), cur_thread(u2, d) == cur_thread(u, d), ctns_shape_same(u, u2),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
     reclaim_frame_implies_kill_d_frame(u, u2, d);
@@ -266,5 +266,9 @@ pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: C
         assert(reclaim_thread_kept(u, u2, d, v));
         assert(kill_victim_ok(u2, d));
     }
+    assert(u2.container_map.dom() =~= u.container_map.dom());
+    assert(ctns_shape_same(u, u2));
+    if kill_ctn(u, d) { ctns_shape_same_implies_kc_holds_kept(u, u2, d); }
+    assert(kill_walk_holds(u2, d));
 }
 } // verus!

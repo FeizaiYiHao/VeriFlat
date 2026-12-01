@@ -48,6 +48,11 @@ pub proof fn ipc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
             let peer = u.endpoint_map[u.thread_map[u.cpu_array[d as int].current_thread->Some_0].endpoint_descriptors[channel_index as int]->Some_0].queue[0];
             assert(thread_wf_at(u.thread_map[peer]));
             if payload is Pci { assert(u.process_map[u.thread_map[peer].owning_proc].owned_threads.contains(peer)) by { reveal(kernel_u_thread_ownership_wf); }; }
+            reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
+            let caller = u.cpu_array[d as int].current_thread->Some_0;
+            assert(u.thread_map[caller].state is RUNNING);
+            assert(u.container_map[u.thread_map[caller].owning_container].owned_processes.contains(u.thread_map[caller].owning_proc));
+            assert(u.container_map[u.thread_map[peer].owning_container].owned_processes.contains(u.thread_map[peer].owning_proc));
         },
         _ => {},
     }

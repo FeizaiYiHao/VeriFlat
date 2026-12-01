@@ -19,7 +19,7 @@ pub open spec fn reclaim_label(l: StepLabel) -> bool { kill_reclaim_label(l) || 
 
 /// `c` may take reclaim steps: it is inside a kill away from its own process, or inside an exit at its descriptor stage.
 pub open spec fn reclaimer(u: KernelU, c: CpuId) -> bool {
-    ||| in_kill(u, c) && kill_target(u, c) != kill_own(u, c)
+    ||| in_kill(u, c) && kill_walking(u, c) && kill_target(u, c) != kill_own(u, c)
     ||| in_exit(u, c) && cur_thread(u, c).syscall_progress->Some_0 is ThreadExit
 }
 

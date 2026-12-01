@@ -24,8 +24,9 @@
 //!     B takes that step A requests B offline and B takes its offline check and goes Off; now A's orphan pull from cursor
 //!     B would take `t`, but before A takes it A brings B online again. Every scheduling entry of A and B reaches a state
 //!     in which it would do nothing infinitely often, so (1) holds with no step on `t`, and (2) to (4) hold.
-//! The start state satisfies the run-queue invariant and carries no `kill_container` mark (no cpu and no cpu set marked);
-//! `kill_container` is not a world syscall, and no world step sets or clears these marks.
+//! The start state satisfies the run-queue invariant and carries no `kill_container` mark (no cpu and no cpu set marked).
+//! No world step marks a cpu, and `kill_container` marks the cpu set only of a container without processes, which no
+//! world step gives processes again (`cpu_frame`), so a waiting thread's container stays unmarked (`kc_marks_ok`).
 use vstd::prelude::*;
 use crate::*;
 use crate::temporal::*;
@@ -129,15 +130,38 @@ pub open spec fn no_kill_container_marks(u: KernelU) -> bool {
     &&& forall|ctn: RwLockContainerPtr| #![trigger u.container_map[ctn]] u.container_map.dom().contains(ctn) ==> !u.container_map[ctn].cpu_set_killed
 }
 
+/// No cpu carries a `kill_container` mark, and a container whose cpu set is marked owns no process; a world step keeps
+/// this, and a waiting thread's container is then unmarked.
+pub open spec fn kc_marks_ok(u: KernelU) -> bool {
+    &&& forall|c: CpuId| #![trigger u.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> !u.cpu_array[c as int].killed
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u.container_map[ctn]] u.container_map.dom().contains(ctn) && u.container_map[ctn].cpu_set_killed
+        ==> u.container_map[ctn].owned_processes.is_empty()
+}
+
+/// The container of a waiting thread owns the thread's process, so its cpu set is unmarked.
+proof fn waiting_implies_cpu_set_unmarked(u: KernelU, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), kc_marks_ok(u), waiting(u, t), u.container_map.dom().contains(ctn_of(u, t)),
+    ensures !u.container_map[ctn_of(u, t)].cpu_set_killed,
+{
+    reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
+    let p = u.thread_map[t].owning_proc;
+    assert(u.process_map.dom().contains(p) && u.process_map[p].owning_container == ctn_of(u, t));
+    assert(u.container_map[ctn_of(u, t)].owned_processes.contains(p));
+}
+
 /// `t` runs, or is killed or gone.
 pub open spec fn runs_or_gone(t: RwLockThreadPtr) -> StatePred<Snap> { |s: Snap| running(s.u, t) || gone(s.u, t) }
 
 /// Both the run-queue invariant and the absence of marks at the start hold at every index.
 proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
     requires world_behavior(b), queue_inv(b(0).u), no_kill_container_marks(b(0).u),
-    ensures queue_inv(b(k).u), no_kill_container_marks(b(k).u),
+    ensures queue_inv(b(k).u), kc_marks_ok(b(k).u),
     decreases k,
 {
+    if k == 0 {
+        assert forall|ctn: RwLockContainerPtr| #![trigger b(0).u.container_map[ctn]] b(0).u.container_map.dom().contains(ctn) && b(0).u.container_map[ctn].cpu_set_killed
+            implies b(0).u.container_map[ctn].owned_processes.is_empty() by {};
+    }
     if k > 0 {
         let j = (k - 1) as nat;
         world_behavior_implies_start_facts_kept(b, j);
@@ -146,8 +170,9 @@ proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
         let u = b(j).u;
         let u2 = b(k).u;
         assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) implies !u2.cpu_array[c as int].killed by { assert(!u.cpu_array[c as int].killed); };
-        assert forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u2.container_map.dom().contains(ctn) implies !u2.container_map[ctn].cpu_set_killed by {
-            if u.container_map.dom().contains(ctn) { assert(!u.container_map[ctn].cpu_set_killed); }
+        assert forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u2.container_map.dom().contains(ctn) && u2.container_map[ctn].cpu_set_killed
+            implies u2.container_map[ctn].owned_processes.is_empty() by {
+            if u.container_map.dom().contains(ctn) { assert(u.container_map[ctn] == u.container_map[ctn]); }
         };
     }
 }
@@ -158,10 +183,22 @@ proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
 pub open spec fn stuck_ctx(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat) -> bool {
     &&& world_behavior(b) && index_valid(NUM_CPUS, a)
     &&& timer_ticks_infinitely_often(b) && killed_threads_leave_queues(b)
-    &&& forall|k: nat| #![trigger b(k)] m <= k ==> waiting(b(k).u, t) && ctn_of(b(k).u, t) == c && queue_inv(b(k).u) && no_kill_container_marks(b(k).u)
+    &&& forall|k: nat| #![trigger b(k)] m <= k ==> waiting(b(k).u, t) && ctn_of(b(k).u, t) == c && queue_inv(b(k).u) && kc_marks_ok(b(k).u)
         && !rebalance_pulls(b(k), t) && cpu_serves_container(b(k).u, c, a) && !running_killed(b(k).u, shard_of(b(k).u, t))
     &&& forall|k: nat| #![trigger b(k)] m <= k && shard_of(b(k + 1).u, t) == shard_of(b(k).u, t) && cpu_serves_container(b(k).u, c, shard_of(b(k).u, t))
         ==> cpu_serves_container(b(k + 1).u, c, shard_of(b(k).u, t))
+}
+
+/// From `m` on, cpu `a` and the container of `t` carry no `kill_container` mark.
+proof fn stuck_ctx_implies_unmarked(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k: nat)
+    requires stuck_ctx(b, t, c, a, m), m <= k,
+    ensures !b(k).u.cpu_array[a as int].killed, !b(k).u.container_map[c].cpu_set_killed,
+{
+    let u = b(k).u;
+    assert(b(k) == b(k));
+    assert(world_step(b(k), b(k + 1)));
+    queue_inv_implies_queued(u, t);
+    waiting_implies_cpu_set_unmarked(u, t);
 }
 
 /// `t` stays on shard `s` at every index of `k0..=k`.
@@ -223,7 +260,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
     requires stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
     ensures k0 < k1, pos(b(k1).u, t) < pos(b(k0).u, t),
 {
-    hide(no_kill_container_marks);
+    hide(kc_marks_ok);
     let s0 = shard_of(b(k0).u, t);
     let p = pos(b(k0).u, t);
     if exists|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p {
@@ -269,7 +306,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
             if b(k).label is Schedule && b(k).cpu == s0 { assert(pops_at(b, k, c, s0)); }
         };
         assert forall|k: nat| #![trigger b(k)] ks <= k implies schedule_wanted(b(k).u, s0) by {
-            assert(!b(k).u.cpu_array[s0 as int].killed) by { reveal(no_kill_container_marks); };
+            assert(!b(k).u.cpu_array[s0 as int].killed) by { reveal(kc_marks_ok); };
             assert(shard_queue(b(k).u, c, s0) == queue_of(b(k).u, t));
         };
         assert(index_valid(NUM_CPUS, s0));
@@ -289,7 +326,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
         assert(!cpu_serves_container(u, c, s0));
         orphan_shard_implies_victim(u, c, s0, a);
         assert(shard_queue(u, c, s0) == queue_of(u, t));
-        assert(!u.cpu_array[a as int].killed && !u.container_map[c].cpu_set_killed) by { reveal(no_kill_container_marks); };
+        stuck_ctx_implies_unmarked(b, t, c, a, m, k1);
         if b(k1).cpu == a && b(k1).label == (StepLabel::OrphanPull { cursor: s0 }) { assert(pops_at(b, k1, c, s0)); }
         assert(orphan_pull_wanted(u, a, s0));
         assert(false);
@@ -346,7 +383,7 @@ proof fn stuck_forever_impossible(b: Execution<Snap>, t: RwLockThreadPtr, c: RwL
     requires stuck_ctx(b, t, c, a, m),
     ensures false,
 {
-    hide(running_killed);
+    hide(running_killed); hide(kc_marks_ok); hide(world_post_allowed);
     let s0 = shard_of(b(m).u, t);
     if !exists|k: nat| m <= k && #[trigger] shard_of(b(k).u, t) != s0 { stuck_on_shard_forever_impossible(b, t, c, a, m, m); }
     let k = choose|k: nat| m <= k && #[trigger] shard_of(b(k).u, t) != s0;
@@ -410,7 +447,7 @@ pub proof fn fair_world_implies_unblocked_thread_eventually_runs(b: Execution<Sn
     let (a, i3) = choose|a: CpuId, i0: nat| #[trigger] serves_from(b, c, a, i0);
     let i4 = choose|i0: nat| #[trigger] shard_cpu_runs_no_killed_from(b, t, i0);
     let m = i + i1 + i2 + i3 + i4;
-    assert forall|k: nat| #![trigger b(k)] m <= k implies waiting(b(k).u, t) && ctn_of(b(k).u, t) == c && queue_inv(b(k).u) && no_kill_container_marks(b(k).u)
+    assert forall|k: nat| #![trigger b(k)] m <= k implies waiting(b(k).u, t) && ctn_of(b(k).u, t) == c && queue_inv(b(k).u) && kc_marks_ok(b(k).u)
         && !rebalance_pulls(b(k), t) && cpu_serves_container(b(k).u, c, a) && !running_killed(b(k).u, shard_of(b(k).u, t)) by {
         assert forall|j: nat| #![trigger b(j)] i <= j <= k implies waiting(b(j).u, t) by { assert(!!waiting(b(j).u, t)); };
         waiting_implies_ctn_kept(b, t, i, k);

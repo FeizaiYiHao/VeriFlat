@@ -19,6 +19,7 @@ use crate::family_schedule::*;
 use crate::family_env::*;
 use crate::family_split_merge::*;
 use crate::family_kill::*;
+use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 use crate::family_new_process::*;
 use crate::family_exit::*;
 use crate::family_offline::*;
@@ -707,7 +708,13 @@ proof fn new_process_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
-        StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); reveal(new_process_publish_step); },
+        StepLabel::NewProcessPublish => {
+            reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
+            reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
+            let th = u.cpu_array[d as int].current_thread->Some_0;
+            assert(u.thread_map[th].state is RUNNING);
+            assert(u.container_map[u.thread_map[th].owning_container].owned_processes.contains(u.thread_map[th].owning_proc));
+        },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -787,6 +794,90 @@ proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
 }
 
 /// Every world step keeps the run-queue invariant and the cpu frame, and does to a waiting thread what `waiting_step` says.
+/// The steps of `kill_container` other than retiring a container touch no run queue; moving a cpu changes only its
+/// container, and only an Off cpu of the target, whose cpu set the killer write-holds.
+proof fn kc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_step_pre);
+    match l {
+        StepLabel::KillContainerEnter { .. } => { reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step); },
+        StepLabel::KillContainerMarkChild => { reveal(kill_container_mark_child_step); },
+        StepLabel::KillContainerMarkRoot => { reveal(kill_container_mark_root_step); },
+        StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
+        StepLabel::KillContainerCpus => { reveal(kill_container_cpus_step); },
+        StepLabel::KillContainerMoveCpu => {
+            reveal(kill_container_move_cpu_step);
+            let tc = kill_container_target(u, d);
+            let moved = Set::range(0usize, NUM_CPUS).filter(|i: CpuId| u.cpu_array[i as int] != u2.cpu_array[i as int]);
+            assert(in_kill(u, d) && kill_ctn(u, d) && kc_stage(u, d) is Cpus && kc_target(u, d) == tc);
+            assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies
+                u2.cpu_array[x as int] == u.cpu_array[x as int] || moved.contains(x) && u.cpu_array[x as int].owning_container == tc
+                    && u2.cpu_array[x as int] == (CpuU { owning_container: u.cpu_array[d as int].owning_container, ..u.cpu_array[x as int] }) by {
+                assert(Set::range(0usize, NUM_CPUS).contains(x));
+                if moved.contains(x) {}
+            };
+            assert(cpu_frame(u, u2, l, d));
+        },
+        StepLabel::KillContainerPages => { reveal(kill_container_pages_step); },
+        StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
+        StepLabel::KillContainerRetireStage => { reveal(kill_container_retire_stage_step); },
+        StepLabel::KillContainerFinish => { reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); },
+        _ => {},
+    }
+}
+
+/// Retiring a container keeps the cpu frame: the container disappears, and no other changes but the killer's thread.
+proof fn kc_retire_implies_cpu_frame(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(StepLabel::KillContainerRetire, u, u2, d),
+    ensures cpu_frame(u, u2, StepLabel::KillContainerRetire, d),
+        forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c)
+            ==> u.container_map.dom().contains(c) && u2.container_map[c].scheduler == u.container_map[c].scheduler,
+        u2.thread_map.dom() == u.thread_map.dom(),
+        forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u.thread_map.dom().contains(x) && x != u.cpu_array[d as int].current_thread->Some_0
+            ==> u2.thread_map[x] == u.thread_map[x],
+        u.thread_map[u.cpu_array[d as int].current_thread->Some_0].state is RUNNING,
+        u2.thread_map[u.cpu_array[d as int].current_thread->Some_0].state == u.thread_map[u.cpu_array[d as int].current_thread->Some_0].state,
+        u2.thread_map[u.cpu_array[d as int].current_thread->Some_0].last_cpu == u.thread_map[u.cpu_array[d as int].current_thread->Some_0].last_cpu,
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_step_pre); reveal(kill_container_retire_step);
+    assert(u2.thread_map.dom() =~= u.thread_map.dom());
+    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+}
+
+/// Retiring a container keeps the run-queue invariant: no waiting thread lives in the retired container, which has no
+/// process.
+proof fn kc_retire_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::KillContainerRetire, u, u2, d),
+    ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::KillContainerRetire, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::KillContainerRetire, d, t),
+{
+    kc_retire_implies_cpu_frame(u, u2, d);
+    reveal(kill_container_retire_step); reveal(queue_inv);
+    reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
+    let tc = kill_container_target(u, d);
+    let k = u.cpu_array[d as int].current_thread->Some_0;
+    assert forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) implies ctn_of(u, x) != tc && u2.container_map.dom().contains(ctn_of(u, x)) by {
+        let p = u.thread_map[x].owning_proc;
+        assert(u.process_map.dom().contains(p) && u.process_map[p].owning_container == ctn_of(u, x));
+        assert(u.container_map[ctn_of(u, x)].owned_processes.contains(p));
+    };
+    assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x) implies queued(u2, x) by {
+        assert(x != k);
+        assert(waiting(u, x) && queued(u, x));
+    };
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies index_valid(NUM_CPUS, u2.thread_map[x].last_cpu) by {
+        assert(index_valid(NUM_CPUS, u.thread_map[x].last_cpu));
+    };
+    assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) implies u2.container_map[c].scheduler.len() == NUM_CPUS by {
+        assert(u.container_map[c].scheduler.len() == NUM_CPUS);
+    };
+    if waiting(u, t) {
+        assert(t != k && u2.thread_map[t] == u.thread_map[t]);
+        assert(queue_of(u2, t) == queue_of(u, t));
+    }
+}
+
 pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
     requires kernel_u_ownership_wf(u), queue_inv(u), world_label(l), labeled_step(l, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
@@ -804,6 +895,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::IpcEndpointFinish => { ipc_endpoint_finish_implies_run_step(u, u2, d, t); return; },
         StepLabel::IpcPagesFinish { channel_index } => { ipc_pages_finish_implies_run_step(u, u2, channel_index, d, t); return; },
         StepLabel::KillProcessDequeueScheduled => { kill_dequeue_implies_run_step(u, u2, d, t); return; },
+        StepLabel::KillContainerRetire => { kc_retire_implies_run_step(u, u2, d, t); return; },
         StepLabel::ThreadExitEnter => { exit_enter_implies_run_step(u, u2, d, t); return; },
         StepLabel::KillProcessCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
         StepLabel::ThreadExitCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
@@ -827,6 +919,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if split_merge_label(l) { split_merge_step_implies_sched_frame(u, u2, l, d); }
     else if env_label(l) { env_step_implies_sched_frame(u, u2, l, d); }
     else if kill_label(l) { kill_step_implies_sched_frame(u, u2, l, d); }
+    else if kc_label(l) { kc_step_implies_sched_frame(u, u2, l, d); }
     else if new_container_label(l) { new_container_step_implies_sched_frame(u, u2, l, d); }
     else if reply_dangling_label(l) { reply_dangling_hold_release_implies_sched_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
@@ -934,6 +1027,7 @@ pub proof fn world_step_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel,
     if l is NewThreadFinish || l is NewProcessFinish || l is NewContainerFinish || l is IpcReplyWake || l is IpcEndpointFinish || l is IpcPagesFinish
         || l is KillProcessDequeueScheduled || l is ThreadExitEnter { wake_steps_implies_cpu_frame(u, u2, l, d); return; }
     if l is KillProcessCallerWoken || l is ThreadExitCallerWoken { caller_woken_implies_cpu_frame(u, u2, l, d); return; }
+    if l is KillContainerRetire { kc_retire_implies_cpu_frame(u, u2, d); return; }
     if kill_reclaim_label(l) || exit_reclaim_label(l) { reclaim_not_woken_implies_sched_frame(u, u2, l, d); }
     else if traced_label(l) { traced_step_implies_sched_frame(u, u2, l, d); }
     else if alloc_label(l) { alloc_step_implies_sched_frame(u, u2, l, d); }
@@ -943,6 +1037,7 @@ pub proof fn world_step_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel,
     else if split_merge_label(l) { split_merge_step_implies_sched_frame(u, u2, l, d); }
     else if env_label(l) { env_step_implies_sched_frame(u, u2, l, d); }
     else if kill_label(l) { kill_step_implies_sched_frame(u, u2, l, d); }
+    else if kc_label(l) { kc_step_implies_sched_frame(u, u2, l, d); }
     else if new_container_label(l) { new_container_step_implies_sched_frame(u, u2, l, d); }
     else if reply_dangling_label(l) { reply_dangling_hold_release_implies_sched_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
