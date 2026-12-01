@@ -8,8 +8,8 @@ adds a file named `*u_gaps*`). This file is rebuilt from the live code, the comm
 
 A gap is a fact K establishes that the U step specs do not state. The crate handles an open gap in one of two ways:
 
-- a **restriction**: a clause of `world_allowed(u, l, d)` (`src/world.rs`), so world behaviours take no step that
-  violates it; or
+- a **restriction**: a clause of `world_post_allowed(u, u2, l, d)` (`src/world.rs`; until round 32 also of
+  `world_allowed(u, l, d)`, now gone), so world behaviours take no step that violates it; or
 - a **hypothesis**: a premise of a theorem.
 
 Numbers follow the original list. Entries whose content cannot be recovered are listed as such.
@@ -18,10 +18,7 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 
 | # | Name and form | U spec | What K guarantees, and where | Handling |
 |---|---|---|---|---|
-| G26 (share directory room) | `share_directory_room` (`src/family_share_caller.rs`), on a step and its successor (`world_post_allowed` in `src/world.rs`): a directory step of a pager or a pages rendezvous that leaves a 2M window of its target range missing leaves its payer (the pager's caller, the rendezvous receiver) 4K quota | `share_4k_directory_step_pre` (`map_4k/share_mapping_4k_spec.rs:126`) needs one quota of the payer for these origins (`share_4k_directory_pre_at`: `quota_4k > 0`) and states neither that a target window is missing nor that the page it installs leads to one (unlike `mmap_4k_directory_step`, which requires a missing window, an L3 or non-repeated L4 level, and a new window of the range). U therefore admits directory steps that spend the payer's quota without adding a window, after which the sharer, still write-holding its target, has no enabled step | [inferred, from `syscall_ipc_share_caller_4k_fill.rs` and `syscall_ipc_pages_fill.rs`] the fill checks `quota_4k >= 3 * len` when a table page is missing and then fills page by page, at most three directory pages (L3, L2, L1) per page; while it works on page `i`, a missing window belongs to page `i` (whose L2 page is not yet installed, so at most one of its directory pages is spent) or to a later page, which leaves at least `3 * (len - i) - 1 >= 2` quota | Restriction on world steps |
-| G29 (pages read lock) | `ipc_pages_read_windows` (`src/family_ipc_pages.rs`): `IpcPagesLockTables` with `tables` `Read` and both ranges user ranges starts with every 2M window of the target range in the receiver's table | `ipc_pages_lock_tables_step_pre` (line 449) lets the transfer read-lock the receiver's table whatever page-table pages exist, and the check (`ipc_pages_check_result`) looks only at leaves; two such transfers into one table with a missing window could then share into overlapping pages, and the second leaf finds its page taken | [inferred, `syscall_ipc_pages_lock.rs` `ipc_pages_target_l2_present`] the read attempt goes on only when the target's page-table pages are present, and otherwise retries to fill | Restriction in `world_allowed` |
-| G30 (pages downgrade) | `ipc_pages_downgrade_windows` (`src/family_ipc_pages.rs`): `IpcPagesDowngrade` starts with every 2M window of the target range in the receiver's table | `ipc_pages_downgrade_step_pre` (line 541) needs no window; the same overlap as G29 follows | [inferred, `syscall_ipc_pages_fill.rs`] the fill installs every missing page-table page before downgrading | Restriction in `world_allowed` |
-| G31 (pages channel) | `ipc_pages_channel_own` (`src/family_ipc_pages.rs`): `IpcPagesFinish` names a channel the acting cpu write-holds | `ipc_pages_finish_step_pre` (line 718) requires, through `ipc_pages_held`, only that the endpoint at the named descriptor is `WriteLocked`, by any cpu, and the finish unlocks it, which would release another cpu's hold | The finish releases the channel the transfer locked at its enter step | Restriction in `world_allowed` |
+| G26 (share directory room) | `share_directory_room` (`src/family_share_caller.rs`), on a step and its successor (`world_post_allowed` in `src/world.rs`): a directory step of a pager or a pages rendezvous that leaves a 2M window of its target range missing leaves its payer (the pager's caller, the rendezvous receiver) 4K quota | `share_4k_directory_step_pre` (`map_4k/share_mapping_4k_spec.rs:126`) needs one quota of the payer for these origins (`share_4k_directory_pre_at`: `quota_4k > 0`) and states neither that a target window is missing nor that the page it installs leads to one (unlike `mmap_4k_directory_step`, which requires a missing window, an L3 or non-repeated L4 level, and a new window of the range). U therefore admits directory steps that spend the payer's quota without adding a window, after which the sharer, still write-holding its target, has no enabled step | [inferred, from `syscall_ipc_share_caller_4k_fill.rs` and `syscall_ipc_pages_fill.rs`] the fill checks `quota_4k >= 3 * len` when a table page is missing and then fills page by page, at most three directory pages (L3, L2, L1) per page; while it works on page `i`, a missing window belongs to page `i` (whose L2 page is not yet installed, so at most one of its directory pages is spent) or to a later page, which leaves at least `3 * (len - i) - 1 >= 2` quota | Restriction on world steps (`world_post_allowed`). Kernel-side attempt 2026-12-01 failed the cost gate (`install_missing_mmap_4k_l3_l2_directories` rlimit +198%); patch kept outside the repository |
 
 Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
 at the start and every world step keeps them:
@@ -92,6 +89,16 @@ Closed by the kernel round of 2026-12-01 (U spec tightened on main):
   `share_caller_4k_release_step_pre` that the caller is a thread other than the running one, `WAITING_REPLY { in_interrupt:
   true }`, without progress; `share_caller_step_implies_caller_known` (`src/family_share_caller.rs`) reads `pager_caller_ok`
   from the pres. The earlier part is listed below (G27 (part)).
+- G29 (4d71bd1b): restriction `ipc_pages_read_windows` is gone. `ipc_pages_lock_tables_step_pre`
+  (`syscall_ipc/syscall_ipc_spec.rs`) requires, to read with both ranges user ranges, every 2M window of the target range
+  (`pagetable_range_windows_exist`).
+- G30 (4d71bd1b): restriction `ipc_pages_downgrade_windows` is gone. `ipc_pages_downgrade_step_pre` requires every 2M window
+  of the target range.
+- G31 (4d71bd1b): restriction `ipc_pages_channel_own` is gone. `ipc_pages_held`, part of the finish pre, requires the channel
+  `WriteLocked { writer: cpu_id }`.
+
+With G20 (i), G27 and G29 to G31 closed, `world_allowed` is gone; the only restriction left is `share_directory_room` (G26)
+in `world_post_allowed`.
 
 Closed by derived U facts (fd36d2e2): each is a conjunct of `kernel_u_ownership_wf` (`noninterference/u_facts/src/ownership.rs`),
 proved in `kernel_wf_implies_u_ownership_wf` from the kernel invariant, so every world state carries it. The liveness side

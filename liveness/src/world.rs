@@ -78,15 +78,13 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| reply_dangling_label(l) // reply, reply_and_receive to a dangling caller (not in `in_world`: no step bound)
 }
 
-/// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `ipc_pages_allowed` (G29 to G31).
-pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { ipc_pages_allowed(u, l, d) }
-
-/// The liveness-side restrictions that read the successor state too: `share_directory_room` (G26).
+/// The liveness-side restriction on world steps, a clause U lacks (`u_gaps.md`); it reads the successor state too:
+/// `share_directory_room` (G26). Every restriction that read only the step's start state is closed.
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool { share_directory_room(u, u2, l, d) }
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
 pub open spec fn world_step(s: Snap, s2: Snap) -> bool {
-    kernel_u_ownership_wf(s.u) && world_label(s.label) && world_allowed(s.u, s.label, s.cpu) && world_post_allowed(s.u, s2.u, s.label, s.cpu)
+    kernel_u_ownership_wf(s.u) && world_label(s.label) && world_post_allowed(s.u, s2.u, s.label, s.cpu)
         && labeled_step(s.label, s.u, s2.u, s.cpu)
 }
 
@@ -149,7 +147,7 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
 
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
 pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), env_label(l) && !cpu_outside(u, d) ==> tlbs_only_changed(u, u2),
 {
     if traced_label(l) { traced_step_implies_others_kept(u, u2, l, d); }
@@ -395,7 +393,7 @@ proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: 
 /// thread and, by `progress_frame`, that thread's progress, and `d` either keeps both or ends without progress.
 proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_allowed(u, l, d), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), labeled_step(l, u, u2, d),
         cpu_frame(u, u2, l, d),
     ensures outside_progress_none(u2),
 {
@@ -423,7 +421,7 @@ proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, 
 /// (`kernel_u_ownership_wf`); a killed-thread reclaim step needs it to show that the thread it removes belongs to no process.
 pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_allowed(u, l, d), world_post_allowed(u, u2, l, d),
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d),
         labeled_step(l, u, u2, d),
     ensures world_inv(u2),
 {
@@ -966,7 +964,7 @@ pub open spec fn world_never_blocked_from(b: Execution<Snap>, c: CpuId, i: nat) 
 /// A world step that is not a syscall step of `c`, a step of another cpu or an environment event, keeps the cpu entry and
 /// running thread of `c` inside a world syscall.
 pub proof fn world_noncall_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_allowed(u, l, d), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
+    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
     ensures world_slice(u2, c) == world_slice(u, c),
 {
     world_step_implies_others_kept(u, u2, l, d);

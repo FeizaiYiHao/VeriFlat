@@ -151,6 +151,9 @@
 //! Round 31 (kernel 4d71bd1b, G27): the fill-enter pre of `share_caller_4k` states that the caller records no progress, and
 //! the release pre that the caller is another thread, waiting for its page-fault reply without progress, so
 //! `pager_caller_idle` leaves `world_allowed`.
+//! Round 32 (kernel 4d71bd1b, G29 to G31): the pages read-lock pre (user ranges) and downgrade pre require every 2M window of
+//! the target range, and `ipc_pages_held` the channel write-held by the acting cpu, so `ipc_pages_allowed` is gone, and with
+//! it `world_allowed`: the only restriction left is `world_post_allowed` (G26).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

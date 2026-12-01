@@ -58,7 +58,7 @@ pub open spec fn zombie_held_or_killed(u: KernelU, t: RwLockThreadPtr, p: RwLock
 /// thread stays killed or is removed by a killed-thread reclaim step.
 pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_allowed(u, l, d), labeled_step(l, u, u2, d), u.thread_map.dom().contains(t),
+        kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), u.thread_map.dom().contains(t),
         u.thread_map[t].state is ZOMBIE || u.thread_map[t].state is KILLED,
     ensures
         u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc

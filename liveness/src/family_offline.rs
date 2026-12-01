@@ -4,7 +4,7 @@
 //! running thread's progress, which stays empty, for such a cpu. The release step is always enabled inside, and a call
 //! records at most two steps.
 //!
-//! This family adds no restriction to the world (`world_allowed`); the former ones, gaps of U recorded in `u_gaps.md`, are
+//! This family adds no restriction to the world; the former ones, gaps of U recorded in `u_gaps.md`, are
 //! closed:
 //! - `offline_window_only` (G19) is gone since round 12: the mmap release and fill-enter steps now require the acting cpu
 //!   to write-hold its thread, so an unbound cpu takes no traced step.

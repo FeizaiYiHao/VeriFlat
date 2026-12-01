@@ -10,10 +10,11 @@
 //! steps, so a cpu inside the transfer is not in `in_world`: its never-blocked theorem is conditional on those locks and
 //! windows being free (`world_quiescent_behavior_implies_ipc_pages_never_blocked`, hypothesis `ipc_pages_wanted_free`).
 //! After the lock step the transfer is a downgrading sharer (`ipc_pages_tables_holder`), whose table facts are those of
-//! `sharer_holds_tables`; what it holds besides is `ipc_pages_holds` (design item N8). Three restrictions close U gaps:
-//! `ipc_pages_read_windows` (G29), `ipc_pages_downgrade_windows` (G30), and `ipc_pages_channel_own` (G31), with
-//! `share_directory_room` (G26) for its directory steps. The queue head's recorded range is well formed by
-//! `kernel_u_ipc_payload_wf` (G28, closed).
+//! `sharer_holds_tables`; what it holds besides is `ipc_pages_holds` (design item N8). One restriction closes a U gap:
+//! `share_directory_room` (G26) for its directory steps. The former `ipc_pages_read_windows` (G29),
+//! `ipc_pages_downgrade_windows` (G30), and `ipc_pages_channel_own` (G31) are gone: the read lock and downgrade pres require
+//! every 2M window of the target range and `ipc_pages_held` the channel write-held by the acting cpu (4d71bd1b). The queue
+//! head's recorded range is well formed by `kernel_u_ipc_payload_wf` (G28, closed).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -99,31 +100,6 @@ pub open spec fn ipc_pages_wanted_free(u: KernelU, c: CpuId) -> bool {
     }
 }
 
-/// Restriction `ipc_pages_read_windows` (G29, `u_gaps.md`): a pages transfer locks its tables to read user ranges only when
-/// every 2M window of the target range exists in the receiver's table.
-pub open spec fn ipc_pages_read_windows(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    let prog = table_progress(u, d);
-    l is IpcPagesLockTables && l->IpcPagesLockTables_tables is Read && user_va_range(u, prog->IpcPages_source_range) && user_va_range(u, prog->IpcPages_target_range)
-        ==> pagetable_range_windows_exist(table_windows(u, ipc_pages_target(u, d)), prog->IpcPages_target_range)
-}
-
-/// Restriction `ipc_pages_downgrade_windows` (G30, `u_gaps.md`): a pages transfer downgrades the receiver's table only once
-/// every 2M window of the target range exists there.
-pub open spec fn ipc_pages_downgrade_windows(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    l is IpcPagesDowngrade ==> pagetable_range_windows_exist(table_windows(u, ipc_pages_target(u, d)), table_progress(u, d)->Share4k_target_range)
-}
-
-/// Restriction `ipc_pages_channel_own` (G31, `u_gaps.md`): a pages transfer finishes on a channel it write-holds. U's finish
-/// pre requires only that the channel at the named descriptor is write-locked, by any cpu, and the finish unlocks it.
-pub open spec fn ipc_pages_channel_own(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    l is IpcPagesFinish ==> u.endpoint_map[cur_thread(u, d).endpoint_descriptors[l->IpcPagesFinish_channel_index as int]->Some_0].lock_state == (LockStateU::WriteLocked { writer: d })
-}
-
-/// The pages family's restrictions on a step.
-pub open spec fn ipc_pages_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    ipc_pages_read_windows(u, l, d) && ipc_pages_downgrade_windows(u, l, d) && ipc_pages_channel_own(u, l, d)
-}
-
 /// The descriptor index of a channel `c` write-holds inside a pages transfer.
 pub open spec fn ipc_pages_channel(u: KernelU, c: CpuId) -> EndpointIdx { choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, c, i) }
 
@@ -193,7 +169,7 @@ pub open spec fn ipc_pages_moved(u: KernelU, l: StepLabel, d: CpuId) -> RwLockTh
 /// The thread a pages family step of `d` moves besides its running thread is another thread that runs on no cpu.
 pub proof fn ipc_pages_step_implies_moved_idle(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures
         u.thread_map.dom().contains(ipc_pages_moved(u, l, d)), ipc_pages_moved(u, l, d) != u.cpu_array[d as int].current_thread->Some_0,
@@ -217,7 +193,7 @@ pub proof fn ipc_pages_step_implies_moved_idle(u: KernelU, u2: KernelU, l: StepL
 /// and after it.
 pub proof fn ipc_pages_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), foreign_holds_kept(u, u2, d),
@@ -258,7 +234,7 @@ pub proof fn ipc_pages_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel,
 /// page tables of its own process and, by `transit_peer_table_changed`, of the peer's.
 pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
@@ -286,7 +262,7 @@ pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepL
 /// A pages family step keeps what the status of every other cpu reads beyond its own entry.
 pub proof fn ipc_pages_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
@@ -357,7 +333,7 @@ pub proof fn ipc_pages_label_step_implies_sched_frame(u: KernelU, u2: KernelU, l
 /// After a pages family step `d`, if inside the transfer, holds what it needs there, given the restrictions.
 pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
 {
@@ -452,7 +428,7 @@ pub proof fn ipc_pages_holds_implies_tables_present(u: KernelU, c: CpuId)
 proof fn ipc_pages_lock_check_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), ipc_pages_hold(u),
-        ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        ipc_pages_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is IpcPagesLockTables || l is IpcPagesCheck,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -522,7 +498,7 @@ proof fn ipc_pages_lock_check_implies_locks_and_vas_kept(u: KernelU, u2: KernelU
 proof fn ipc_pages_release_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), ipc_pages_hold(u),
-        ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        ipc_pages_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is IpcPagesDowngrade || l is IpcPagesUnlockTables,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -570,7 +546,7 @@ proof fn ipc_pages_release_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l
 proof fn ipc_pages_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), ipc_pages_hold(u),
-        ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        ipc_pages_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is Share4kDirectory || l is Share4kLeaf,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -644,7 +620,7 @@ proof fn ipc_pages_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: Kernel
 pub proof fn ipc_pages_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), ipc_pages_hold(u),
-        ipc_pages_step(u, l, d), ipc_pages_allowed(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        ipc_pages_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
