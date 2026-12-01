@@ -510,8 +510,9 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
 /// The entry checks passed on `pre`, the checks under both page tables on `krnl` with result `Success` (`krnl` keeping the running thread,
 /// its recorded caller, both processes, and the mappings and user bound of both page tables), both page tables not write-locked and the
 /// existing windows of both ranges unlocked on `pre`, and every target page resolving to an L1 page on `krnl` give the enter pre to read
-/// on `pre` with the cpu, the thread and the caller unlocked, and the enter pre to fill with all three write-held by this cpu, the
-/// caller's page table unlocked, and three 4K quota of the caller per page or every target page resolving to an L1 page.
+/// on `pre` with the cpu, the thread and the caller unlocked, and the enter pre to fill with all three write-held by this cpu, the caller
+/// recording no progress, the caller's page table unlocked, and three 4K quota of the caller per page or every target page resolving to
+/// an L1 page.
 pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     pre: &KernelK, krnl: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
     source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K, phase: Mmap4kPhase,
@@ -548,6 +549,7 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
             && pre.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id })
             && pre.thrd_mp.spec_index(caller_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         phase is Fill ==> pre.pt_mp.spec_index(target_pagetable).locking_thread() is None,
+        phase is Fill ==> pre.thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         !(pre.pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(pre.pt_mp.spec_index(target_pagetable).locking_thread() is Write),
         pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, source_range),
@@ -847,8 +849,8 @@ pub(super) proof fn share_caller_4k_trace_downgrade_step(steps: &KernelSteps, be
 
 /// Releasing both page tables with their exact lock modes and windows restored (`unlocked`, whose projection is `pre`'s), then unlocking
 /// the caller (`caller_unlocked`, related back to `unlocked` by relocking it), then unlocking the cpu, which returns to its trap path, and
-/// the running thread, all three write-held by this cpu with no progress recorded on `pre`, is the release step from `pre`'s projection
-/// to `post`.
+/// the running thread, all three write-held by this cpu with no progress recorded on `pre` and the caller waiting for its page fault
+/// reply, is the release step from `pre`'s projection to `post`.
 pub(super) proof fn share_caller_4k_release_step_from_u(
     pre: &KernelK, unlocked: &KernelK, caller_unlocked: &KernelK, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, op: CpuOpState,
 )
@@ -863,6 +865,8 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         pre.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         pre.thrd_mp.spec_index(caller_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
+        pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
+        pre.thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*unlocked),
         *unlocked == (KernelK { thrd_mp: unlocked.thrd_mp, ..*caller_unlocked }),
         caller_unlocked.thrd_mp.unchanged_except(&unlocked.thrd_mp, caller_ptr),
@@ -894,7 +898,7 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
     reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step);
     let a = kernel_k_to_kernel_u(*pre);
     let c = kernel_k_to_kernel_u(*caller_unlocked);
-    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr);
+    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
     kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr);
     assert_seqs_equal!(c.cpu_array, a.cpu_array);
     assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[thrd_ptr] })

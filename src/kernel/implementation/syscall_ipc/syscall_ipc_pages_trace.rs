@@ -14,6 +14,7 @@ pub(super) proof fn ipc_pages_finish_step_pre_from_k(
         krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
+        lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), peer_ptr, TypedLockMode::Write),
@@ -54,6 +55,7 @@ pub(super) proof fn ipc_pages_finish_step_pre_from_k(
         }),
 {
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, peer_ptr);
+    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, Some(channel_ptr)); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, peer_ptr, Some(channel_ptr)); kernel_thread_projection_at(krnl, thrd_ptr);
 }
@@ -122,17 +124,19 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_k(
 }
 
 /// The cpu, the running thread recording an unlocked pages rendezvous, its peer, and the channel write-held on `krnl`, with the sender's page table not
-/// write-locked and the receiver's unlocked to fill it or not write-locked to read it as `tables` asks, give the lock-tables pre and the user-view
-/// context of the lock-tables step.
+/// write-locked and the receiver's unlocked to fill it or not write-locked to read it as `tables` asks, and, to read on user ranges, every target page
+/// resolving to an L1 page on `checked`, whose receiver's page table keeps `krnl`'s upper levels, give the lock-tables pre and the user-view context of
+/// the lock-tables step.
 pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
-    krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
+    krnl: &KernelK, lctx: &LocalContext, checked: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr,
+    ep_idx: EndpointIdx, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
     source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, tables: IpcPagesTables,
 )
     requires
         edp_idx_valid(ep_idx),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
+        lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), peer_ptr, TypedLockMode::Write),
@@ -175,6 +179,19 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
             source_c.kernel_l4_end() <= spec_va2index(progress->IpcPages_source_range.start).0 && target_c.kernel_l4_end() <= spec_va2index(progress->IpcPages_target_range.start).0
                 ==> pagetable_range_windows_unlocked(source_c.lower.pagetable_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target_c.lower.pagetable_window_locks, progress->IpcPages_target_range)
         }),
+        checked.inv(),
+        checked.pt_mp.dom().contains(target_pagetable),
+        checked.pt_mp.spec_index(target_pagetable).view().higher == krnl.pt_mp.spec_index(target_pagetable).view().higher,
+        ({
+            let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0;
+            let range = progress->IpcPages_target_range;
+            let source_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+            let checked_c = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable);
+            &&& range.wf()
+            &&& range.len > 0
+            &&& tables is Read && source_c.kernel_l4_end() <= spec_va2index(progress->IpcPages_source_range.start).0 && checked_c.kernel_l4_end() <= spec_va2index(range.start).0
+                ==> forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> checked_c.spec_resolve_mapping_l2(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j]), spec_v2l2index(range.view()[j])) is Some
+        }),
     ensures
         ipc_pages_lock_tables_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, tables),
         ({
@@ -185,12 +202,22 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
             &&& pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc == target_process
         }),
 {
-    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr);
+    let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0;
+    let range = progress->IpcPages_target_range;
+    let checked_c = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable);
+    let target_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, source_process, thrd_ptr, Some(channel_ptr)); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target_process, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, peer_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr);
     kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
     kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(krnl, target_process);
     kernel_l4_end_projection_at(krnl, source_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
+    if tables is Read && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(progress->IpcPages_source_range.start).0
+        && target_c.kernel_l4_end() <= spec_va2index(range.start).0 {
+        pagetable_lower_wf_at(checked.pt_mp, checked.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+        checked_c.range_pages_resolve_l1_implies_range_windows_exist(range);
+        target_c.range_windows_linked_implies_pagetable_range_windows_exist(range);
+    }
     ipc_pages_lock_tables_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, tables);
 }
 
@@ -251,6 +278,7 @@ pub(super) proof fn ipc_pages_check_step_pre_from_k(
     krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable);
     if tables is Fill { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
     else { krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
+    kernel_endpoint_projection_at(krnl, channel_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, source_process, thrd_ptr, Some(channel_ptr)); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target_process, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, peer_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr);
     kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
@@ -510,8 +538,8 @@ pub(super) proof fn ipc_pages_enter_step_from_u(
         ipc_pages_enter_step(pre, post, cpu_id, ep_idx, waiting_state, if waiting_state is SENDING { source_range } else { target_range }),
 { reveal(ipc_pages_enter_step); }
 
-/// The held pages context on `pre` with both page tables present, the sender's not write-locked, and the receiver's unlocked to fill it
-/// or not write-locked to read it as `tables` asks, is the lock-tables pre.
+/// The held pages context on `pre` with both page tables present, the sender's not write-locked, the receiver's unlocked to fill it or not
+/// write-locked to read it as `tables` asks, and, to read on user ranges, every target window present, is the lock-tables pre.
 pub(super) proof fn ipc_pages_lock_tables_step_pre_from_u(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesTables)
     requires
         {
@@ -527,6 +555,8 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_u(pre: KernelU, cpu_id: 
             &&& if tables is Fill { target.lock_state is Unlocked } else { !(target.lock_state is WriteLocked) }
             &&& user_va_range(pre, progress->IpcPages_source_range) && user_va_range(pre, progress->IpcPages_target_range)
                 ==> pagetable_range_windows_unlocked(source.pagetable_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target.pagetable_window_locks, progress->IpcPages_target_range)
+            &&& tables is Read && user_va_range(pre, progress->IpcPages_source_range) && user_va_range(pre, progress->IpcPages_target_range)
+                ==> pagetable_range_windows_exist(target.pagetable_window_locks, progress->IpcPages_target_range)
         },
     ensures ipc_pages_lock_tables_step_pre(pre, cpu_id, ep_idx, tables),
 { reveal(ipc_pages_lock_tables_step_pre); }
@@ -889,13 +919,15 @@ pub(super) proof fn ipc_pages_syscall_trace_stutter(trace: Seq<KernelStep>, pre:
 { reveal(ipc_pages_syscall_trace); reveal(ipc_pages_rendezvous_trace); }
 
 /// The cpu, the running thread that starts sharing a pages rendezvous at its first page, its peer, the sender's page table read-held, and the
-/// receiver's write-held on `krnl` give the downgrade pre and the receiver's process in the user view.
+/// receiver's write-held on `krnl`, with every target page resolving to an L1 page, give the downgrade pre and the receiver's process in the
+/// user view.
 pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, source_thread: RwLockThreadPtr,
     target_thread: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot,
     target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
 )
     requires
+        krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -922,6 +954,11 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
         !krnl.prc_mp.spec_index(target_process).view().zombie,
         krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
         krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        target_range.wf(),
+        target_range.len > 0,
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
+        forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
+            ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some,
     ensures
         ipc_pages_downgrade_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         share_4k_objects(kernel_k_to_kernel_u(*krnl), cpu_id).target == target_process,
@@ -935,12 +972,16 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
     krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable); krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, source_process, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target_process, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, peer_ptr, None); share_4k_write_held_implies_share_4k_locked_and_objects_projected(krnl, lctx, cpu_id);
-    kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
+    kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process); kernel_process_projection_at(krnl, target_process);
+    let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+    pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+    table.range_pages_resolve_l1_implies_range_windows_exist(target_range);
+    table.range_windows_linked_implies_pagetable_range_windows_exist(target_range);
     ipc_pages_downgrade_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id);
 }
 
 /// The pages context on `pre` that starts sharing at its first page with the sender's page table read-locked and the receiver's
-/// write-locked is the downgrade pre.
+/// write-locked with every target window present is the downgrade pre.
 pub(super) proof fn ipc_pages_downgrade_step_pre_from_u(pre: KernelU, cpu_id: CpuId)
     requires
         {
@@ -957,6 +998,7 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_u(pre: KernelU, cpu_id: Cp
             &&& pre.process_map[objects.target].pagetable is Some
             &&& pre.process_map[source].pagetable->Some_0.lock_state is ReadLocked
             &&& pre.process_map[objects.target].pagetable->Some_0.lock_state is WriteLocked
+            &&& pagetable_range_windows_exist(pre.process_map[objects.target].pagetable->Some_0.pagetable_window_locks, progress->Share4k_target_range)
         },
     ensures ipc_pages_downgrade_step_pre(pre, cpu_id),
 { reveal(ipc_pages_downgrade_step_pre); }

@@ -591,13 +591,9 @@ pub proof fn process_remove_child_from_ancestor_subtree_sets(tracked prc_mp: &mu
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).view().uppertree_seq == old(prc_mp).spec_index(p).view().uppertree_seq,
         forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).locking_thread()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).locking_thread() == old(prc_mp).spec_index(p).locking_thread(),
-        forall|p: RwLockProcessPtr|
-            #![trigger final(prc_mp).spec_index(p).view_lock()]
-            #![trigger old(prc_mp).spec_index(p).view_lock()]
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).view_lock()] #![trigger old(prc_mp).spec_index(p).view_lock()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).view_lock() == old(prc_mp).spec_index(p).view_lock(),
-        forall|p: RwLockProcessPtr|
-            #![trigger final(prc_mp).spec_index(p).control()]
-            #![trigger old(prc_mp).spec_index(p).control()]
+        forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).control()] #![trigger old(prc_mp).spec_index(p).control()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).control() == old(prc_mp).spec_index(p).control(),
         forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).being_killed()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).being_killed() == old(prc_mp).spec_index(p).being_killed(),

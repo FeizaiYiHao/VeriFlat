@@ -333,7 +333,7 @@ pub open spec fn ipc_pages_receiver(u: KernelU, cpu_id: CpuId) -> RwLockThreadPt
 }
 
 /// The running thread on `cpu_id` records a pages rendezvous and holds the cpu, itself, the recorded peer in
-/// transit with it, and the channel at its descriptor `ep_idx`.
+/// transit with it, and the channel at its descriptor `ep_idx`, which this cpu write-locks.
 pub open spec fn ipc_pages_held(u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> bool {
     let cpu = u.cpu_array[cpu_id as int];
     let caller = u.thread_map[cpu.current_thread->Some_0];
@@ -354,7 +354,7 @@ pub open spec fn ipc_pages_held(u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) 
     &&& edp_idx_valid(ep_idx)
     &&& caller.endpoint_descriptors[ep_idx as int] is Some
     &&& u.endpoint_map.dom().contains(channel)
-    &&& u.endpoint_map[channel].lock_state is WriteLocked
+    &&& u.endpoint_map[channel].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
 }
 
 /// The sender's and receiver's processes differ and both have page tables.
@@ -447,7 +447,7 @@ pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 
 /// Locking runs after entering, while no other thread write-locks the sender's page table, no other thread write-locks
 /// the receiver's page table to read it or holds it at all to fill it, and, when both ranges are user ranges, the existing
-/// 2M windows of both ranges are unlocked.
+/// 2M windows of both ranges are unlocked and, to read, every 2M window of the target range exists.
 #[verifier::opaque]
 pub open spec fn ipc_pages_lock_tables_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesTables) -> bool {
     let progress = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
@@ -462,6 +462,8 @@ pub open spec fn ipc_pages_lock_tables_step_pre(old_u: KernelU, cpu_id: CpuId, e
     &&& if tables is Fill { target.lock_state is Unlocked } else { !(target.lock_state is WriteLocked) }
     &&& user_va_range(old_u, progress->IpcPages_source_range) && user_va_range(old_u, progress->IpcPages_target_range)
         ==> pagetable_range_windows_unlocked(source.pagetable_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target.pagetable_window_locks, progress->IpcPages_target_range)
+    &&& tables is Read && user_va_range(old_u, progress->IpcPages_source_range) && user_va_range(old_u, progress->IpcPages_target_range)
+        ==> pagetable_range_windows_exist(target.pagetable_window_locks, progress->IpcPages_target_range)
 }
 
 /// Locking read-locks the sender's page table, read-locks the receiver's or write-locks it to fill it, write-locks the existing 2M
@@ -539,7 +541,7 @@ pub open spec fn ipc_pages_check_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 }
 
 /// Downgrading runs after the receiver's missing directories are installed and before the first page is shared, while the
-/// sender's page table is read-locked and the receiver's is write-locked.
+/// sender's page table is read-locked and the receiver's is write-locked, with every 2M window of the target range present.
 #[verifier::opaque]
 pub open spec fn ipc_pages_downgrade_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let progress = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
@@ -557,6 +559,7 @@ pub open spec fn ipc_pages_downgrade_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     &&& target_table is Some
     &&& source_table->Some_0.lock_state is ReadLocked
     &&& target_table->Some_0.lock_state is WriteLocked
+    &&& pagetable_range_windows_exist(target_table->Some_0.pagetable_window_locks, progress->Share4k_target_range)
 }
 
 /// Downgrading turns the write lock on the receiver's page table into a read lock.

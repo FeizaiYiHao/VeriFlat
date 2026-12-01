@@ -147,7 +147,8 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
 }
 
 /// User-visible precondition of the hold step on `cpu_id`: the live, non-Off cpu is unlocked in the resting state of its
-/// scheduling state and its container's request bit for the cpu is set.
+/// scheduling state, its running thread, if any, is not write-held by it, and its container's request bit for the cpu is
+/// set.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_hold_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
@@ -157,6 +158,7 @@ pub open spec fn cpu_offline_check_hold_step_pre(old_u: KernelU, cpu_id: CpuId) 
     &&& cpu.op == cpu_op_after_step(cpu.state)
     &&& !cpu.killed
     &&& !(cpu.state is Off)
+    &&& cpu.current_thread is Some && old_u.thread_map.dom().contains(cpu.current_thread->Some_0) ==> old_u.thread_map[cpu.current_thread->Some_0].lock_state != (LockStateU::WriteLocked { writer: cpu_id })
     &&& old_u.container_map.dom().contains(cpu.owning_container)
     &&& old_u.container_map.spec_index(cpu.owning_container).cpu_offline_requests[cpu_id as int]
 }

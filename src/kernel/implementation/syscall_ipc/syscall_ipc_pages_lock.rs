@@ -1385,8 +1385,9 @@ pub(super) fn ipc_pages_lock_tables(
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: tables, released: None })),
         Tracked(&*lctx), Tracked(current_thread_lock_perm));
     proof {
-        ipc_pages_lock_tables_step_pre_from_k(&lock_pre_k, &lock_pre_lctx, cpu_id, current_thrd_ptr, peer_thrd_ptr, ep_ptr, channel_index, source_thread, target_thread, source_process,
-            target_process, source_pagetable, target_pagetable, tables);
+        va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int);
+        ipc_pages_lock_tables_step_pre_from_k(&lock_pre_k, &lock_pre_lctx, &*krnl, cpu_id, current_thrd_ptr, peer_thrd_ptr, ep_ptr, channel_index, source_thread, target_thread,
+            source_process, target_process, source_pagetable, target_pagetable, tables);
         assert(ipc_pages_lock_tables_step(kernel_k_to_kernel_u(lock_pre_k), kernel_k_to_kernel_u(*krnl), cpu_id, tables)) by {
             kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(&lock_pre_k, &*krnl, cpu_id, fill, source_process, target_process, source_pagetable, target_pagetable,
                 current_thrd_ptr);
@@ -1403,7 +1404,6 @@ pub(super) fn ipc_pages_lock_tables(
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, peer_thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
-        va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int);
     }
     (fill, source_user, target_user, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows))
 }

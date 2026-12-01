@@ -341,7 +341,8 @@ entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
   and `(cpu_id, KERNEL_DEFAULT_PCID)` needflush, and commits; otherwise it
   releases every lock with the release step.
 - Hold step (`cpu_offline_check_hold_step`): pre `cpu_offline_check_hold_step_pre`
-  (live, non-Off, unlocked `cpu` with `C.cpu_offline_requests[cpu_id]`);
+  (live, non-Off, unlocked `cpu` with `C.cpu_offline_requests[cpu_id]`, whose
+  running thread, if any, `cpu` does not write-hold);
   effect: `cpu` becomes write-locked, nothing else changes.
 - Release step (`cpu_offline_check_release_step`): `cpu`, write-held since
   the hold step, is unlocked; nothing else changes.
@@ -1412,10 +1413,12 @@ on `cpu`, `T` and `F`.
 
 **Fill attempt** (after Hold), `F`'s table write-locked: the table checks,
 then a second scan, then, only if a page-table page is still missing, the
-quota check. A rejection records **Release** (`share_caller_4k_release_step`),
+quota check. A rejection records **Release** (`share_caller_4k_release_step`;
+its pre states that `F` is a thread other than `T`, still
+`WAITING_REPLY { in_interrupt: true }` with no progress),
 which unlocks `cpu`, `T` and `F`; the result is the fill-phase
 `share_caller_4k_syscall_result` of the state after Hold. Otherwise
-**Enter** (phase Fill), the directory steps when a page-table page was
+**Enter** (phase Fill; its pre states that `F` records no progress), the directory steps when a page-table page was
 missing (none when the second scan found every page present),
 **Downgrade** (`share_caller_4k_downgrade_step`), one leaf step per page,
 and **Exit**. A first step after entering that installs a page-table page
@@ -1557,8 +1560,9 @@ Status: conforms (workspace run #27816).
   until finish because `peer` stays write-locked in transit and `T` stays
   write-locked.
 - `ipc_pages_held(u, cpu_id, endpoint_index)`: `prog is IpcPages`; `cpu`,
-  `cpu.current_process`, `T`, `peer`, and the channel are present and `W`;
-  `peer` is `IPC_TRANSIT` with partner `T`; `edp_idx_valid(endpoint_index)`.
+  `cpu.current_process`, `T`, `peer`, and the channel are present and `W`, the
+  channel `WriteLocked { writer: cpu_id }`; `peer` is `IPC_TRANSIT` with
+  partner `T`; `edp_idx_valid(endpoint_index)`.
 - `ipc_pages_tables_in(u, cpu_id, s)`: the source and target processes differ,
   are present with page tables, and both tables have lock mode `s`.
 - Page-table view: `PageTableU` shows only present leaves.
@@ -1585,7 +1589,9 @@ Status: conforms (workspace run #27816).
 **Lock tables** (`ipc_pages_lock_tables_step_pre`, `ipc_pages_lock_tables_step`)
 
 - Pre: `ipc_pages_held`, `!locked`, `released is None`,
-  `ipc_pages_tables_in(Unlocked)`.
+  `ipc_pages_tables_in(Unlocked)`; to read with both ranges user ranges, every
+  2M window of the target range exists
+  (`pagetable_range_windows_exist`).
 - Effect: both page tables become WriteLocked and `prog.locked` becomes true.
 
 **Check** (`ipc_pages_check_step_pre`, `ipc_pages_check_step`)
@@ -1606,7 +1612,9 @@ Status: conforms (workspace run #27816).
   implementation's per-page owner-check boundaries change no U state and
   stutter.
 
-**Share steps**: §8 with origin IpcPages, `len` to `4 * len` of them.
+**Share steps**: §8 with origin IpcPages, `len` to `4 * len` of them. The
+downgrade step (`ipc_pages_downgrade_step_pre`) also states that every 2M
+window of the target range exists.
 
 **Unlock tables** (`ipc_pages_unlock_tables_step_pre`, `ipc_pages_unlock_tables_step`)
 
@@ -2600,8 +2608,9 @@ present, `W(V)`, `V.killed`)
     taken over as a write-locked `KILLED` thread without callee
     (`kernel_u_killed_caller_taken_over`); in K, `X` is locked at the blocked
     major (10003) and a taken-over `X` moves to the killed-thread major (108);
-  - `V` leaves the thread map and `C.owned_threads`, and the container that
-    owns its page gains one `quota_4k` (`kernel_u_dangling_thread_reclaimed`); in
+  - `V`, which no process lists, leaves the thread map and `C.owned_threads`, and
+    the container that owns its page gains one `quota_4k`
+    (`kernel_u_dangling_thread_reclaimed`); in
     K its page (1000) becomes `Free4k` in shard `cpu_id` of its owner's 4K
     allocator cache (10012; the pool, 10015, only drains a full cache in a
     section that stutters) under that allocator's quota lock (20002);
