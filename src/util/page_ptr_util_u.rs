@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use vstd::assert_sets_equal;
+#[cfg(verus_keep_ghost)]
+use vstd::set_lib::{lemma_int_range, lemma_len_subset, lemma_map_size, set_int_range};
 verus! {
 use crate::*;
 
@@ -442,6 +444,18 @@ pub proof fn page_ptr2page_index_neq(left: PagePtr, right: PagePtr)
         page_ptr2page_index(left) != page_ptr2page_index(right),
 {
     page_ptr2page_index_injective();
+}
+
+/// A set of valid page pointers injects into [0, `NUM_PAGES`) by page index, so it has at most `NUM_PAGES` elements.
+pub proof fn page_ptrs_valid_implies_len_le_num_pages(s: Set<PagePtr>)
+    requires forall|p: PagePtr| #[trigger] s.contains(p) ==> page_ptr_valid(p),
+    ensures s.len() <= NUM_PAGES,
+{
+    broadcast use Set::lemma_map_contains;
+    let g = |p: PagePtr| p as int / 0x1000;
+    lemma_map_size(s, s.map(g), g);
+    lemma_int_range(0, NUM_PAGES as int);
+    lemma_len_subset(s.map(g), set_int_range(0, NUM_PAGES as int));
 }
 
 pub proof fn page_ptr_seq_indices_no_duplicates(pages: Seq<PagePtr>)
