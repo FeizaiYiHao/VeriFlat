@@ -73,8 +73,8 @@ pub open spec fn unmap_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
     &&& !progress->Unmap4k_flushed
 }
 
-/// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container and clears at most one
-/// TLB entry for the process's PCID.
+/// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds,
+/// and clears at most one TLB entry for the process's PCID.
 #[verifier::opaque]
 pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
@@ -83,12 +83,13 @@ pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id:
             ContainerU { cpu_set_lock: old_u.container_map.spec_index(thread.owning_container).cpu_set_lock.with_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
         ..old_u
     };
-    new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
+    &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
+    &&& new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
 }
 
-/// A per-address TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, and every TLB
-/// entry it changes is a flush of the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under the process's PCID on
-/// that entry's cpu, which changes no other entry.
+/// A per-address TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu
+/// write-holds, and every TLB entry it changes is a flush of the `count` pages from `va`, 4K or 2M apart by `stride_2m`,
+/// under the process's PCID on that entry's cpu, which changes no other entry.
 #[verifier::opaque]
 pub open spec fn unmap_4k_tlb_va_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, count: usize, stride_2m: bool) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
@@ -98,7 +99,8 @@ pub open spec fn unmap_4k_tlb_va_flush_step(old_u: KernelU, new_u: KernelU, cpu_
             ContainerU { cpu_set_lock: old_u.container_map.spec_index(thread.owning_container).cpu_set_lock.with_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
         ..old_u
     };
-    new_u == locked || ({
+    &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
+    &&& new_u == locked || ({
         &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..locked })
         &&& locked.cpu_tlb.dom().subset_of(new_u.cpu_tlb.dom())
         &&& forall|key: (CpuId, Pcid)| #![trigger new_u.cpu_tlb.dom().contains(key)]

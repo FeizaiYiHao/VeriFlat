@@ -17,8 +17,8 @@ verus! {
 /// write-locks, of its recorded caller and of the caller's process, and the locks `held` keeps on that process and
 /// container. Every such record lists exactly the cpus from `cpu_id` up on entry and from `cpu_id + 1` up on return.
 pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, cpu_id: usize,
-    local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Ghost(entry): Ghost<KernelK>, Ghost(held): Ghost<LocalContext>,
-    Ghost(ctn_ptr): Ghost<RwLockContainerPtr>) -> (rec: Ghost<Seq<KernelK>>)
+    local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
+    Ghost(entry): Ghost<KernelK>, Ghost(held): Ghost<LocalContext>, Ghost(ctn_ptr): Ghost<RwLockContainerPtr>) -> (rec: Ghost<Seq<KernelK>>)
     requires
         *old(krnl) == (KernelK { pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         old(krnl).pt_mp.dom() == old(steps).snapshot_k().pt_mp.dom(),
@@ -41,6 +41,7 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
         old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).locking_thread() is Read,
         old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u()
             == old(steps).snapshot_k().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u().with_reader(local_cpu),
+        !(old(steps).snapshot_k().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u() is WriteLocked),
         old(krnl).inv(),
         entry.inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -173,7 +174,7 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
         krnl.kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, va, count, stride_2m, hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid, ctn_ptr);
         unmap_caller_4k_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
-            unmap_caller_4k_tlb_va_flush_step_from_k(&entry, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, caller_ptr, ctn_ptr, pcid, va, count, stride_2m);
+            unmap_caller_4k_tlb_va_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, caller_ptr, ctn_ptr, pcid, va, count, stride_2m);
         }
     }
     Ghost(if steps.view().len() > before.len() { seq![snap] } else { Seq::empty() })

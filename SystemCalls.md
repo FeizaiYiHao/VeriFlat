@@ -691,8 +691,13 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 **Flush**
 
 - Pre: `unmap_4k_locked`, `prog is Unmap4k`, `unmapped == R.len`, `!flushed`.
-- Effect: exactly one `(cpu', u.process_map[P].pcid)` TLB entry becomes empty
-  (`kernel_u_cpu_tlb_cleared`).
+- Effect: `CS(C)` becomes or stays read-held by `cpu_id`, which the step
+  allows only when `CS(C)` is not write-locked; exactly one
+  `(cpu', u.process_map[P].pcid)` TLB entry becomes empty
+  (`kernel_u_cpu_tlb_cleared`). The same guard is part of
+  `unmap_4k_tlb_va_flush_step` and of the caller variants (§11e), so it holds
+  for every flush step of unmap_2m, mmap_2m, mmap_1g, unmap_1g, and the PCI BAR
+  map and unmap paths, which reuse these step relations.
 
 **Flushed**
 
@@ -940,7 +945,8 @@ and IPC pages. Both steps take only `cpu_id` and derive their objects through
 - Stability: publish records the child (or child container) in the origin, so
   no step relies on `children.last()`. The IPC peer stays locked by the caller.
   `share_4k_locked`, part of both pres, also requires `W(peer)` and `peer` in
-  `IPC_TRANSIT` with partner `T` for origin IpcPages.
+  `IPC_TRANSIT` with partner `T` for origin IpcPages, and for origin
+  ShareCaller4k that `T.caller` is `Some` and names a present thread.
 
 **Directory**
 
@@ -1446,7 +1452,8 @@ Status: conforms (ipc package run #41464; monolith run #41413, all 0 errors; dom
 (`unmap_caller_4k_enter_step`), one leaf step per page
 (`unmap_caller_4k_leaf_step`), at most one TLB flush step per cpu for the
 PCID of `F`'s process, or per-address flushes for a short range
-(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`), the
+(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`; each
+read-holds `CS(C)` and requires it not write-locked), the
 flushed step, the refund steps, and **Exit** (`unmap_caller_4k_exit_step`),
 which clears the progress, unlocks `cpu`, `T`, `F` and the windows and drops
 this cpu's read hold on `F`'s table. `F` stays blocked until `T` replies.
@@ -1491,9 +1498,11 @@ Status: conforms (workspace run #27613, monolith run #27612).
 
 **Transit**
 
-- Pre: the §11 rendezvous pre for the channel; `edp_idx_valid(payload_index)`;
-  the peer waits in the opposite direction with an Endpoint payload; the
-  source descriptor is present and the target descriptor is empty.
+- Pre: the direction is SENDING or RECEIVING (not CALLING); the §11
+  rendezvous pre for the channel; `edp_idx_valid(payload_index)`; the peer
+  waits in the opposite direction with an Endpoint payload, whose
+  `endpoint_index` satisfies `edp_idx_valid` when `T` receives; the source
+  descriptor is present and the target descriptor is empty.
 - Effect: write-locks `cpu`, `T`, `peer`; dequeues `peer` into
   `IPC_TRANSIT { partner: T, wait }` with no blocking endpoint; records
   `IpcEndpoint`.
@@ -2677,10 +2686,14 @@ children and no threads)
   no threads, `L.zombie`, `L` owns no function, `L.parent is Some`, and `C`
   present; effect: `L` leaves the process map, its parent's `children`, the
   `subtree_set` of every process in `L.uppertree_seq`, and
-  `C.owned_processes`; `C.quota_4k` grows by the number of 4K pages the step
-  frees: `L`'s process page, `PT(L)`'s object page and root table page, and,
-  when `L` has an IOMMU table, `IT(L)`'s object page and root table page (3
-  or 5); `prog = { L.parent, Walk }`. In K the step adds the root table
+  `C.owned_processes`; `C.quota_4k` grows by an amount the spec leaves open
+  (it states only `container.quota_4k < quota_4k`);
+  `prog = { L.parent, Walk }`. The K quota grows by exactly the 4K pages the
+  step frees (`kill_retire_pages`): `L`'s process page, `PT(L)`'s object
+  page and root table page, and, when `L` has an IOMMU table, `IT(L)`'s
+  object page and root table page (3 or 5); the spec cannot state the amount
+  because a zombie's tables project as `None`, so U does not show whether `L`
+  had an IOMMU table. In K the step adds the root table
   pages (10008) to the held pages and tables, then locks shard `cpu_id` of
   `C`'s 4K allocator cache (10012; pool 10015 only to drain a full cache)
   and `C`'s 4K quota (20002), retypes the table objects, their root tables,
@@ -2921,7 +2934,8 @@ noninterference coverage of those reused steps.
   unlocked; effect: `L` leaves
   the container map, its parent's `children`, and the `subtree_set` of every
   container in `L.uppertree_seq`; `C.owned_pages` gains `L.owned_pages`;
-  `C.quota_4k` and `C.quota_2m` grow by amounts the spec leaves open;
+  `C.quota_4k` grows by 5 and `C.quota_2m` by 2 (`owner.quota_4k + 5 ==
+  quota_4k`, `owner.quota_2m + 2 == quota_2m`);
   `prog = { L.parent, Walk }`. In K the step takes the locks above, unlinks
   `L` from its parent (which returns `L`'s list node), retires `L` with its
   request table, its PCID allocator, scheduler, `CS(L)`, and its 4K, 2M, and
@@ -2986,9 +3000,9 @@ Differences:
    R4): enter and mark child for the marked container, mark root for `R`,
    and the cpus step for `CS(L)`, besides the §18 cases. The move-cpu step
    does.
-2. The root retire and retire steps leave the quota increase open
-   (`quota_4k`, `quota_2m` only grow); §18's retire step states the exact
-   page count.
+2. The root retire step leaves the increase of `L.quota_4k` open
+   (`quota_4k` only grows); the retire step states it exactly (+5 4K and +2
+   2M to `C`). §18's retire step also leaves its increase open (3 or 5 in K).
 3. `kill_container_middle_step` admits a 1G move-page step that the code
    never takes.
 4. The killer's wait for the acknowledgement of a cpu forced to idle is not

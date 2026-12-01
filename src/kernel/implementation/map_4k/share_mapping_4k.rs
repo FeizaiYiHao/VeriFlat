@@ -213,12 +213,14 @@ fn share_one_mapping_4k(
         source_pagetable_lock_perm.state() is ReadLock || source_pagetable_lock_perm.state() is WriteLock,
         source_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), source_pagetable, TypedLockMode::Read),
         source_pagetable_lock_perm.state() is ReadLock ==> old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.lock_id()),
+        source_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, window_of(source_va)), TypedLockMode::Write),
         source_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), source_pagetable, TypedLockMode::Write),
         source_pagetable_lock_perm.state() is WriteLock ==> source_pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Write_lock_id,
         target_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
         target_pagetable_lock_perm.state() is ReadLock || target_pagetable_lock_perm.state() is WriteLock,
         target_write_held == (target_pagetable_lock_perm.state() is WriteLock),
-        old(lctx).cpu_id() == cpu_id && (old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages || old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k) == !target_write_held,
+        old(lctx).cpu_id() == cpu_id && (old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages
+            || old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k) == !target_write_held,
         target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         target_pagetable_lock_perm.state() is ReadLock ==> old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), target_pagetable_lock_perm.lock_id()),
         target_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
@@ -247,6 +249,7 @@ fn share_one_mapping_4k(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread),
         old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
             ==> old(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && old(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
+        old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k ==> old(krnl).thrd_mp.spec_index(progress_thread).view().caller is Some,
         share_4k_objects_k(*old(krnl), cpu_id).source_thread == source_thread && share_4k_objects_k(*old(krnl), cpu_id).quota_thread == target_thread,
         share_4k_objects_k(*old(krnl), cpu_id).target == target_process && share_4k_objects_k(*old(krnl), cpu_id).target_container == target_container,
         share_4k_objects_k(*old(krnl), cpu_id).transfer_source is Some ==> old(lctx).container_lock_map().dom().contains(target_container),
@@ -719,6 +722,9 @@ pub fn share_mapping_4k_source_owner_precheck(
                 assert(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().dom().contains(va));
                 held_pagetable_window_mapping_4k_unchanged_at(old(krnl).pt_mp, old(krnl).pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), old(lctx), source_pagetable, window_of(va), va);
             };
+            assert(typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (source_pagetable, window_of(va)), TypedLockMode::Write)) by {
+                pagetable_window_typed_lock_map_aligned_at(krnl.pt_mp, krnl.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable, window_of(va));
+            };
         }
         let page_compatible = share_mapping_4k_source_owner_check_at(krnl, source_range, i, target_thread, target_process, target_container, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps),
             Tracked(source_pagetable_lock_perm));
@@ -914,6 +920,7 @@ pub fn share_mapping_4k_build_and_share(
         quota_thread != progress_thread ==> old(krnl).thrd_mp.spec_index(quota_thread).view().syscall_progress.view() is None,
         origin matches Share4kOrigin::IpcPages { peer }
             ==> old(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && old(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
+        origin is ShareCaller4k ==> old(krnl).thrd_mp.spec_index(progress_thread).view().caller is Some,
         old(krnl).thrd_mp.spec_index(quota_thread).view().free_quota_pending_clean(),
         old(krnl).pt_mp.spec_index(target_pagetable).view().higher.kernel_l4_end <= spec_v2l4index(target_range.start),
         forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len
@@ -1199,6 +1206,7 @@ pub fn share_mapping_4k_build_and_share(
                 directory: krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_directory, origin }),
             origin matches Share4kOrigin::IpcPages { peer }
                 ==> (peer == source_thread || peer == quota_thread) && krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread,
+            origin is ShareCaller4k ==> krnl.thrd_mp.spec_index(progress_thread).view().caller is Some,
             krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread),
             share_4k_objects_k(*krnl, cpu_id).source_thread == source_thread && share_4k_objects_k(*krnl, cpu_id).quota_thread == quota_thread,
             share_4k_objects_k(*krnl, cpu_id).target == target_process && share_4k_objects_k(*krnl, cpu_id).target_container == target_container,
@@ -1248,6 +1256,9 @@ pub fn share_mapping_4k_build_and_share(
                 mapped_4k_page_pagetable_wf_pagetable_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, source_pagetable, source_va);
                 container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, source_page);
                 container_thread_wf_uppertree_at(old(krnl).ctn_mp, old(krnl).thrd_mp, quota_thread); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, quota_thread);
+            };
+            assert(typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (source_pagetable, window_of(source_va)), TypedLockMode::Write)) by {
+                pagetable_window_typed_lock_map_aligned_at(krnl.pt_mp, krnl.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable, window_of(source_va));
             };
         }
         let tracked window_perm = window_perms.tracked_borrow(window_of(target_va));

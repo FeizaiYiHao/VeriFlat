@@ -91,7 +91,8 @@ pub fn clear_2m_mapping_present_in_window(
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable).lower.l2_owner(p, i)]
             whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable).lower.l2_owner(p, i) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable).lower.l2_page(p).entry_lock(i).l1()]
-            pei_valid(i) && !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_entry_hides_l1(p, i) ==> !whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable).lower.l2_entry_hides_l1(p, i),
+            pei_valid(i) && !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_entry_hides_l1(p, i)
+                ==> !whole_pagetable(ret.0.view().pt_mp, ret.0.view().pt_lower.view(), pagetable).lower.l2_entry_hides_l1(p, i),
         kernel_step_boundary_framing(ret.0.view(), *final(krnl), ret.1.view()),
         typed_lock_maps_unchanged(old(lctx), &ret.1.view()),
         ret.1.view().cpu_id() == old(lctx).cpu_id() && ret.1.view().thread_id() == old(lctx).thread_id(),

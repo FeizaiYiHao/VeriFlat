@@ -162,6 +162,7 @@ verus! {
                     w.wf() && spec_v2l4index(w.va) == indices.0 && spec_v2l3index(w.va) == indices.1 ==> va_range_2m_windows(progress->Some_0->Share4k_target_range).contains(w) == (lo <= spec_v2l2index(w.va) <= hi)
                 &&& progress->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                     ==> old(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && old(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread
+                &&& progress->Some_0->Share4k_origin is ShareCaller4k ==> old(krnl).thrd_mp.spec_index(progress_thread).view().caller is Some
                 &&& objects.target == prc_ptr && objects.quota_thread == quota_thrd_ptr
                 &&& objects.target_container == ctn_ptr && objects.transfer_source == transfer_source
                 &&& typed_lock_map_contains_mode(old(lctx).thread_lock_map(), objects.source_thread, TypedLockMode::Write)
@@ -185,6 +186,7 @@ verus! {
                 &&& progress_thread != quota_thrd_ptr ==> final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()
                 &&& progress->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                     ==> final(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && final(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread
+                &&& progress->Some_0->Share4k_origin is ShareCaller4k ==> final(krnl).thrd_mp.spec_index(progress_thread).view().caller is Some
             },
             held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
             final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
@@ -818,6 +820,7 @@ verus! {
                     w.wf() && spec_v2l4index(w.va) == indices.0 && spec_v2l3index(w.va) == indices.1 ==> va_range_2m_windows(progress->Some_0->Share4k_target_range).contains(w) == (lo <= spec_v2l2index(w.va) <= hi)
                 &&& progress->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                     ==> pre.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && pre.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread
+                &&& progress->Some_0->Share4k_origin is ShareCaller4k ==> pre.thrd_mp.spec_index(progress_thread).view().caller is Some
                 &&& objects.target == prc_ptr && objects.quota_thread == quota_thrd_ptr
                 &&& objects.target_container == ctn_ptr && objects.transfer_source == transfer_source
                 &&& pre.thrd_mp.dom().contains(objects.source_thread)
@@ -880,6 +883,7 @@ verus! {
                 &&& progress_thread != quota_thrd_ptr ==> final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() == old(steps).snapshot_k().thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()
                 &&& progress->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                     ==> final(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && final(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread
+                &&& progress->Some_0->Share4k_origin is ShareCaller4k ==> final(krnl).thrd_mp.spec_index(progress_thread).view().caller is Some
             },
             final(steps).snapshot_k() == *final(krnl),
             final(krnl).pci_bars == old(krnl).pci_bars,
@@ -986,6 +990,8 @@ verus! {
                 assert(share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(before, cpu_id)) by { reveal(share_4k_objects_k); };
                 assert(krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
                     ==> krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread) by { reveal(share_4k_objects_k); };
+                assert(krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k
+                    ==> krnl.thrd_mp.spec_index(progress_thread).view().caller is Some) by { reveal(share_4k_objects_k); };
             }
         }
     }

@@ -63,6 +63,7 @@ pub(super) fn ipc_pages_fill_target_page(
         current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
             ==> old(krnl).thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && old(krnl).thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == current_thrd_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k ==> old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().caller is Some,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is Some,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0 is Share4k,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_origin is IpcPages

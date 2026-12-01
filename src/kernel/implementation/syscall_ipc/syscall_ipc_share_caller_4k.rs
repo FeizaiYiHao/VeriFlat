@@ -140,16 +140,12 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             assert(readers.insert(lctx.thread_id(), source_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), source_pagetable);
             };
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), source_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
         if locked_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
             let readers = locked_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
             assert(readers.insert(lctx.thread_id(), target_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), target_pagetable);
             };
-        } else {
-            assert(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), target_perm.lock_id()).remove(lctx.thread_id()).dom() =~= Set::empty());
         }
     }
     krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_perm));
