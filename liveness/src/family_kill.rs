@@ -3,8 +3,8 @@
 //! table write lock (after the flush it releases the process's PCI functions and write-locks its IOMMU table), retires it, and walks back up to the parent; it finishes when the walk is back on
 //! its own process. The steps that lock an object another cpu may hold name that object in a wanted-lock spec
 //! (`kill_*_wanted`), and a cpu inside a kill whose wanted locks are free always has an enabled step
-//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps (`kill_reclaim_label`) are not
-//! yet in `kill_label`.
+//! (`kill_world_inv_wanted_free_implies_kill_enabled`). The five killed-thread reclaim steps (`kill_reclaim_label`) joined
+//! in round 24 (`reclaim`).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -13,13 +13,14 @@ use crate::family_env::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 
 verus! {
-/// The labels of `kill_process` in the world.
+/// The labels of `kill_process` in the world, the five killed-thread reclaim steps included (round 24).
 pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread
     ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessZombieVictim
     ||| l is KillProcessUnlink || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
     ||| l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable
     ||| l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
+    ||| kill_reclaim_label(l)
 }
 
 /// The five killed-thread reclaim labels of `kill_process`.

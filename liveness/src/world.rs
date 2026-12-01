@@ -53,7 +53,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| schedule_label(l) // schedule, rebalance_pull, rebalance_orphan_pull
     ||| split_merge_label(l) // split_2m, merge_2m
     ||| env_label(l) // trap entry, return, and divert, register changes, TLB and context-cache fills
-    ||| kill_label(l) // kill_process without its five killed-thread reclaim steps (`kill_reclaim_label`)
+    ||| kill_label(l) // kill_process, its five killed-thread reclaim steps included
     ||| new_process_label(l) // new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
     ||| exit_label(l) // thread_exit, its five killed-thread reclaim steps included
     ||| offline_label(l) // cpu_offline_check
