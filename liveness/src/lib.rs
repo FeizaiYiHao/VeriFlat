@@ -69,8 +69,8 @@
 //! the world leaves out, so they are out of scope; in world behaviours they arise only from a start state with a marked
 //! container.
 //! Round 18 (one-step calls): `family_call_reply` adds `receive_call`'s acceptance, `reply` to a live caller, `set_pager`,
-//! and `caller_pcid`, which records no step. The call and reply handoffs and the rendezvous with a PCI payload stay out
-//! (`family_call_reply`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
+//! and `caller_pcid`, which records no step; `ipc_label` takes the rendezvous with a PCI payload. The call and reply
+//! handoffs stay out (`family_call_reply`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

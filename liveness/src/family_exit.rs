@@ -87,13 +87,13 @@ pub open spec fn runs_proc(u: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
 }
 
 /// A process another cpu write-holds stays with its lock and threads, and changes beyond its subtree set only when `d` runs
-/// one of its threads.
+/// one of its threads or by a PCI rendezvous.
 pub open spec fn held_procs_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d) ==> {
         &&& u2.process_map.dom().contains(p)
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
-        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p)
+        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
     }
 }
 
@@ -105,7 +105,7 @@ pub proof fn kill_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: CpuI
         &&& u2.process_map.dom().contains(p)
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
-        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p)
+        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
     } by { assert(proc_kept(u, u2, d, p)); };
 }
 
@@ -117,7 +117,7 @@ pub proof fn kill_d_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: Cp
         &&& u2.process_map.dom().contains(p)
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
-        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p)
+        &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
     } by { assert(proc_kview(u2.process_map[p]).lock_state == proc_kview(u.process_map[p]).lock_state); };
 }
 
@@ -179,8 +179,6 @@ pub proof fn frame_implies_exit_locks_held_kept(u: KernelU, u2: KernelU, d: CpuI
             assert(held_by_other(u.process_map[p].lock_state, d));
             if !(cur_thread(u, x).syscall_progress->Some_0 is ThreadExit) {
                 sole_thread_implies_not_run_by_other(u, x, d, p);
-                assert(proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]));
-                assert(u2.process_map[p].pagetable == u.process_map[p].pagetable && u2.process_map[p].iommu_table == u.process_map[p].iommu_table);
                 assert(u2.process_map[p].quota_4k == u.process_map[p].quota_4k && u2.process_map[p].quota_2m == u.process_map[p].quota_2m);
                 assert(u2.process_map[p].quota_1g == u.process_map[p].quota_1g);
             }

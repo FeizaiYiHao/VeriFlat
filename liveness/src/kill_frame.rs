@@ -46,9 +46,19 @@ pub open spec fn children_grown_fresh(u: KernelU, u2: KernelU, p: RwLockProcessP
             && u2.process_map[ch].uppertree_seq == u2.process_map[p].uppertree_seq.push(p)
 }
 
+/// `b` is `a` with only the PCI functions of its unlocked page table and the domain id of its IOMMU table changed, as a
+/// PCI rendezvous changes the peer's process.
+pub open spec fn proc_pci_moved(a: ProcessU, b: ProcessU) -> bool {
+    &&& a.pagetable is Some && a.pagetable->Some_0.lock_state is Unlocked && b.pagetable is Some
+    &&& proc_kview(b) == ProcessU {
+        pagetable: Some(PageTableU { pci_functions: b.pagetable->Some_0.pci_functions, ..a.pagetable->Some_0 }),
+        iommu_table: match a.iommu_table { Some(t) => Some(PageTableU { did: b.iommu_table->Some_0.did, ..t }), None => None }, ..proc_kview(a)
+    }
+}
+
 /// Process `p` keeps its parent, ancestors, mark, and table presence; its children change only while `d` holds it, by new
 /// processes; its lock changes only from unlocked or from `d`, and its threads only while `d` holds it; it changes beyond
-/// its subtree set only as `d`'s running process or while `d` holds it.
+/// its subtree set only as `d`'s running process, while `d` holds it, or, while it has threads, by a PCI rendezvous.
 pub open spec fn proc_kept(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
     let a = u.process_map[p];
     let b = u2.process_map[p];
@@ -59,7 +69,7 @@ pub open spec fn proc_kept(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPt
     &&& b.owned_threads != a.owned_threads ==> a.lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p) && !a.zombie
     &&& proc_kview(b) != proc_kview(a)
         ==> index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && u.cpu_array[d as int].current_process == Some(p)
-            || a.lock_state == (LockStateU::WriteLocked { writer: d })
+            || a.lock_state == (LockStateU::WriteLocked { writer: d }) || a.owned_threads.len() > 0 && proc_pci_moved(a, b)
 }
 
 /// A process the step creates is unmarked, write-held by `d`, without threads or children, and well formed.

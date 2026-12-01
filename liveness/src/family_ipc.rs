@@ -2,9 +2,10 @@
 //! queue is empty or waits in the same direction blocks the caller (`IpcBlock`); one whose queue head waits in the opposite
 //! direction schedules that head (`IpcRendezvous`). Each is one step from an unlocked cpu with an unlocked thread and
 //! endpoint, so it has no inside and is never blocked, and a call records at most one step (`ipc_ordinary_syscall_trace`).
-//! The world leaves out the rendezvous with a PCI payload, which moves a PCI function between processes that neither
-//! cpu holds; `family_call_reply` adds the call acceptance and the reply to a live caller; the call and reply handoffs,
-//! the endpoint transfer, and the pages transfer are other paths not yet in the world.
+//! A rendezvous with a PCI payload moves a PCI function between the two processes, whose page tables are unlocked; the
+//! head's process may be held by a killer, so `proc_kept` allows that change (`proc_pci_moved`) for a process that has
+//! threads. `family_call_reply` adds the call acceptance and the reply to a live caller; the call and reply handoffs, the
+//! endpoint transfer, and the pages transfer are other paths not yet in the world.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -14,7 +15,7 @@ use crate::kill_frame::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::*;
 
 verus! {
-pub open spec fn ipc_label(l: StepLabel) -> bool { l is IpcBlock || (l is IpcRendezvous && !(l->IpcRendezvous_payload is Pci)) }
+pub open spec fn ipc_label(l: StepLabel) -> bool { l is IpcBlock || l is IpcRendezvous }
 
 /// One call with its arguments and result.
 pub ghost struct IpcCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub payload: IPCPayLoad, pub flushed_default_pcid: bool, pub ret: RetValueType }
@@ -32,8 +33,9 @@ pub proof fn ipc_call_trace_ok_implies_len_bounded(call: IpcCall, t: Seq<KernelS
 { reveal(ipc_ordinary_syscall_trace); }
 
 /// A block or rendezvous step of `d` keeps every other write-locked cpu, every lock, and every pagetable; `d` is unlocked
-/// before and after. The changed threads, the caller and the queue head, are unlocked and well formed, and no process
-/// changes.
+/// before and after. The changed threads, the caller and the queue head, are unlocked and well formed; a PCI rendezvous
+/// changes only the PCI functions and IOMMU domain id of the two processes, the caller's and the head's, whose page
+/// tables are unlocked.
 pub proof fn ipc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), threads_wf(u), ipc_label(l), labeled_step(l, u, u2, d),
     ensures single_step_frame(u, u2, d), kill_frame(u, u2, d),
@@ -45,6 +47,7 @@ pub proof fn ipc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
             reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed);
             let peer = u.endpoint_map[u.thread_map[u.cpu_array[d as int].current_thread->Some_0].endpoint_descriptors[channel_index as int]->Some_0].queue[0];
             assert(thread_wf_at(u.thread_map[peer]));
+            if payload is Pci { assert(u.process_map[u.thread_map[peer].owning_proc].owned_threads.contains(peer)) by { reveal(kernel_u_thread_ownership_wf); }; }
         },
         _ => {},
     }

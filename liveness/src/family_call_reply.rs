@@ -7,9 +7,9 @@
 //! is one that does not return `ErrorIpcCallerKilled`.
 //!
 //! Left out: the call and reply handoffs (`IpcCallHandoff`, also the page-fault entry, and `IpcReplyHandoff`) switch the
-//! cpu's running thread and process without a Schedule, which `cpu_frame` and the scheduling theorem rule out; the
-//! rendezvous with a PCI payload moves a function between page tables of processes the acting cpu neither runs nor holds,
-//! which `proc_kept` rules out.
+//! cpu's running thread and process without a Schedule. A cpu can then hand off back and forth between a thread of a
+//! killed process and a live thread forever, which keeps the scheduler entry alternately unwanted and wanted, so the
+//! scheduling theorem's hypotheses no longer force a Schedule.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;

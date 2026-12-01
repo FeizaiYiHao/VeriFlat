@@ -46,7 +46,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| new_process_label(l) // new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
     ||| exit_label(l) // thread_exit without its five killed-thread reclaim steps (`exit_label`)
     ||| offline_label(l) // cpu_offline_check
-    ||| ipc_label(l) // ordinary IPC: block and rendezvous without a PCI payload
+    ||| ipc_label(l) // ordinary IPC: block and rendezvous, PCI payload included
     ||| call_reply_label(l) // receive_call's acceptance, reply to a live caller, set_pager (caller_pcid records no step)
 }
 
