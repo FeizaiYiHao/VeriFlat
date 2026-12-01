@@ -3,6 +3,21 @@ use crate::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn alloc_quota_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn alloc_quota_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Moving 4K quota from the container of a cpu of `a` to its running process leaves the view of `b`
 /// unchanged.
 pub proof fn alloc_quota_4k_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -20,10 +35,12 @@ pub proof fn alloc_quota_4k_steps_from_equal_views_implies_equal_views(u1: Kerne
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_quota_4k_step_pre(u1, cpu_id, alloc_amount), alloc_quota_4k_step(u1, n1, cpu_id, alloc_amount),
         alloc_quota_4k_step_pre(u2, cpu_id, alloc_amount), alloc_quota_4k_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocQuota4k { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocQuota4k { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocQuota4k { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
@@ -91,10 +108,12 @@ pub proof fn alloc_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_thread_quota_4k_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_4k_step(u1, n1, cpu_id, alloc_amount),
         alloc_thread_quota_4k_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_4k_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocThreadQuota4k { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocThreadQuota4k { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocThreadQuota4k { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
@@ -161,10 +180,12 @@ pub proof fn alloc_quota_2m_steps_from_equal_views_implies_equal_views(u1: Kerne
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_quota_2m_step_pre(u1, cpu_id, alloc_amount), alloc_quota_2m_step(u1, n1, cpu_id, alloc_amount),
         alloc_quota_2m_step_pre(u2, cpu_id, alloc_amount), alloc_quota_2m_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocQuota2m { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocQuota2m { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocQuota2m { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
@@ -232,10 +253,12 @@ pub proof fn alloc_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_thread_quota_2m_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_2m_step(u1, n1, cpu_id, alloc_amount),
         alloc_thread_quota_2m_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_2m_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocThreadQuota2m { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocThreadQuota2m { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocThreadQuota2m { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
@@ -302,10 +325,12 @@ pub proof fn alloc_quota_1g_steps_from_equal_views_implies_equal_views(u1: Kerne
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_quota_1g_step_pre(u1, cpu_id, alloc_amount), alloc_quota_1g_step(u1, n1, cpu_id, alloc_amount),
         alloc_quota_1g_step_pre(u2, cpu_id, alloc_amount), alloc_quota_1g_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocQuota1g { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocQuota1g { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocQuota1g { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
@@ -373,10 +398,12 @@ pub proof fn alloc_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1
     alloc_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         alloc_thread_quota_1g_step_pre(u1, cpu_id, alloc_amount), alloc_thread_quota_1g_step(u1, n1, cpu_id, alloc_amount),
         alloc_thread_quota_1g_step_pre(u2, cpu_id, alloc_amount), alloc_thread_quota_1g_step(u2, n2, cpu_id, alloc_amount),
+        step_choice(StepLabel::AllocThreadQuota1g { alloc_amount }, u1, n1, cpu_id, b) == step_choice(StepLabel::AllocThreadQuota1g { alloc_amount }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::AllocThreadQuota1g { alloc_amount }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {

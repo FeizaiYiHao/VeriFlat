@@ -4,6 +4,22 @@ use veriflat_map_4k::*;
 use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn unmap_4k_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        StepLabel::Unmap4kRefund => container_quota_refund_choice(old_u, new_u, cpu_id, b),
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn unmap_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Entering unmap on a cpu of `a` locks only objects of `a`.
 pub proof fn unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -153,12 +169,12 @@ pub proof fn unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_vie
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_4k_refund_step_pre(u1, cpu_id), unmap_4k_refund_step(u1, n1, cpu_id),
         unmap_4k_refund_step_pre(u2, cpu_id), unmap_4k_refund_step(u2, n2, cpu_id),
         step_choice(StepLabel::Unmap4kRefund, u1, n1, cpu_id, b) == step_choice(StepLabel::Unmap4kRefund, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Unmap4kRefund, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| DomainView {

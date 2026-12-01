@@ -4,6 +4,26 @@ use veriflat_map_4k::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn mmap_4k_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thread = old_u.thread_map[thrd_ptr];
+    let progress = thread.syscall_progress->Some_0;
+    match label {
+        StepLabel::Mmap4kLeaf => StepChoice::Entry(new_u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k[progress->Mmap4k_range.view()[progress->Mmap4k_mapped as int]]),
+        StepLabel::Mmap4kDirectory => StepChoice::Directory(new_u.thread_map[thrd_ptr].syscall_progress->Some_0, new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks),
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn mmap_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Entering mmap on a cpu of `a` locks only objects of `a`.
 pub proof fn mmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -102,11 +122,12 @@ pub proof fn mmap_4k_directory_steps_from_equal_views_and_directory_implies_equa
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         mmap_4k_directory_step_pre(u1, cpu_id), mmap_4k_directory_step(u1, n1, cpu_id),
         mmap_4k_directory_step_pre(u2, cpu_id), mmap_4k_directory_step(u2, n2, cpu_id),
         step_choice(StepLabel::Mmap4kDirectory, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap4kDirectory, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Mmap4kDirectory, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| {
@@ -185,11 +206,12 @@ pub proof fn mmap_4k_leaf_steps_from_equal_views_and_entry_implies_equal_views(u
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        steps_in_domain(u1, cpu_id, b),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         mmap_4k_leaf_step_pre(u1, cpu_id), mmap_4k_leaf_step(u1, n1, cpu_id),
         mmap_4k_leaf_step_pre(u2, cpu_id), mmap_4k_leaf_step(u2, n2, cpu_id),
         step_choice(StepLabel::Mmap4kLeaf, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap4kLeaf, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Mmap4kLeaf, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| {

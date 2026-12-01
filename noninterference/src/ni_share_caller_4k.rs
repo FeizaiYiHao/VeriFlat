@@ -4,6 +4,21 @@ use veriflat_map_4k::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_share_caller_4k_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn share_caller_4k_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn share_caller_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Holding a caller share on a cpu of `a` locks the cpu, its running thread, and the thread's recorded caller, which shares its
 /// container, so it leaves the view of `b` unchanged.
 pub proof fn share_caller_4k_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)

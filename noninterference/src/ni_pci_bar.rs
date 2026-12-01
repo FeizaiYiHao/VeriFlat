@@ -4,6 +4,21 @@ use veriflat_map_4k::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn pci_bar_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn pci_bar_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// The 4K page `page_index` of BAR table slot `slot` is a BAR page of the slot's function.
 pub proof fn bar_slot_page_implies_function_of_page(bars: Seq<PciBarEntry>, slot: usize, page_index: usize)
     requires pci_bar_table_wf(bars), slot < bars.len(), bars[slot as int].spec_page_4k(page_index) is Some,

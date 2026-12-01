@@ -3,6 +3,21 @@ use crate::*;
 use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn pci_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn pci_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Attaching a PCI function of the running process of a cpu of `a` changes only that function's attached bit and, on
 /// first attach, the DID of that process's IOMMU table; no process of `b` owns the function or is that process, so the
 /// view of `b` is unchanged.

@@ -3,6 +3,29 @@ use crate::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn ipc_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn ipc_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    let thread = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0];
+    match label {
+        StepLabel::IpcRendezvous { channel_index, waiting_state, payload } => {
+            let peer_ptr = u1.endpoint_map[thread.endpoint_descriptors[channel_index as int]->Some_0].queue[0];
+            let sent = if waiting_state is SENDING { payload } else { u1.thread_map[peer_ptr].ipc_payload };
+            &&& u1.thread_map[peer_ptr] == u2.thread_map[peer_ptr]
+            &&& sent matches IPCPayLoad::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
+            &&& sent is Pci ==> u1.process_map[u1.thread_map[peer_ptr].owning_proc] == u2.process_map[u1.thread_map[peer_ptr].owning_proc]
+        },
+        _ => true,
+    }
+}
+
 /// Blocking a running thread of `a` on an endpoint it holds leaves the view of `b` unchanged.
 pub proof fn ipc_block_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -67,6 +90,156 @@ pub proof fn ipc_rendezvous_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
         ipc_rendezvous_step(old_u, new_u, cpu_id, ep_idx, waiting_state, payload),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
+
+/// The view of `b` after a rendezvous taken by a cpu of `b`, from its view `v` before the step and `inputs`
+/// (`ipc_rendezvous_post_view_inputs`): the peer, the handed-over cpu, the peer's process for a PCI handover, the new DID of a
+/// PCI sender in `b`, and the caller's result.
+#[verifier::opaque]
+pub open spec fn ipc_rendezvous_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+    inputs: (ThreadU, Option<CpuU>, Option<ProcessU>, Option<Option<VtdDomainId>>, RetValueType)) -> DomainView {
+    let (peer, xcpu, pproc, did, result) = inputs;
+    let caller_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+    let caller = v.threads[caller_ptr];
+    let ep_ptr = caller.endpoint_descriptors[ep_idx as int]->Some_0;
+    let endpoint = v.held_endpoints[caller_ptr][ep_idx as int]->Some_0;
+    let peer_ptr = endpoint.queue[0];
+    let new_ep = EndpointU { queue: endpoint.queue.skip(1), ..endpoint };
+    let wake_cpu = if peer.owning_container == caller.owning_container { cpu_id } else { peer.last_cpu };
+    let pc = v.containers[peer.owning_container];
+    let new_peer = ThreadU {
+        state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(ipc_peer_result(payload, result, peer.state)), ..peer
+    };
+    let transfer = if payload is Cpu && result is Success { Some((payload->Cpu_cpu_id, peer.owning_container)) }
+        else if payload is ReceiveCpu && result is SuccessUsize { Some((result->SuccessUsize_value, caller.owning_container)) } else { None };
+    let pci = payload is Pci && result is Success;
+    let bdf = (payload->Pci_bus as usize, payload->Pci_dev as usize, payload->Pci_fun as usize);
+    let (s, r) = if waiting_state is SENDING { (caller.owning_proc, peer.owning_proc) } else { (peer.owning_proc, caller.owning_proc) };
+    let (sp, rp) = if waiting_state is SENDING { (v.processes[s], pproc->Some_0) } else { (pproc->Some_0, v.processes[r]) };
+    let new_sp = ProcessU {
+        iommu_table: match sp.iommu_table { Some(t) => Some(PageTableU { did: did->Some_0, ..t }), None => None },
+        pagetable: Some(PageTableU { pci_functions: sp.pagetable->Some_0.pci_functions.remove(bdf), ..sp.pagetable->Some_0 }), ..sp
+    };
+    let new_rp = ProcessU { pagetable: Some(PageTableU { pci_functions: rp.pagetable->Some_0.pci_functions.insert(bdf, 0), ..rp.pagetable->Some_0 }), ..rp };
+    let ps = if pci && v.processes.dom().contains(s) { v.processes.insert(s, new_sp) } else { v.processes };
+    let attached = if pci && v.pci_attached.dom().contains(s) { v.pci_attached.insert(s, v.pci_attached[s].remove(bdf)) } else { v.pci_attached };
+    DomainView {
+        containers: if v.containers.dom().contains(peer.owning_container) {
+            v.containers.insert(peer.owning_container, ContainerU { scheduler: pc.scheduler.update(wake_cpu as int, pc.scheduler[wake_cpu as int].push(peer_ptr)), ..pc })
+        } else { v.containers },
+        processes: if pci && ps.dom().contains(r) { ps.insert(r, new_rp) } else { ps },
+        pci_attached: if pci && attached.dom().contains(r) { attached.insert(r, attached[r].insert(bdf, false)) } else { attached },
+        threads: if v.threads.dom().contains(peer_ptr) { v.threads.insert(peer_ptr, new_peer) } else { v.threads },
+        endpoints: if v.endpoints.dom().contains(ep_ptr) { v.endpoints.insert(ep_ptr, new_ep) } else { v.endpoints },
+        held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
+            |i: int| if v.threads[t].endpoint_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
+        cpus: Seq::new(NUM_CPUS as nat, |i: int| match transfer {
+            Some((x, rc)) => if i == x { if v.containers.dom().contains(rc) { Some(CpuU { owning_container: rc, ..xcpu->Some_0 }) } else { None } } else { v.cpus[i] },
+            None => v.cpus[i],
+        }), ..v
+    }
+}
+
+/// The objects a rendezvous from `u` to `n` on a cpu of `b` reads besides the view of `b` before it: the peer, the handed-over cpu,
+/// the peer's process for a PCI handover, the new DID of a PCI sender in `b`, and the caller's result.
+pub open spec fn ipc_rendezvous_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+    b: RwLockContainerPtr) -> (ThreadU, Option<CpuU>, Option<ProcessU>, Option<Option<VtdDomainId>>, RetValueType) {
+    let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
+    let peer_ptr = u.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0];
+    let result = ipc_rendezvous_result(u, cpu_id, ep_idx, waiting_state, payload);
+    let xcpu = match ipc_cpu_transfer(u, cpu_id, ep_idx, payload, result) { Some((x, _)) => Some(u.cpu_array[x as int]), None => None };
+    let pproc = if payload is Pci && result is Success { Some(u.process_map[u.thread_map[peer_ptr].owning_proc]) } else { None };
+    let did = match ipc_pci_transfer(u, cpu_id, ep_idx, waiting_state, payload, result) {
+        Some((_, s, _)) => if domain_view(u, b).processes.dom().contains(s) && u.process_map[s].iommu_table is Some { Some(n.process_map[s].iommu_table->Some_0.did) } else { None },
+        None => None,
+    };
+    (u.thread_map[peer_ptr], xcpu, pproc, did, result)
+}
+
+/// The view of `b` after a rendezvous taken by a cpu of `b` is `ipc_rendezvous_post_view` of its view before.
+pub proof fn ipc_rendezvous_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    payload: IPCPayLoad, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_rendezvous_step_pre(u, cpu_id, ep_idx, waiting_state, payload), ipc_rendezvous_step(u, n, cpu_id, ep_idx, waiting_state, payload),
+    ensures
+        domain_view(n, b) == ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
+            ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b)),
+{
+    assert(domain_view(n, b) =~~= ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
+        ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b))) by {
+        reveal(ipc_rendezvous_post_view); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_rendezvous_changed);
+        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf);
+    };
+}
+
+/// Equal views of `b` and the same rendezvous, taken by a cpu of `b` in both states with the same peer, handed-over cpu, and,
+/// for a PCI handover, peer process, give equal views of `b` afterwards. A PCI sender of `b` re-anchors its IOMMU table at the
+/// least remaining attached function of its own, which its view fixes.
+pub proof fn ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        ipc_rendezvous_step_pre(u1, cpu_id, ep_idx, waiting_state, payload), ipc_rendezvous_step(u1, n1, cpu_id, ep_idx, waiting_state, payload),
+        ipc_rendezvous_step_pre(u2, cpu_id, ep_idx, waiting_state, payload), ipc_rendezvous_step(u2, n2, cpu_id, ep_idx, waiting_state, payload),
+        step_choice(StepLabel::IpcRendezvous { channel_index: ep_idx, waiting_state, payload }, u1, n1, cpu_id, b)
+            == step_choice(StepLabel::IpcRendezvous { channel_index: ep_idx, waiting_state, payload }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::IpcRendezvous { channel_index: ep_idx, waiting_state, payload }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let caller_ptr = u1.cpu_array[cpu_id as int].current_thread->Some_0;
+    let ep_ptr = u1.thread_map[caller_ptr].endpoint_descriptors[ep_idx as int]->Some_0;
+    let bdf = (payload->Pci_bus as usize, payload->Pci_dev as usize, payload->Pci_fun as usize);
+    let i1 = ipc_rendezvous_post_view_inputs(u1, n1, cpu_id, ep_idx, waiting_state, payload, b);
+    let i2 = ipc_rendezvous_post_view_inputs(u2, n2, cpu_id, ep_idx, waiting_state, payload, b);
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    assert(domain_view(u2, b).threads[caller_ptr] == u1.thread_map[caller_ptr] && domain_view(u2, b).held_endpoints[caller_ptr][ep_idx as int] == Some(u1.endpoint_map[ep_ptr])) by {
+        reveal(kernel_u_cpu_ownership_wf); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+    };
+    assert(i1 == i2) by {
+        assert(ipc_rendezvous_result(u1, cpu_id, ep_idx, waiting_state, payload) == ipc_rendezvous_result(u2, cpu_id, ep_idx, waiting_state, payload)) by {
+            ipc_rendezvous_result_oc(u1, u2, cpu_id, ep_idx, waiting_state, payload, b);
+        };
+        assert(i1.0 == i2.0 && i1.1 == i2.1 && i1.2 == i2.2 && i1.4 == i2.4
+            && ipc_pci_transfer(u1, cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_result(u1, cpu_id, ep_idx, waiting_state, payload))
+                == ipc_pci_transfer(u2, cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_result(u2, cpu_id, ep_idx, waiting_state, payload))) by {
+            reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+        };
+        let pci = ipc_pci_transfer(u1, cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_result(u1, cpu_id, ep_idx, waiting_state, payload));
+        if pci is Some && domain_view(u1, b).processes.dom().contains(pci->Some_0.1) {
+            let sender = pci->Some_0.1;
+            let fs = u1.process_map[sender].pagetable->Some_0.pci_functions;
+            let att1 = domain_view(u1, b).pci_attached[sender];
+            let att2 = domain_view(u2, b).pci_attached[sender];
+            let d1 = n1.process_map[sender].iommu_table->Some_0.did;
+            let d2 = n2.process_map[sender].iommu_table->Some_0.did;
+            assert(domain_view(u2, b).processes[sender] == u1.process_map[sender]);
+            if u1.process_map[sender].iommu_table is Some {
+                assert(u1.process_map[sender].pagetable is Some && fs.dom().contains(bdf)) by { reveal(kernel_u_ipc_rendezvous_changed); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); };
+                assert(att1 == att2 && att1[bdf] == u1.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int]
+                    && att2[bdf] == u2.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int]);
+                assert(d1 == d2) by {
+                    reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_pci_ownership_wf);
+                    if d1 is Some && u1.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] && u1.process_map[sender].iommu_table->Some_0.did == Some(pci_bdf_did(bdf.0, bdf.1, bdf.2)) {
+                        let a = pci_bdf_of_did(d1->Some_0);
+                        assert(pci_bdf_valid(a.0, a.1, a.2) && pci_bdf_did(a.0, a.1, a.2) == d1->Some_0) by (nonlinear_arith) requires vtd_domain_id_valid(d1->Some_0), a == pci_bdf_of_did(d1->Some_0);
+                        assert(fs.dom().contains(a) && att1[a] == att2[a] && u2.iommu_root_table.owners[a.0 as int][a.1 as int][a.2 as int] == Some(sender));
+                    }
+                    if d2 is Some && u2.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] && u2.process_map[sender].iommu_table->Some_0.did == Some(pci_bdf_did(bdf.0, bdf.1, bdf.2)) {
+                        let a = pci_bdf_of_did(d2->Some_0);
+                        assert(pci_bdf_valid(a.0, a.1, a.2) && pci_bdf_did(a.0, a.1, a.2) == d2->Some_0) by (nonlinear_arith) requires vtd_domain_id_valid(d2->Some_0), a == pci_bdf_of_did(d2->Some_0);
+                        assert(fs.dom().contains(a) && att1[a] == att2[a] && u1.iommu_root_table.owners[a.0 as int][a.1 as int][a.2 as int] == Some(sender));
+                    }
+                };
+            }
+        }
+    };
+    ipc_rendezvous_step_implies_domain_view_is_post_view(u1, n1, cpu_id, ep_idx, waiting_state, payload, b);
+    ipc_rendezvous_step_implies_domain_view_is_post_view(u2, n2, cpu_id, ep_idx, waiting_state, payload, b);
+}
 
 /// The step of `ipc_rendezvous_step_lr` preserves isolation.
 pub proof fn ipc_rendezvous_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)

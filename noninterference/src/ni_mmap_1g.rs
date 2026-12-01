@@ -5,6 +5,21 @@ use veriflat_map_4k::map_4k::mmap_1g_install_directory_spec::*;
 use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::*;
 
 verus! {
+/// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
+pub open spec fn mmap_1g_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
+    match label {
+        _ => StepChoice::None,
+    }
+}
+
+/// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
+/// true for every other label.
+pub open spec fn mmap_1g_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    match label {
+        _ => true,
+    }
+}
+
 /// Entering 1G mmap on a cpu of `a` locks only objects of `a`.
 pub proof fn mmap_1g_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange1G, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
