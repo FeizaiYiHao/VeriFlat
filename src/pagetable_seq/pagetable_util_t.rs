@@ -222,7 +222,7 @@ impl KernelK {
         }
         let (Tracked(iommu_table_rwlock_perm), Tracked(iommu_table_perm)) = retype_page_perm_to_rwlock::<IommuTable, (), (), PAGE_TABLE_HAS_KILL_STATE, SpinWord>(
             pg_ptr, iommu_table_value, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::IommuTable(pg_ptr)));
-        self.it_mp.insert_with_perm(pg_ptr, Tracked(iommu_table_rwlock_perm));
+        self.it_mp.insert_with_perm(pg_ptr, Tracked(iommu_table_rwlock_perm), Tracked(&*lctx));
         proof { assert(self.it_mp.typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
         Tracked(iommu_table_perm)
     }
@@ -276,7 +276,7 @@ impl KernelK {
             let c = whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr);
             assert(c.higher.l3_tables.view().dom() + c.higher.l4_table.view().dom() =~= set![c.cr3()]) by { c.higher.wf_l4_cr3_at(); };
         }
-        let Tracked(pagetable_perm) = self.pt_mp.remove_with_perm(pagetable_ptr);
+        let Tracked(pagetable_perm) = self.pt_mp.remove_with_perm(pagetable_ptr, Tracked(&*lctx));
         proof {
             let tracked _lower = self.pt_lower.borrow_mut().tracked_remove(pagetable_ptr);
         }
@@ -322,7 +322,7 @@ impl KernelK {
             ret.1.view().addr() == old(self).it_mp.spec_index(iommu_table_ptr).view().cr3,
     {
         proof { self.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table_ptr); }
-        let Tracked(iommu_table_perm) = self.it_mp.remove_with_perm(iommu_table_ptr);
+        let Tracked(iommu_table_perm) = self.it_mp.remove_with_perm(iommu_table_ptr, Tracked(&*lctx));
         let ret = retype_iommu_table_rwlock_to_4k_page_perms(iommu_table_ptr, Tracked(iommu_table_perm), Tracked(lock_perm), Tracked(&mut *lctx), &self.iommu_tlb, Ghost(self.irt.view()));
         proof {
             remove_iommu_table_and_reclaim_4k_page_perms_eof(old(self).it_mp, self.it_mp, iommu_table_ptr);

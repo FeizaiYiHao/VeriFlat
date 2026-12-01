@@ -86,7 +86,7 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
         ret.view().addr() == cpu_set_ptr,
 {
     proof { krnl.cpu_set_mp.typed_lock_map_aligned_write_at(lctx.cpu_set_lock_map(), lctx.thread_id(), cpu_set_ptr); }
-    let Tracked(cpu_set_perm) = krnl.cpu_set_mp.remove_with_perm(cpu_set_ptr);
+    let Tracked(cpu_set_perm) = krnl.cpu_set_mp.remove_with_perm(cpu_set_ptr, Tracked(&*lctx));
     let ret = retype_cpu_set_rwlock_to_4k_page_perm(cpu_set_ptr, Tracked(cpu_set_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     ret
@@ -122,7 +122,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         ret.view().addr() == allc_ptr,
 {
     proof { krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), allc_ptr); }
-    let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr);
+    let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     ret
@@ -405,7 +405,7 @@ pub(crate) fn kill_container_retire_container_object(
         ret.view().addr() == ctn_ptr,
 {
     proof { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr); reveal(UnLockedMap::typed_flag_lock_map_aligned); }
-    let Tracked(container_perm) = krnl.ctn_mp.remove_with_perm(ctn_ptr);
+    let Tracked(container_perm) = krnl.ctn_mp.remove_with_perm(ctn_ptr, Tracked(&*lctx));
     let Tracked(flags_perm) = krnl.cpu_offline_mp.remove_with_perm(ctn_ptr + 4096);
     let ret = retype_container_rwlock_to_2m_page_perm(ctn_ptr, Tracked(container_perm), Tracked(flags_perm), Tracked(parent_node_perm), Tracked(lock_perm), Tracked(flag_perms),
         Tracked(&mut *lctx));
