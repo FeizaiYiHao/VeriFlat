@@ -31,6 +31,17 @@ at the start and every world step keeps them:
 - `kill_quiescent` (`src/family_kill.rs`), part of `world_quiescent`: `threads_wf` and `processes_wf`, the thread and
   process-tree well-formedness that `kernel_u_ownership_wf` leaves out.
 
+## Not a gap: what the scheduling theorem assumes about kills
+
+`fair_world_implies_unblocked_thread_eventually_runs` (`src/run_fair.rs`) assumes strong fairness of the tick entries
+and that no cpu runs a killed thread or process forever. This is not a missing U clause: K behaves the same way. The
+IPC entry checks only the cpu's and the threads' kill marks (`wlock_cpu_if_running`,
+`wlock_current_running_thread_unless_killed`, `wlock_endpoint_waiting_peer_unless_killed` in
+`syscall_ipc/syscall_ipc_dispatch.rs`), the call and reply handoffs lock no process (`process_lock_map().dom().is_empty()`
+in `ipc_call_handoff` and the reply handoff), and `schedule` returns `Continue` without switching while the running
+process or thread is marked (`syscall_schedule/syscall_schedule.rs:336-338`). Only the killer's `KillProcessCpuToIdle`
+takes such a thread off its cpu.
+
 ## Convention: a held cpu can always release
 
 `mmap_4k_release_step_pre` (`src/kernel/implementation/map_4k/mmap_4k_build_structure_spec.rs:224`) names only the cpu

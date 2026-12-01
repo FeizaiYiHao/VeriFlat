@@ -47,7 +47,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| exit_label(l) // thread_exit without its five killed-thread reclaim steps (`exit_label`)
     ||| offline_label(l) // cpu_offline_check
     ||| ipc_label(l) // ordinary IPC: block and rendezvous, PCI payload included
-    ||| call_reply_label(l) // receive_call's acceptance, reply to a live caller, set_pager (caller_pcid records no step)
+    ||| call_reply_label(l) // call, page-fault entry, receive_call, reply_and_receive and reply to a live caller, set_pager (caller_pcid records no step)
 }
 
 /// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20) and

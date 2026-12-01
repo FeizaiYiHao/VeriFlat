@@ -68,9 +68,11 @@
 //! (`world_zombie_killer_returned_implies_zombie_reclaimed`). Root-process zombies wait for a `kill_container`, which
 //! the world leaves out, so they are out of scope; in world behaviours they arise only from a start state with a marked
 //! container.
-//! Round 18 (one-step calls): `family_call_reply` adds `receive_call`'s acceptance, `reply` to a live caller, `set_pager`,
-//! and `caller_pcid`, which records no step; `ipc_label` takes the rendezvous with a PCI payload. The call and reply
-//! handoffs stay out (`family_call_reply`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
+//! Round 18 (one-step calls): `family_call_reply` adds `call`, the page-fault entry, `receive_call`, `reply_and_receive`
+//! and `reply` to a live caller, `set_pager`, and `caller_pcid`, which records no step; `ipc_label` takes the rendezvous
+//! with a PCI payload. A call or reply handoff changes the acting cpu's running thread without a Schedule, and the kernel
+//! hands off to and from threads of kill-marked processes, so part B assumes strong fairness of the tick entries
+//! (`run_fair`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

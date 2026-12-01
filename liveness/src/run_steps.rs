@@ -563,12 +563,16 @@ proof fn ipc_block_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 { reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); }
 
-/// Accepting a call and naming a pager touch no run queue and no cpu.
+/// A handoff touches no run queue and changes only the acting cpu's running thread and process; accepting a call and
+/// naming a pager touch no run queue and no cpu.
 proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), call_reply_label(l), !(l is IpcReplyWake), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    reveal(kernel_u_cpu_ownership_wf);
     match l {
+        StepLabel::IpcCallHandoff { .. } => { reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcReplyHandoff { .. } => { reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcAcceptCall { .. } => { reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},
