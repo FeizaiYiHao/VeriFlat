@@ -105,19 +105,14 @@ impl CpuOpArray {
     { unimplemented!() }
 }
 
-/// Permission to run kernel code on, and to interrupt, cpu `cpu_id`. One per cpu, created at boot.
+/// Permission to run kernel code on, and to interrupt, cpu `cpu_id`. One per cpu; only the unverified boot glue creates
+/// them, as the `Tracked::assume_new()` argument of `Cpu::new_boot_array`, whose `requires` the glue guarantees: one
+/// permission for every cpu id, carrying that id.
 pub tracked struct KernelCallPerm {
     ghost cpu_id: CpuId,
 }
 
 impl KernelCallPerm {
     pub closed spec fn cpu_id(&self) -> CpuId { self.cpu_id }
-
-    /// TCB: the single permission of cpu `cpu_id`, created when boot builds that cpu; init only.
-    #[verifier::external_body]
-    pub(crate) proof fn new_boot(cpu_id: CpuId) -> (tracked ret: Self)
-        ensures
-            ret.cpu_id() == cpu_id,
-    { unimplemented!() }
 }
 }
