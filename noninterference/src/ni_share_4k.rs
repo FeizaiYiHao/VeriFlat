@@ -13,7 +13,16 @@ pub open spec fn share_4k_step_choice(label: StepLabel, old_u: KernelU, new_u: K
 /// The objects outside the stepping cpu's domain that a step of this family reads, equal in `u1` and `u2` (`peer_objects_agree`);
 /// true for every other label.
 pub open spec fn share_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
+    let thread = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0];
+    let progress = thread.syscall_progress->Some_0;
     match label {
+        StepLabel::Share4kLeaf => {
+            let source = u1.thread_map[share_4k_objects(u1, cpu_id).source_thread].owning_proc;
+            let va = progress->Share4k_source_range.view()[progress->Share4k_shared as int];
+            &&& progress->Share4k_origin is IpcPages ==> u1.thread_map[progress->Share4k_origin->IpcPages_peer] == u2.thread_map[progress->Share4k_origin->IpcPages_peer]
+            &&& progress->Share4k_origin is ShareCaller4k ==> u1.thread_map[thread.caller->Some_0] == u2.thread_map[thread.caller->Some_0]
+            &&& u1.process_map[source].pagetable->Some_0.mapping_4k[va] == u2.process_map[source].pagetable->Some_0.mapping_4k[va]
+        },
         _ => true,
     }
 }
@@ -55,6 +64,78 @@ pub proof fn share_4k_leaf_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
         share_4k_leaf_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_pre_at); reveal(share_4k_leaf_at); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
+
+/// The view of `b` after a share leaf taken by a cpu of `b`, from its view `v` before the step and `inputs`
+/// (`share_4k_leaf_post_view_inputs`): the target process and the copied source entry.
+#[verifier::opaque]
+pub open spec fn share_4k_leaf_post_view(v: DomainView, cpu_id: CpuId, inputs: (RwLockProcessPtr, MapEntry)) -> DomainView {
+    let (target, entry) = inputs;
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let progress = thread.syscall_progress->Some_0;
+    let process = v.processes[target];
+    let pt = process.pagetable->Some_0;
+    let va = progress->Share4k_target_range.view()[progress->Share4k_shared as int];
+    DomainView {
+        threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: share_4k_progress_after_leaf(thread.syscall_progress), ..thread }),
+        processes: if v.processes.dom().contains(target) {
+            v.processes.insert(target, ProcessU { pagetable: Some(PageTableU { mapping_4k: pt.mapping_4k.insert(va, entry), ..pt }), ..process })
+        } else { v.processes }, ..v
+    }
+}
+
+/// The objects a share leaf from `u` to `n` on a cpu of `b` reads besides the view of `b` before it: the target process, which the
+/// direction of a pages rendezvous fixes, and the copied entry of the source process, which may be the pages peer's.
+pub open spec fn share_4k_leaf_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> (RwLockProcessPtr, MapEntry) {
+    let progress = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
+    let source = u.thread_map[share_4k_objects(u, cpu_id).source_thread].owning_proc;
+    (share_4k_objects(u, cpu_id).target, u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]])
+}
+
+/// The view of `b` after a share leaf taken by a cpu of `b` is `share_4k_leaf_post_view` of its view before.
+pub proof fn share_4k_leaf_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        share_4k_leaf_step_pre(u, cpu_id), share_4k_leaf_step(u, n, cpu_id),
+    ensures domain_view(n, b) == share_4k_leaf_post_view(domain_view(u, b), cpu_id, share_4k_leaf_post_view_inputs(u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= share_4k_leaf_post_view(domain_view(u, b), cpu_id, share_4k_leaf_post_view_inputs(u, n, cpu_id, b))) by {
+        reveal(share_4k_leaf_post_view); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_pre_at); reveal(share_4k_leaf_at);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
+/// Equal views of `b` and the same share leaf, taken by a cpu of `b` in both states with the same pages peer and the same source
+/// entry, give equal views of `b` afterwards. The target of a new container's share is the root process of a child of the running
+/// thread's container, and that of a caller share is the process of the running thread's caller, both in `b`.
+pub proof fn share_4k_leaf_steps_from_equal_views_and_peer_objects_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
+    cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        share_4k_leaf_step_pre(u1, cpu_id), share_4k_leaf_step(u1, n1, cpu_id),
+        share_4k_leaf_step_pre(u2, cpu_id), share_4k_leaf_step(u2, n2, cpu_id),
+        step_choice(StepLabel::Share4kLeaf, u1, n1, cpu_id, b) == step_choice(StepLabel::Share4kLeaf, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::Share4kLeaf, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let caller_ptr = u1.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thread = u1.thread_map[caller_ptr];
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    assert(domain_view(u2, b).threads.dom().contains(caller_ptr) && domain_view(u2, b).threads[caller_ptr] == thread) by { reveal(kernel_u_cpu_ownership_wf); reveal(share_4k_leaf_step_pre); };
+    assert(share_4k_objects(u1, cpu_id) == share_4k_objects(u2, cpu_id)) by {
+        reveal(share_4k_leaf_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        if thread.syscall_progress->Some_0->Share4k_origin is NewContainer {
+            let child = thread.syscall_progress->Some_0->Share4k_origin->NewContainer_0.child_container->Some_0;
+            assert(domain_view(u1, b).containers.dom().contains(child) && domain_view(u2, b).containers[child] == u1.container_map[child]);
+        }
+    };
+    share_4k_leaf_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    share_4k_leaf_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
+}
 
 /// The step of `share_4k_leaf_step_lr` preserves isolation. `progress` is the running thread's share and
 /// `source` the process whose entry it copies. A source process outside `a` is the pages peer's, and the
