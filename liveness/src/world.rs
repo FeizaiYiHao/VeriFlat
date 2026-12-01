@@ -78,9 +78,8 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| reply_dangling_label(l) // reply, reply_and_receive to a dangling caller (not in `in_world`: no step bound)
 }
 
-/// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `pager_caller_idle` (G27) and
-/// `ipc_pages_allowed` (G29 to G31).
-pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { pager_caller_idle(u, l, d) && ipc_pages_allowed(u, l, d) }
+/// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `ipc_pages_allowed` (G29 to G31).
+pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { ipc_pages_allowed(u, l, d) }
 
 /// The liveness-side restrictions that read the successor state too: `share_directory_room` (G26).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool { share_directory_room(u, u2, l, d) }

@@ -148,6 +148,9 @@
 //! `cpu_frame`, so `offline_hold_at_rest` keeps only the lock half (G20 (i)).
 //! Round 30 (kernel 234433b9, G20 (i)): `cpu_offline_check_hold_step_pre` states that the cpu does not write-hold its
 //! running thread, so `offline_hold_at_rest` leaves `world_allowed`.
+//! Round 31 (kernel 4d71bd1b, G27): the fill-enter pre of `share_caller_4k` states that the caller records no progress, and
+//! the release pre that the caller is another thread, waiting for its page-fault reply without progress, so
+//! `pager_caller_idle` leaves `world_allowed`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

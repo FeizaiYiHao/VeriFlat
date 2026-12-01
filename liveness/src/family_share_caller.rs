@@ -10,8 +10,9 @@
 //! A pager's table facts are part of `sharer_holds_tables` (`downgrader_fill_ok`): it has shared at most its range, nothing
 //! while it write-holds the caller's table, and while it write-holds that table it finds every target window or has 4K
 //! quota of the caller left; reading it, it finds every target window. Its caller records no progress
-//! (`share_caller_holds`). Two restrictions close U gaps: `share_directory_room` (G26, on a step and its successor) and
-//! `pager_caller_idle` (G27), both in `u_gaps.md`.
+//! (`share_caller_holds`). One restriction closes a U gap: `share_directory_room` (G26, on a step and its successor,
+//! `u_gaps.md`). The former `pager_caller_idle` (G27) is gone: the fill-enter and release pres state the caller's facts
+//! (4d71bd1b).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -72,18 +73,6 @@ pub open spec fn pager_caller_ok(u: KernelU, d: CpuId) -> bool {
     &&& u.thread_map[f].syscall_progress is None
 }
 
-/// Restriction `pager_caller_idle` (G27, `u_gaps.md`): the fill-enter and release steps of `share_caller_4k` start with the
-/// caller the hold step took without progress, and the release with that caller distinct from the running thread and still
-/// waiting for its reply. The fill-enter pre states the rest of `pager_caller_ok` (`page_fault_caller_at_entry`) and the
-/// release pre that the caller is `Some` and in the thread map; no invariant follows the caller of a held cpu between its
-/// hold step and these steps.
-pub open spec fn pager_caller_idle(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    let tp = u.cpu_array[d as int].current_thread->Some_0;
-    let f = u.thread_map[tp].caller->Some_0;
-    &&& (l is ShareCaller4kEnter && l->ShareCaller4kEnter_phase is Fill || l is ShareCaller4kRelease) ==> u.thread_map[f].syscall_progress is None
-    &&& l is ShareCaller4kRelease ==> f != tp && u.thread_map[f].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
-}
-
 /// Some step of `c` inside `share_caller_4k` is enabled.
 pub open spec fn share_caller_next_pre(u: KernelU, c: CpuId) -> bool {
     share_4k_directory_step_pre(u, c) || share_caller_4k_downgrade_step_pre(u, c) || share_4k_leaf_step_pre(u, c) || share_caller_4k_exit_step_pre(u, c)
@@ -128,7 +117,7 @@ pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l:
 /// The facts of the caller every pager family step starts from.
 pub proof fn share_caller_step_implies_caller_known(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d), pager_caller_idle(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures
         pager_caller_ok(u, d), index_valid(NUM_CPUS, d), u.cpu_array[d as int].current_thread is Some,
@@ -164,7 +153,7 @@ pub proof fn share_caller_step_implies_caller_known(u: KernelU, u2: KernelU, l: 
 /// before and after it.
 pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d), pager_caller_idle(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), object_locks_same(u, u2),
@@ -203,7 +192,7 @@ pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
 /// table of its own process, and, by `caller_table_changed`, the page table of the caller's process.
 pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d), pager_caller_idle(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
@@ -229,7 +218,7 @@ pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
 /// A pager family step keeps what the status of every other cpu reads beyond its own entry.
 pub proof fn share_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d), pager_caller_idle(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
@@ -277,7 +266,7 @@ pub proof fn share_caller_label_step_implies_sched_frame(u: KernelU, u2: KernelU
 /// After a pager family step `d`'s caller, if `d` is inside, records no progress.
 pub proof fn share_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d), pager_caller_idle(u, l, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures in_share_caller(u2, d) ==> share_caller_holds(u2, d),
 {
@@ -680,7 +669,7 @@ proof fn leaf_into_read_table_implies_other_op_vas_kept(u: KernelU, u2: KernelU,
 proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -747,7 +736,7 @@ proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: Kern
 proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is Share4kDirectory || l is Share4kLeaf,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -823,7 +812,7 @@ proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: Ker
 pub proof fn share_caller_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);
