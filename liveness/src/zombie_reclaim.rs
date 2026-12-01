@@ -28,6 +28,7 @@ use crate::family_map_2m::*;
 use crate::family_iommu::*;
 use crate::family_unmap_caller::*;
 use crate::family_ipc_endpoint::*;
+use crate::family_share_caller::*;
 use crate::temporal::*;
 use crate::world::*;
 
@@ -49,14 +50,15 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
 {
     if kill_label(l) { kill_step_implies_own_post(u, u2, l, d); return; }
     if exit_label(l) { exit_step_implies_own_post(u, u2, l, d); return; }
-    if traced_label(l) { traced_step_implies_kill_frame(u, u2, l, d); }
+    if share_caller_step(u, l, d) { share_caller_step_implies_kill_frame(u, u2, l, d); }
+    else if traced_label(l) { traced_step_implies_kill_frame(u, u2, l, d); }
     else if alloc_label(l) { alloc_step_implies_kill_frame(u, u2, l, d); }
     else if new_thread_label(l) { new_thread_step_implies_kill_frame(u, u2, l, d); }
     else if cpu_label(l) { cpu_step_implies_kill_frame(u, u2, l, d); }
     else if pci_label(l) { pci_step_implies_kill_frame(u, u2, l, d); }
     else if schedule_label(l) { schedule_step_implies_kill_frame(u, u2, l, d); }
     else if split_merge_label(l) { split_merge_step_implies_kill_frame(u, u2, l, d); }
-    else if new_process_label(l) { new_process_step_implies_kill_frame(u, u2, l, d); }
+    else if new_process_label(l) { new_process_step_implies_not_pager(u, u2, l, d); new_process_step_implies_kill_frame(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
     else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }
@@ -92,14 +94,15 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
         if kill_label(l) || exit_label(l) {
             if kill_label(l) { kill_step_implies_own_post(u, u2, l, d); } else { exit_step_implies_own_post(u, u2, l, d); }
         } else {
-            if traced_label(l) { traced_step_implies_kill_frame(u, u2, l, d); }
+            if share_caller_step(u, l, d) { share_caller_step_implies_kill_frame(u, u2, l, d); }
+    else if traced_label(l) { traced_step_implies_kill_frame(u, u2, l, d); }
             else if alloc_label(l) { alloc_step_implies_kill_frame(u, u2, l, d); }
             else if new_thread_label(l) { new_thread_step_implies_kill_frame(u, u2, l, d); }
             else if cpu_label(l) { cpu_step_implies_kill_frame(u, u2, l, d); }
             else if pci_label(l) { pci_step_implies_kill_frame(u, u2, l, d); }
             else if schedule_label(l) { schedule_step_implies_kill_frame(u, u2, l, d); }
             else if split_merge_label(l) { split_merge_step_implies_kill_frame(u, u2, l, d); }
-            else if new_process_label(l) { new_process_step_implies_kill_frame(u, u2, l, d); }
+            else if new_process_label(l) { new_process_step_implies_not_pager(u, u2, l, d); new_process_step_implies_kill_frame(u, u2, l, d); }
             else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
             else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
             else if call_reply_label(l) { call_reply_step_implies_kill_frame(u, u2, l, d); }

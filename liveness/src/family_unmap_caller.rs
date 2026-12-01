@@ -320,9 +320,11 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
                 assert(table_lock(u, p0).read_held_by(c));
                 let rc = table_range(u, c);
                 va_range_2m_windows_contains_window_of_first_n_pages(rc, rc.len as int);
-                assert forall|k: int| #![trigger rc.view()[k]] 0 <= k < rc.len implies rc.view()[k] != v by {
+                assert forall|k: int| #![trigger rc.view()[k]] 0 <= k < rc.len && table_windowed(u, c) implies rc.view()[k] != v by {
                     if rc.view()[k] == v { assert(va_range_2m_windows(rc).contains(window_of(v))); }
                 };
+                assert(table_progress(u2, c) == table_progress(u, c) && table_proc(u2, c) == p0);
+                table_op_vas_kept_off_page(u, u2, c, p0, v, false);
             }
         }
     };
@@ -413,7 +415,9 @@ pub proof fn invariants_implies_unmap_caller_never_blocked(u: KernelU, c: CpuId)
     reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_refund_step_pre);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
     assert(unmap_caller_holds(u, c));
-    assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
+    assert(table_op(u, c));
+    assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
+    assert(table_op_vas(u, c));
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog->UnmapCaller4k_unmapped < prog->UnmapCaller4k_range.len {

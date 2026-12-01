@@ -25,9 +25,12 @@ pub open spec fn new_process_label(l: StepLabel) -> bool {
     l is NewProcessEnter || l is NewProcessPublish || l is NewProcessFinish || l is Share4kDirectory || l is Share4kLeaf
 }
 
-/// `c` is inside process creation: its cpu is write-locked and its running thread records the creation or a share, which
-/// the world runs only for process creation (`new_process_holds`).
-pub open spec fn in_new_process(u: KernelU, c: CpuId) -> bool { table_sharer(u, c) && (table_progress(u, c) is NewProcess || table_progress(u, c) is Share4k) }
+/// `c` is inside process creation: its cpu is write-locked and its running thread records the creation or a share of an
+/// origin no other family of the world runs (not `share_caller_4k`); `new_process_holds` keeps those shares to process
+/// creation.
+pub open spec fn in_new_process(u: KernelU, c: CpuId) -> bool {
+    table_sharer(u, c) && (table_progress(u, c) is NewProcess || table_progress(u, c) is Share4k && !(table_progress(u, c)->Share4k_origin is ShareCaller4k))
+}
 
 /// The creation record of `c`, before and after publishing.
 pub open spec fn sharer_record(u: KernelU, c: CpuId) -> NewProcessProgress {
@@ -166,7 +169,7 @@ pub proof fn new_process_call_trace_ok_implies_len_bounded(call: NewProcessCall,
 
 /// A process-creation step of `d` keeps every other cpu; `d` is outside or inside process creation before and after.
 pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_process_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_process_label(l), !pager_sharer(u, d), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), op_in_step_kept(u, u2, d), cpu_outside(u, d) || in_new_process(u, d), cpu_outside(u2, d) || in_new_process(u2, d),
         !(cpu_outside(u, d) && cpu_outside(u2, d)), !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d),
@@ -199,7 +202,7 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
 /// A process-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
 pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), new_process_label(l), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), new_process_label(l), !pager_sharer(u, d), labeled_step(l, u, u2, d),
         new_process_depth_room(u, l, d),
     ensures foreign_holds_kept(u, u2, d), in_new_process(u2, d) ==> new_process_holds(u2, d),
 {
@@ -269,7 +272,7 @@ pub proof fn frame_implies_new_process_locks_held_kept(u: KernelU, u2: KernelU, 
 /// A process-creation step of `d` keeps the kill frame: it changes its own process, the child it creates and write-holds,
 /// and the subtree sets of the ancestors, and the child's first thread is well formed.
 pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !pager_sharer(u, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -381,7 +384,7 @@ pub proof fn windows_grown_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: C
 pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
-        new_process_label(l), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+        new_process_label(l), !pager_sharer(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);

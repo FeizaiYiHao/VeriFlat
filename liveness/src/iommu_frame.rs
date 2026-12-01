@@ -122,7 +122,7 @@ pub proof fn new_thread_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, 
 
 /// A process-creation step changes the IOMMU tables only of processes `d` write-holds or creates.
 pub proof fn new_process_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), new_process_locks_held(u), new_process_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), new_process_locks_held(u), new_process_label(l), !pager_sharer(u, d), labeled_step(l, u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);

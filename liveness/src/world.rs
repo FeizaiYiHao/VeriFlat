@@ -35,6 +35,7 @@ use crate::family_iommu::*;
 use crate::family_unmap_caller::*;
 use crate::iommu_frame::*;
 use crate::family_ipc_endpoint::*;
+use crate::family_share_caller::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_finish_step_pre;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
@@ -63,6 +64,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| iommu_label(l) // iommu_map_4k, iommu_unmap_4k
     ||| unmap_caller_label(l) // unmap_caller_4k
     ||| ipc_endpoint_label(l) // send_endpoint, receive_endpoint meeting a waiting peer (not in `in_world`: conditional theorem)
+    ||| share_caller_label(l) // share_caller_4k, whose share steps are the Share4k labels of `new_process_label` taken by a pager
 }
 
 /// Restriction `enter_ranges_wf` (G24, `u_gaps.md`): a PCI BAR map enters with a `va` whose one-page 4K range is well
@@ -77,9 +79,10 @@ pub open spec fn enter_ranges_wf(l: StepLabel) -> bool {
 
 /// The liveness-side restrictions on world steps, each a clause U lacks or this crate cannot prove (`u_gaps.md`):
 /// `offline_hold_at_rest` (G20), `new_process_depth_room` (G21), `enter_ranges_wf` (G24), and
-/// `endpoint_transit_source_valid` (G25).
+/// `endpoint_transit_source_valid` (G25), `pager_directory_room` (G26), and `pager_caller_idle` (G27).
 pub open spec fn world_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    offline_hold_at_rest(u, l, d) && new_process_depth_room(u, l, d) && enter_ranges_wf(l) && endpoint_transit_source_valid(u, l, d)
+    &&& offline_hold_at_rest(u, l, d) && new_process_depth_room(u, l, d) && enter_ranges_wf(l) && endpoint_transit_source_valid(u, l, d)
+    &&& pager_directory_room(u, l, d) && pager_caller_idle(u, l, d)
 }
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
@@ -93,13 +96,14 @@ pub open spec fn world_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[t
 /// `c` is inside a multi-step syscall of the world; the one-step families have no inside.
 pub open spec fn in_world(u: KernelU, c: CpuId) -> bool {
     ||| in_traced(u, c) || in_new_thread(u, c) || in_new_process(u, c) || in_offline_check(u, c)
-    ||| in_map_1g(u, c) || in_pci_bar(u, c) || in_map_2m(u, c) || in_iommu(u, c) || in_unmap_caller(u, c)
+    ||| in_map_1g(u, c) || in_pci_bar(u, c) || in_map_2m(u, c) || in_iommu(u, c) || in_unmap_caller(u, c) || in_share_caller(u, c)
 }
 
 /// Some step of `c` inside a world syscall is enabled.
 pub open spec fn world_next_pre(u: KernelU, c: CpuId) -> bool {
     ||| traced_next_pre(u, c) || new_thread_finish_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
     ||| map_1g_next_pre(u, c) || pci_bar_next_pre(u, c) || map_2m_next_pre(u, c) || iommu_next_pre(u, c) || unmap_caller_next_pre(u, c)
+    ||| share_caller_next_pre(u, c)
 }
 
 pub open spec fn world_enabled(c: CpuId) -> spec_fn(KernelU) -> bool { |u: KernelU| in_world(u, c) && world_next_pre(u, c) }
@@ -108,7 +112,7 @@ pub open spec fn world_enabled(c: CpuId) -> spec_fn(KernelU) -> bool { |u: Kerne
 pub open spec fn world_base_inv(u: KernelU) -> bool {
     &&& new_endpoint_locks_held(u) && new_thread_locks_held(u) && new_process_locks_held(u) && pagetable_locks_consistent(u) && table_ops_vas(u)
     &&& fill_quota(u) && locked_cpus_in_step(u)
-    &&& fill_quota_2m(u) && iommu_ops_hold(u) && unmap_callers_hold(u) && ipc_endpoints_hold(u)
+    &&& fill_quota_2m(u) && iommu_ops_hold(u) && unmap_callers_hold(u) && ipc_endpoints_hold(u) && share_callers_hold(u)
 }
 
 /// The world invariant: the base invariant and the kill invariants.
@@ -134,6 +138,7 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
     assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_iommu(u, c) implies iommu_op_holds(u, c) by { assert(cpu_outside(u, c)); };
     assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_unmap_caller(u, c) implies unmap_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
     assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_ipc_endpoint(u, c) implies ipc_endpoint_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_share_caller(u, c) implies share_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
 }
 
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
@@ -149,7 +154,8 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else if schedule_label(l) { schedule_step_implies_frame(u, u2, l, d); }
     else if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
     else if kill_label(l) { kill_step_implies_kill_world_inv_kept(u, u2, l, d); }
-    else if new_process_label(l) { new_process_step_implies_others_kept(u, u2, l, d); }
+    else if share_caller_step(u, l, d) { share_caller_step_implies_frame(u, u2, l, d); }
+    else if new_process_label(l) { new_process_step_implies_not_pager(u, u2, l, d); new_process_step_implies_others_kept(u, u2, l, d); }
     else if exit_label(l) { exit_step_implies_kill_world_inv_kept(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
@@ -204,6 +210,7 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by { assert(in_iommu(u, c)); };
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by { assert(in_unmap_caller(u, c)); };
     assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_ipc_endpoint(u2, c) implies ipc_endpoint_holds(u2, c) by { assert(in_ipc_endpoint(u, c)); };
+    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_share_caller(u2, c) implies share_caller_holds(u2, c) by { assert(in_share_caller(u, c)); };
 }
 
 /// A step of a one-step family keeps the base invariant.
@@ -225,6 +232,7 @@ proof fn single_step_frame_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
     kill_frames_implies_held_threads_kept(u, u2, d);
     frame_implies_unmap_callers_hold_kept(u, u2, d);
     frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
 }
 
 /// A step of `d` that keeps every other cpu, every foreign hold, the kill frame, and every IOMMU table another cpu holds,
@@ -237,6 +245,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
         iommu_tables_kept(u, u2, d), pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d),
         in_iommu(u2, d) ==> iommu_op_holds(u2, d), in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d), in_ipc_endpoint(u2, d) ==> ipc_endpoint_holds(u2, d),
+        in_share_caller(u2, d) ==> share_caller_holds(u2, d),
     ensures world_inv(u2),
 {
     op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
@@ -250,6 +259,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
     kill_frames_implies_held_threads_kept(u, u2, d);
     frame_implies_unmap_callers_hold_kept(u, u2, d);
     frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
     kill_frame_implies_kill_world_inv_kept(u, u2, d);
 }
 
@@ -279,6 +289,7 @@ proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
     kill_frames_implies_held_threads_kept(u, u2, d);
     frame_implies_unmap_callers_hold_kept(u, u2, d);
     frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
 }
 
 /// An exit step keeps the base invariant: the exiting cpu is outside every other syscall, and the tables are kept or
@@ -307,6 +318,7 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
     kill_frames_implies_held_threads_kept(u, u2, d);
     frame_implies_unmap_callers_hold_kept(u, u2, d);
     frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
 }
 
 /// Every world step keeps the world invariant.
@@ -328,6 +340,15 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         return;
     }
     world_step_implies_others_kept(u, u2, l, d);
+    if share_caller_step(u, l, d) {
+        share_caller_step_implies_frame(u, u2, l, d);
+        share_caller_step_implies_kill_frame(u, u2, l, d);
+        share_caller_step_implies_own_holds(u, u2, l, d);
+        share_caller_step_implies_table_invariants_kept(u, u2, l, d);
+        object_locks_same_implies_foreign_holds_kept(u, u2, d);
+        table_family_step_implies_world_inv_kept(u, u2, d);
+        return;
+    }
     if map_1g_label(l) || pci_bar_label(l) || map_2m_label(l) || iommu_label(l) || unmap_caller_label(l) {
         if map_1g_label(l) {
             map_1g_step_implies_frame(u, u2, l, d);
@@ -391,6 +412,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_frames_implies_held_threads_kept(u, u2, d);
         frame_implies_unmap_callers_hold_kept(u, u2, d);
         frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
     } else if env_label(l) {
         env_step_implies_frame(u, u2, l, d);
         env_step_implies_kill_frame(u, u2, l, d);
@@ -427,7 +449,9 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_frames_implies_held_threads_kept(u, u2, d);
         frame_implies_unmap_callers_hold_kept(u, u2, d);
         frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
     } else if new_process_label(l) {
+        new_process_step_implies_not_pager(u, u2, l, d);
         new_process_step_implies_others_kept(u, u2, l, d);
         op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
         new_process_step_implies_frame(u, u2, l, d);
@@ -445,6 +469,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_frames_implies_held_threads_kept(u, u2, d);
         frame_implies_unmap_callers_hold_kept(u, u2, d);
         frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
     } else if new_thread_label(l) {
         new_thread_step_implies_others_kept(u, u2, l, d);
         op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
@@ -460,6 +485,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_frames_implies_held_threads_kept(u, u2, d);
         frame_implies_unmap_callers_hold_kept(u, u2, d);
         frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         frame_implies_new_process_locks_held_kept(u, u2, d);
         kill_frame_implies_held_procs_kept(u, u2, d);
@@ -480,6 +506,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         kill_frames_implies_held_threads_kept(u, u2, d);
         frame_implies_unmap_callers_hold_kept(u, u2, d);
         frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         frame_implies_new_process_locks_held_kept(u, u2, d);
         kill_frame_implies_held_procs_kept(u, u2, d);
@@ -532,6 +559,7 @@ pub proof fn world_inv_implies_never_blocked(u: KernelU, c: CpuId)
     else if in_map_2m(u, c) { table_invariants_implies_map_2m_never_blocked(u, c); }
     else if in_iommu(u, c) { invariants_implies_iommu_never_blocked(u, c); }
     else if in_unmap_caller(u, c) { invariants_implies_unmap_caller_never_blocked(u, c); }
+    else if in_share_caller(u, c) { invariants_implies_share_caller_never_blocked(u, c); }
     else { new_process_invariants_implies_next_pre(u, c); }
 }
 
@@ -587,7 +615,7 @@ pub proof fn world_quiescent_behavior_implies_ipc_endpoint_never_blocked(b: Exec
 pub ghost enum WorldCall {
     Traced(PilotCall), Alloc(AllocCall), NewThread(NewThreadCall), Cpu(CpuCall), Pci(PciCall), Schedule(ScheduleCall), SplitMerge(SplitMergeCall), NewProcess(NewProcessCall),
     Offline(OfflineCall), Ipc(IpcCall), CallReply(CallReplyCall), Map1g(Map1gCall), PciBar(PciBarCall), Map2m(Map2mCall), Iommu(IommuCall),
-    UnmapCaller(UnmapCallerCall),
+    UnmapCaller(UnmapCallerCall), ShareCaller(ShareCallerCall),
 }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it.
@@ -609,6 +637,7 @@ pub open spec fn world_call_trace_ok(call: WorldCall, t: Seq<KernelStep>, c: Cpu
         WorldCall::Map2m(x) => map_2m_call_trace_ok(x, t, c),
         WorldCall::Iommu(x) => iommu_call_trace_ok(x, t, c),
         WorldCall::UnmapCaller(x) => unmap_caller_call_trace_ok(x, t, c),
+        WorldCall::ShareCaller(x) => share_caller_call_trace_ok(x, t, c),
     }
 }
 
@@ -631,6 +660,7 @@ pub open spec fn world_call_bound(call: WorldCall) -> nat {
         WorldCall::Map2m(x) => map_2m_call_bound(x),
         WorldCall::Iommu(x) => iommu_call_bound(x),
         WorldCall::UnmapCaller(x) => unmap_caller_call_bound(x),
+        WorldCall::ShareCaller(x) => share_caller_call_bound(x),
     }
 }
 
@@ -655,6 +685,7 @@ pub proof fn world_call_trace_ok_implies_len_bounded(call: WorldCall, t: Seq<Ker
         WorldCall::Map2m(x) => map_2m_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::Iommu(x) => iommu_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::UnmapCaller(x) => unmap_caller_call_trace_ok_implies_len_bounded(x, t, c),
+        WorldCall::ShareCaller(x) => share_caller_call_trace_ok_implies_len_bounded(x, t, c),
     }
 }
 

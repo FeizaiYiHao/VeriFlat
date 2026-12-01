@@ -41,6 +41,7 @@ use crate::family_map_2m::*;
 use crate::family_iommu::*;
 use crate::family_unmap_caller::*;
 use crate::family_ipc_endpoint::*;
+use crate::family_share_caller::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
@@ -659,6 +660,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if iommu_label(l) { iommu_step_implies_sched_frame(u, u2, l, d); }
     else if unmap_caller_label(l) { unmap_caller_step_implies_sched_frame(u, u2, l, d); }
     else if ipc_endpoint_label(l) { ipc_endpoint_transit_implies_sched_frame(u, u2, l, d); }
+    else if share_caller_label(l) { share_caller_label_step_implies_sched_frame(u, u2, l, d); }
     else { ipc_block_implies_sched_frame(u, u2, l, d); }
     sched_frame_implies_run_step(u, u2, l, d, t);
 }

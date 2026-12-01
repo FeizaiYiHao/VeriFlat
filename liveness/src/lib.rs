@@ -94,6 +94,12 @@
 //! stays out of `in_world` and has the conditional theorem `world_quiescent_behavior_implies_ipc_endpoint_never_blocked`
 //! (hypothesis `ipc_endpoint_wanted_free`). `world_inv` gains `ipc_endpoints_hold` (the transfer holds its peer, which
 //! `thread_kept` now freezes in its payload too), and `world_allowed` gains `endpoint_transit_source_valid` (G25).
+//! Round 22 (`share_caller_4k`): `family_share_caller` adds the pager's caller share. Its directory and leaf steps are the
+//! `Share4k` labels of `new_process_label`, routed by the acting cpu's origin (`share_caller_step`); `in_new_process` no
+//! longer counts a pager. `sharer_holds_tables` gains `downgrader_fill_ok` (shared at most the range, nothing while the
+//! target is write-held, and a filling pager has every target window or caller quota), `other_cpu_unchanged` gains
+//! `sharer_counts_same`, `holder_refs_kept` freezes the quota of held threads, and `world_inv` gains `share_callers_hold`.
+//! `world_allowed` gains `pager_directory_room` (G26) and `pager_caller_idle` (G27).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -139,6 +145,7 @@ pub mod family_iommu;
 pub mod family_unmap_caller;
 pub mod iommu_frame;
 pub mod family_ipc_endpoint;
+pub mod family_share_caller;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;
