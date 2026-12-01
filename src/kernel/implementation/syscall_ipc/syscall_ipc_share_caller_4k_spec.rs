@@ -71,8 +71,8 @@ pub open spec fn share_caller_4k_hold_step(old_u: KernelU, new_u: KernelU, cpu_i
 
 /// To read, the cpu, its running thread and the caller are unlocked, the caller's page table is not write-locked, and every 2M window
 /// of the target range exists, with no condition on the caller's quota. To fill, the three are write-locked by this cpu since the hold
-/// step, the caller's page table is unlocked, and the caller has three 4K quota per page unless every 2M window of the target range
-/// exists. With every window present, the fill attempt checks quota only if an L1 page is missing, which U does not project, so U
+/// step, the caller records no progress, the caller's page table is unlocked, and the caller has three 4K quota per page unless every
+/// 2M window of the target range exists. With every window present, the fill attempt checks quota only if an L1 page is missing, which U does not project, so U
 /// cannot say more there. In both phases, the running thread's page table is not write-locked, the existing 2M windows of both ranges
 /// are unlocked, the two ranges are valid, non-empty and of one length, and the checks under both page tables pass.
 #[verifier::opaque]
@@ -88,6 +88,7 @@ pub open spec fn share_caller_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, s
     &&& phase is Read ==> !(target_table.lock_state is WriteLocked) && pagetable_range_windows_exist(target_table.pagetable_window_locks, target)
     &&& phase is Fill ==> cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id }) && thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
         && caller.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& phase is Fill ==> caller.syscall_progress is None
     &&& phase is Fill ==> target_table.lock_state is Unlocked
     &&& phase is Fill ==> caller.quota_4k >= 3 * target.len || pagetable_range_windows_exist(target_table.pagetable_window_locks, target)
     &&& !(source_table.lock_state is WriteLocked)
@@ -236,8 +237,8 @@ pub open spec fn share_caller_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_i
     })
 }
 
-/// Releasing happens with the cpu, its running thread, and the thread's recorded caller write-locked by this cpu and no progress
-/// recorded.
+/// Releasing happens with the cpu, its running thread, and the thread's recorded caller, another thread that still waits for its page
+/// fault reply, write-locked by this cpu and no progress recorded on either thread.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
@@ -251,6 +252,9 @@ pub open spec fn share_caller_4k_release_step_pre(old_u: KernelU, cpu_id: CpuId)
     &&& thread.caller is Some
     &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
     &&& old_u.thread_map[thread.caller->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& thread.caller->Some_0 != cpu.current_thread->Some_0
+    &&& old_u.thread_map[thread.caller->Some_0].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+    &&& old_u.thread_map[thread.caller->Some_0].syscall_progress is None
 }
 
 /// Releasing unlocks the cpu, its running thread, and the thread's recorded caller, returns the cpu to its trap path, and changes

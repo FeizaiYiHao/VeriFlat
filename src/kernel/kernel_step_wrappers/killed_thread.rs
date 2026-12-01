@@ -234,12 +234,14 @@ pub proof fn kernel_cpu_and_thread_unlocked_implies_u_step(before: &KernelK, aft
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
 
-/// Reclaiming a killed dangling thread that holds no descriptor projects to `kernel_u_dangling_thread_reclaimed` and
-/// changes or removes no thread outside its container.
+/// Reclaiming a killed dangling thread that holds no descriptor projects to `kernel_u_dangling_thread_reclaimed`, where no
+/// process lists the thread because every listed thread stays in `after`, and changes or removes no thread outside its
+/// container.
 pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr)
     requires
         kernel_dangling_thread_reclaimed_fields(before, after, dangling_ptr),
         before.thrd_mp.spec_index(dangling_ptr).wlocked_by_thread(cpu_id),
+        process_thread_wf(after.prc_mp, after.thrd_mp),
         forall|j: int| #![trigger before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j] is None,
     ensures
@@ -273,7 +275,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
-    reveal(kernel_u_dangling_thread_reclaimed);
+    assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest

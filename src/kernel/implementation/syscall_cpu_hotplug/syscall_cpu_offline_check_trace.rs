@@ -32,8 +32,8 @@ pub(super) proof fn cpu_offline_check_result_from_k(krnl: &KernelK, cpu_id: CpuI
     if krnl.thrd_mp.dom().contains(c.current_thread->Some_0) { kernel_thread_projection_at(krnl, c.current_thread->Some_0); }
 }
 
-/// The entry state's K facts on the unlocked, live, non-Off cpu `cpu_id` with a set request bit give the hold step's
-/// precondition.
+/// The entry state's K facts on the unlocked, live, non-Off cpu `cpu_id` with a set request bit, whose running thread, if
+/// any, it does not write-hold, give the hold step's precondition.
 pub(super) proof fn cpu_offline_check_hold_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -44,12 +44,16 @@ pub(super) proof fn cpu_offline_check_hold_step_pre_from_k(krnl: &KernelK, cpu_i
             &&& krnl.cpu_op.view().view()[cpu_id as int] == cpu_op_after_step(c.state)
             &&& !cpu.being_killed()
             &&& !(c.state is Off)
+            &&& c.current_thread is Some && krnl.thrd_mp.dom().contains(c.current_thread->Some_0) ==> !krnl.thrd_mp.spec_index(c.current_thread->Some_0).wlocked_by_thread(cpu_id)
             &&& krnl.ctn_mp.dom().contains(c.owning_container)
             &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(c.owning_container)).flags.spec_index(cpu_id).view().view().requested
         },
     ensures cpu_offline_check_hold_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
 {
+    let ct = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     kernel_cpu_projection_at(krnl, cpu_id); kernel_container_projection_at(krnl, krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container);
+    if ct is Some && krnl.thrd_mp.dom().contains(ct->Some_0) { kernel_thread_projection_at(krnl, ct->Some_0); }
     reveal(cpu_offline_requests_of); reveal(cpu_offline_check_hold_step_pre);
 }
 
