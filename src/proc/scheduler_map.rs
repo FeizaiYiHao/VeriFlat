@@ -22,9 +22,9 @@ fn retype_4k_page_perm_to_scheduler(pg_ptr: PagePtr, scheduler: Scheduler, Track
 }
 
 impl NestedMapMembership for Scheduler {
-    open spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool {
+    open spec fn nested_locks_free_or_write_held_by(&self, writer: Option<LockThreadId>) -> bool {
         forall|i: CpuId| #![trigger self.shards.spec_index(i).view().locking_thread()]
-            index_valid(NUM_CPUS, i) ==> membership_lock_allows(self.shards.spec_index(i).view().locking_thread(), writer)
+            index_valid(NUM_CPUS, i) ==> lock_free_or_write_held_by(self.shards.spec_index(i).view().locking_thread(), writer)
     }
 }
 
@@ -36,7 +36,7 @@ impl UnLockedMap<usize, Scheduler> {
             page_perm.is_init(),
             page_perm.addr() == pg_ptr,
             scheduler.inv(),
-            scheduler.membership_locks_allow(None),
+            scheduler.nested_locks_free_or_write_held_by(None),
             lctx.kernel_view_locking_state() is Acquire,
         ensures
             final(self).perms_wf(),

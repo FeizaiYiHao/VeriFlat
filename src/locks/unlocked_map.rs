@@ -3,12 +3,14 @@ use vstd::simple_pptr::*;
 use crate::define::*;
 use super::*;
 verus! {
-/// Read-only ownership check for the locks inside a map entry.
+/// Ownership of the nested locks of a map entry, the locks stored inside the entry itself: with `writer == None` every
+/// nested lock is free; with `Some(t)` each one is free or write-held by `t`.
 pub trait NestedMapMembership {
-    spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool;
+    spec fn nested_locks_free_or_write_held_by(&self, writer: Option<LockThreadId>) -> bool;
 }
 
-pub open spec fn membership_lock_allows(state: RwLockState, writer: Option<LockThreadId>) -> bool {
+/// The lock in `state` is free or, when `writer` is `Some(t)`, write-held by `t`.
+pub open spec fn lock_free_or_write_held_by(state: RwLockState, writer: Option<LockThreadId>) -> bool {
     state is None || (state is Write && writer == Some(state->Write_thread_id))
 }
 
@@ -58,7 +60,8 @@ impl<T> UnLockedMap<usize, T> {
             !old(self).dom().contains(key),
             perm.is_init(),
             perm.addr() == key,
-            perm.value().membership_locks_allow(None),
+            // A published entry carries no held nested lock.
+            perm.value().nested_locks_free_or_write_held_by(None),
         ensures
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(key),
@@ -74,7 +77,8 @@ impl<T> UnLockedMap<usize, T> {
         where T: NestedMapMembership,
         requires
             old(self).dom().contains(key),
-            old(self).spec_index(key).membership_locks_allow(Some(lctx.thread_id())),
+            // No other thread holds a nested lock of the detached entry.
+            old(self).spec_index(key).nested_locks_free_or_write_held_by(Some(lctx.thread_id())),
         ensures
             old(self).perms_wf() ==> final(self).perms_wf() && ret.view().is_init() && ret.view().addr() == key,
             final(self).dom() =~= old(self).dom().remove(key),

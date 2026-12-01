@@ -22,11 +22,11 @@ fn retype_4k_page_perm_to_allocator<const SIZE: usize>(pg_ptr: PagePtr, allocato
 }
 
 impl<const SIZE: usize> NestedMapMembership for PageAllocator<SIZE> {
-    open spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool {
-        &&& membership_lock_allows(self.quota.locking_thread(), writer)
-        &&& membership_lock_allows(self.global_pool.locking_thread(), writer)
+    open spec fn nested_locks_free_or_write_held_by(&self, writer: Option<LockThreadId>) -> bool {
+        &&& lock_free_or_write_held_by(self.quota.locking_thread(), writer)
+        &&& lock_free_or_write_held_by(self.global_pool.locking_thread(), writer)
         &&& forall|i: CpuId| #![trigger self.cpu_caches.spec_index(i).view().locking_thread()]
-            index_valid(NUM_CPUS, i) ==> membership_lock_allows(self.cpu_caches.spec_index(i).view().locking_thread(), writer)
+            index_valid(NUM_CPUS, i) ==> lock_free_or_write_held_by(self.cpu_caches.spec_index(i).view().locking_thread(), writer)
     }
 }
 
@@ -38,7 +38,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             page_perm.is_init(),
             page_perm.addr() == pg_ptr,
             allocator.inv(),
-            allocator.membership_locks_allow(None),
+            allocator.nested_locks_free_or_write_held_by(None),
             lctx.kernel_view_locking_state() is Acquire,
         ensures
             final(self).perms_wf(),
