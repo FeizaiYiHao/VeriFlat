@@ -467,8 +467,6 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
                 page_2m_all_ptrs_contains_head(container_head); page_2m_all_ptrs_contains_head(pcid_allocator_head);
                 if page_2m_all_ptrs(container_head).contains(pg_ptr) {
                     page_2m_ptr_prefix_member_bounds(container_head, 512, pg_ptr);
-                    if page_ptr2page_index(pg_ptr) != container_head {
-                    }
                 } else if page_2m_all_ptrs(pcid_allocator_head).contains(pg_ptr) {
                     page_2m_ptr_prefix_member_bounds(pcid_allocator_head, 512, pg_ptr);
                     if page_ptr2page_index(pg_ptr) != pcid_allocator_head {

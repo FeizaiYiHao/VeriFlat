@@ -6,11 +6,6 @@ use super::cpu_cr3_pcid::CpuCr3Pcid;
 mod cpu_tlb_flush;
 
 verus! {
-/// Cached translations, shared by the CPU TLBs and the IOTLB; both keep their paging-structure caches apart, in
-/// `PagingStructureCache`. A 2M translation the hardware splits into 4K TLB entries is represented by its
-/// `tlb_2m` entry keyed by the 2M base: a PCID- or domain-wide invalidation drops every split entry, and an INVPCID
-/// individual-address invalidation of any address inside a large page drops every entry of that page (Intel SDM), so
-/// the split is not observable.
 /// One past the last of the `count` addresses, 4K apart or 2M apart by `stride_2m`, that a per-address flush from `va` names.
 pub open spec fn va_range_flush_end(va: VAddr, count: usize, stride_2m: bool) -> int { va as int + count as int * (if stride_2m { 0x200000int } else { 4096int }) }
 
@@ -40,6 +35,11 @@ pub open spec fn single_tlb_va_range_flushed_kept(old_tlb: SingleTLB, tlb: Singl
         ==> !va_range_flush_drops_1g(va, count, stride_2m, x) && old_tlb.tlb_1g().contains_pair(x, tlb.tlb_1g().spec_index(x))
 }
 
+/// Cached translations, shared by the CPU TLBs and the IOTLB; both keep their paging-structure caches apart, in
+/// `PagingStructureCache`. A 2M translation the hardware splits into 4K TLB entries is represented by its
+/// `tlb_2m` entry keyed by the 2M base: a PCID- or domain-wide invalidation drops every split entry, and an INVPCID
+/// individual-address invalidation of any address inside a large page drops every entry of that page (Intel SDM), so
+/// the split is not observable.
 pub ghost struct SingleTLB {
     pub tlb_4k: Map<VAddr, TLBEntry>,
     pub tlb_2m: Map<VAddr, TLBEntry>,

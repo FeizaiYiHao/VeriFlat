@@ -418,63 +418,6 @@ impl KernelK {
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
     }
 
-    pub proof fn kernel_step_boundary_process_4k_mapping_changed(
-        tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, prc_ptr: RwLockProcessPtr,
-        pagetable_ptr: RwLockPageTableRoot, va: VAddr, stable_prc_ptr: RwLockProcessPtr, stable_pagetable_ptr: RwLockPageTableRoot,
-        stable_thrd_ptr: RwLockThreadPtr, stable_owner_thrd_ptr: RwLockThreadPtr,
-    )
-        requires
-            old(self).inv(),
-            kernel_process_4k_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
-            old(self).thrd_mp.dom().contains(stable_thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
-            old(self).prc_mp.dom().contains(stable_prc_ptr),
-            old(self).prc_mp.spec_index(stable_prc_ptr).view().pagetable == stable_pagetable_ptr,
-            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), stable_pagetable_ptr, TypedLockMode::Write),
-            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
-            old(lctx).thread_lock_map().dom().contains(stable_thrd_ptr),
-            old(lctx).thread_lock_map().dom().contains(stable_owner_thrd_ptr),
-            old(self).thrd_mp.dom().contains(stable_owner_thrd_ptr),
-            old(self).thrd_mp.spec_index(stable_owner_thrd_ptr).view().owning_proc == stable_prc_ptr,
-            !thread_is_dangling(old(self).thrd_mp.spec_index(stable_owner_thrd_ptr)),
-            typed_lock_maps_aligned(old(self), old(lctx)),
-        ensures
-            final(lctx).cpu_id() == old(lctx).cpu_id(),
-            kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
-            old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
-                ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
-            final(lctx).thread_id() == old(lctx).thread_id(),
-            typed_lock_maps_unchanged(old(lctx), final(lctx)),
-            forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
-                ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
-            typed_lock_maps_aligned(final(self), final(lctx)),
-            final(steps).view() == old(steps).view().push(KernelStep { old_u: old(steps).snapshot_u(), new_u: kernel_k_to_kernel_u(*old(self)) }),
-            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
-            old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
-            final(steps).snapshot_k() == *final(self),
-            kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
-            kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
-    {
-        use_type_invariant(&*steps);
-        assert(old(self).prc_mp.dom().contains(prc_ptr) && !old(self).prc_mp.spec_index(prc_ptr).view().zombie && old(self).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(kernel_process_4k_mapping_changed); };
-        kernel_process_4k_mapping_changed_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr, pagetable_ptr, va);
-        assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
-        steps.end_kernel_step_raw(&*self, &*lctx);
-        self.kernel_step_boundary_raw(lctx, steps);
-        reveal(LockedMap::typed_lock_map_aligned);
-        assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
-        old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
-        old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), stable_pagetable_ptr);
-        pagetable_lower_backup_wf_at(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr); pagetable_lower_backup_wf_at(self.pt_mp, self.pt_lower.view(), pagetable_ptr);
-        pagetable_lower_backup_wf_at(old(self).pt_mp, old(self).pt_lower.view(), stable_pagetable_ptr); pagetable_lower_backup_wf_at(self.pt_mp, self.pt_lower.view(), stable_pagetable_ptr);
-        kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
-        if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
-    }
-
     /// Records the section that changed `va` of `prc_ptr`'s pagetable when the tables are held in either mode: the
     /// changed table is write-held or its window around `va` is held. Only the held windows of the stable table keep
     /// their 4K mappings, and this cpu keeps its hold on the stable table: the same write hold, or a read hold among readers

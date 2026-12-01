@@ -4,7 +4,7 @@ use crate::*;
 use super::syscall_kill_container_spec::kill_container_progress;
 
 verus! {
-// Clipping is inactive for well-formed lists, whose stored lengths are usize.
+/// Clipping is inactive for well-formed lists, whose stored lengths are usize.
 pub open spec fn kill_container_walk_digits(ctn_mp: ContainerLockedMap, chain: Seq<RwLockContainerPtr>) -> Seq<nat> {
     Seq::new(chain.len(), |i: int| {
         let count = ctn_mp.spec_index(chain[i]).view().children.view().len();
