@@ -124,6 +124,7 @@ pub mod family_map_1g;
 pub mod family_pci_bar;
 pub mod family_map_2m;
 pub mod family_iommu;
+pub mod family_unmap_caller;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;
