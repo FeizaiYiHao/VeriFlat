@@ -4,7 +4,7 @@ use crate::*;
 use super::syscall_kill_process_spec::kill_progress;
 
 verus! {
-// Clipping is inactive for well-formed lists, whose stored lengths are usize.
+/// Clipping is inactive for well-formed lists, whose stored lengths are usize.
 pub open spec fn kill_process_walk_digits(prc_mp: ProcessLockedMap, chain: Seq<RwLockProcessPtr>) -> Seq<nat> {
     Seq::new(chain.len(), |i: int| {
         let count = prc_mp.spec_index(chain[i]).view().children.view().len();

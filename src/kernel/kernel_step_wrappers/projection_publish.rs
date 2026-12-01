@@ -490,7 +490,6 @@ pub proof fn kernel_4k_mapping_copied_implies_u_step(
 
 /// Project thread publication together with releasing the caller's observable locks; with a released source process,
 /// the source's and `prc_ptr`'s page tables take their window lock states from `post`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers,
@@ -790,7 +789,6 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_container_map(
 /// Thread publication with its process released projects to that process recording the new thread; with a released
 /// source process, both page tables and the process's iommu table are unlocked too and both page tables take their window
 /// lock states from `post`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_process_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
     cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,

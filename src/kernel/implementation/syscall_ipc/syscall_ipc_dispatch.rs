@@ -324,7 +324,6 @@ verus! {
     /// `expect_caller`), a missing descriptor, and a non-blocking call with no opposite waiter; otherwise the
     /// three locks are returned held with the queue length and direction, and the entry result is pinned to the
     /// state at entry.
-    #[verifier::spinoff_prover]
     pub(super) fn ipc_lock_entry(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool, expect_caller: bool,
@@ -1011,7 +1010,6 @@ verus! {
         step_result
     }
 
-    #[verifier::spinoff_prover]
     pub(super) fn ipc_rendezvous_from_queue(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,

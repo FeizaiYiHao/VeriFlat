@@ -4,7 +4,6 @@ use crate::*;
 
 verus! {
 /// Project endpoint creation together with releasing the caller's cpu, container, process, and thread.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
@@ -93,7 +92,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_cpu_array(
 }
 
 /// Endpoint creation with the caller's container released projects to that container, unlocked, owning the new endpoint.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_container_map(
     pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
 )
@@ -124,7 +122,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_container_map(
 }
 
 /// Endpoint creation with the caller's process released projects to that process unlocked and otherwise unchanged.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_process_map(
     pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
     new_ep_ptr: RwLockEndpointPtr,
@@ -148,7 +145,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_process_map(
 
 /// Endpoint creation with the caller's thread released projects to that thread, unlocked, paying one quota for the
 /// endpoint installed at `ep_idx` and with its progress cleared.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_thread_map(
     pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
 )

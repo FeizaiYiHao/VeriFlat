@@ -572,7 +572,6 @@ pub proof fn kernel_thread_pager_endpoint_changed_implies_u_step(pre: &KernelK, 
 /// kernel-only structure of one pagetable changes only that thread's quota and progress and,
 /// for a visible process, that pagetable's window locks in the complete projection. `lctx` is
 /// aligned with `post` and write-holds the cpu, thread, and pagetable across the section.
-#[verifier::spinoff_prover]
 pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot)
     requires
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
@@ -680,7 +679,6 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
 /// Setting the cpu, thread, and pagetable lock modes to the thread's mode and replacing the
 /// thread's progress changes only those three projections. `lctx` is aligned with `pre`; the
 /// objects it write-holds project as write-locked before the section.
-#[verifier::spinoff_prover]
 pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot)
     requires
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),

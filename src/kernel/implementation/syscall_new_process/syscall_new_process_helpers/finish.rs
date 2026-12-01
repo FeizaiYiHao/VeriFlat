@@ -15,7 +15,6 @@ use crate::kernel::implementation::create_thread_from_staged_page::create_thread
 use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
 verus! {
-#[verifier::spinoff_prover]
 pub(in super::super) fn create_initial_thread_and_finish_new_process(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr,

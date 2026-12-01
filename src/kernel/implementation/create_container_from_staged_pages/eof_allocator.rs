@@ -159,7 +159,6 @@ pub(super) proof fn publish_staged_container_root_eof_allocator_quota_wf(
     container_process_allocator_quota_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
 }
 
-#[verifier::spinoff_prover]
 pub(super) proof fn publish_staged_container_root_eof_allocator_free_pages_wf(
     pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
     pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,

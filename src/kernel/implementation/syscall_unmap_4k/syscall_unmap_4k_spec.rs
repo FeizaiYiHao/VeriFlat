@@ -91,7 +91,8 @@ pub open spec fn unmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuI
 #[verifier::opaque]
 pub open spec fn unmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K) -> bool {
     // enter + one leaf per page + at most one TLB flush per cpu + the recorded flush + one refund per container of the
-    // caller's chain, at most MAX_CONTAINER_TREE_DEPTH + 1
+    // caller's chain, at most MAX_CONTAINER_TREE_DEPTH + 1; a refund to the running thread can take the place of the
+    // own-container refund
     &&& range.len + 2 <= trace.len() <= range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 3
     &&& unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
