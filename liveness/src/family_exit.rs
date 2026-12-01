@@ -144,20 +144,17 @@ pub proof fn sole_thread_implies_not_run_by_other(u: KernelU, x: CpuId, d: CpuId
     }
 }
 
-/// The only thread of `tp` runs on `d`, which works on no page table, so no cpu works on the page table of `tp`.
+/// The only thread of `tp` runs on `d`, which write-holds it and holds no page table, so no cpu holding page tables works on,
+/// shares from, or shares into the page table of `tp`.
 pub proof fn sole_thread_implies_table_unworked(u: KernelU, d: CpuId, tp: RwLockProcessPtr)
     requires
         kernel_u_ownership_wf(u), index_valid(NUM_CPUS, d), u.cpu_array[d as int].current_thread is Some, u.cpu_array[d as int].current_process == Some(tp),
-        u.process_map[tp].owned_threads.len() == 1, !table_op(u, d), !table_sharer(u, d),
+        u.process_map[tp].owned_threads.len() == 1, !table_op(u, d), !table_sharer(u, d), cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }),
     ensures table_unworked(u, tp),
 {
-    reveal(kernel_u_cpu_ownership_wf);
-    assert forall|c: CpuId| #![trigger table_op(u, c)] #![trigger table_sharer(u, c)] table_op(u, c) || table_sharer(u, c) implies table_proc(u, c) != tp by {
-        if table_proc(u, c) == tp {
-            assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
-            sole_thread_implies_not_run_by_other(u, d, c, tp);
-        }
-    };
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    let td = u.cpu_array[d as int].current_thread->Some_0;
+    assert(u.thread_map.dom().contains(td) && u.process_map[tp].owned_threads.contains(td));
 }
 
 /// A step that keeps every other cpu, every foreign hold, and every process another cpu holds keeps the holds of every
