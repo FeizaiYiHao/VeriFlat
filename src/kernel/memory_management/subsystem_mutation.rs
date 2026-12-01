@@ -752,11 +752,7 @@ pub fn page_allocator_map_insert_new<const SIZE: usize>(
         allocator_value.inv(),
         !allocator_value.quota.locked(),
         !allocator_value.global_pool.locked(),
-        forall|cpu_id: CpuId|
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().locked()]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().locked_by_thread(lctx.thread_id())]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(lctx.thread_id())]
-            #![trigger allocator_value.cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())]
+        forall|cpu_id: CpuId| #![trigger allocator_value.cpu_caches.spec_index(cpu_id)]
             index_valid(NUM_CPUS, cpu_id) ==> !allocator_value.cpu_caches.spec_index(cpu_id).view().locked(),
         page_perm.is_init(),
         page_perm.addr() == allocator_page,

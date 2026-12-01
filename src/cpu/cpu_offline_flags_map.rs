@@ -22,6 +22,13 @@ fn retype_container_page_tail_to_offline_flags(ctn_ptr: RwLockContainerPtr, flag
     Tracked::assume_new()
 }
 
+impl NestedMapMembership for CpuOfflineFlags {
+    open spec fn membership_locks_allow(&self, writer: Option<LockThreadId>) -> bool {
+        forall|i: CpuId| #![trigger self.flags.spec_index(i).view().locking_thread()]
+            index_valid(NUM_CPUS, i) ==> membership_lock_allows(self.flags.spec_index(i).view().locking_thread(), writer)
+    }
+}
+
 impl UnLockedMap<usize, CpuOfflineFlags> {
     pub fn retype_container_page_tail_and_insert(&mut self, container_map: &ContainerLockedMap, ctn_ptr: RwLockContainerPtr, flags: CpuOfflineFlags,
         Tracked(tail_perm): Tracked<CpuOfflineFlagsRegionPerm>, Tracked(lctx): Tracked<&LocalContext>)
@@ -33,6 +40,7 @@ impl UnLockedMap<usize, CpuOfflineFlags> {
             tail_perm.addr() == cpu_offline_flags_ptr(ctn_ptr),
             !old(self).dom().contains(cpu_offline_flags_ptr(ctn_ptr)),
             flags.inv(),
+            flags.membership_locks_allow(None),
             lctx.kernel_view_locking_state() is Acquire,
         ensures
             final(self).perms_wf(),

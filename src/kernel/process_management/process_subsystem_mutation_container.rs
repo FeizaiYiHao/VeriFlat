@@ -241,7 +241,7 @@ pub fn container_map_insert_new_2m(
     proof { assert(lctx.typed_lock_entry(KernelObjId::Container(ctn_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     let (Tracked(container_perm), Tracked(lock_perm), Tracked(tail_perm)) = retype_container_page_perm_to_rwlock(
         ctn_ptr, container_value, container_rodata, Ghost(container_ghost), Tracked(page_perm), Tracked(&mut *lctx));
-    ctn_mp.insert_with_perm(ctn_ptr, Tracked(container_perm));
+    ctn_mp.insert_with_perm(ctn_ptr, Tracked(container_perm), Tracked(&*lctx));
     proof { assert(ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     (Tracked(lock_perm), Tracked(tail_perm))
 }

@@ -318,7 +318,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: final(self).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
     {
         let (Tracked(rwlock_perm), Tracked(lock_perm)) = retype_page_perm_to_rwlock::<T, ROT, GhostT, HAS_KILL_STATE, I>(pg_ptr, value, rodata, Ghost(ghost), Tracked(page_perm), Tracked(&mut *lctx), obj_id);
-        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm));
+        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm), Tracked(&*lctx));
         Tracked(lock_perm)
     }
 
@@ -370,7 +370,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: final(self).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
     {
         let (Tracked(rwlock_perm), Tracked(lock_perm)) = retype_region_perm_to_rwlock::<T, ROT, GhostT, HAS_KILL_STATE, I, REGION>(pg_ptr, value, rodata, Ghost(ghost), Tracked(page_perm), Tracked(&mut *lctx), obj_id);
-        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm));
+        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm), Tracked(&*lctx));
         Tracked(lock_perm)
     }
 
@@ -422,7 +422,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: final(self).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
     {
         let (Tracked(rwlock_perm), Tracked(lock_perm)) = retype_page_perm_2m_to_rwlock::<T, ROT, GhostT, HAS_KILL_STATE, I>(pg_ptr, value, rodata, Ghost(ghost), Tracked(page_perm), Tracked(&mut *lctx), obj_id, control);
-        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm));
+        self.insert_with_perm(pg_ptr, Tracked(rwlock_perm), Tracked(&*lctx));
         Tracked(lock_perm)
     }
 }
@@ -775,7 +775,7 @@ impl KernelK {
         }
         let (Tracked(process_rwlock_perm), Tracked(process_perm)) = retype_region_perm_to_rwlock::<Process, ReadOnlyNode<ProcessRO>, ProcessGhost, PROCESS_HAS_KILL_STATE, SpinWord, PAGE_SZ_4K_LESS_1_NODE_SLOT>(
             pg_ptr, process_value, rodata, Ghost(process_ghost), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::Process(pg_ptr)));
-        self.prc_mp.insert_with_perm(pg_ptr, Tracked(process_rwlock_perm));
+        self.prc_mp.insert_with_perm(pg_ptr, Tracked(process_rwlock_perm), Tracked(&*lctx));
         proof {
             super::process_util_t_eof::retype_page_to_process_and_insert_eof(old(self).prc_mp, self.prc_mp, pg_ptr, process_value, rodata, process_ghost);
             assert(self.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
@@ -825,7 +825,7 @@ impl KernelK {
             ret.view().addr() == thrd_ptr,
     {
         proof { self.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
-        let Tracked(thread_perm) = self.thrd_mp.remove_with_perm(thrd_ptr);
+        let Tracked(thread_perm) = self.thrd_mp.remove_with_perm(thrd_ptr, Tracked(&*lctx));
         let ret = retype_thread_rwlock_to_4k_page_perm(thrd_ptr, Tracked(thread_perm), Tracked(proc_node_perm), Tracked(lock_perm), Tracked(&mut *lctx));
         proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
         ret
