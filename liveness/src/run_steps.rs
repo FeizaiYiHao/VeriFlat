@@ -40,6 +40,7 @@ use crate::family_pci_bar::*;
 use crate::family_map_2m::*;
 use crate::family_iommu::*;
 use crate::family_unmap_caller::*;
+use crate::family_ipc_endpoint::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
@@ -334,6 +335,43 @@ proof fn rendezvous_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: C
     push_shape_implies_run_step(u, u2, l, d, pt.owning_container, wake, peer, t);
 }
 
+/// The endpoint transfer's finish schedules the peer as a rendezvous does.
+proof fn ipc_endpoint_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::IpcEndpointFinish, u, u2, d),
+    ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::IpcEndpointFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::IpcEndpointFinish, d, t),
+{
+    reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
+    let thrd = u.cpu_array[d as int].current_thread->Some_0;
+    let peer = u.thread_map[thrd].syscall_progress->Some_0->IpcEndpoint_peer;
+    let pt = u.thread_map[peer];
+    let wake = if pt.owning_container == u.thread_map[thrd].owning_container { d } else { pt.last_cpu };
+    assert(index_valid(NUM_CPUS, pt.last_cpu));
+    assert(push_shape(u, u2, pt.owning_container, wake, peer));
+    push_shape_implies_run_step(u, u2, StepLabel::IpcEndpointFinish, d, pt.owning_container, wake, peer, t);
+}
+
+/// The endpoint transfer's transit takes the queue head into transit and touches no run queue.
+proof fn ipc_endpoint_transit_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), ipc_endpoint_label(l), !(l is IpcEndpointFinish), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
+            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            let thrd = u.cpu_array[d as int].current_thread->Some_0;
+            let peer = u.endpoint_map[u.thread_map[thrd].endpoint_descriptors[channel_index as int]->Some_0].queue[0];
+            assert(u.thread_map[thrd].state == (ThreadState::RUNNING { cpu_id: d }));
+            assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x)
+                implies waiting(u, x) && u2.thread_map[x].state == u.thread_map[x].state && u2.thread_map[x].owning_container == u.thread_map[x].owning_container by {
+                assert(x != peer && x != thrd);
+            };
+            assert forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) implies waiting(u2, x) || gone(u2, x) by { assert(x != peer && x != thrd); };
+        },
+        _ => {},
+    }
+}
+
 /// A reply wakes the live caller onto the replying cpu's shard of the caller's container.
 proof fn reply_wake_implies_run_step(u: KernelU, u2: KernelU, payload: IPCPayLoad, d: CpuId, t: RwLockThreadPtr)
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::IpcReplyWake { payload }, u, u2, d),
@@ -598,6 +636,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => { offline_implies_run_step(u, u2, flushed_default_pcid, d, t); return; },
         StepLabel::IpcRendezvous { .. } => { rendezvous_implies_run_step(u, u2, l, d, t); return; },
         StepLabel::IpcReplyWake { payload } => { reply_wake_implies_run_step(u, u2, payload, d, t); return; },
+        StepLabel::IpcEndpointFinish => { ipc_endpoint_finish_implies_run_step(u, u2, d, t); return; },
         StepLabel::KillProcessDequeueScheduled => { kill_dequeue_implies_run_step(u, u2, d, t); return; },
         StepLabel::ThreadExitEnter => { exit_enter_implies_run_step(u, u2, d, t); return; },
         _ => {},
@@ -619,6 +658,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if map_2m_label(l) { map_2m_step_implies_sched_frame(u, u2, l, d); }
     else if iommu_label(l) { iommu_step_implies_sched_frame(u, u2, l, d); }
     else if unmap_caller_label(l) { unmap_caller_step_implies_sched_frame(u, u2, l, d); }
+    else if ipc_endpoint_label(l) { ipc_endpoint_transit_implies_sched_frame(u, u2, l, d); }
     else { ipc_block_implies_sched_frame(u, u2, l, d); }
     sched_frame_implies_run_step(u, u2, l, d, t);
 }

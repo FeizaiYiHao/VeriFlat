@@ -120,7 +120,7 @@ pub open spec fn thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadP
         &&& a.lock_state is WriteLocked && a.lock_state->WriteLocked_writer != d ==> b.lock_state == a.lock_state && b.state == a.state
             && b.blocking_endpoint_ptr == a.blocking_endpoint_ptr && b.syscall_progress == a.syscall_progress && b.caller == a.caller
             && b.endpoint_descriptors == a.endpoint_descriptors && b.quota_4k == a.quota_4k && b.quota_2m == a.quota_2m && b.quota_1g == a.quota_1g
-            && b.owning_container == a.owning_container
+            && b.owning_container == a.owning_container && b.ipc_payload == a.ipc_payload
         &&& b.state is DANGLING ==> a.state is DANGLING
         &&& (a.state is ZOMBIE ==> b.state is ZOMBIE) && (a.state is KILLED ==> b.state is KILLED)
         &&& thread_wf_at(b) || thread_wf_view(b) == thread_wf_view(a)

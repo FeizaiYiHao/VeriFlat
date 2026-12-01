@@ -27,6 +27,7 @@ use crate::family_pci_bar::*;
 use crate::family_map_2m::*;
 use crate::family_iommu::*;
 use crate::family_unmap_caller::*;
+use crate::family_ipc_endpoint::*;
 use crate::temporal::*;
 use crate::world::*;
 
@@ -64,6 +65,7 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
     else if map_2m_label(l) { map_2m_step_implies_kill_frame(u, u2, l, d); }
     else if iommu_label(l) { iommu_step_implies_kill_frame(u, u2, l, d); }
     else if unmap_caller_label(l) { unmap_caller_step_implies_kill_frame(u, u2, l, d); }
+    else if ipc_endpoint_label(l) { ipc_endpoint_step_implies_frame(u, u2, l, d); }
     else { env_step_implies_kill_frame(u, u2, l, d); }
 }
 
@@ -106,6 +108,7 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
             else if map_2m_label(l) { map_2m_step_implies_kill_frame(u, u2, l, d); }
             else if iommu_label(l) { iommu_step_implies_kill_frame(u, u2, l, d); }
             else if unmap_caller_label(l) { unmap_caller_step_implies_kill_frame(u, u2, l, d); }
+            else if ipc_endpoint_label(l) { ipc_endpoint_step_implies_frame(u, u2, l, d); }
             else { env_step_implies_kill_frame(u, u2, l, d); }
         }
     }

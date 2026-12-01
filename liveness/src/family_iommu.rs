@@ -102,7 +102,7 @@ pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), foreign_holds_kept(u, u2, d), iommu_tables_kept(u, u2, d),
         u2.container_map.dom() == u.container_map.dom(), u2.process_map.dom() == u.process_map.dom(),
-        cpu_outside(u, d) || in_iommu(u, d), cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        cpu_outside(u, d) ==> u.process_map[cur_thread(u, d).owning_proc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d), cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {
@@ -318,23 +318,40 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
             assert(u2.process_map[ch].pagetable->Some_0.mapping_4k == u.process_map[ch].pagetable->Some_0.mapping_4k);
         }
     };
-    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
-        if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
-            assert(other_cpu_unchanged(u, u2, c));
-            assert(table_op(u, c) && table_op_vas(u, c));
-            if table_proc(u, c) != p0 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
-            else if table_progress(u, c) is IommuMap4k {
-                assert(cpu_kept(u, u2, c));
-                assert(in_iommu(u, c) && iommu_op_holds(u, c));
-            }
-            else {
-                assert(table_mapping(u2, c) == table_mapping(u, c));
-                assert(table_pagetable(u2, c).mapping_2m == table_pagetable(u, c).mapping_2m && table_pagetable(u2, c).mapping_1g == table_pagetable(u, c).mapping_1g);
-            }
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.process_map[p0].lock_state, d));
+    iommu_table_step_implies_other_ops_vas_kept(u, u2, d, p0);
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by { if c != d { assert(table_op(u2, c) && c != d); } };
+    windows_grown_implies_fill_quotas_kept(u, u2, d);
+}
+
+/// A step of `d` that keeps every other cpu's status and every mapping the VA progress reads but the IOMMU table of `p0`,
+/// which no other cpu write-holds with its process, keeps the VA progress of every other table op: an IOMMU map on `p0`
+/// would write-hold `p0`.
+proof fn iommu_table_step_implies_other_ops_vas_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), iommu_ops_hold(u), others_unchanged(u, u2, d), others_kept(u, u2, d),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 ==> table_maps(u2, p) == table_maps(u, p),
+        table_maps(u2, p0).0 == table_maps(u, p0).0, table_maps(u2, p0).1 == table_maps(u, p0).1, table_maps(u2, p0).2 == table_maps(u, p0).2,
+        !held_by_other(u.process_map[p0].lock_state, d),
+    ensures forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && c != d ==> table_op_vas(u2, c),
+{
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && c != d implies table_op_vas(u2, c) by {
+        assert(cpu_kept(u, u2, c));
+        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(other_cpu_unchanged(u, u2, c));
+        assert(table_op(u, c));
+        assert(table_op_vas(u, c));
+        if table_proc(u, c) != p0 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
+        else if table_progress(u, c) is IommuMap4k {
+            assert(in_iommu(u, c) && iommu_op_holds(u, c));
+            assert(u.process_map[p0].lock_state == (LockStateU::WriteLocked { writer: c }));
+        }
+        else {
+            assert(table_mapping(u2, c) == table_mapping(u, c));
+            assert(table_pagetable(u2, c).mapping_2m == table_pagetable(u, c).mapping_2m && table_pagetable(u2, c).mapping_1g == table_pagetable(u, c).mapping_1g);
         }
     };
-    windows_grown_implies_fill_quotas_kept(u, u2, d);
 }
 
 /// Never blocked inside an IOMMU call: a map maps its next page while pages remain and then exits, holding its process and

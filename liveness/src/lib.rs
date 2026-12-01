@@ -89,6 +89,11 @@
 //! the steps of the other families keep every IOMMU table held with its process (`iommu_tables_kept`), and `proc_kept`
 //! admits the change of a caller's page table (`caller_table_changed`). `world_allowed` gains `enter_ranges_wf` (G24), the
 //! well-formed 4K ranges of the BAR map and 2M enter steps, which this crate cannot prove.
+//! Round 21 (IPC endpoint transfer): `family_ipc_endpoint` adds the transit and finish steps of `send_endpoint` and
+//! `receive_endpoint`. The finish needs the payload endpoint unlocked, which other cpus hold across steps, so the transfer
+//! stays out of `in_world` and has the conditional theorem `world_quiescent_behavior_implies_ipc_endpoint_never_blocked`
+//! (hypothesis `ipc_endpoint_wanted_free`). `world_inv` gains `ipc_endpoints_hold` (the transfer holds its peer, which
+//! `thread_kept` now freezes in its payload too), and `world_allowed` gains `endpoint_transit_source_valid` (G25).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -133,6 +138,7 @@ pub mod family_map_2m;
 pub mod family_iommu;
 pub mod family_unmap_caller;
 pub mod iommu_frame;
+pub mod family_ipc_endpoint;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;
