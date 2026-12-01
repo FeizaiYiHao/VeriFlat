@@ -375,6 +375,12 @@ pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
     }
 }
 
+/// Every exit step in the world has the kill frame of its cpu.
+pub proof fn exit_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),
+    ensures kill_d_frame(u, u2, d),
+{ exit_step_implies_own_post(u, u2, l, d); }
+
 /// An exit step keeps every other cpu, every foreign hold, the kill invariants, and the exit holds.
 pub proof fn exit_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), exit_label(l), labeled_step(l, u, u2, d),

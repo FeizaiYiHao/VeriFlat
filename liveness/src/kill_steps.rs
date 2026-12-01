@@ -30,7 +30,8 @@ pub open spec fn proc_kview(p: ProcessU) -> ProcessU { ProcessU { subtree_set: S
 
 /// What a kill step of `d` leaves alone: no process appears, ancestors, depths, and parents stay, a marked process not held
 /// by `d` stays marked and held, objects other cpus hold stay, container and endpoint locks stay, and every cpu but `d` stays
-/// or is an unlocked cpu outside a kernel step; a zombie stays a zombie or becomes killed, and a killed thread stays killed.
+/// or is an unlocked cpu outside a kernel step; a zombie stays a zombie or becomes killed, and a killed thread stays killed
+/// or, when `d` write-holds it, is removed (a killed-thread reclaim step).
 pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& u2.process_map.dom().subset_of(u.process_map.dom())
     &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) ==> {
@@ -49,6 +50,7 @@ pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && (u.thread_map[t].state is ZOMBIE || u.thread_map[t].state is KILLED)
         ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u2.thread_map[t].state is KILLED
             || u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u.thread_map[t].state is ZOMBIE && u2.thread_map[t].state is ZOMBIE
+            || !u2.thread_map.dom().contains(t) && u.thread_map[t].state is KILLED && u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d })
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
         ==> (held_by_other(u.container_map[c].lock_state, d) ==> u2.container_map[c].lock_state == u.container_map[c].lock_state)
         && (held_by_other(u.container_map[c].pcid_allocator_lock, d) ==> u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock
