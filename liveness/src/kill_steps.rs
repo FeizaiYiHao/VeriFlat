@@ -3,10 +3,12 @@
 //! retired process (`kill_d_frame`); its own facts are proved per step.
 use vstd::prelude::*;
 use crate::*;
+use crate::family_new_container::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::fill_quota::*;
 use crate::family_kill::*;
+use crate::kill_frame::*;
 use crate::family_new_process::*;
 use crate::family_map_2m::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
@@ -55,8 +57,10 @@ pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         ==> (held_by_other(u.container_map[c].lock_state, d) ==> u2.container_map[c].lock_state == u.container_map[c].lock_state)
         && (held_by_other(u.container_map[c].pcid_allocator_lock, d) ==> u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock
             && u2.container_map[c].free_pcids == u.container_map[c].free_pcids)
+        && (held_by_other(u.container_map[c].cpu_set_lock, d) ==> u2.container_map[c].cpu_set_lock == u.container_map[c].cpu_set_lock)
     &&& forall|e: RwLockEndpointPtr| #![trigger u2.endpoint_map[e]] u.endpoint_map.dom().contains(e) && held_by_other(u.endpoint_map[e].lock_state, d)
         ==> u2.endpoint_map.dom().contains(e) && u2.endpoint_map[e].lock_state == u.endpoint_map[e].lock_state
+    &&& containers_kept(u, u2)
     &&& forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
         ==> u2.cpu_array[x as int] == u.cpu_array[x as int] || cpu_outside(u, x) && cpu_outside(u2, x) && !(u2.cpu_array[x as int].op is InStep)
     &&& u2.kernel_l4_end == u.kernel_l4_end
@@ -245,6 +249,7 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
 /// quotas.
 pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId, tp: RwLockProcessPtr)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), new_process_locks_held(u), others_kept(u, u2, d),
         kill_d_frame(u, u2, d), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d), sharer_children_held(u),
         kill_target_table_step(u, u2, d, tp),

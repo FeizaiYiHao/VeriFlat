@@ -17,6 +17,7 @@ use crate::kill_frame::*;
 use crate::kill_steps::*;
 use crate::kill_own::*;
 use crate::family_new_process::*;
+use crate::family_new_container::*;
 use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
@@ -74,6 +75,7 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
     else if pci_label(l) { pci_step_implies_kill_frame(u, u2, l, d); }
     else if schedule_label(l) { schedule_step_implies_kill_frame(u, u2, l, d); }
     else if split_merge_label(l) { split_merge_step_implies_kill_frame(u, u2, l, d); }
+    else if new_container_step(u, l, d) { new_container_step_implies_kill_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_not_downgrader(u, u2, l, d); new_process_step_implies_kill_frame(u, u2, l, d); }
     else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
     else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
@@ -113,6 +115,7 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
             else if pci_label(l) { pci_step_implies_kill_frame(u, u2, l, d); }
             else if schedule_label(l) { schedule_step_implies_kill_frame(u, u2, l, d); }
             else if split_merge_label(l) { split_merge_step_implies_kill_frame(u, u2, l, d); }
+            else if new_container_step(u, l, d) { new_container_step_implies_kill_frame(u, u2, l, d); }
             else if new_process_label(l) { new_process_step_implies_not_downgrader(u, u2, l, d); new_process_step_implies_kill_frame(u, u2, l, d); }
             else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
             else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }

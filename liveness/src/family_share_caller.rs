@@ -22,6 +22,7 @@ use crate::kill_steps::*;
 use crate::family_kill::*;
 use crate::family_new_thread::*;
 use crate::family_new_process::*;
+use crate::family_new_container::*;
 use crate::family_exit::*;
 use crate::family_map_2m::*;
 use crate::run_queue::*;
@@ -108,10 +109,13 @@ pub proof fn share_caller_call_trace_ok_implies_len_bounded(call: ShareCallerCal
     ensures t.len() <= share_caller_call_bound(call),
 { reveal(share_caller_4k_syscall_trace); reveal(share_caller_4k_syscall_failure_trace); }
 
-/// A process-creation step whose share steps are not those of a pager or a pages transfer is taken by neither.
+/// A process-creation step whose share steps are not those of a pager, a pages transfer, or a container creation is taken
+/// by none of them.
 pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires new_process_label(l), !((l is Share4kDirectory || l is Share4kLeaf) && sharer_downgrades(u, d)), labeled_step(l, u, u2, d),
-    ensures !sharer_downgrades(u, d),
+    requires
+        new_process_label(l), !((l is Share4kDirectory || l is Share4kLeaf) && sharer_downgrades(u, d)),
+        !((l is Share4kDirectory || l is Share4kLeaf) && in_new_container(u, d)), labeled_step(l, u, u2, d),
+    ensures !sharer_downgrades(u, d), !in_new_container(u, d),
 {
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },

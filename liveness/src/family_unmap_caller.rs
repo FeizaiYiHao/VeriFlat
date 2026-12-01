@@ -215,7 +215,8 @@ pub proof fn frame_implies_unmap_callers_hold_kept(u: KernelU, u2: KernelU, d: C
             assert(cpu_kept(u, u2, c));
             assert(u2.cpu_array[c as int] == u.cpu_array[c as int] && cur_thread(u2, c) == cur_thread(u, c));
             assert(in_unmap_caller(u, c) && unmap_caller_holds(u, c));
-            assert(table_op(u, c) && table_op_holds_locks(u, c));
+            assert(table_op(u, c));
+            assert(table_op_holds_locks(u, c));
             let f = cur_thread(u, c).caller->Some_0;
             assert(u2.thread_map[f].owning_container == u.thread_map[f].owning_container);
         }

@@ -152,7 +152,14 @@ pub open spec fn thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadP
     &&& !u.thread_map.dom().contains(t) ==> thread_wf_at(b) && !(b.state is DANGLING)
 }
 
-/// The kill frame of a step of `d` outside `kill_process`.
+/// No container disappears, and every container keeps its root process and parent.
+pub open spec fn containers_kept(u: KernelU, u2: KernelU) -> bool {
+    &&& u.container_map.dom().subset_of(u2.container_map.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
+        ==> u2.container_map[c].root_process == u.container_map[c].root_process && u2.container_map[c].parent == u.container_map[c].parent
+}
+
+/// The kill frame of a step of `d` outside `kill_process`; it also keeps every container's root process and parent.
 pub open spec fn kill_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& u.process_map.dom().subset_of(u2.process_map.dom())
     &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) ==> proc_kept(u, u2, d, p)
@@ -162,6 +169,7 @@ pub open spec fn kill_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && cpu_outside(u2, x) && u2.cpu_array[x as int].op is InStep
         ==> cpu_outside(u, x) && u.cpu_array[x as int].op is InStep
     &&& u2.kernel_l4_end == u.kernel_l4_end
+    &&& containers_kept(u, u2)
     &&& in_kill(u, d) || in_kill(u2, d) ==> u2.process_map == u.process_map && u2.thread_map == u.thread_map
         && u2.cpu_array[d as int].lock_state == u.cpu_array[d as int].lock_state && u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread
         && u2.cpu_array[d as int].current_process == u.cpu_array[d as int].current_process

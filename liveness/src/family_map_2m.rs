@@ -12,6 +12,7 @@
 use vstd::prelude::*;
 use vstd::set_lib::*;
 use crate::*;
+use crate::family_new_container::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::fill_quota::*;
@@ -456,6 +457,7 @@ pub proof fn map_2m_enter_implies_covering_range_wf(u: KernelU, u2: KernelU, l: 
 /// A 2M step keeps pagetable lock consistency and every IOMMU table, and only grows the windows of every table.
 pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), map_2m_label(l), labeled_step(l, u, u2, d),
     ensures
         pagetable_locks_consistent(u2),
@@ -619,6 +621,7 @@ proof fn map_2m_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
 /// A 2M step keeps the VA progress of every cpu inside.
 pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), map_2m_label(l), labeled_step(l, u, u2, d),
     ensures table_ops_vas(u2),
 {
@@ -751,6 +754,7 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
 /// A 2M step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
 pub proof fn map_2m_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         map_2m_label(l), labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),

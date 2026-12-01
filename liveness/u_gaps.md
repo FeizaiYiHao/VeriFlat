@@ -1,6 +1,7 @@
 # U gaps: clauses U lacks that K guarantees
 
-Cited by `src/world.rs`, `src/family_offline.rs`, `src/family_new_process.rs`, `src/family_exit.rs` and `src/lib.rs`.
+Cited by `src/world.rs`, `src/family_offline.rs`, `src/family_new_process.rs`, `src/family_new_container.rs`, `src/family_exit.rs` and
+`src/lib.rs`.
 
 The original list lived in a session scratch directory and was lost; it was never committed (no commit of any branch
 adds a file named `*u_gaps*`). This file is rebuilt from the live code, the commit messages of 694811ea, 3de11e80 and
@@ -31,6 +32,7 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 | G32 (reclaim endpoint queue) | `reclaim_room`, first clause (`src/reclaim_enabled.rs`): the endpoint of a held killed thread's lowest descriptor, when that descriptor is its last reference, has an empty queue | `kernel_u_killed_descriptor_dropped` (`src/kernel/kernel_step_spec/kernel_u_steps.rs:1162`) needs `owning_threads.len() > 1`; `kernel_u_killed_endpoint_released` (line 1192, through `kernel_u_endpoint_released`, line 1139) needs `queue == Seq::empty()`. As for G11, U states nothing that rules out a last reference to an endpoint with waiters | Not located in this pass (same as G11) | Hypothesis of `world_quiescent_behavior_implies_reclaim_never_blocked` |
 | G33 (reclaim caller link) | `reclaim_room`, second clause: the caller of a held killed thread without descriptors waits for its reply (`WAITING_REPLY`) or is `DANGLING`, and names that thread as its callee | `kernel_u_killed_caller_woken` (line 1214) and `kernel_u_killed_caller_taken_over` (line 1244) pick the caller by `caller.callee` and need `thread.caller == Some(caller_ptr)`; U's `kernel_u_thread_caller_wf` (`noninterference/u_facts/src/ownership.rs`) says only that the caller exists in the same container | Not located in this pass; the K reclaim (`reclaim_dangling_thread/reclaim_killed_thread_chain_trace.rs`) wakes or takes over the caller it reads from the killed thread | Hypothesis of the same theorem |
 | G34 (reclaim callee) | `reclaim_room`, third clause: a held killed thread with neither descriptors nor caller has no callee | `kernel_u_dangling_thread_reclaimed` (line 1109) needs `callee is None`; U bounds no callee of a killed thread | Not located in this pass | Hypothesis of the same theorem |
+| G35 (new_container transfer cpu, crate visibility and a missing frame) | `new_container_transfer_ready` (`src/family_new_container.rs`): before publishing, the recorded transfer cpu is `Unlocked`, `Off`, and owned by the running container | `new_container_publish_step_pre` (`syscall_new_container/syscall_new_container_spec.rs:133`) needs the transfer cpu `Unlocked`, `Off`, and of the container. The enter pre checked `Off` and the container, not the lock. U has no fact that an `Off` cpu is unlocked, and this crate has no frame that keeps an unlocked cpu's state and container across the steps of other cpus | `cpu_online` and `cpu_online_child` need the container's cpu set unlocked (`syscall_cpu_hotplug_spec.rs:81, 205`), which the creation write-holds until publish, and only the publish step changes a cpu's container; K's `state is Off ==> op is Off \|\| InStep` (`cpu_op_spec.rs:28`, design N7) with `locked_cpus_in_step` would give the lock | Hypothesis of `world_quiescent_behavior_implies_new_container_never_blocked` |
 
 Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
 at the start and every world step keeps them:
@@ -70,6 +72,20 @@ section that was rejected after taking the page-table lock; in U it needs no tab
 as inside `mmap_4k` (`src/family_split_merge.rs`), so "never blocked" for a held cpu rests on this always-enabled U
 step, not on the table lock being free. The same holds for the offline check's release
 (`cpu_offline_check_release_step_pre`). This is not a restriction; it qualifies the never-blocked claim for held cpus.
+
+## Convention: a flush cpu's next pre while a cpu set is write-held
+
+Since 35127346 the flush step relations (`unmap_4k_tlb_flush_step`, `unmap_4k_tlb_va_flush_step`,
+`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`) require that the container's cpu set is not
+write-locked, but the flush pres they are paired with in `labeled_step` (`unmap_4k_flush_step_pre`,
+`unmap_2m_flush_step_pre`, `mmap_2m_flush_step_pre`, `mmap_1g_flush_step_pre`, `unmap_1g_flush_step_pre`,
+`map_pci_bar_2m_l1_step_pre`, `unmap_pci_bar_4k_flush_step_pre`, `unmap_pci_bar_2m_flush_step_pre`,
+`unmap_caller_4k_flush_step_pre`) do not. `new_container` write-holds its container's cpu set from enter to publish, so
+while it does, a cpu of that container at its flush stage has its next pre (`world_next_pre`) but no successor: it waits
+for the publish step, which `world_quiescent_behavior_implies_new_container_never_blocked` shows enabled under G35. The
+never-blocked claim for such a flush cpu is a claim about its pre, as for a held cpu's release above. Moving the guard into
+the flush pres would make the claim exact, and the flush stage would then need a "cpu set not write-held" wanted-free
+hypothesis.
 
 ## Closed (U spec tightened on main) or dropped
 

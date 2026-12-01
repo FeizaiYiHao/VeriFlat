@@ -1048,9 +1048,10 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
     };
 }
 
-/// Every cpu other than `d` keeps its cpu entry and running thread.
+/// Every cpu other than `d` that is write-locked before or after keeps its cpu entry and running thread.
 pub open spec fn others_slices_same(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
+        && (u.cpu_array[x as int].lock_state is WriteLocked || u2.cpu_array[x as int].lock_state is WriteLocked)
         ==> u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x))
 }
 

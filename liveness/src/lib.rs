@@ -117,6 +117,17 @@
 //! conditional theorem `world_quiescent_behavior_implies_reclaim_never_blocked` (wanted objects free:
 //! `reclaim_wanted_free`; thread shape: `reclaim_room`, gaps G32 to G34). Kill and exit stay out of `in_world`; `bounds`
 //! shows every reclaim step is a middle step of its call's trace spec, whose bounds count it.
+//! Round 25 (kernel round of 2026-11-30, `new_container`): the kernel now states what G24 and G25 needed, so
+//! `enter_ranges_wf` and `endpoint_transit_source_valid` leave `world_allowed`, and `pager_caller_idle` (G27) keeps only the
+//! clauses no pre states. `family_new_container` adds `new_container` and `new_container_with_endpoint`: its share steps are
+//! routed by origin like the pager's (`new_container_step`; `in_new_process` no longer counts origin `NewContainer`), and
+//! `world_base_inv` gains `new_container_locks_held`. Other cpus keep its holds because `foreign_holds_kept`,
+//! `object_locks_same` and `kill_d_frame` keep a cpu-set write hold of another cpu (the flush steps are guarded since
+//! 35127346), and `kill_frame` and `kill_d_frame` keep every container with its root process and parent (`containers_kept`).
+//! `sched_frame` and `cpu_frame` admit a new container with empty shards and no kill mark, and `others_slices_same` speaks
+//! only of write-locked cpus, since publishing moves an unlocked Off cpu. The family stays out of `in_world`: its
+//! conditional theorem `world_quiescent_behavior_implies_new_container_never_blocked` takes `new_container_transfer_ready`
+//! (G35).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -152,6 +163,7 @@ pub mod reclaim;
 pub mod reclaim_enabled;
 pub mod sharer_tables;
 pub mod family_new_process;
+pub mod family_new_container;
 pub mod family_exit;
 pub mod exit_own;
 pub mod family_offline;

@@ -43,6 +43,8 @@ use crate::family_map_1g::*;
 use crate::family_pci_bar::*;
 use crate::family_map_2m::*;
 use crate::family_iommu::*;
+use crate::family_new_container::*;
+use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
 use crate::family_unmap_caller::*;
 use crate::family_ipc_endpoint::*;
 use crate::family_share_caller::*;
@@ -611,6 +613,34 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     }
 }
 
+/// Container creation pushes the root process's first thread at the tail of the creating cpu's shard of the child container.
+proof fn new_container_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::NewContainerFinish, u, u2, d),
+    ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::NewContainerFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::NewContainerFinish, d, t),
+{
+    reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    let cpu = u.cpu_array[d as int];
+    let th = u.thread_map[cpu.current_thread->Some_0];
+    let child = th.syscall_progress->Some_0->Share4k_origin->NewContainer_0.child_container->Some_0;
+    let root = u.container_map[child].root_process;
+    let n = u2.process_map[root].owned_threads.last();
+    assert(push_shape(u, u2, child, d, n));
+    push_shape_implies_run_step(u, u2, StepLabel::NewContainerFinish, d, child, d, n, t);
+}
+
+/// Container creation's entry and publish steps touch no run queue; publishing adds a container with one empty shard per cpu.
+proof fn new_container_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), new_container_label(l), !(l is NewContainerFinish), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step_pre); reveal(new_container_enter_step); },
+        StepLabel::NewContainerPublish => { reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created); },
+        _ => {},
+    }
+}
+
 /// Process creation other than its last step touches no run queue.
 proof fn new_process_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), new_process_label(l), !(l is NewProcessFinish), labeled_step(l, u, u2, d),
@@ -709,6 +739,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::OrphanPull { cursor } => { orphan_pull_implies_run_step(u, u2, cursor, d, t); return; },
         StepLabel::NewThreadFinish => { new_thread_finish_implies_run_step(u, u2, d, t); return; },
         StepLabel::NewProcessFinish => { new_process_finish_implies_run_step(u, u2, d, t); return; },
+        StepLabel::NewContainerFinish => { new_container_finish_implies_run_step(u, u2, d, t); return; },
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => { offline_implies_run_step(u, u2, flushed_default_pcid, d, t); return; },
         StepLabel::IpcRendezvous { .. } => { rendezvous_implies_run_step(u, u2, l, d, t); return; },
         StepLabel::IpcReplyWake { payload } => { reply_wake_implies_run_step(u, u2, payload, d, t); return; },
@@ -733,6 +764,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if split_merge_label(l) { split_merge_step_implies_sched_frame(u, u2, l, d); }
     else if env_label(l) { env_step_implies_sched_frame(u, u2, l, d); }
     else if kill_label(l) { kill_step_implies_sched_frame(u, u2, l, d); }
+    else if new_container_label(l) { new_container_step_implies_sched_frame(u, u2, l, d); }
     else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
     else if exit_label(l) { exit_step_implies_sched_frame(u, u2, l, d); }
     else if offline_label(l) { offline_hold_release_implies_sched_frame(u, u2, l, d); }

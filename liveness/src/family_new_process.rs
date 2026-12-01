@@ -16,6 +16,7 @@ use crate::kill_frame::*;
 use crate::kill_steps::*;
 use crate::family_new_thread::*;
 use crate::family_map_2m::*;
+use crate::family_new_container::*;
 use veriflat_map_4k::*;
 use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
@@ -26,11 +27,11 @@ pub open spec fn new_process_label(l: StepLabel) -> bool {
 }
 
 /// `c` is inside process creation: its cpu is write-locked and its running thread records the creation or a share of an
-/// origin no other family of the world runs (not `share_caller_4k` or a pages transfer); `new_process_holds` keeps those shares to process
-/// creation.
+/// origin no other family of the world runs (not `share_caller_4k`, a pages transfer, or `new_container`);
+/// `new_process_holds` keeps those shares to process creation.
 pub open spec fn in_new_process(u: KernelU, c: CpuId) -> bool {
     table_sharer(u, c) && (table_progress(u, c) is NewProcess || table_progress(u, c) is Share4k && !(table_progress(u, c)->Share4k_origin is ShareCaller4k)
-        && !(table_progress(u, c)->Share4k_origin is IpcPages))
+        && !(table_progress(u, c)->Share4k_origin is IpcPages) && !(table_progress(u, c)->Share4k_origin is NewContainer))
 }
 
 /// The creation record of `c`, before and after publishing.
@@ -92,18 +93,20 @@ pub open spec fn new_process_depth_room(u: KernelU, l: StepLabel, d: CpuId) -> b
 pub open spec fn new_process_locks_held(u: KernelU) -> bool { forall|x: CpuId| #![trigger table_sharer(u, x)] table_sharer(u, x) ==> new_process_holds(u, x) }
 
 pub proof fn new_process_locks_held_implies_sharer_children_held(u: KernelU)
-    requires new_process_locks_held(u),
+    requires new_process_locks_held(u), new_container_locks_held(u),
     ensures sharer_children_held(u),
 {
     assert forall|c: CpuId| #![trigger table_sharer(u, c)] table_sharer(u, c) && creation_sharer(u, c) && sharer_child(u, c) is Some
-        implies u.process_map[sharer_child(u, c)->Some_0].lock_state == (LockStateU::WriteLocked { writer: c }) by { assert(new_process_holds(u, c)); };
+        implies u.process_map[sharer_child(u, c)->Some_0].lock_state == (LockStateU::WriteLocked { writer: c }) by {
+        if in_new_container(u, c) { assert(new_container_holds(u, c)); } else { assert(new_process_holds(u, c)); }
+    };
 }
 
 /// A kill frame of a step of `d`, or the frame of a kill or exit step, keeps what the status of every other cpu reads beyond
-/// its own entry: the threads other cpus write-hold keep their lock, process and state, and no other cpu shares into a
-/// child container, since every share in the world is one of process creation.
+/// its own entry: the threads other cpus write-hold keep their lock, process and state, and the child container another
+/// cpu shares into, which `new_container_holds` keeps in the container map, keeps its root process.
 pub proof fn kill_frames_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires new_process_locks_held(u), kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
+    requires new_process_locks_held(u), new_container_locks_held(u), kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
     assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].lock_state is WriteLocked
@@ -116,7 +119,8 @@ pub proof fn kill_frames_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: Cp
         implies u2.container_map.dom().contains(sharer_child_container(u, x)) == u.container_map.dom().contains(sharer_child_container(u, x))
             && (u.container_map.dom().contains(sharer_child_container(u, x))
                 ==> u2.container_map[sharer_child_container(u, x)].root_process == u.container_map[sharer_child_container(u, x)].root_process) by {
-        assert(new_process_holds(u, x));
+        assert(in_new_container(u, x) && new_container_holds(u, x));
+        assert(containers_kept(u, u2));
     };
 }
 
@@ -170,7 +174,7 @@ pub proof fn new_process_call_trace_ok_implies_len_bounded(call: NewProcessCall,
 
 /// A process-creation step of `d` keeps every other cpu; `d` is outside or inside process creation before and after.
 pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), op_in_step_kept(u, u2, d), cpu_outside(u, d) || in_new_process(u, d), cpu_outside(u2, d) || in_new_process(u2, d),
         !(cpu_outside(u, d) && cpu_outside(u2, d)), !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d),
@@ -203,7 +207,7 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
 /// A process-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
 pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), new_process_label(l), !sharer_downgrades(u, d), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
         new_process_depth_room(u, l, d),
     ensures foreign_holds_kept(u, u2, d), in_new_process(u2, d) ==> new_process_holds(u2, d),
 {
@@ -273,7 +277,7 @@ pub proof fn frame_implies_new_process_locks_held_kept(u: KernelU, u2: KernelU, 
 /// A process-creation step of `d` keeps the kill frame: it changes its own process, the child it creates and write-holds,
 /// and the subtree sets of the ancestors, and the child's first thread is well formed.
 pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -384,8 +388,9 @@ pub proof fn windows_grown_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: C
 /// Every process-creation step keeps pagetable lock consistency, VA progress, and both fill quotas.
 pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
-        new_process_label(l), !sharer_downgrades(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+        new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);

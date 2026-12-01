@@ -7,6 +7,7 @@
 //! keep the IOMMU tables other cpus write-hold (`iommu_tables_kept`), besides every other cpu and every foreign hold.
 use vstd::prelude::*;
 use crate::*;
+use crate::family_new_container::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::fill_quota::*;
@@ -255,6 +256,7 @@ pub proof fn iommu_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel,
 /// of `d`'s process, which no other cpu reads.
 pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u),
         fill_quota_2m(u), iommu_label(l), labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),

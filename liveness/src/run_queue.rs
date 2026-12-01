@@ -106,10 +106,12 @@ pub open spec fn waiting_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t
         ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].state == (ThreadState::RUNNING { cpu_id: d })
 }
 
-/// The scheduling frame of a step that touches no run queue: every scheduler is kept, every thread's last cpu is kept or
-/// valid, and a thread waits after the step exactly as it waited before, unless it is now killed or gone.
+/// The scheduling frame of a step that touches no run queue: every scheduler is kept, a new container has one shard per
+/// cpu, every thread's last cpu is kept or valid, and a thread waits after the step exactly as it waited before, unless it is now killed or gone.
 pub open spec fn sched_frame(u: KernelU, u2: KernelU) -> bool {
-    &&& u2.container_map.dom() =~= u.container_map.dom()
+    &&& u.container_map.dom().subset_of(u2.container_map.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c)
+        ==> u2.container_map[c].scheduler.len() == NUM_CPUS
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].scheduler == u.container_map[c].scheduler
     &&& forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x)
         ==> u.thread_map.dom().contains(x) && u2.thread_map[x].last_cpu == u.thread_map[x].last_cpu || index_valid(NUM_CPUS, u2.thread_map[x].last_cpu)
@@ -118,15 +120,16 @@ pub open spec fn sched_frame(u: KernelU, u2: KernelU) -> bool {
     &&& forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) ==> waiting(u2, x) || gone(u2, x)
 }
 
-/// The cpu frame of every world step: no container appears or disappears, no cpu changes its kill mark, no container its
-/// cpu-set kill mark, and a cpu keeps its running thread and process or drops both, except by a Schedule or a call or
-/// reply handoff of that cpu.
+/// The cpu frame of every world step: no container disappears and a new one carries no cpu-set kill mark, no cpu changes its
+/// kill mark, no container its cpu-set kill mark, and a cpu keeps its running thread and process or drops both, except by a
+/// Schedule or a call or reply handoff of that cpu.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
         && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
             || u2.cpu_array[c as int].current_thread == u.cpu_array[c as int].current_thread && u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process)
-    &&& u2.container_map.dom() =~= u.container_map.dom()
+    &&& u.container_map.dom().subset_of(u2.container_map.dom())
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c) ==> !u2.container_map[c].cpu_set_killed
 }
 
 /// `t` first occurs in `q` at `p`.
@@ -225,8 +228,7 @@ pub proof fn sched_frame_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel,
         if u.thread_map.dom().contains(x) { assert(index_valid(NUM_CPUS, u.thread_map[x].last_cpu)); }
     };
     assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) implies u2.container_map[c].scheduler.len() == NUM_CPUS by {
-        assert(u.container_map.dom().contains(c));
-        assert(u.container_map[c].scheduler.len() == NUM_CPUS);
+        if u.container_map.dom().contains(c) { assert(u.container_map[c].scheduler.len() == NUM_CPUS); }
     };
     if waiting(u, t) && waiting(u2, t) {
         assert(u2.container_map[ctn_of(u, t)].scheduler == u.container_map[ctn_of(u, t)].scheduler);

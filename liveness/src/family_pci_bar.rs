@@ -10,6 +10,7 @@
 //! (`pci_bar_enter_implies_one_page_range_wf`; G24 in `u_gaps.md`, closed by 0358fb3c).
 use vstd::prelude::*;
 use crate::*;
+use crate::family_new_container::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::fill_quota::*;
@@ -253,6 +254,7 @@ pub proof fn pci_bar_enter_implies_one_page_range_wf(u: KernelU, u2: KernelU, l:
 /// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
 pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         pci_bar_label(l),
         labeled_step(l, u, u2, d),

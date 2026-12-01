@@ -2,6 +2,7 @@
 //! frames for its own labels; `world` combines them into the invariants of the whole world.
 use vstd::prelude::*;
 use crate::*;
+use crate::family_new_container::*;
 use crate::pagetable_locks::*;
 use crate::kill_frame::*;
 use crate::kill_steps::*;
@@ -51,12 +52,15 @@ pub open spec fn foreign_holds_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         && u.process_map[prc].lock_state->WriteLocked_writer != d ==> u2.process_map[prc].lock_state == u.process_map[prc].lock_state
     &&& forall|ep: RwLockEndpointPtr| #![trigger u2.endpoint_map[ep]] u.endpoint_map.dom().contains(ep) && u.endpoint_map[ep].lock_state is WriteLocked
         && u.endpoint_map[ep].lock_state->WriteLocked_writer != d ==> u2.endpoint_map[ep].lock_state == u.endpoint_map[ep].lock_state
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) && u.container_map[ctn].cpu_set_lock is WriteLocked
+        && u.container_map[ctn].cpu_set_lock->WriteLocked_writer != d ==> u2.container_map[ctn].cpu_set_lock == u.container_map[ctn].cpu_set_lock
 }
 
-/// The step changes no container, process, endpoint, or PCID allocator lock, and no free PCID.
+/// The step changes no container, process, endpoint, or PCID allocator lock, no free PCID, and no write-held cpu set lock.
 pub open spec fn object_locks_same(u: KernelU, u2: KernelU) -> bool {
     &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) ==> u2.container_map[ctn].lock_state == u.container_map[ctn].lock_state
         && u2.container_map[ctn].pcid_allocator_lock == u.container_map[ctn].pcid_allocator_lock && u2.container_map[ctn].free_pcids == u.container_map[ctn].free_pcids
+        && (u.container_map[ctn].cpu_set_lock is WriteLocked ==> u2.container_map[ctn].cpu_set_lock == u.container_map[ctn].cpu_set_lock)
     &&& forall|prc: RwLockProcessPtr| #![trigger u2.process_map[prc]] u.process_map.dom().contains(prc) ==> u2.process_map[prc].lock_state == u.process_map[prc].lock_state
     &&& forall|ep: RwLockEndpointPtr| #![trigger u2.endpoint_map[ep]] u.endpoint_map.dom().contains(ep) ==> u2.endpoint_map[ep].lock_state == u.endpoint_map[ep].lock_state
 }
@@ -94,6 +98,7 @@ pub proof fn object_locks_same_implies_foreign_holds_kept(u: KernelU, u2: Kernel
 /// pagetable lock consistency and VA progress.
 pub proof fn tables_kept_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
+        new_container_locks_held(u),
         pagetable_locks_consistent(u), table_ops_vas(u), new_process_locks_held(u), others_kept(u, u2, d), kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
         tables_kept(u, u2), !table_op(u, d), !table_op(u2, d), !table_sharer(u, d), !table_sharer(u2, d),
         table_killer(u2, d) == table_killer(u, d), table_killer(u, d) ==> table_killer_proc(u2, d) == table_killer_proc(u, d),

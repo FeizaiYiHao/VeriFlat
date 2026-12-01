@@ -1,0 +1,416 @@
+//! `new_container` and `new_container_with_endpoint` (design §3.8, family 8). The enter step write-locks the cpu, the
+//! running container and its cpu set, the process, the thread, and the optional endpoint, read-locks the process's page
+//! table, and write-locks its existing 2M windows over the range; the publish step creates the child container with its
+//! root process, whose page table it write-holds, moves the recorded Off transfer cpu into it, and releases the cpu set;
+//! leaf and directory steps (`Share4kLeaf`, `Share4kDirectory` with origin `NewContainer`) share the range into the root
+//! process; and the finish step creates the root process's first thread and unlocks everything. A call records at most
+//! `4 * len + 3` steps.
+//!
+//! Its labels are world labels and `new_container_locks_held` is part of `world_base_inv`. Other cpus keep its holds: the
+//! frames keep a cpu-set write hold of another cpu (`foreign_holds_kept`, `object_locks_same`, `kill_d_frame`; the flush
+//! steps are guarded since 35127346) and every container with its root process and parent (`containers_kept` in
+//! `kill_frame` and `kill_d_frame`). Its never-blocked theorem is conditional, so a cpu inside is not in `in_world`: the
+//! publish step needs the recorded transfer cpu to be an unlocked Off cpu of the container
+//! (`new_container_transfer_ready`), which this crate does not prove (`u_gaps.md`, G35).
+use vstd::prelude::*;
+use crate::*;
+use crate::frame::*;
+use crate::pagetable_locks::*;
+use crate::sharer_tables::*;
+use crate::fill_quota::*;
+use crate::family_kill::*;
+use crate::kill_frame::*;
+use crate::kill_steps::*;
+use crate::family_new_thread::*;
+use crate::family_new_process::*;
+use crate::family_exit::*;
+use crate::family_map_2m::*;
+use crate::family_iommu::*;
+use veriflat_map_4k::*;
+use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
+use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
+
+verus! {
+/// The labels of `new_container` itself; its share steps are the `Share4kLeaf` and `Share4kDirectory` labels of a cpu
+/// whose recorded origin is `NewContainer`.
+pub open spec fn new_container_label(l: StepLabel) -> bool { l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish }
+
+/// `c` is inside container creation: its cpu is write-locked and its running thread records the creation or a share into
+/// the child container.
+pub open spec fn in_new_container(u: KernelU, c: CpuId) -> bool {
+    table_sharer(u, c) && (table_progress(u, c) is NewContainer || table_progress(u, c) is Share4k && table_progress(u, c)->Share4k_origin is NewContainer)
+}
+
+/// The creation record of `c`, before and after publishing.
+pub open spec fn container_record(u: KernelU, c: CpuId) -> NewContainerProgress {
+    let prog = table_progress(u, c);
+    if prog is NewContainer { prog->NewContainer_0 } else { prog->Share4k_origin->NewContainer_0 }
+}
+
+/// What `c` inside container creation holds besides the page tables: its running thread, its container and process, and the
+/// endpoint of a recorded descriptor; before publishing the container's cpu set and quota for publishing; after publishing
+/// the child container, a child of its container, and that container's root process, empty, of the child container,
+/// with share ranges equal to the recorded range and quota for the root process's thread.
+pub open spec fn new_container_holds_at(u: KernelU, c: CpuId) -> bool {
+    let t = cur_thread(u, c);
+    let prog = table_progress(u, c);
+    let rec = container_record(u, c);
+    let ep_idx = rec.endpoint_index;
+    let ep_ptr = t.endpoint_descriptors[ep_idx->Some_0 as int]->Some_0;
+    let ctn = t.owning_container;
+    let cc = rec.child_container->Some_0;
+    let root = u.container_map[cc].root_process;
+    &&& t.lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& u.container_map.dom().contains(ctn) && u.container_map[ctn].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& u.process_map.dom().contains(t.owning_proc) && u.process_map[t.owning_proc].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& ep_idx is Some ==> edp_idx_valid(ep_idx->Some_0) && t.endpoint_descriptors[ep_idx->Some_0 as int] is Some
+        && u.endpoint_map[ep_ptr].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& prog is NewContainer ==> {
+        &&& u.container_map[ctn].cpu_set_lock == (LockStateU::WriteLocked { writer: c })
+        &&& rec.process_quota <= rec.funding && t.quota_4k >= 8 + rec.funding + 1 && t.quota_2m >= 2
+    }
+    &&& prog is Share4k ==> {
+        &&& rec.child_container is Some && u.container_map.dom().contains(cc)
+        &&& u.container_map[cc].lock_state == (LockStateU::WriteLocked { writer: c }) && u.container_map[cc].parent == Some(ctn)
+        &&& u.process_map.dom().contains(root) && u.process_map[root].lock_state == (LockStateU::WriteLocked { writer: c })
+        &&& u.process_map[root].owning_container == cc && u.process_map[root].owned_threads.len() == 0 && !u.process_map[root].zombie
+        &&& prog->Share4k_source_range == rec.range && prog->Share4k_target_range == rec.range && prog->Share4k_shared <= rec.range.len
+        &&& t.quota_4k >= 1
+    }
+}
+
+/// Hypothesis of the never-blocked statement (G35, `u_gaps.md`): before publishing, the recorded transfer cpu is an unlocked
+/// Off cpu of the running container. Enter checked that it is an Off cpu of the container, and the creation write-holds the
+/// container's cpu set, which `cpu_online` and `cpu_online_child` need unlocked; this crate proves neither that no other
+/// step changes an Off cpu's state or container, nor that no Off cpu is write-locked (design N7).
+pub open spec fn new_container_transfer_ready(u: KernelU, c: CpuId) -> bool {
+    let x = container_record(u, c).transfer_cpu;
+    table_progress(u, c) is NewContainer ==> {
+        &&& index_valid(NUM_CPUS, x) && u.cpu_array[x as int].lock_state is Unlocked && u.cpu_array[x as int].state is Off
+        &&& u.cpu_array[x as int].owning_container == cur_thread(u, c).owning_container
+    }
+}
+
+/// Some step of `c` inside container creation is enabled: publishing, given fresh pointers for the child container and its
+/// root process and the quota the publish step takes, sharing the next page, or finishing, given a fresh thread.
+pub open spec fn new_container_next_pre(u: KernelU, c: CpuId) -> bool {
+    let t = cur_thread(u, c);
+    let rec = container_record(u, c);
+    ||| new_container_publish_step_pre(u, c) && t.quota_4k >= 8 + rec.funding && t.quota_2m >= 2 && rec.process_quota <= rec.funding
+    ||| share_4k_leaf_step_pre(u, c)
+    ||| new_container_finish_step_pre(u, c) && t.quota_4k > 0
+}
+
+/// Never blocked inside container creation: a cpu inside that holds what `new_container_holds_at` says and its tables
+/// (`sharer_holds_tables`, `sharer_vas`), and whose transfer cpu is ready, has the publish step enabled before publishing,
+/// the leaf step while pages remain, and the finish step once every page is shared.
+pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
+    requires
+        kernel_u_ownership_wf(u), in_new_container(u, c), new_container_holds_at(u, c), sharer_holds_tables(u, c), sharer_vas(u, c),
+        new_container_transfer_ready(u, c),
+    ensures new_container_next_pre(u, c),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    let tp = u.cpu_array[c as int].current_thread->Some_0;
+    assert(u.thread_map.dom().contains(tp));
+    let prog = table_progress(u, c);
+    let rec = container_record(u, c);
+    if prog is NewContainer {
+        reveal(new_container_publish_step_pre);
+    } else if prog->Share4k_shared < rec.range.len {
+        reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_locked);
+        assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
+    } else {
+        reveal(new_container_finish_step_pre);
+    }
+}
+
+/// `c` inside container creation holds what `new_container_holds_at` says.
+pub open spec fn new_container_holds(u: KernelU, c: CpuId) -> bool { in_new_container(u, c) ==> new_container_holds_at(u, c) }
+
+/// Every cpu inside container creation holds its locks.
+pub open spec fn new_container_locks_held(u: KernelU) -> bool { forall|x: CpuId| #![trigger table_sharer(u, x)] table_sharer(u, x) ==> new_container_holds(u, x) }
+
+/// A step of the family: one of its own labels, or a share step of a cpu inside container creation.
+pub open spec fn new_container_step(u: KernelU, l: StepLabel, d: CpuId) -> bool {
+    new_container_label(l) || (l is Share4kDirectory || l is Share4kLeaf) && in_new_container(u, d)
+}
+
+/// A container-creation step of `d` keeps every other cpu that is write-locked before or after; `d` is outside or inside
+/// container creation before and after.
+pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    ensures
+        others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d),
+        cpu_outside(u, d) || in_new_container(u, d), cpu_outside(u2, d) || in_new_container(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d), !sharer_downgrades(u, d), !sharer_downgrades(u2, d),
+        !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let ud = u.cpu_array[d as int];
+    match l {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+            reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
+        },
+        StepLabel::NewContainerPublish => {
+            reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::NewContainerFinish => {
+            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::Share4kDirectory => {
+            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
+        },
+        StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
+        _ => {},
+    }
+    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
+        && (u.cpu_array[x as int].lock_state is WriteLocked || u2.cpu_array[x as int].lock_state is WriteLocked)
+        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_array[x as int];
+        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+    };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
+        if u.cpu_array[x as int].lock_state is WriteLocked || u2.cpu_array[x as int].lock_state is WriteLocked { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); }
+    };
+}
+
+/// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
+pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    new_container_step_implies_others_kept(u, u2, l, d);
+    match l {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+            reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
+        },
+        StepLabel::NewContainerPublish => {
+            reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::NewContainerFinish => {
+            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::Share4kDirectory => {
+            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::Share4kLeaf => {
+            reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        _ => {},
+    }
+}
+
+/// A step that keeps every other write-locked cpu, every foreign hold, every empty process another cpu holds, and every
+/// container with its root process and parent keeps `new_container_locks_held`, given the holds of `d` after it.
+pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), new_container_locks_held(u), others_kept(u, u2, d), foreign_holds_kept(u, u2, d), empty_held_procs_kept(u, u2, d),
+        containers_kept(u, u2), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+    ensures new_container_locks_held(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    assert forall|x: CpuId| #![trigger table_sharer(u2, x)] table_sharer(u2, x) implies new_container_holds(u2, x) by {
+        if x != d && in_new_container(u2, x) {
+            assert(cpu_kept(u, u2, x));
+            let tx = u.cpu_array[x as int].current_thread->Some_0;
+            assert(u.thread_map.dom().contains(tx));
+            assert(cur_thread(u2, x) == cur_thread(u, x));
+            assert(table_sharer(u, x) && in_new_container(u, x));
+            assert(new_container_holds(u, x));
+            let t = cur_thread(u, x);
+            let rec = container_record(u, x);
+            assert(u2.container_map.dom().contains(t.owning_container));
+            if rec.endpoint_index is Some {
+                let ep_ptr = t.endpoint_descriptors[rec.endpoint_index->Some_0 as int]->Some_0;
+                assert(u.thread_map[tx].endpoint_descriptors[rec.endpoint_index->Some_0 as int] is Some);
+                assert(u.endpoint_map.dom().contains(ep_ptr));
+                assert(u2.endpoint_map[ep_ptr].lock_state == u.endpoint_map[ep_ptr].lock_state);
+            }
+            if table_progress(u, x) is Share4k {
+                let cc = rec.child_container->Some_0;
+                let root = u.container_map[cc].root_process;
+                assert(u2.container_map[cc].root_process == root);
+                assert(proc_kview(u2.process_map[root]) == proc_kview(u.process_map[root]));
+            }
+        }
+    };
+}
+
+/// A container-creation step of `d` keeps the kill frame: it changes its own process and thread, creates the root process
+/// write-held by it, and gives that process its first thread; no container disappears.
+pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
+    new_container_step_implies_others_kept(u, u2, l, d);
+    match l {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+            reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
+        },
+        StepLabel::NewContainerPublish => {
+            reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+            let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
+            let child = u2.container_map[thread.owning_container].children.last();
+            let root = u2.container_map[child].root_process;
+            assert(proc_wf_at(u2, root));
+            assert(proc_new_ok(u2, d, root));
+            assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) && !u.process_map.dom().contains(p)
+                implies proc_new_ok(u2, d, p) by { assert(p == root); };
+        },
+        StepLabel::NewContainerFinish => {
+            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+            let root = sharer_child(u, d)->Some_0;
+            let s = u.process_map[root].owned_threads;
+            let n = u2.process_map[root].owned_threads.last();
+            assert(u2.process_map[root].owned_threads == s.push(n) && !u.thread_map.dom().contains(n));
+            assert(s.len() == 0);
+            assert(s.push(n).no_duplicates()) by {
+                assert forall|i: int, j: int| 0 <= i < s.push(n).len() && 0 <= j < s.push(n).len() && i != j implies s.push(n)[i] != s.push(n)[j] by {};
+            };
+            assert forall|t: RwLockThreadPtr| #![trigger u2.process_map[root].owned_threads.contains(t)] u2.process_map[root].owned_threads.contains(t)
+                implies s.contains(t) || !u.thread_map.dom().contains(t) && u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == root by {
+                let i = choose|i: int| 0 <= i < s.push(n).len() && s.push(n)[i] == t;
+            };
+        },
+        StepLabel::Share4kDirectory => {
+            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        StepLabel::Share4kLeaf => {
+            reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d));
+        },
+        _ => {},
+    }
+    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {
+        assert(u2.process_map[p].lock_state != u.process_map[p].lock_state ==> u.process_map[p].lock_state is Unlocked || u.process_map[p].lock_state == (LockStateU::WriteLocked { writer: d }));
+        assert(u2.process_map[p].owned_threads != u.process_map[p].owned_threads ==> u.process_map[p].lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p)
+            && !u.process_map[p].zombie);
+    };
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thread_map.dom().contains(t) {
+            assert(u2.thread_map[t].killed == u.thread_map[t].killed && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc);
+            assert(u2.thread_map[t].state is DANGLING ==> u.thread_map[t].state is DANGLING);
+            assert(thread_wf_at(u2.thread_map[t]) || thread_wf_view(u2.thread_map[t]) == thread_wf_view(u.thread_map[t]));
+        }
+    };
+    assert(forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && cpu_outside(u2, x) && u2.cpu_array[x as int].op is InStep
+        ==> cpu_outside(u, x) && u.cpu_array[x as int].op is InStep);
+    assert(!cpu_outside(u2, d) && u2.cpu_array[d as int].current_thread is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
+        || !cpu_outside(u, d) && u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
+            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
+    assert(u.process_map.dom().subset_of(u2.process_map.dom()) && u.thread_map.dom().subset_of(u2.thread_map.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
+    assert(containers_kept(u, u2));
+}
+
+/// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.
+pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
+        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    new_container_step_implies_others_kept(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let pd = cur_thread(u, d).owning_proc;
+    match l {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+            reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
+            sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
+            assert(sharer_vas(u2, d));
+            table_mappings_same_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::NewContainerPublish => {
+            reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created);
+            assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
+            let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
+            let child = u2.container_map[thread.owning_container].children.last();
+            let root = u2.container_map[child].root_process;
+            sharer_publish_implies_locks_consistent_kept(u, u2, d, root);
+            sharer_publish_implies_vas_kept(u, u2, d, root);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::Share4kDirectory => {
+            reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d) && sharer_vas(u, d));
+            let ch = sharer_child(u, d)->Some_0;
+            let old_w = table_windows(u, ch);
+            let new_w = table_windows(u2, ch);
+            if cur_thread(u2, d).syscall_progress->Some_0->Share4k_directory is L3 {
+                assert(!new_w.dom().subset_of(old_w.dom()));
+                let w0 = choose|w0: WindowVa| new_w.dom().contains(w0) && !old_w.dom().contains(w0);
+                assert(new_w == pagetable_window_locks_after_new_l2_page(old_w, spec_v2l4index(w0.va), spec_v2l3index(w0.va), table_range(u, d), d));
+            }
+            assert(old_w.dom().subset_of(new_w.dom()));
+            assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) == table_present(u, p)
+                && (table_present(u, p) ==> table_lock(u2, p) == table_lock(u, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom())) by {};
+            assert forall|p: RwLockProcessPtr, w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)]
+                table_present(u2, p) && table_windows(u2, p).dom().contains(w) implies window_kept_or_new(u, u2, d, p, w) by {};
+            table_frame_implies_locks_consistent_kept(u, u2, d);
+            assert(sharer_vas(u2, d)) by {
+                assert(table_progress(u2, d)->Share4k_origin == table_progress(u, d)->Share4k_origin);
+                assert(table_progress(u2, d)->Share4k_shared == table_progress(u, d)->Share4k_shared);
+                assert(table_range(u2, d) == table_range(u, d) && sharer_target_range(u2, d) == sharer_target_range(u, d));
+                assert(sharer_child(u2, d) == sharer_child(u, d) && table_proc(u2, d) == pd);
+                assert(table_maps(u2, pd) == table_maps(u, pd) && table_maps(u2, ch) == table_maps(u, ch));
+            };
+            table_mappings_same_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::Share4kLeaf => {
+            reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
+            assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
+            table_views_same_implies_locks_consistent_kept(u, u2, d);
+            sharer_leaf_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::NewContainerFinish => {
+            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
+            let ch = sharer_child(u, d)->Some_0;
+            sharer_finish_implies_locks_consistent_kept(u, u2, d, pd, ch);
+            table_mappings_same_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        _ => {},
+    }
+}
+
+/// One call with its arguments.
+pub ghost struct NewContainerCall {
+    pub va: VAddr, pub len: usize, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers, pub ep_idx: Option<EndpointIdx>,
+}
+
+/// `t` is a complete trace of `call` on `c` as its exec contract ensures it on success, or nothing.
+pub open spec fn new_container_call_trace_ok(call: NewContainerCall, t: Seq<KernelStep>, c: CpuId) -> bool {
+    t.len() == 0
+        || new_container_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.funding, call.process_quota, call.transfer_cpu, call.regs, call.ep_idx)
+}
+
+/// Enter, publish, one leaf and up to three directories per page, and finish.
+pub open spec fn new_container_call_bound(call: NewContainerCall) -> nat { 4 * call.len as nat + 3 }
+
+pub proof fn new_container_call_trace_ok_implies_len_bounded(call: NewContainerCall, t: Seq<KernelStep>, c: CpuId)
+    requires new_container_call_trace_ok(call, t, c),
+    ensures t.len() <= new_container_call_bound(call),
+{ reveal(new_container_commit_trace); }
+} // verus!

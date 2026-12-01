@@ -147,8 +147,7 @@ proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
         let u2 = b(k).u;
         assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) implies !u2.cpu_array[c as int].killed by { assert(!u.cpu_array[c as int].killed); };
         assert forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u2.container_map.dom().contains(ctn) implies !u2.container_map[ctn].cpu_set_killed by {
-            assert(u.container_map.dom().contains(ctn));
-            assert(!u.container_map[ctn].cpu_set_killed);
+            if u.container_map.dom().contains(ctn) { assert(!u.container_map[ctn].cpu_set_killed); }
         };
     }
 }
