@@ -116,6 +116,7 @@ pub(super) fn cpu_offline_check_locked(
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         assert(cpu_offline_check_trace_after_hold(steps.view().subrange(before.len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id)) by {
             kernel_cpu_lock_mode_changed_implies_u_step(&old(steps).snapshot_k(), &held, cpu_id); cpu_offline_check_hold_step_from_u(&old(steps).snapshot_k(), &held, cpu_id);
+            if current_thread is Some { old(krnl).thrd_mp.typed_lock_map_aligned_locked_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), current_thread.unwrap()); }
             cpu_offline_check_hold_step_pre_from_k(&old(steps).snapshot_k(), cpu_id);
             cpu_offline_check_trace_hold_step(&*steps, before, kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(held), cpu_id);
         };

@@ -1103,8 +1103,8 @@ pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cp
     })
 }
 
-/// One killed dangling thread, write-locked by `cpu_id`, linked to no thread, and holding no descriptor, leaves the thread
-/// map and its container's thread set, and the container owning its page regains one 4K quota; the kernel chooses the
+/// One killed dangling thread, write-locked by `cpu_id`, linked to no thread, listed by no process, and holding no
+/// descriptor, leaves the thread map and its container's thread set, and the container owning its page regains one 4K quota; the kernel chooses the
 /// dangling thread (R1).
 #[verifier::opaque]
 pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -1118,6 +1118,7 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
             &&& dangling.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& dangling.caller is None
             &&& dangling.callee is None
+            &&& forall|p: RwLockProcessPtr| #![trigger old_u.process_map[p].owned_threads.contains(dangling_ptr)] old_u.process_map.dom().contains(p) ==> !old_u.process_map[p].owned_threads.contains(dangling_ptr)
             &&& forall|j: int| #![trigger dangling.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> dangling.endpoint_descriptors[j] is None
             &&& new_u == (KernelU {
                 container_map: Map::new(old_u.container_map.dom(), |c: RwLockContainerPtr| {
