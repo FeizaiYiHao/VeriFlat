@@ -33,8 +33,9 @@ at the start and every world step keeps them:
 
 ## Not a gap: what the scheduling theorem assumes about kills
 
-`fair_world_implies_unblocked_thread_eventually_runs` (`src/run_fair.rs`) assumes strong fairness of the tick entries
-and that no cpu runs a killed thread or process forever. This is not a missing U clause: K behaves the same way. The
+`fair_world_implies_unblocked_thread_eventually_runs` (`src/run_fair.rs`) assumes that once the waiting thread waits
+forever, the cpu of its shard runs a killed thread or process only finitely often (`shard_cpu_runs_killed_finitely`).
+This is not a missing U clause: K behaves the same way. The
 IPC entry checks only the cpu's and the threads' kill marks (`wlock_cpu_if_running`,
 `wlock_current_running_thread_unless_killed`, `wlock_endpoint_waiting_peer_unless_killed` in
 `syscall_ipc/syscall_ipc_dispatch.rs`), the call and reply handoffs lock no process (`process_lock_map().dom().is_empty()`
