@@ -378,9 +378,9 @@ pub(crate) proof fn kill_container_trace_finish_step(
     requires
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
-        kill_container_table_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id),
-        kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
-        kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_table_count(before.subrange(start, before.len() as int), cpu_id) <= 206_561_113_392 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= 34 * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
+        kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) <= 3_145_728 * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_other_count(before.subrange(start, before.len() as int), cpu_id)
             <= 2 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 3 * kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id)
                 + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
@@ -391,6 +391,10 @@ pub(crate) proof fn kill_container_trace_finish_step(
 {
     reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_syscall_trace);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
+    let r = kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id);
+    let q = kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id);
+    assert(3 * process_tables_step_bound() * r == 206_561_113_392 * r && (NUM_CPUS + 6) * q == 34 * q && 3 * NUM_PAGES * q == 3_145_728 * q) by (nonlinear_arith)
+        requires process_tables_step_bound() == 68_853_704_464, NUM_CPUS == 28, NUM_PAGES == 1_048_576;
 }
 
 /// A rejected container kill records no step.

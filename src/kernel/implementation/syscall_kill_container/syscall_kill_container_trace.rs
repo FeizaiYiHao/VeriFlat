@@ -153,7 +153,7 @@ pub(crate) proof fn trace_push_implies_kill_container_table_count_step_added(tra
     ensures
         kill_container_table_count(trace.push(step), cpu_id) == kill_container_table_count(trace, cpu_id)
             + if kill_container_stage(step.old_u, cpu_id) is Process && kill_process_table_phase_step(step, cpu_id) { 1nat } else { 0nat },
-{ reveal(kill_container_table_count); assert(trace.push(step).drop_last() =~= trace); }
+{ reveal(kill_container_table_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
 /// A step pushed onto a nonempty trace adds one retire step of the container kill exactly when it retires a process of the
 /// target.
@@ -163,7 +163,7 @@ pub(crate) proof fn trace_push_implies_kill_container_retire_count_step_added(tr
         kill_container_retire_count(trace.push(step), cpu_id) == kill_container_retire_count(trace, cpu_id)
             + if (kill_container_stage(step.old_u, cpu_id) is Process && kill_process_retire_step(step.old_u, step.new_u, cpu_id))
                 || kill_container_retire_root_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat },
-{ reveal(kill_container_retire_count); assert(trace.push(step).drop_last() =~= trace); }
+{ reveal(kill_container_retire_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
 /// Extending `before` to `after` adds at most as many table steps of the container kill after `start` as it adds steps.
 pub(crate) proof fn steps_extended_implies_kill_container_table_count_le_len_added(before: Seq<KernelStep>, after: Seq<KernelStep>, start: int, cpu_id: CpuId)
@@ -176,7 +176,7 @@ pub(crate) proof fn steps_extended_implies_kill_container_table_count_le_len_add
     decreases after.len() - before.len(),
 {
     reveal(kernel_steps_prefix_unchanged);
-    if after.len() == before.len() { assert(after.subrange(start, after.len() as int) =~= before.subrange(start, before.len() as int)); }
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
     else {
         let shorter = after.drop_last();
         steps_extended_implies_kill_container_table_count_le_len_added(before, shorter, start, cpu_id);
@@ -196,7 +196,7 @@ pub(crate) proof fn steps_extended_outside_table_phase_implies_kill_container_ta
     decreases after.len() - before.len(),
 {
     reveal(kernel_steps_prefix_unchanged);
-    if after.len() == before.len() { assert(after.subrange(start, after.len() as int) =~= before.subrange(start, before.len() as int)); }
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
     else {
         let shorter = after.drop_last();
         assert_seqs_equal!(shorter.subrange(0, before.len() as int), before);
@@ -215,7 +215,7 @@ pub(crate) proof fn steps_extended_implies_kill_container_retire_count_monotone(
     decreases after.len() - before.len(),
 {
     reveal(kernel_steps_prefix_unchanged);
-    if after.len() == before.len() { assert(after.subrange(start, after.len() as int) =~= before.subrange(start, before.len() as int)); }
+    if after.len() == before.len() { assert_seqs_equal!(after.subrange(start, after.len() as int), before.subrange(start, before.len() as int)); }
     else {
         let shorter = after.drop_last();
         steps_extended_implies_kill_container_retire_count_monotone(before, shorter, start, cpu_id);
