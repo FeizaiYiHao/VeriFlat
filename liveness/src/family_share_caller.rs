@@ -10,7 +10,7 @@
 //! A pager's table facts are part of `sharer_holds_tables` (`downgrader_fill_ok`): it has shared at most its range, nothing
 //! while it write-holds the caller's table, and while it write-holds that table it finds every target window or has 4K
 //! quota of the caller left; reading it, it finds every target window. Its caller records no progress
-//! (`share_caller_holds`). Two restrictions of `world_allowed` close U gaps: `pager_directory_room` (G26) and
+//! (`share_caller_holds`). Two restrictions close U gaps: `share_directory_room` (G26, on a step and its successor) and
 //! `pager_caller_idle` (G27), both in `u_gaps.md`.
 use vstd::prelude::*;
 use crate::*;
@@ -54,12 +54,12 @@ pub open spec fn share_caller_holds(u: KernelU, c: CpuId) -> bool { u.thread_map
 /// Every cpu inside `share_caller_4k` has what `share_caller_holds` says.
 pub open spec fn share_callers_hold(u: KernelU) -> bool { forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_share_caller(u, c) ==> share_caller_holds(u, c) }
 
-/// Restriction `pager_directory_room` (G26, `u_gaps.md`): a pager installs a directory page into its caller's table while a
-/// 2M window of its target range is missing only with at least two 4K quota of the caller left. U's directory step needs one
+/// Restriction `share_directory_room` (G26, `u_gaps.md`), on a step and its successor: a directory step of a pager or a pages
+/// rendezvous that leaves a 2M window of its target range missing leaves its payer 4K quota. U's directory step needs one
 /// quota and states neither that a window is missing nor that the page it installs leads to one.
-pub open spec fn pager_directory_room(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    l is Share4kDirectory && pager_sharer(u, d) && !pagetable_range_windows_exist(table_windows(u, pager_target(u, d)), sharer_target_range(u, d))
-        ==> sharer_payer_quota(u, d) >= 2
+pub open spec fn share_directory_room(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
+    l is Share4kDirectory && sharer_downgrades(u, d) && !pagetable_range_windows_exist(table_windows(u2, sharer_child(u, d)->Some_0), sharer_target_range(u, d))
+        ==> u2.thread_map[sharer_payer(u, d)].quota_4k > 0
 }
 
 /// The recorded caller of `d`'s running thread waits for its reply after a page fault and records no progress.
@@ -103,10 +103,10 @@ pub proof fn share_caller_call_trace_ok_implies_len_bounded(call: ShareCallerCal
     ensures t.len() <= share_caller_call_bound(call),
 { reveal(share_caller_4k_syscall_trace); reveal(share_caller_4k_syscall_failure_trace); }
 
-/// A process-creation step outside the pager family is taken by no pager.
-pub proof fn new_process_step_implies_not_pager(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires new_process_label(l), !share_caller_step(u, l, d), labeled_step(l, u, u2, d),
-    ensures !pager_sharer(u, d),
+/// A process-creation step whose share steps are not those of a pager or a pages transfer is taken by neither.
+pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires new_process_label(l), !((l is Share4kDirectory || l is Share4kLeaf) && sharer_downgrades(u, d)), labeled_step(l, u, u2, d),
+    ensures !sharer_downgrades(u, d),
 {
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },
@@ -308,23 +308,27 @@ pub proof fn frame_implies_share_callers_hold_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// The enter step of pager `d`, which read-holds its own table `p0` and reads or (`write`) write-holds its caller's table
-/// `p1`, write-holding the free existing 2M windows of `rs` in `p0` and of `rt` in `p1`, keeps pagetable lock consistency.
+/// The step of `d` that makes it a downgrading sharer (a pager's enter step, a pages rendezvous locking its tables), which
+/// read-holds its source table `p0` and reads or (`write`) write-holds the table `p1` it shares into, write-holding, if it holds
+/// windows, the free existing 2M windows of `rs` in `p0` and of `rt` in `p1`, keeps pagetable lock consistency.
 pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, p1: RwLockProcessPtr, rs: VaRange4K, rt: VaRange4K,
     write: bool)
     requires
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), !table_killer(u, d), !table_op(u, d), !table_sharer(u, d), !table_op(u2, d),
-        !table_killer(u2, d), pager_sharer(u2, d), table_proc(u2, d) == p0, sharer_child(u2, d) == Some(p1), table_range(u2, d) == rs,
+        !table_killer(u2, d), sharer_downgrades(u2, d), table_proc(u2, d) == p0, sharer_child(u2, d) == Some(p1), table_range(u2, d) == rs,
         sharer_target_range(u2, d) == rt, p0 != p1, rs.wf(), rs.len > 0, rt.wf(), rt.len == rs.len, cpu_refs_held(u2, d), downgrader_fill_ok(u2, d),
         forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 && p != p1 ==> table_view(u2, p) == table_view(u, p),
         table_present(u, p0), table_present(u2, p0), table_present(u, p1), table_present(u2, p1),
         !(table_lock(u, p0) is WriteLocked), table_lock(u2, p0) == table_lock(u, p0).with_reader(d),
         write ==> table_lock(u, p1) is Unlocked && table_lock(u2, p1) == (LockStateU::WriteLocked { writer: d }),
         !write ==> !(table_lock(u, p1) is WriteLocked) && table_lock(u2, p1) == table_lock(u, p1).with_reader(d),
-        pagetable_range_windows_unlocked(table_windows(u, p0), rs), table_windows(u2, p0) == pagetable_window_locks_after_locking_range(table_windows(u, p0), rs, d),
-        pagetable_range_windows_unlocked(table_windows(u, p1), rt), table_windows(u2, p1) == pagetable_window_locks_after_locking_range(table_windows(u, p1), rt, d),
+        table_windowed(u2, d) ==> pagetable_range_windows_unlocked(table_windows(u, p0), rs) && pagetable_range_windows_unlocked(table_windows(u, p1), rt),
+        table_windowed(u2, d) ==> table_windows(u2, p0) == pagetable_window_locks_after_locking_range(table_windows(u, p0), rs, d)
+            && table_windows(u2, p1) == pagetable_window_locks_after_locking_range(table_windows(u, p1), rt, d),
+        !table_windowed(u2, d) ==> table_windows(u2, p0) == table_windows(u, p0) && table_windows(u2, p1) == table_windows(u, p1),
     ensures pagetable_locks_consistent(u2),
 {
+    let wd = table_windowed(u2, d);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) implies table_locks_held_by_ops_at(u2, p) by {
         if p != p0 && p != p1 {
             assert(table_view(u2, p) == table_view(u, p));
@@ -340,7 +344,7 @@ pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
             };
             assert forall|w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)] table_windows(u2, p).dom().contains(w) implies window_held_by_op(u2, p, w) by {
                 assert(table_windows(u, p).dom().contains(w));
-                if !va_range_2m_windows(r).contains(w) {
+                if !(wd && va_range_2m_windows(r).contains(w)) {
                     assert(window_held_by_op(u, p, w));
                     if table_windows(u, p)[w] is WriteLocked { assert(other_cpu_unchanged(u, u2, table_windows(u, p)[w]->WriteLocked_writer)); }
                 }
@@ -360,7 +364,7 @@ pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
             assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, c)).contains(w)] va_range_2m_windows(table_range(u2, c)).contains(w)
                 && table_windows(u2, p).dom().contains(w) && table_windowed(u2, c) implies table_windows(u2, p)[w] == (LockStateU::WriteLocked { writer: c }) by {
                 assert(va_range_2m_windows(rc).contains(w));
-                if va_range_2m_windows(r).contains(w) { assert(table_windows(u, p)[w] is Unlocked); }
+                if wd && va_range_2m_windows(r).contains(w) { assert(table_windows(u, p)[w] is Unlocked); }
             };
             assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, c)).contains(w)] va_range_2m_windows(table_range(u2, c)).contains(w)
                 && table_windows_required(u2, c) implies table_windows(u2, p).dom().contains(w) by { assert(va_range_2m_windows(rc).contains(w)); };
@@ -370,7 +374,7 @@ pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         if c == d {
             assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, d)).contains(w)] table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w)
                 && table_windows(u2, table_proc(u2, d)).dom().contains(w) implies table_windows(u2, table_proc(u2, d))[w] == (LockStateU::WriteLocked { writer: d }) by {};
-            assert forall|w: WindowVa| #![trigger va_range_2m_windows(sharer_target_range(u2, d)).contains(w)] va_range_2m_windows(sharer_target_range(u2, d)).contains(w)
+            assert forall|w: WindowVa| #![trigger va_range_2m_windows(sharer_target_range(u2, d)).contains(w)] table_windowed(u2, d) && va_range_2m_windows(sharer_target_range(u2, d)).contains(w)
                 && table_windows(u2, sharer_child(u2, d)->Some_0).dom().contains(w) implies table_windows(u2, sharer_child(u2, d)->Some_0)[w] == (LockStateU::WriteLocked { writer: d }) by {};
         } else {
             assert(other_cpu_unchanged(u, u2, c));
@@ -384,7 +388,7 @@ pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
                 assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, c)).contains(w)] va_range_2m_windows(table_range(u2, c)).contains(w)
                     && table_windows(u2, p).dom().contains(w) && table_windowed(u2, c) implies table_windows(u2, p)[w] == (LockStateU::WriteLocked { writer: c }) by {
                     assert(va_range_2m_windows(rc).contains(w));
-                    if va_range_2m_windows(r).contains(w) { assert(table_windows(u, p)[w] is Unlocked); }
+                    if wd && va_range_2m_windows(r).contains(w) { assert(table_windows(u, p)[w] is Unlocked); }
                 };
             }
             if sharer_child(u, c) is Some {
@@ -399,23 +403,24 @@ pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
                         && table_windows(u2, ch).dom().contains(w) && sharer_downgrades(u2, c) && table_windowed(u2, c)
                         implies table_windows(u2, ch)[w] == (LockStateU::WriteLocked { writer: c }) by {
                         assert(va_range_2m_windows(rt2).contains(w));
-                        if va_range_2m_windows(r).contains(w) { assert(table_windows(u, ch)[w] is Unlocked); }
+                        if wd && va_range_2m_windows(r).contains(w) { assert(table_windows(u, ch)[w] is Unlocked); }
                     };
-                    if pager_sharer(u, c) && table_lock(u, ch).read_held_by(c) {
+                    if sharer_downgrades(u, c) && table_windowed(u, c) && table_lock(u, ch).read_held_by(c) {
                         assert forall|w: WindowVa| #![trigger va_range_2m_windows(sharer_target_range(u2, c)).contains(w)] va_range_2m_windows(sharer_target_range(u2, c)).contains(w)
                             implies table_windows(u2, ch).dom().contains(w) by { assert(va_range_2m_windows(rt2).contains(w)); };
                     }
                 }
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
-/// The downgrade step of pager `d`, which turns its write hold on its caller's table `p1` into a read hold, keeps pagetable
-/// lock consistency.
+/// The downgrade step of downgrading sharer `d`, which turns its write hold on the table `p1` it shares into into a read hold,
+/// keeps pagetable lock consistency.
 pub proof fn pager_downgrade_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p1: RwLockProcessPtr)
     requires
-        pagetable_locks_consistent(u), others_unchanged(u, u2, d), pager_sharer(u, d), pager_sharer(u2, d), table_status_same(u, u2, d), sharer_child(u, d) == Some(p1),
+        pagetable_locks_consistent(u), others_unchanged(u, u2, d), sharer_downgrades(u, d), table_status_same(u, u2, d), sharer_child(u, d) == Some(p1),
         table_lock(u, p1) == (LockStateU::WriteLocked { writer: d }), table_lock(u2, p1) == table_lock(u, p1).with_reader(d), table_windows(u2, p1) == table_windows(u, p1),
         table_present(u2, p1), forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p1 ==> table_view(u2, p) == table_view(u, p),
         downgrader_fill_ok(u2, d),
@@ -450,22 +455,26 @@ pub proof fn pager_downgrade_implies_locks_consistent_kept(u: KernelU, u2: Kerne
         } else {
             assert(table_view(u2, table_proc(u, d)) == table_view(u, table_proc(u, d)));
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
-/// The exit step of pager `d`, which drops its read holds on its own table `p0` and its caller's table `p1` and the windows
-/// of both ranges, keeps pagetable lock consistency.
+/// The step of downgrading sharer `d` that releases its tables (a pager's exit, a pages rendezvous unlocking its tables or
+/// failing its check), which drops its hold on its source table `p0` and the table `p1` it shares into and, holding windows,
+/// the windows of both ranges, keeps pagetable lock consistency.
 pub proof fn pager_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, p1: RwLockProcessPtr)
     requires
-        pagetable_locks_consistent(u), others_unchanged(u, u2, d), pager_sharer(u, d), table_proc(u, d) == p0, sharer_child(u, d) == Some(p1),
+        pagetable_locks_consistent(u), others_unchanged(u, u2, d), sharer_downgrades(u, d), table_proc(u, d) == p0, sharer_child(u, d) == Some(p1),
         !table_sharer(u2, d), !table_op(u2, d), !table_killer(u2, d),
         forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 && p != p1 ==> table_view(u2, p) == table_view(u, p),
-        table_present(u2, p0), table_present(u2, p1), table_lock(u, p1).read_held_by(d),
+        table_present(u2, p0), table_present(u2, p1),
         table_lock(u2, p0) == table_lock(u, p0).without_reader(d), table_lock(u2, p1) == table_lock(u, p1).without_reader(d),
-        table_windows(u2, p0) == pagetable_window_locks_after_unlocking_range(table_windows(u, p0), table_range(u, d)),
-        table_windows(u2, p1) == pagetable_window_locks_after_unlocking_range(table_windows(u, p1), sharer_target_range(u, d)),
+        table_windowed(u, d) ==> table_windows(u2, p0) == pagetable_window_locks_after_unlocking_range(table_windows(u, p0), table_range(u, d))
+            && table_windows(u2, p1) == pagetable_window_locks_after_unlocking_range(table_windows(u, p1), sharer_target_range(u, d)),
+        !table_windowed(u, d) ==> table_windows(u2, p0) == table_windows(u, p0) && table_windows(u2, p1) == table_windows(u, p1),
     ensures pagetable_locks_consistent(u2),
 {
+    let wd = table_windowed(u, d);
     assert(sharer_holds_tables(u, d));
     let rd = table_range(u, d);
     let rtd = sharer_target_range(u, d);
@@ -484,7 +493,7 @@ pub proof fn pager_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
             };
             assert forall|w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)] table_windows(u2, p).dom().contains(w) implies window_held_by_op(u2, p, w) by {
                 assert(table_windows(u, p).dom().contains(w));
-                if !va_range_2m_windows(r).contains(w) {
+                if !(wd && va_range_2m_windows(r).contains(w)) {
                     assert(window_held_by_op(u, p, w));
                     if table_windows(u, p)[w] is WriteLocked { assert(other_cpu_unchanged(u, u2, table_windows(u, p)[w]->WriteLocked_writer)); }
                 }
@@ -506,7 +515,7 @@ pub proof fn pager_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
             assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, c)).contains(w)] va_range_2m_windows(table_range(u2, c)).contains(w)
                 && table_windows(u2, p).dom().contains(w) && table_windowed(u2, c) implies table_windows(u2, p)[w] == (LockStateU::WriteLocked { writer: c }) by {
                 assert(va_range_2m_windows(rc).contains(w));
-                if va_range_2m_windows(r).contains(w) {
+                if wd && va_range_2m_windows(r).contains(w) {
                     if p == p0 { assert(table_windows(u, p0)[w] == (LockStateU::WriteLocked { writer: d })); }
                     else { assert(table_windows(u, p1)[w] == (LockStateU::WriteLocked { writer: d })); }
                 }
@@ -529,7 +538,7 @@ pub proof fn pager_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
             assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, c)).contains(w)] va_range_2m_windows(table_range(u2, c)).contains(w)
                 && table_windows(u2, p).dom().contains(w) && table_windowed(u2, c) implies table_windows(u2, p)[w] == (LockStateU::WriteLocked { writer: c }) by {
                 assert(va_range_2m_windows(rc).contains(w));
-                if va_range_2m_windows(r).contains(w) {
+                if wd && va_range_2m_windows(r).contains(w) {
                     if p == p0 { assert(table_windows(u, p0)[w] == (LockStateU::WriteLocked { writer: d })); }
                     else { assert(table_windows(u, p1)[w] == (LockStateU::WriteLocked { writer: d })); }
                 }
@@ -548,26 +557,28 @@ pub proof fn pager_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
                     && table_windows(u2, cc).dom().contains(w) && sharer_downgrades(u2, c) && table_windowed(u2, c)
                     implies table_windows(u2, cc)[w] == (LockStateU::WriteLocked { writer: c }) by {
                     assert(va_range_2m_windows(rt).contains(w));
-                    if va_range_2m_windows(r).contains(w) {
+                    if wd && va_range_2m_windows(r).contains(w) {
                         if cc == p0 { assert(table_windows(u, p0)[w] == (LockStateU::WriteLocked { writer: d })); }
                         else { assert(table_windows(u, p1)[w] == (LockStateU::WriteLocked { writer: d })); }
                     }
                 };
-                if pager_sharer(u, c) && table_lock(u, cc).read_held_by(c) {
+                if sharer_downgrades(u, c) && table_windowed(u, c) && table_lock(u, cc).read_held_by(c) {
                     assert forall|w: WindowVa| #![trigger va_range_2m_windows(sharer_target_range(u2, c)).contains(w)] va_range_2m_windows(sharer_target_range(u2, c)).contains(w)
                         implies table_windows(u2, cc).dom().contains(w) by { assert(va_range_2m_windows(rt).contains(w)); };
                 }
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
-/// A leaf step of pager `d` maps page `v`, the next page of its target range, into its caller's table `p1`, which it reads,
+/// A leaf step of downgrading sharer `d` maps page `v`, the next page of its target range, into the table `p1` it reads and shares into,
 /// and keeps VA progress: another cpu reading `p1` never has `v` in a range it maps or shares into, since both hold its 2M
 /// window, and no cpu writes a table `d` reads.
 pub proof fn pager_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, p1: RwLockProcessPtr, v: VAddr)
     requires
-        pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), pager_sharer(u, d), sharer_child(u, d) == Some(p1),
+        pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), sharer_downgrades(u, d),
+        table_progress(u, d) is Share4k, sharer_child(u, d) == Some(p1),
         table_lock(u, p1).read_held_by(d), sharer_shared(u, d) < sharer_target_range(u, d).len, v == sharer_target_range(u, d).view()[sharer_shared(u, d)],
         !u.process_map[p1].pagetable->Some_0.mapping_4k.dom().contains(v),
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p1 ==> table_maps(u2, p) == table_maps(u, p),
@@ -618,33 +629,49 @@ pub proof fn pager_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, p1: 
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         assert(c != d);
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
-        assert(other_cpu_unchanged(u, u2, c));
-        assert(table_op(u, c));
-        assert(table_op_vas(u, c));
-        assert(table_op_holds_locks(u, c));
-        assert(table_op_shape(u, c));
-        if table_proc(u, c) != p1 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
-        else {
-            assert(!table_op_writes(u, c));
-            assert(table_lock(u, p1).read_held_by(c));
-            let rc = table_range(u, c);
-            let prog = table_progress(u, c);
-            va_range_2m_windows_contains_window_of_first_n_pages(rc, rc.len as int);
-            assert forall|k: int| #![trigger rc.view()[k]] 0 <= k < rc.len && table_windowed(u, c) implies rc.view()[k] != v by {
-                if rc.view()[k] == v { assert(va_range_2m_windows(rc).contains(window_of(v))); }
-            };
-            assert(table_progress(u2, c) == table_progress(u, c) && table_proc(u2, c) == p1);
-            table_op_vas_kept_off_page(u, u2, c, p1, v, true);
-        }
+        leaf_into_read_table_implies_other_op_vas_kept(u, u2, d, p1, v, c);
     };
+}
+
+/// A leaf step of downgrading sharer `d` mapping `v` into `p1`, whose window it holds, keeps the VA progress of another table
+/// op `c`.
+proof fn leaf_into_read_table_implies_other_op_vas_kept(u: KernelU, u2: KernelU, d: CpuId, p1: RwLockProcessPtr, v: VAddr, c: CpuId)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), c != d, table_op(u2, c),
+        table_lock(u, p1).read_held_by(d), table_windows(u, p1).dom().contains(window_of(v)), table_windows(u, p1)[window_of(v)] == (LockStateU::WriteLocked { writer: d }),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p1 ==> table_maps(u2, p) == table_maps(u, p),
+        u2.process_map[p1].pagetable->Some_0.mapping_2m == u.process_map[p1].pagetable->Some_0.mapping_2m,
+        u2.process_map[p1].pagetable->Some_0.mapping_1g == u.process_map[p1].pagetable->Some_0.mapping_1g,
+        u2.process_map[p1].iommu_table == u.process_map[p1].iommu_table,
+        u2.process_map[p1].pagetable->Some_0.mapping_4k.dom() == u.process_map[p1].pagetable->Some_0.mapping_4k.dom().insert(v),
+        forall|va: VAddr| #![trigger u2.process_map[p1].pagetable->Some_0.mapping_4k[va]] va != v
+            ==> u2.process_map[p1].pagetable->Some_0.mapping_4k[va] == u.process_map[p1].pagetable->Some_0.mapping_4k[va],
+    ensures table_op_vas(u2, c),
+{
+    assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(other_cpu_unchanged(u, u2, c));
+    assert(table_op(u, c));
+    assert(table_op_vas(u, c));
+    assert(table_op_holds_locks(u, c));
+    assert(table_op_shape(u, c));
+    if table_proc(u, c) != p1 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
+    else {
+        assert(!table_op_writes(u, c));
+        let rc = table_range(u, c);
+        va_range_2m_windows_contains_window_of_first_n_pages(rc, rc.len as int);
+        assert forall|k: int| #![trigger rc.view()[k]] 0 <= k < rc.len && table_windowed(u, c) implies rc.view()[k] != v by {
+            if rc.view()[k] == v { assert(va_range_2m_windows(rc).contains(window_of(v))); }
+        };
+        assert(table_progress(u2, c) == table_progress(u, c) && table_proc(u2, c) == p1);
+        table_op_vas_kept_off_page(u, u2, c, p1, v, true);
+    }
 }
 
 /// The enter, downgrade, and exit steps of a pager keep pagetable lock consistency and VA progress.
 proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), pager_directory_room(u, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -711,7 +738,7 @@ proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: Kern
 proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), pager_directory_room(u, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
         l is Share4kDirectory || l is Share4kLeaf,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
@@ -745,10 +772,7 @@ proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: Ker
             }
             assert(old_w.dom().subset_of(new_w.dom()));
             let rt = sharer_target_range(u, d);
-            if !pagetable_range_windows_exist(new_w, rt) {
-                assert(!pagetable_range_windows_exist(old_w, rt));
-                assert(sharer_payer_quota(u, d) >= 2);
-            }
+            assert(sharer_payer(u2, d) == sharer_payer(u, d));
             assert(downgrader_fill_ok(u2, d));
             assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) == table_present(u, p)
                 && (table_present(u, p) ==> table_lock(u2, p) == table_lock(u, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom())) by {};
@@ -790,7 +814,7 @@ proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: Ker
 pub proof fn share_caller_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
-        share_caller_step(u, l, d), pager_caller_idle(u, l, d), pager_directory_room(u, l, d), labeled_step(l, u, u2, d),
+        share_caller_step(u, l, d), pager_caller_idle(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);

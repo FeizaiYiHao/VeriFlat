@@ -255,6 +255,7 @@ pub proof fn writer_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         assert(table_sharer(u, c) && sharer_holds_tables(u, c));
         assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
         if sharer_child(u, c) is Some { assert(table_view(u2, sharer_child(u, c)->Some_0) == table_view(u, sharer_child(u, c)->Some_0)); }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 

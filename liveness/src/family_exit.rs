@@ -94,7 +94,7 @@ pub open spec fn held_procs_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
-            || caller_table_changed(u, u2, d, p)
+            || caller_table_changed(u, u2, d, p) || transit_peer_table_changed(u, u2, d, p)
     }
 }
 
@@ -107,7 +107,7 @@ pub proof fn kill_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: CpuI
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
-            || caller_table_changed(u, u2, d, p)
+            || caller_table_changed(u, u2, d, p) || transit_peer_table_changed(u, u2, d, p)
     } by { assert(proc_kept(u, u2, d, p)); };
 }
 
@@ -120,7 +120,7 @@ pub proof fn kill_d_frame_implies_held_procs_kept(u: KernelU, u2: KernelU, d: Cp
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state
         &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
         &&& proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) || runs_proc(u, d, p) || proc_pci_moved(u.process_map[p], u2.process_map[p])
-            || caller_table_changed(u, u2, d, p)
+            || caller_table_changed(u, u2, d, p) || transit_peer_table_changed(u, u2, d, p)
     } by { assert(proc_kview(u2.process_map[p]).lock_state == proc_kview(u.process_map[p]).lock_state); };
 }
 
@@ -169,6 +169,27 @@ pub proof fn sole_thread_implies_not_caller_table_changed(u: KernelU, u2: Kernel
     }
 }
 
+/// The only thread of `p` runs on `x`, so the peer in transit with another cpu `d`'s pages transfer is not a thread of `p`.
+pub proof fn sole_thread_implies_not_transit_peer_table_changed(u: KernelU, u2: KernelU, x: CpuId, d: CpuId, p: RwLockProcessPtr)
+    requires
+        kernel_u_ownership_wf(u), index_valid(NUM_CPUS, x), u.cpu_array[x as int].current_thread is Some, u.cpu_array[x as int].current_process == Some(p),
+        u.process_map[p].owned_threads.len() == 1,
+    ensures !transit_peer_table_changed(u, u2, d, p),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    if transit_peer_table_changed(u, u2, d, p) {
+        transit_peer_table_changed_implies_has_thread(u, u2, d, p);
+        let tx = u.cpu_array[x as int].current_thread->Some_0;
+        let f = ipc_pages_peer(u, d);
+        assert(u.thread_map.dom().contains(tx) && u.process_map[p].owned_threads.contains(tx));
+        let s = u.process_map[p].owned_threads;
+        let i = choose|i: int| 0 <= i < s.len() && s[i] == tx;
+        let j = choose|j: int| 0 <= j < s.len() && s[j] == f;
+        assert(i == 0 && j == 0);
+        assert(u.thread_map[tx].state == (ThreadState::RUNNING { cpu_id: x }));
+    }
+}
+
 /// The only thread of `tp` runs on `d`, which write-holds it and holds no page table, so no cpu holding page tables works on,
 /// shares from, or shares into the page table of `tp`.
 pub proof fn sole_thread_implies_table_unworked(u: KernelU, d: CpuId, tp: RwLockProcessPtr)
@@ -202,6 +223,7 @@ pub proof fn frame_implies_exit_locks_held_kept(u: KernelU, u2: KernelU, d: CpuI
             if !(cur_thread(u, x).syscall_progress->Some_0 is ThreadExit) {
                 sole_thread_implies_not_run_by_other(u, x, d, p);
                 sole_thread_implies_not_caller_table_changed(u, u2, x, d, p);
+                sole_thread_implies_not_transit_peer_table_changed(u, u2, x, d, p);
                 assert(u2.process_map[p].quota_4k == u.process_map[p].quota_4k && u2.process_map[p].quota_2m == u.process_map[p].quota_2m);
                 assert(u2.process_map[p].quota_1g == u.process_map[p].quota_1g);
             }

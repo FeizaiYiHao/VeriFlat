@@ -297,26 +297,39 @@ pub open spec fn sharer_holds_tables(u: KernelU, c: CpuId) -> bool {
     &&& downgrader_fill_ok(u, c)
 }
 
-/// The 4K quota of the caller that pager `c` shares into, which pays for the target's directory pages.
-pub open spec fn sharer_payer_quota(u: KernelU, c: CpuId) -> usize { u.thread_map[cur_thread(u, c).caller->Some_0].quota_4k }
-
-/// A sharer that downgrades has shared at most its range, and nothing while it still write-holds the table it shares into;
-/// a pager reading its caller's table finds every 2M window of its target range there, and one write-holding it finds them
-/// or has 4K quota of its caller left for a directory page.
-pub open spec fn downgrader_fill_ok(u: KernelU, c: CpuId) -> bool {
-    let ch = sharer_child(u, c)->Some_0;
-    &&& sharer_downgrades(u, c) ==> sharer_shared(u, c) <= table_range(u, c).len
-    &&& sharer_downgrades(u, c) && table_lock(u, ch) is WriteLocked ==> sharer_shared(u, c) == 0
-    &&& pager_sharer(u, c) && table_lock(u, ch).read_held_by(c) ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c))
-    &&& pager_sharer(u, c) && table_lock(u, ch) is WriteLocked
-        ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c)) || sharer_payer_quota(u, c) > 0
+/// The thread whose 4K quota pays for the directory pages sharer `c` installs into the table it shares into: a pager's
+/// caller, or the receiver of a pages rendezvous (the peer when `c` sends, its running thread otherwise).
+pub open spec fn sharer_payer(u: KernelU, c: CpuId) -> RwLockThreadPtr {
+    if pager_sharer(u, c) { cur_thread(u, c).caller->Some_0 }
+    else if ipc_pages_sends(u, c) { ipc_pages_peer(u, c) }
+    else { u.cpu_array[c as int].current_thread->Some_0 }
 }
 
-/// A downgrading sharer `c` keeps how much it has shared and, a pager, the quota of its caller.
+/// The 4K quota of `sharer_payer`.
+pub open spec fn sharer_payer_quota(u: KernelU, c: CpuId) -> usize { u.thread_map[sharer_payer(u, c)].quota_4k }
+
+/// A sharer that downgrades (a pager or a pages rendezvous) has shared at most its range, and nothing while it still
+/// write-holds the table it shares into; holding windows and reading that table it finds every 2M window of its target range
+/// there; sharing and write-holding it, it finds them or its payer has 4K quota left for a directory page; a pages
+/// rendezvous before its check write-holds the target exactly when it locked it to fill.
+pub open spec fn downgrader_fill_ok(u: KernelU, c: CpuId) -> bool {
+    let ch = sharer_child(u, c)->Some_0;
+    let prog = table_progress(u, c);
+    &&& sharer_downgrades(u, c) ==> sharer_shared(u, c) <= table_range(u, c).len
+    &&& sharer_downgrades(u, c) && table_lock(u, ch) is WriteLocked ==> sharer_shared(u, c) == 0
+    &&& sharer_downgrades(u, c) && table_windowed(u, c) && table_lock(u, ch).read_held_by(c)
+        ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c))
+    &&& sharer_downgrades(u, c) && prog is Share4k && table_lock(u, ch) is WriteLocked
+        ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c)) || sharer_payer_quota(u, c) > 0
+    &&& prog is IpcPages ==> (table_lock(u, ch) is WriteLocked <==> prog->IpcPages_tables is Fill)
+}
+
+/// A downgrading sharer `c` keeps how much it has shared and the quota of its payer.
 pub open spec fn sharer_counts_same(u: KernelU, u2: KernelU, c: CpuId) -> bool {
     &&& pager_sharer(u2, c) == pager_sharer(u, c)
-    &&& sharer_downgrades(u, c) ==> sharer_shared(u2, c) == sharer_shared(u, c)
-    &&& pager_sharer(u, c) ==> sharer_payer_quota(u2, c) == sharer_payer_quota(u, c)
+    &&& table_sharer(u, c) ==> table_progress(u2, c) == table_progress(u, c)
+    &&& sharer_downgrades(u, c) ==> sharer_shared(u2, c) == sharer_shared(u, c) && sharer_payer(u2, c) == sharer_payer(u, c)
+        && sharer_payer_quota(u2, c) == sharer_payer_quota(u, c)
 }
 
 /// Sharer `c` write-holds every existing 2M window of the range it shares into, in the table it shares into.
@@ -514,7 +527,11 @@ pub proof fn cpu_and_refs_kept_implies_other_cpu_unchanged(u: KernelU, u2: Kerne
     if table_op(u, x) { assert(table_op_holds_locks(u, x)); }
     if table_sharer(u, x) {
         assert(sharer_holds_tables(u, x));
-        if pager_sharer(u, x) { assert(u2.thread_map[cur_thread(u, x).caller->Some_0].quota_4k == u.thread_map[cur_thread(u, x).caller->Some_0].quota_4k); }
+        if sharer_downgrades(u, x) {
+            let y = sharer_payer(u, x);
+            if pager_sharer(u, x) || ipc_pages_sends(u, x) { assert(u2.thread_map[y].quota_4k == u.thread_map[y].quota_4k); }
+            assert(u2.thread_map[ipc_pages_peer(u, x)].state == u.thread_map[ipc_pages_peer(u, x)].state || !ipc_pages_tables_holder(u, x));
+        }
     }
 }
 
@@ -597,7 +614,27 @@ pub proof fn table_frame_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
                 if !table_windows(u, ch).dom().contains(w) && c != d && !(table_lock(u, ch) is WriteLocked) { assert(table_lock(u, ch).read_held_by(c)); }
             };
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
+}
+
+/// A sharer `c` other than the stepping cpu keeps `downgrader_fill_ok` when its counts and status stay and the table it
+/// shares into keeps its lock, or stays read-held by `c`, and keeps at least its windows.
+pub proof fn other_downgrader_fill_ok_kept(u: KernelU, u2: KernelU, c: CpuId)
+    requires
+        table_sharer(u, c), downgrader_fill_ok(u, c), sharer_counts_same(u, u2, c), table_status_same(u, u2, c),
+        sharer_child(u, c) is Some ==> (table_lock(u2, sharer_child(u, c)->Some_0) == table_lock(u, sharer_child(u, c)->Some_0)
+            || table_lock(u, sharer_child(u, c)->Some_0).read_held_by(c) && table_lock(u2, sharer_child(u, c)->Some_0).read_held_by(c))
+            && table_windows(u, sharer_child(u, c)->Some_0).dom().subset_of(table_windows(u2, sharer_child(u, c)->Some_0).dom()),
+    ensures downgrader_fill_ok(u2, c),
+{
+    if sharer_downgrades(u, c) {
+        let ch = sharer_child(u, c)->Some_0;
+        let rt = sharer_target_range(u, c);
+        if pagetable_range_windows_exist(table_windows(u, ch), rt) {
+            assert forall|w: WindowVa| #![trigger va_range_2m_windows(rt).contains(w)] va_range_2m_windows(rt).contains(w) implies table_windows(u2, ch).dom().contains(w) by {};
+        }
+    }
 }
 
 /// A step that keeps every lock read keeps pagetable lock consistency while `d` keeps its status and shape.
@@ -738,6 +775,7 @@ pub proof fn table_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
                 };
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
@@ -785,6 +823,7 @@ pub proof fn table_downgrade_implies_locks_consistent_kept(u: KernelU, u2: Kerne
         assert(table_sharer(u, c) && sharer_holds_tables(u, c));
         assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
         if sharer_child(u, c) is Some { assert(table_view(u2, sharer_child(u, c)->Some_0) == table_view(u, sharer_child(u, c)->Some_0)); }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
@@ -871,6 +910,7 @@ pub proof fn table_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
                 };
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 

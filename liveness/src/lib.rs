@@ -99,7 +99,14 @@
 //! longer counts a pager. `sharer_holds_tables` gains `downgrader_fill_ok` (shared at most the range, nothing while the
 //! target is write-held, and a filling pager has every target window or caller quota), `other_cpu_unchanged` gains
 //! `sharer_counts_same`, `holder_refs_kept` freezes the quota of held threads, and `world_inv` gains `share_callers_hold`.
-//! `world_allowed` gains `pager_directory_room` (G26) and `pager_caller_idle` (G27).
+//! `world_allowed` gains `pager_caller_idle` (G27), and the world steps the successor-state restriction `share_directory_room`
+//! (G26, `world_post_allowed`).
+//! Round 23 (IPC pages): `family_ipc_pages` adds the pages transfer. It waits for both page tables before locking them, so it
+//! stays out of `in_world` and has the conditional theorem `world_quiescent_behavior_implies_ipc_pages_never_blocked`
+//! (hypothesis `ipc_pages_wanted_free`). After locking it is a downgrading sharer like the pager, whose lemmas now hold for
+//! both (`downgrader_fill_ok` with the payer `sharer_payer`); `world_inv` gains `ipc_pages_hold`, `proc_kept` and
+//! `held_procs_kept` admit the change of the transit peer's table (`transit_peer_table_changed`), and `world_allowed` gains
+//! `ipc_pages_allowed` (G28 to G31).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -146,6 +153,7 @@ pub mod family_unmap_caller;
 pub mod iommu_frame;
 pub mod family_ipc_endpoint;
 pub mod family_share_caller;
+pub mod family_ipc_pages;
 pub mod bounds;
 pub mod world;
 pub mod lock_order;

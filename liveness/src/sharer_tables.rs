@@ -92,6 +92,7 @@ pub proof fn sharer_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU,
                 }
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
@@ -141,6 +142,7 @@ pub proof fn sharer_publish_implies_locks_consistent_kept(u: KernelU, u2: Kernel
             if sharer_child(u, c) is Some { assert(table_view(u2, sharer_child(u, c)->Some_0) == table_view(u, sharer_child(u, c)->Some_0)); }
         }
         assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 
@@ -240,6 +242,7 @@ pub proof fn sharer_finish_implies_locks_consistent_kept(u: KernelU, u2: KernelU
                 };
             }
         }
+        if c != d { other_downgrader_fill_ok_kept(u, u2, c); }
     };
 }
 

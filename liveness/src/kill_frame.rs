@@ -70,6 +70,29 @@ pub open spec fn proc_kept(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPt
     &&& proc_kview(b) != proc_kview(a)
         ==> index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && u.cpu_array[d as int].current_process == Some(p)
             || a.lock_state == (LockStateU::WriteLocked { writer: d }) || a.owned_threads.len() > 0 && proc_pci_moved(a, b) || caller_table_changed(u, u2, d, p)
+            || transit_peer_table_changed(u, u2, d, p)
+}
+
+/// The step of `d` changes, of process `p`, only the page table, and `p` is the process of the peer in transit that `d`'s
+/// pages transfer records, as the transfer's lock, share, and unlock steps change it.
+pub open spec fn transit_peer_table_changed(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr) -> bool {
+    let peer = ipc_pages_peer(u, d);
+    let prog = cur_thread(u, d).syscall_progress->Some_0;
+    &&& index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread is Some && cur_thread(u, d).syscall_progress is Some
+    &&& prog is IpcPages || prog is Share4k && prog->Share4k_origin is IpcPages
+    &&& u.thread_map.dom().contains(peer) && u.thread_map[peer].owning_proc == p && u.thread_map[peer].state is IPC_TRANSIT
+    &&& proc_kview(u2.process_map[p]) == (ProcessU { pagetable: u2.process_map[p].pagetable, ..proc_kview(u.process_map[p]) })
+}
+
+/// A process whose thread is in transit with a pages transfer has a thread.
+pub proof fn transit_peer_table_changed_implies_has_thread(u: KernelU, u2: KernelU, d: CpuId, p: RwLockProcessPtr)
+    requires kernel_u_ownership_wf(u), transit_peer_table_changed(u, u2, d, p),
+    ensures u.process_map[p].owned_threads.len() > 0,
+{
+    reveal(kernel_u_thread_ownership_wf);
+    let peer = ipc_pages_peer(u, d);
+    assert(u.thread_map.dom().contains(peer));
+    assert(u.process_map[p].owned_threads.contains(peer));
 }
 
 /// The step of `d` changes, of process `p`, only the page table, and `p` is the process of the caller that `d`'s running
@@ -100,6 +123,7 @@ pub proof fn proc_kview_changed_implies_has_thread(u: KernelU, u2: KernelU, d: C
     ensures u.process_map[p].owned_threads.len() > 0,
 {
     if caller_table_changed(u, u2, d, p) { caller_table_changed_implies_has_thread(u, u2, d, p); }
+    else if transit_peer_table_changed(u, u2, d, p) { transit_peer_table_changed_implies_has_thread(u, u2, d, p); }
     else if u.process_map[p].owned_threads.len() == 0 { running_process_has_thread(u, d, p); }
 }
 
