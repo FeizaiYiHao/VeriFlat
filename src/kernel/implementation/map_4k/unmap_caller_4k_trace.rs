@@ -100,10 +100,10 @@ pub proof fn unmap_caller_4k_tlb_flush_step_pre_from_k(
     kernel_pagetable_mappings_projection_at(krnl, prc_ptr);
 }
 
-/// A step that takes or keeps this cpu's read hold on the cpu set of the container `ctn_ptr` of the running thread that `entry`
-/// projects at `thrd_ptr`, and clears at most the TLB of `pcid`, the PCID of the process of that thread's recorded caller
-/// `caller_ptr`, is a TLB-flush step of the caller unmap.
-pub proof fn unmap_caller_4k_tlb_flush_step_from_k(entry: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+/// A step from the projection of `snap`, which no cpu write-holds the cpu set of the container `ctn_ptr` in, that takes or keeps
+/// this cpu's read hold on that cpu set of the running thread that `entry` projects at `thrd_ptr`, and clears at most the TLB of
+/// `pcid`, the PCID of the process of that thread's recorded caller `caller_ptr`, is a TLB-flush step of the caller unmap.
+pub proof fn unmap_caller_4k_tlb_flush_step_from_k(entry: &KernelK, snap: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pcid: Pcid)
     requires
         entry.thrd_mp.dom().contains(thrd_ptr),
@@ -115,21 +115,25 @@ pub proof fn unmap_caller_4k_tlb_flush_step_from_k(entry: &KernelK, old_u: Kerne
         old_u.thread_map[thrd_ptr] == kernel_k_to_kernel_u(*entry).thread_map[thrd_ptr],
         old_u.thread_map[caller_ptr].owning_proc == entry.thrd_mp.spec_index(caller_ptr).view().owning_proc,
         old_u.process_map[entry.thrd_mp.spec_index(caller_ptr).view().owning_proc].pcid == kernel_k_to_kernel_u(*entry).process_map[entry.thrd_mp.spec_index(caller_ptr).view().owning_proc].pcid,
+        old_u == kernel_k_to_kernel_u(*snap),
+        snap.ctn_mp.dom().contains(ctn_ptr),
+        !(snap.cpu_set_mp.spec_index(snap.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u() is WriteLocked),
         ({
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(local_cpu), ..old_u.container_map[ctn_ptr] }), ..old_u };
             new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, pcid, Some(ctn_ptr))
         }),
     ensures unmap_caller_4k_tlb_flush_step(old_u, new_u, local_cpu),
 {
-    kernel_thread_projection_at(entry, thrd_ptr); kernel_process_projection_at(entry, entry.thrd_mp.spec_index(caller_ptr).view().owning_proc);
+    kernel_thread_projection_at(entry, thrd_ptr); kernel_process_projection_at(entry, entry.thrd_mp.spec_index(caller_ptr).view().owning_proc); kernel_container_projection_at(snap, ctn_ptr);
     reveal(unmap_caller_4k_tlb_flush_step);
 }
 
-/// A step that takes or keeps this cpu's read hold on the cpu set of the container `ctn_ptr` of the running thread that `entry`
-/// projects at `thrd_ptr`, and flushes on cpu `cpu_id` the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under the PCID
-/// `pcid` of the process of that thread's recorded caller `caller_ptr`, is a per-address TLB-flush step of the caller unmap.
+/// A step from the projection of `snap`, which no cpu write-holds the cpu set of the container `ctn_ptr` in, that takes or keeps
+/// this cpu's read hold on that cpu set of the running thread that `entry` projects at `thrd_ptr`, and flushes on cpu `cpu_id` the
+/// `count` pages from `va`, 4K or 2M apart by `stride_2m`, under the PCID `pcid` of the process of that thread's recorded caller
+/// `caller_ptr`, is a per-address TLB-flush step of the caller unmap.
 pub proof fn unmap_caller_4k_tlb_va_flush_step_from_k(
-    entry: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid: Pcid,
+    entry: &KernelK, snap: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid: Pcid,
     va: VAddr, count: usize, stride_2m: bool,
 )
     requires
@@ -142,13 +146,16 @@ pub proof fn unmap_caller_4k_tlb_va_flush_step_from_k(
         old_u.thread_map[thrd_ptr] == kernel_k_to_kernel_u(*entry).thread_map[thrd_ptr],
         old_u.thread_map[caller_ptr].owning_proc == entry.thrd_mp.spec_index(caller_ptr).view().owning_proc,
         old_u.process_map[entry.thrd_mp.spec_index(caller_ptr).view().owning_proc].pcid == kernel_k_to_kernel_u(*entry).process_map[entry.thrd_mp.spec_index(caller_ptr).view().owning_proc].pcid,
+        old_u == kernel_k_to_kernel_u(*snap),
+        snap.ctn_mp.dom().contains(ctn_ptr),
+        !(snap.cpu_set_mp.spec_index(snap.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u() is WriteLocked),
         ({
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(local_cpu), ..old_u.container_map[ctn_ptr] }), ..old_u };
             new_u == locked || kernel_u_cpu_tlb_va_flushed(locked, new_u, cpu_id, pcid, va, count, stride_2m, ctn_ptr)
         }),
     ensures unmap_caller_4k_tlb_va_flush_step(old_u, new_u, local_cpu, va, count, stride_2m),
 {
-    kernel_thread_projection_at(entry, thrd_ptr); kernel_process_projection_at(entry, entry.thrd_mp.spec_index(caller_ptr).view().owning_proc);
+    kernel_thread_projection_at(entry, thrd_ptr); kernel_process_projection_at(entry, entry.thrd_mp.spec_index(caller_ptr).view().owning_proc); kernel_container_projection_at(snap, ctn_ptr);
     reveal(unmap_caller_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed);
 }
 
@@ -258,7 +265,8 @@ pub proof fn unmap_caller_4k_flush_step_pre_from_k(
 {
     reveal(unmap_caller_4k_flush_step_pre);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, caller_ptr, None);
-    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, caller_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
+    krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id()); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, caller_ptr);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     } else {
@@ -662,6 +670,7 @@ pub proof fn unmap_caller_4k_range_steps_from_tlb_flush(
             let old_u = steps.view()[j].old_u;
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& old_u.thread_map.dom().contains(thrd_ptr)
@@ -809,7 +818,8 @@ pub proof fn unmap_caller_4k_leaf_range_steps_from_k(
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().dom().contains(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k()[va].present,
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k()[va].is_io,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().insert(va, MapEntry { present: false, ..whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k()[va] }),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k()
+            == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().insert(va, MapEntry { present: false, ..whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k()[va] }),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pagetable_window_locks,
@@ -865,6 +875,7 @@ pub proof fn unmap_caller_4k_tlb_flush_range_steps_from_k(
             let entry_u = kernel_k_to_kernel_u(*entry);
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& old_u.thread_map.dom().contains(thrd_ptr)

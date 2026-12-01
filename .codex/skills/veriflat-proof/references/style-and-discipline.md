@@ -194,7 +194,9 @@
   Exceptions are the approved linked-list/fold patterns and the existing
   quantified lifts in
   `page_invariant_fields_unchanged_implies_memory_management_inv_preserved_forall`,
-  `mapping_4k_contains_range_implies_range_windows_linked`,
+  `mapping_4k_contains_range_implies_range_windows_linked`, its twin
+  `range_pages_resolve_l1_implies_range_windows_exist` (its ensures is itself a
+  forall over the range's 2M windows and each window needs lemma calls),
   `mapping_2m_contains_range_implies_range_windows_linked`, and
   `range_windows_linked_implies_pagetable_range_windows_exist`.
 - Approved folds are

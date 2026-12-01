@@ -123,14 +123,16 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
         },
         final(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view(),
         final(krnl).cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
-        old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) && final(krnl).cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
+        old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
+            ==> final(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) && final(krnl).cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
-        forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> final(krnl).cpu_arr.spec_index(held_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(held_cpu_id).view().view(),
+        forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id)
+            ==> final(krnl).cpu_arr.spec_index(held_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(held_cpu_id).view().view(),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
         held_threads_unchanged(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx)),
@@ -266,7 +268,8 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
             cpu_perm.view().lock_id() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
             krnl.cpu_hw_cr3_pcid[local_cpu as int].view() == (krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
             krnl.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
-            old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) ==> krnl.cpu_trap_frame.view().view().dom().contains(local_cpu) && krnl.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
+            old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
+                ==> krnl.cpu_trap_frame.view().view().dom().contains(local_cpu) && krnl.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
             old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
             krnl.pt_mp.dom().contains(pagetable),
             krnl.pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
@@ -309,7 +312,8 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
                 &&& krnl.pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()
                 &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower
                     == (PageTableLower { window_stale_cpus: whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus, ..whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower })
-                &&& forall|k: (PageMapPtr, L2Index)| #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains(k)] whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains(k)
+                &&& forall|k: (PageMapPtr, L2Index)| #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains(k)]
+                    whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains(k)
                     ==> cpu_id < NUM_CPUS && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus.spec_index(k) == Set::range(cpu_id, NUM_CPUS)
             },
             forall|w: WindowVa| #![trigger held.pagetable_window_lock_map().dom().contains((pagetable, w))] held.pagetable_window_lock_map().dom().contains((pagetable, w))

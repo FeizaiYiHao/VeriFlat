@@ -72,28 +72,31 @@ pub open spec fn unmap_caller_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -
     &&& !progress->UnmapCaller4k_flushed
 }
 
-/// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container and clears at most one TLB for the
-/// PCID of the caller's process. The cleared TLB belongs to a cpu whose hardware cr3/pcid word names the caller's page table; U does
-/// not project that word, so the two cases stay unguarded.
+/// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds, and
+/// clears at most one TLB for the PCID of the caller's process. The cleared TLB belongs to a cpu whose hardware cr3/pcid word names
+/// the caller's page table; U does not project that word, so the two cases stay unguarded.
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
     let pcid = old_u.process_map[old_u.thread_map[thread.caller->Some_0].owning_proc].pcid;
     let container = old_u.container_map[thread.owning_container];
     let locked = KernelU { container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..old_u };
-    new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, pcid, Some(thread.owning_container))
+    &&& !(container.cpu_set_lock is WriteLocked)
+    &&& new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, pcid, Some(thread.owning_container))
 }
 
-/// A per-address TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, and every TLB entry it
-/// changes is a flush of the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under the PCID of the caller's process on that
-/// entry's cpu, which changes no other entry. As for the whole-PCID step, U cannot say which cpus flush.
+/// A per-address TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu
+/// write-holds, and every TLB entry it changes is a flush of the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under the
+/// PCID of the caller's process on that entry's cpu, which changes no other entry. As for the whole-PCID step, U cannot say which
+/// cpus flush.
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_tlb_va_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, count: usize, stride_2m: bool) -> bool {
     let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
     let pcid = old_u.process_map[old_u.thread_map[thread.caller->Some_0].owning_proc].pcid;
     let container = old_u.container_map[thread.owning_container];
     let locked = KernelU { container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..old_u };
-    new_u == locked || ({
+    &&& !(container.cpu_set_lock is WriteLocked)
+    &&& new_u == locked || ({
         &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..locked })
         &&& locked.cpu_tlb.dom().subset_of(new_u.cpu_tlb.dom())
         &&& forall|key: (CpuId, Pcid)| #![trigger new_u.cpu_tlb.dom().contains(key)]
