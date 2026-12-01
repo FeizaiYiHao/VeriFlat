@@ -105,6 +105,8 @@ pub(crate) proof fn kill_container_retire_stage_step_from_u(pre: KernelU, post: 
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_container_progress(ctn_ptr, ContainerKillStage::Retire), ..pre.thread_map[thrd_ptr] }),
             ..pre
         }),
-    ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_container_retire_stage_step); }
+    ensures
+        kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+        !kill_container_page_move_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_container_retire_stage_step); reveal(kill_container_move_page_step); }
 } // verus!
