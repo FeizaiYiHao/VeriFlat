@@ -14,6 +14,8 @@ pub open spec fn pci_step_choice(label: StepLabel, old_u: KernelU, new_u: Kernel
 /// true for every other label.
 pub open spec fn pci_peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
     match label {
+        StepLabel::PciClaim { bus, device, function } =>
+            u1.iommu_root_table.attached[bus as int][device as int][function as int] == u2.iommu_root_table.attached[bus as int][device as int][function as int],
         _ => true,
     }
 }
@@ -30,6 +32,34 @@ pub proof fn pci_attach_dma_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
         pci_attach_dma_step(old_u, new_u, cpu_id, bus, device, function),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
+
+/// Equal views of `b` and the same attach, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the new DID
+/// is the table's own or the function's candidate DID.
+pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bus: usize, device: usize, function: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        pci_attach_dma_step_pre(u1, cpu_id, bus, device, function), pci_attach_dma_step(u1, n1, cpu_id, bus, device, function),
+        pci_attach_dma_step_pre(u2, cpu_id, bus, device, function), pci_attach_dma_step(u2, n2, cpu_id, bus, device, function),
+        step_choice(StepLabel::PciAttach { bus, device, function }, u1, n1, cpu_id, b) == step_choice(StepLabel::PciAttach { bus, device, function }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::PciAttach { bus, device, function }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let p = v.cpus[cpu_id as int]->Some_0.current_process->Some_0;
+        let process = v.processes[p];
+        let table = process.iommu_table->Some_0;
+        let did = match table.did { Some(did) => did, None => pci_bdf_did(bus, device, function) };
+        DomainView {
+            processes: v.processes.insert(p, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
+            pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), true)), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
+}
 
 /// The step of `pci_attach_dma_step_lr` preserves isolation.
 pub proof fn pci_attach_dma_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -92,6 +122,34 @@ pub proof fn pci_claim_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bu
     assert(new_u.process_map[prc_ptr].owning_container == old_u.process_map[prc_ptr].owning_container);
     assert(domain_view(new_u, b).processes =~= domain_view(old_u, b).processes);
     assert(domain_view(new_u, b).pci_attached =~= domain_view(old_u, b).pci_attached);
+}
+
+/// Equal views of `b` and the same claim, taken by a cpu of `b` in both states with the same attached bit of the claimed function,
+/// which no process holds, give equal views of `b` afterwards.
+pub proof fn pci_claim_steps_from_equal_views_and_peer_objects_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    bus: usize, device: usize, function: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        pci_claim_step_pre(u1, cpu_id, bus, device, function), pci_claim_step(u1, n1, cpu_id, bus, device, function),
+        pci_claim_step_pre(u2, cpu_id, bus, device, function), pci_claim_step(u2, n2, cpu_id, bus, device, function),
+        step_choice(StepLabel::PciClaim { bus, device, function }, u1, n1, cpu_id, b) == step_choice(StepLabel::PciClaim { bus, device, function }, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::PciClaim { bus, device, function }, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, attached: bool| {
+        let p = v.cpus[cpu_id as int]->Some_0.current_process->Some_0;
+        let process = v.processes[p];
+        let table = process.pagetable->Some_0;
+        DomainView {
+            processes: v.processes.insert(p, ProcessU { pagetable: Some(PageTableU { pci_functions: table.pci_functions.insert((bus, device, function), 0), ..table }), ..process }),
+            pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), attached)), ..v
+        }
+    };
+    let attached = u1.iommu_root_table.attached[bus as int][device as int][function as int];
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), attached)) by { reveal(kernel_u_pci_claim_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), attached)) by { reveal(kernel_u_pci_claim_changed); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `pci_claim_step_lr` preserves isolation.
