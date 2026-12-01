@@ -15,8 +15,8 @@
 //! - holder edge, `typed_lock_entry(obj) is Some` for the next cpu's wanted object: follows from alignment once the
 //!   physical lock word is held, which is **TCB** (b).
 //! - each wanted id is at most `kernel_obj_lock_id(krnl, obj)` (equal except for containers): for mapped pages, the guard
-//!   lemmas of section 4 (**Verified**) plus the guard each waiter holds (section 4 lists where that is in `requires`
-//!   and where it is argued); for containers, **TCB** (b) (section 5); for the other families, **Argued** (a).
+//!   lemmas of section 4 (**Verified**) plus the guard each waiter holds, which section 4 lists in each waiting
+//!   function's `requires`; for containers, **TCB** (b) (section 5); for the other families, **Argued** (a).
 //! - `lock_id_acyclic(want)` for each cpu: **Verified** at every call site of a blocking primitive, **Argued** (b).
 //! - same-want edge (a cpu waits behind a per-cpu reader-lock writer that has not taken every slot): **TCB** (b).
 //!
@@ -135,14 +135,17 @@
 //! - table write: `reclaim_nonempty_{4k,2m,1g}_page`, `kill_reclaim_nonempty_{4k,2m,1g}_page_scoped`;
 //! - table read plus the leaf's window write: `reclaim_unmapped_4k_page_in_window`,
 //!   `reclaim_unmapped_2m_page_in_window`, `map_shared_page_into_iommu_4k` (its window clause is on `main` from commit
-//!   95333998 and reaches this branch at the next merge of `main`);
+//!   95333998), and, when the source table is read-held, `share_mapping_4k_source_owner_check_at` and
+//!   `share_one_mapping_4k_copy_leaf` (their window clauses are on `main` from commit 44fabad4); these three clauses
+//!   reach this branch at the next merge of `main`;
 //! - IOMMU table write: `reclaim_unmapped_iommu_4k_page`, `reclaim_detached_iommu_4k_page`,
 //!   `kill_reclaim_unmapped_iommu_4k_page_scoped`.
 //!
-//! Argued, not verified: `share_mapping_4k_source_owner_check_at` and `share_one_mapping_4k_copy_leaf` hold the source
-//! table in either mode and lock the source leaf's page; with the table read-held, the leaf's window is not in their own
-//! `requires`. Their callers (`share_mapping_4k_source_owner_precheck`, `share_mapping_4k_build_and_share`) require the
-//! window of every present source leaf in the window lock map, and windows are only ever taken in write mode.
+//! With those clauses no mapped-page waiter remains whose guard is only argued. The other `wlock_page` callers lock
+//! pages that are not mapped: free pages under their list (allocator pops, drains and refills, `merge_2m`,
+//! `kill_container_pages_move_{4k,2m,1g}`), page-table pages (the kill_process retire locks,
+//! `reclaim_hidden_l1_page_in_window` and its `_wlocked` variant, `mmap_1g_reclaim_table_page`), thread pages
+//! (`reclaim_dangling_thread`, the thread-exit finish) and endpoint pages (`release_endpoint_last_reference`).
 //!
 //! What stays trusted: that W, while spinning, still holds the guard it held when it called the locker. That is the
 //! instant-alignment assumption, TCB (a).
