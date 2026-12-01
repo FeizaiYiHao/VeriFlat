@@ -109,7 +109,7 @@ pub(crate) fn kill_container_pages_move_4k(
     let n = krnl.allc_4k_mp.borrow_global_pool_typed(a4, Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof {
         krnl.allc_4k_mp.spec_index(a4).global_pool.view().linked_list.wf_implies_view_len_eq_len();
-        assert(n <= NUM_PAGES) by { allocator_free_4k_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_4k_mp, a4); };
+        assert(n <= NUM_PAGES) by { allocator_free_page_ptrs_wf_implies_global_pool_len_le_num_pages(krnl.allc_4k_mp, a4); };
     }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
@@ -302,7 +302,7 @@ pub(crate) fn kill_container_pages_move_2m(
     let n = krnl.allc_2m_mp.borrow_global_pool_typed(a2, Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof {
         krnl.allc_2m_mp.spec_index(a2).global_pool.view().linked_list.wf_implies_view_len_eq_len();
-        assert(n <= NUM_PAGES) by { allocator_free_2m_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_2m_mp, a2); };
+        assert(n <= NUM_PAGES) by { allocator_free_page_ptrs_wf_implies_global_pool_len_le_num_pages(krnl.allc_2m_mp, a2); };
     }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
@@ -492,7 +492,7 @@ pub(crate) fn kill_container_pages_move_1g(
     let n = krnl.allc_1g_mp.borrow_global_pool_typed(a1, Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof {
         krnl.allc_1g_mp.spec_index(a1).global_pool.view().linked_list.wf_implies_view_len_eq_len();
-        assert(n <= NUM_PAGES) by { allocator_free_1g_pages_wf_implies_global_pool_len_le_num_pages(krnl.allc_1g_mp, a1); };
+        assert(n <= NUM_PAGES) by { allocator_free_page_ptrs_wf_implies_global_pool_len_le_num_pages(krnl.allc_1g_mp, a1); };
     }
     let mut moved: usize = 0;
     proof { held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); }
