@@ -13,7 +13,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).sched_mp.perms_wf(),
         old(krnl).sched_mp.dom().contains(sched_ptr),
-        forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] index_valid(NUM_CPUS, i) ==> {
+        forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] #![trigger old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i)] index_valid(NUM_CPUS, i) ==> {
             &&& shard_perms.dom().contains(i)
             &&& shard_perms[i].state() is WriteLock
             &&& shard_perms[i].thread_id() == old(lctx).thread_id()
@@ -52,29 +52,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
         ret.view().addr() == sched_ptr,
 {
     proof { reveal(UnLockedMap::typed_shard_lock_map_aligned); }
-    proof {
-        assert(krnl.sched_mp.spec_index(sched_ptr).membership_locks_allow(Some(lctx.thread_id()))) by {
-            assert forall|i: CpuId| index_valid(NUM_CPUS, i) implies
-                membership_lock_allows(krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread(), Some(lctx.thread_id())) by {
-                assert(shard_perms.dom().contains(i));
-                assert(krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().wlocked_by_thread(lctx.thread_id()));
-            };
-        };
-    }
     let Tracked(scheduler_perm) = krnl.sched_mp.remove_with_perm(sched_ptr, Tracked(&*lctx));
-    proof {
-        assert forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] index_valid(NUM_CPUS, i) implies {
-            &&& shard_perms.dom().contains(i)
-            &&& shard_perms[i].state() is WriteLock
-            &&& shard_perms[i].thread_id() == lctx.thread_id()
-            &&& scheduler_perm.value().shards.spec_index(i).view().locking_thread()
-                == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: shard_perms[i].lock_id() })
-            &&& scheduler_perm.value().shards.spec_index(i).view().view().queue.view().len() == 0
-            &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
-        } by {
-            assert(shard_perms.dom().contains(i));
-        }
-    }
     let ret = retype_scheduler_to_4k_page_perm(sched_ptr, Tracked(scheduler_perm), Tracked(shard_perms), Tracked(&mut *lctx));
     ret
 }
