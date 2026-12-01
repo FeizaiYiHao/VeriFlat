@@ -107,6 +107,16 @@
 //! both (`downgrader_fill_ok` with the payer `sharer_payer`); `world_inv` gains `ipc_pages_hold`, `proc_kept` and
 //! `held_procs_kept` admit the change of the transit peer's table (`transit_peer_table_changed`), and `world_allowed` gains
 //! `ipc_pages_allowed` (G28 to G31).
+//! Round 24 (killed-thread reclaim): `kill_label` and `exit_label` gain the five reclaim steps each (`kill_reclaim_label`,
+//! `exit_reclaim_label`). `reclaim` states what any reclaim step of `d` changes (`reclaim_frame`): killed threads `d`
+//! write-holds, the unlocked caller of such a thread (woken onto shard `d`, or taken over), unlocked endpoints, and
+//! container sets, run queues, and 4K quotas; it removes at most one killed thread `d` write-holds, so `kill_d_frame` admits
+//! that removal. A removed thread belongs to no process by the successor state's ownership facts, which
+//! `world_step_implies_world_inv_kept` now takes (every state of a world behaviour has them). Zombie reclamation concludes
+//! "reclaimed, or removed at some index in between", since a removed pointer can be reused. `reclaim_enabled` proves the
+//! conditional theorem `world_quiescent_behavior_implies_reclaim_never_blocked` (wanted objects free:
+//! `reclaim_wanted_free`; thread shape: `reclaim_room`, gaps G32 to G34). Kill and exit stay out of `in_world`; `bounds`
+//! shows every reclaim step is a middle step of its call's trace spec, whose bounds count it.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -139,6 +149,7 @@ pub mod kill_frame;
 pub mod kill_steps;
 pub mod kill_own;
 pub mod reclaim;
+pub mod reclaim_enabled;
 pub mod sharer_tables;
 pub mod family_new_process;
 pub mod family_exit;

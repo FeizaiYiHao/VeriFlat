@@ -37,6 +37,7 @@ use crate::iommu_frame::*;
 use crate::family_ipc_endpoint::*;
 use crate::family_share_caller::*;
 use crate::family_ipc_pages::*;
+use crate::reclaim_enabled::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_finish_step_pre;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
@@ -630,6 +631,22 @@ pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Sn
     assert(world_step(b(k), b(k + 1)));
     exit_holds_at(b(k).u, c);
     exit_holds_wanted_free_implies_enabled(b(k).u, c);
+}
+
+/// Property (a) for the killed-thread reclaim chain of `kill_process` and `thread_exit` over a behaviour from a quiescent
+/// start: a cpu that may reclaim (inside a kill away from its own process, or inside an exit at its descriptor stage) and
+/// write-holds a killed thread of the container it reclaims in, whose wanted objects are free and which a reclaim step
+/// accepts, has an enabled reclaim step.
+pub proof fn world_quiescent_behavior_implies_reclaim_never_blocked(b: Execution<Snap>, k: nat, c: CpuId, t: RwLockThreadPtr)
+    requires
+        world_behavior(b), world_quiescent(b(0).u), reclaimer(b(k).u, c), reclaim_held(b(k).u, c, t), reclaim_wanted_free(b(k).u, t),
+        reclaim_room(b(k).u, t),
+    ensures reclaim_enabled(b(k).u, c),
+{
+    world_quiescent_implies_world_inv(b(0).u);
+    world_behavior_implies_world_inv_kept(b, 0, k);
+    assert(world_step(b(k), b(k + 1)));
+    reclaim_wanted_free_implies_reclaim_enabled(b(k).u, c, t);
 }
 
 /// Property (a) for the endpoint transfer over a behaviour from a quiescent start: a cpu inside the transfer whose payload

@@ -9,11 +9,20 @@
 //!
 //! `kill_process`: the table-phase steps are bounded by the kernel relative to the retired targets; the other steps stay
 //! relative to the trace.
+//!
+//! Round 24: the killed-thread reclaim steps of both calls are world labels. Each is a middle step of its call's partial
+//! trace (`kill_reclaim_step_implies_middle_step`, `exit_reclaim_step_implies_middle_step`), so the bounds above count it:
+//! within `thread_exit_step_bound`, whose `34 * thread_exit_entry_call_depth` part pays for the chain of killed callers the
+//! exiting thread takes over, and within `kill_process_other_count` (or the table-phase count) for a kill.
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
+use crate::family_kill::kill_reclaim_label;
+use crate::family_exit::exit_reclaim_label;
+use crate::kill_own::kill_reclaim_label_implies_reclaim_step;
+use crate::exit_own::exit_reclaim_label_implies_reclaim_step;
 
 verus! {
 
@@ -56,6 +65,18 @@ pub proof fn kill_process_syscall_trace_implies_len_bounded(trace: Seq<KernelSte
     reveal(kill_process_syscall_trace); reveal(kill_process_partial_trace);
     kill_process_len_implies_phase_counts(trace.drop_last(), c);
 }
+
+/// A reclaim world step of a killer is a middle step of `kill_process_partial_trace`, which the bound above counts.
+pub proof fn kill_reclaim_step_implies_middle_step(u: KernelU, u2: KernelU, l: StepLabel, c: CpuId)
+    requires kill_reclaim_label(l), labeled_step(l, u, u2, c),
+    ensures kill_process_middle_step(KernelStep { old_u: u, new_u: u2 }, c),
+{ kill_reclaim_label_implies_reclaim_step(u, u2, l, c); }
+
+/// A reclaim world step of an exiting cpu is a middle step of `thread_exit_partial_trace`, which the bound above counts.
+pub proof fn exit_reclaim_step_implies_middle_step(u: KernelU, u2: KernelU, l: StepLabel, c: CpuId)
+    requires exit_reclaim_label(l), labeled_step(l, u, u2, c),
+    ensures thread_exit_middle_step(KernelStep { old_u: u, new_u: u2 }, c),
+{ exit_reclaim_label_implies_reclaim_step(u, u2, l, c); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // BAR map and unmap.
