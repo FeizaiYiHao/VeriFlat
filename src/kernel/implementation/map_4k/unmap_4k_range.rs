@@ -721,7 +721,8 @@ pub fn unmap_4k_range(
     proof {
         refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
-        unmap_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress, refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
+        unmap_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
+            refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
     }
 }
 }

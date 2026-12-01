@@ -757,7 +757,8 @@ pub fn unmap_caller_4k_range(
         refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
         unmap_caller_4k_refund_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, caller_ptr, prc_ptr, ctn_ptr, pagetable, refunds.len() as int);
-        unmap_caller_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, ctn_ptr, refund_progress, refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
+        unmap_caller_4k_range_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, ctn_ptr, refund_progress,
+            refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
         assert(held_threads_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), set![thrd_ptr])) by { broadcast use held_threads_unchanged_except_transitive; };
     }
 }

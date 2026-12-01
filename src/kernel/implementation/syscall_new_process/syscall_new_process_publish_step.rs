@@ -130,7 +130,6 @@ pub(super) fn end_new_process_publish_step(
         final(krnl).prc_mp.spec_index(child_ptr).view_rodata() == old(krnl).prc_mp.spec_index(child_ptr).view_rodata(),
         final(krnl).prc_mp.spec_index(child_ptr).locking_thread() == old(krnl).prc_mp.spec_index(child_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(child_ptr).control() == old(krnl).prc_mp.spec_index(child_ptr).control(),
-        final(krnl).prc_mp.spec_index(child_ptr).view().uppertree_seq == old(krnl).prc_mp.spec_index(child_ptr).view().uppertree_seq,
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::Share4k {

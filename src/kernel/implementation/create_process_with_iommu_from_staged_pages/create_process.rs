@@ -125,7 +125,6 @@ pub fn create_process_with_iommu_from_staged_pages(
         final(krnl).ctn_mp.spec_index(ctn_ptr).control() == old(krnl).ctn_mp.spec_index(ctn_ptr).control(),
         final(krnl).thrd_mp.dom() == old(krnl).thrd_mp.dom(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost(),
-        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
             quota_4k: (old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 5) as usize,
             temp_alloc_cache_4k: Ghost(Set::empty()), ..old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view()

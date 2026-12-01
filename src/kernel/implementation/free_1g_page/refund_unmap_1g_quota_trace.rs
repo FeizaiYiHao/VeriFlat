@@ -93,7 +93,9 @@ pub proof fn refund_unmap_1g_steps_from_k(steps: Seq<KernelStep>, start: int, re
             &&& steps[start + k].old_u == kernel_k_to_kernel_u(refunds[k])
             &&& kernel_u_container_quota_1g_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_container)
             &&& steps[start + k].new_u.container_map[thread.owning_container] != steps[start + k].old_u.container_map[thread.owning_container]
-                ==> 0 < thread.direct_free_quota_pending_1g.view() && steps[start + k].new_u.container_map[thread.owning_container].quota_1g == steps[start + k].old_u.container_map[thread.owning_container].quota_1g + thread.direct_free_quota_pending_1g.view()
+                ==> 0 < thread.direct_free_quota_pending_1g.view()
+                    && steps[start + k].new_u.container_map[thread.owning_container].quota_1g
+                        == steps[start + k].old_u.container_map[thread.owning_container].quota_1g + thread.direct_free_quota_pending_1g.view()
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)
             &&& refunds[k].thrd_mp.dom().contains(thrd_ptr)

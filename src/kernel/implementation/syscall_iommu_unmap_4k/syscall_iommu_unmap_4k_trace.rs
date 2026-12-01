@@ -408,7 +408,8 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IommuUnmap4k { iova_range, unmapped: iova_range.len, flushed: true }),
         typed_lock_map_contains_mode(lctx.container_lock_map(), krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container, TypedLockMode::Write),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == 0 || krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() > THREAD_QUOTA_4K_REFUND_CAP,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == 0
+            || krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() > THREAD_QUOTA_4K_REFUND_CAP,
         forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> {
             let old_u = after[j].old_u;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();

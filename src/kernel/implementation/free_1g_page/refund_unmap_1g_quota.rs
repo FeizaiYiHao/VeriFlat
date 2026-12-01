@@ -44,7 +44,9 @@ fn refund_unmap_1g_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         final(steps).view().last().old_u == kernel_k_to_kernel_u(*old(krnl)),
         kernel_u_container_quota_1g_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container),
         final(steps).view().last().new_u.container_map[owner].quota_1g == final(steps).view().last().old_u.container_map[owner].quota_1g + amount,
-        owner != old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container ==> final(steps).view().last().new_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container] == final(steps).view().last().old_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container],
+        owner != old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container
+            ==> final(steps).view().last().new_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container]
+                == final(steps).view().last().old_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container],
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(krnl).ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),

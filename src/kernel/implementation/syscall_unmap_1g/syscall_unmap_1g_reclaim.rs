@@ -230,7 +230,8 @@ pub(super) fn unmap_1g_reclaim_range(
     proof {
         refund_unmap_1g_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
-        unmap_1g_range_steps_from_refund(&*steps, refund_before, start, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress, refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_1g, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view());
+        unmap_1g_range_steps_from_refund(&*steps, refund_before, start, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
+            refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_1g, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view());
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_4k() == entry.mapping_4k() && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_2m() == entry.mapping_2m())
             by { assert(refund_lctx.pagetable_lock_map().dom().contains(pagetable)); };
     }
