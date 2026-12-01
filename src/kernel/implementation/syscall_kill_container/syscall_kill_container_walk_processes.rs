@@ -59,9 +59,9 @@ pub(crate) fn kill_container_kill_processes(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_table_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            + 206_561_113_392 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            + 3 * process_tables_step_bound() * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
-                + 206_561_113_392 * kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
+                + 3 * process_tables_step_bound() * kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
         kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
@@ -89,6 +89,9 @@ pub(crate) fn kill_container_kill_processes(
         steps_extended_implies_kill_container_retire_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
         steps_extended_implies_kill_container_thread_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
         steps_extended_implies_kill_container_reclaim_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
+        let ri = kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id);
+        let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
+        assert(3 * process_tables_step_bound() * ri <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri <= rc;
     }
     let ghost mut pchain: Seq<RwLockProcessPtr> = seq![root_ptr];
     let mut ptarget = root_ptr;
@@ -104,9 +107,9 @@ pub(crate) fn kill_container_kill_processes(
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
             kill_container_table_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
-                + 206_561_113_392 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+                + 3 * process_tables_step_bound() * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
                 <= kill_container_table_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
-                    + 206_561_113_392 * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+                    + 3 * process_tables_step_bound() * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
             kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1,
             kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
@@ -190,6 +193,10 @@ pub(crate) fn kill_container_kill_processes(
             steps_extended_implies_kill_container_retire_count_monotone(iter_steps, steps.view(), start, cpu_id);
             steps_extended_implies_kill_container_thread_count_monotone(iter_steps, steps.view(), start, cpu_id);
             steps_extended_implies_kill_container_reclaim_count_monotone(iter_steps, steps.view(), start, cpu_id);
+            let ri = kill_container_retire_count(iter_steps.subrange(start, iter_steps.len() as int), cpu_id);
+            let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
+            assert(3 * process_tables_step_bound() * ri <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri <= rc;
+            assert(ri < rc ==> 3 * process_tables_step_bound() * ri + 3 * process_tables_step_bound() <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith);
         }
     }
     let ghost loop_steps = steps.view();
@@ -220,6 +227,9 @@ pub(crate) fn kill_container_kill_processes(
         assert(kernel_steps_prefix_unchanged(root_steps, root_steps)) by { reveal(kernel_steps_prefix_unchanged); };
         steps_extended_implies_kill_container_thread_count_monotone(root_steps, steps.view(), start, cpu_id);
         steps_extended_implies_kill_container_reclaim_count_monotone(root_steps, steps.view(), start, cpu_id);
+        let ri = kill_container_retire_count(loop_steps.subrange(start, loop_steps.len() as int), cpu_id);
+        let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
+        assert(3 * process_tables_step_bound() * ri + 3 * process_tables_step_bound() <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri < rc;
         process_perms_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
     }
