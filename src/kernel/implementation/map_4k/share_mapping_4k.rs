@@ -427,7 +427,6 @@ fn share_one_mapping_4k(
 /// page is write-locked only long enough to read its runtime owner. Locking is
 /// an internal stuttering step: mappings, page payloads, and user-visible state
 /// are unchanged.
-#[verifier::spinoff_prover]
 pub fn share_mapping_4k_source_owner_precheck(
     krnl: &mut KernelK, source_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr, target_process: RwLockProcessPtr, target_container: RwLockContainerPtr,
     source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
@@ -799,7 +798,6 @@ pub(super) proof fn target_slot_shared_implies_target_map_matches_next_shared_pr
 /// Shares each source 4K leaf into the already-built target directory path of the matching target address.
 /// All fallible checks are completed by the caller before this function starts. The caller holds every source and target 2M window of the two
 /// ranges; the source table is read- or write-held and `target_write_held` names the target table's mode.
-#[verifier::spinoff_prover]
 pub fn share_mapping_4k_build_and_share(
     krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, target_allocator: RwLockPageAllocatorPtr,
     source_thread: RwLockThreadPtr, quota_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr, target_process: RwLockProcessPtr,

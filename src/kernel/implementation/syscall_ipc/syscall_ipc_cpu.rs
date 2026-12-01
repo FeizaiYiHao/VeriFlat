@@ -794,7 +794,6 @@ verus! {
 
     /// Cross-container path of `ipc_rendezvous_cpu`: locks both CPU sets and the peer scheduler shard, transfers the closed CPU on success,
     /// schedules the dequeued peer, and releases every lock.
-    #[verifier::spinoff_prover]
     fn ipc_rendezvous_cpu_cross_container(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, Ghost(ep_idx): Ghost<EndpointIdx>,
