@@ -702,8 +702,10 @@ pub proof fn unmap_caller_4k_range_steps_from_flushed(steps: &KernelSteps, befor
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_caller_4k_range_step(steps.view()[j], cpu_id),
 { reveal(unmap_caller_4k_range_step); }
 
-/// Quota refunds to the caller's container chain after range steps that start at `start` leave only range steps.
-pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>)
+/// Quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
+/// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
+/// leave only range steps.
+pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>, quota: usize, direct: usize)
     requires
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),
@@ -713,12 +715,15 @@ pub proof fn unmap_caller_4k_range_steps_from_refund(steps: &KernelSteps, before
         progress->Some_0 is UnmapCaller4k,
         progress->Some_0->UnmapCaller4k_unmapped == progress->Some_0->UnmapCaller4k_range.len,
         progress->Some_0->UnmapCaller4k_flushed,
+        direct == 0 || quota + direct > THREAD_QUOTA_4K_REFUND_CAP,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr)
             &&& caller_pagetable_op_in_progress(old_u, cpu_id)
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& old_u.thread_map[thrd_ptr].owning_container == ctn_ptr
+            &&& old_u.thread_map[thrd_ptr].quota_4k == quota
+            &&& steps.view()[j].new_u.container_map[ctn_ptr] != old_u.container_map[ctn_ptr] ==> 0 < direct && steps.view()[j].new_u.container_map[ctn_ptr].quota_4k == old_u.container_map[ctn_ptr].quota_4k + direct
             &&& old_u.thread_map[thrd_ptr].syscall_progress == progress
         },
     ensures

@@ -36,6 +36,7 @@ pub proof fn refund_unmap_2m_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
             &&& u.thread_map[thrd_ptr].owning_container == thread.owning_container
             &&& u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
             &&& u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
+            &&& u.thread_map[thrd_ptr].quota_2m == thread.quota_2m
             &&& u.process_map.dom().contains(thread.owning_proc)
             &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_proc, TypedLockMode::Write) ==> u.process_map[thread.owning_proc].lock_state is WriteLocked
             &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Write) ==> {
@@ -66,7 +67,7 @@ pub proof fn refund_unmap_2m_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
     }
     write_held_context_implies_projected_context_write_locked(krnl, lctx, held.cpu_id(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, thrd_ptr, None);
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
-    kernel_cpu_projection_at(krnl, held.cpu_id()); kernel_cpu_projection_at(entry, held.cpu_id());
+    kernel_cpu_projection_at(krnl, held.cpu_id()); kernel_cpu_projection_at(entry, held.cpu_id()); kernel_thread_projection_at(krnl, thrd_ptr);
     entry.prc_mp.typed_lock_map_aligned_held_in_dom(held.process_lock_map(), held.thread_id()); broadcast use kernel_process_lock_state_projection_at;
     let owner_table = entry.prc_mp.spec_index(entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc).view().pagetable;
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), owner_table, TypedLockMode::Read) {
@@ -90,8 +91,11 @@ pub proof fn refund_unmap_2m_steps_from_k(steps: Seq<KernelStep>, start: int, re
         typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
         entry.thrd_mp.dom().contains(thrd_ptr),
         forall|k: int| #![trigger refunds[k]] 0 <= k < refunds.len() ==> {
+            let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
             &&& steps[start + k].old_u == kernel_k_to_kernel_u(refunds[k])
-            &&& kernel_u_container_quota_2m_increased(steps[start + k].old_u, steps[start + k].new_u, entry.thrd_mp.spec_index(thrd_ptr).view().owning_container)
+            &&& kernel_u_container_quota_2m_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_container)
+            &&& steps[start + k].new_u.container_map[thread.owning_container] != steps[start + k].old_u.container_map[thread.owning_container]
+                ==> 0 < thread.direct_free_quota_pending_2m.view() && steps[start + k].new_u.container_map[thread.owning_container].quota_2m == steps[start + k].old_u.container_map[thread.owning_container].quota_2m + thread.direct_free_quota_pending_2m.view()
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)
             &&& refunds[k].thrd_mp.dom().contains(thrd_ptr)
@@ -113,6 +117,9 @@ pub proof fn refund_unmap_2m_steps_from_k(steps: Seq<KernelStep>, start: int, re
             &&& old_u.thread_map[thrd_ptr].owning_container == thread.owning_container
             &&& old_u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
             &&& old_u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
+            &&& old_u.thread_map[thrd_ptr].quota_2m == thread.quota_2m
+            &&& steps[j].new_u.container_map[thread.owning_container] != old_u.container_map[thread.owning_container]
+                ==> 0 < thread.direct_free_quota_pending_2m.view() && steps[j].new_u.container_map[thread.owning_container].quota_2m == old_u.container_map[thread.owning_container].quota_2m + thread.direct_free_quota_pending_2m.view()
             &&& old_u.process_map.dom().contains(thread.owning_proc)
             &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_proc, TypedLockMode::Write) ==> old_u.process_map[thread.owning_proc].lock_state is WriteLocked
             &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Write) ==> {
