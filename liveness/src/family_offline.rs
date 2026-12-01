@@ -4,12 +4,13 @@
 //! running thread's progress, which stays empty, for such a cpu. The release step is always enabled inside, and a call
 //! records at most two steps.
 //!
-//! Restrictions this family adds to the world (`world_allowed`), each a gap of U recorded in `u_gaps.md`:
+//! This family adds no restriction to the world (`world_allowed`); the former ones, gaps of U recorded in `u_gaps.md`, are
+//! closed:
 //! - `offline_window_only` (G19) is gone since round 12: the mmap release and fill-enter steps now require the acting cpu
 //!   to write-hold its thread, so an unbound cpu takes no traced step.
-//! - `offline_hold_at_rest` (G20 (i)): the hold step starts from a running thread that the cpu does not write-hold;
-//!   `cpu_offline_check_hold_step_pre` does not say so. That this thread records no syscall progress (G20 (ii)) follows from
-//!   the world invariant `outside_progress_none`, since the hold step starts from an unlocked cpu.
+//! - `offline_hold_at_rest` (G20) is gone: `cpu_offline_check_hold_step_pre` states that the cpu does not write-hold its
+//!   running thread (234433b9), and that this thread records no syscall progress follows from the world invariant
+//!   `outside_progress_none`, since the hold step starts from an unlocked cpu.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -22,12 +23,6 @@ use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check
 
 verus! {
 pub open spec fn offline_label(l: StepLabel) -> bool { l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease }
-
-/// Restriction `offline_hold_at_rest` (G20 (i)): the hold step starts from a running thread that the cpu does not
-/// write-hold.
-pub open spec fn offline_hold_at_rest(u: KernelU, l: StepLabel, d: CpuId) -> bool {
-    l is CpuOfflineCheckHold && u.cpu_array[d as int].current_thread is Some ==> cur_thread(u, d).lock_state != (LockStateU::WriteLocked { writer: d })
-}
 
 /// `c` is inside `cpu_offline_check`: write-locked by itself without holding its running thread.
 pub open spec fn in_offline_check(u: KernelU, c: CpuId) -> bool { cpu_unbound(u, c) && u.cpu_array[c as int].lock_state == (LockStateU::WriteLocked { writer: c }) }
@@ -62,7 +57,6 @@ pub proof fn in_offline_check_implies_release_enabled(u: KernelU, c: CpuId)
 pub proof fn offline_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), outside_progress_none(u), offline_label(l), labeled_step(l, u, u2, d),
-        offline_hold_at_rest(u, l, d),
     ensures
         others_kept(u, u2, d), object_locks_same(u, u2), tables_kept(u, u2), op_in_step_kept(u, u2, d), kill_frame(u, u2, d),
         u.cpu_array[d as int].current_thread is Some ==> cur_thread(u, d).syscall_progress is None,

@@ -146,6 +146,8 @@
 //! Round 29 (G20 (ii)): a cpu outside every syscall runs a thread without syscall progress (`outside_progress_none`, part of
 //! `world_base_inv`; `world_quiescent` asks it of the start), kept through `progress_frame` and `own_progress_frame` in
 //! `cpu_frame`, so `offline_hold_at_rest` keeps only the lock half (G20 (i)).
+//! Round 30 (kernel 234433b9, G20 (i)): `cpu_offline_check_hold_step_pre` states that the cpu does not write-hold its
+//! running thread, so `offline_hold_at_rest` leaves `world_allowed`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
