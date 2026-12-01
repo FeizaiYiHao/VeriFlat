@@ -98,7 +98,6 @@ pub(super) fn enter_new_process_commit(
         final(krnl).prc_mp.spec_index(parent_ptr).view_rodata() == old(krnl).prc_mp.spec_index(parent_ptr).view_rodata(),
         final(krnl).prc_mp.spec_index(parent_ptr).locking_thread() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(parent_ptr).control() == old(krnl).prc_mp.spec_index(parent_ptr).control(),
-        final(krnl).prc_mp.spec_index(parent_ptr).view().uppertree_seq == old(krnl).prc_mp.spec_index(parent_ptr).view().uppertree_seq,
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::NewProcess(NewProcessProgress {

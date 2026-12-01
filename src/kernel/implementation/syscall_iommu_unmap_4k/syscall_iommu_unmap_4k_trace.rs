@@ -394,7 +394,8 @@ pub(super) proof fn iommu_unmap_4k_exit_step_from_k(
     kernel_thread_projection_at(pre, thrd_ptr); kernel_process_projection_at(pre, prc_ptr); kernel_container_projection_at(pre, ctn_ptr);
 }
 /// The 4K quota refund steps that `refund_unmap_4k_quota` appended under the IOMMU-unmap context locks after the recorded
-/// flush extend the partial trace `before`.
+/// flush, which credit the thread's container only with the thread's direct pending amount and only when it would take the
+/// thread's quota past the cap, extend the partial trace `before`.
 pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
     before: Seq<KernelStep>, after: Seq<KernelStep>, krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, iova_range: VaRange4K,
 )
@@ -407,6 +408,8 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IommuUnmap4k { iova_range, unmapped: iova_range.len, flushed: true }),
         typed_lock_map_contains_mode(lctx.container_lock_map(), krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container, TypedLockMode::Write),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == 0
+            || krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() > THREAD_QUOTA_4K_REFUND_CAP,
         forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> {
             let old_u = after[j].old_u;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
@@ -418,6 +421,9 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
             &&& old_u.thread_map[thrd_ptr].owning_container == thread.owning_container
             &&& old_u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
             &&& old_u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
+            &&& old_u.thread_map[thrd_ptr].quota_4k == thread.quota_4k
+            &&& after[j].new_u.container_map[thread.owning_container] != old_u.container_map[thread.owning_container]
+                ==> 0 < thread.direct_free_quota_pending_4k.view() && after[j].new_u.container_map[thread.owning_container].quota_4k == old_u.container_map[thread.owning_container].quota_4k + thread.direct_free_quota_pending_4k.view()
             &&& old_u.process_map.dom().contains(thread.owning_proc)
             &&& old_u.process_map[thread.owning_proc].lock_state is WriteLocked
             &&& typed_lock_map_contains_mode(lctx.container_lock_map(), thread.owning_container, TypedLockMode::Write) ==> {

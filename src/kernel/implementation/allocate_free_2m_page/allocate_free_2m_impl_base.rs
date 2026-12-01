@@ -143,7 +143,6 @@ verus! {
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
             final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { temp_alloc_cache_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc,
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,

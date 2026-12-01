@@ -136,14 +136,17 @@ pub open spec fn unmap_4k_refund_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
     &&& progress->Unmap4k_flushed
 }
 
-/// A refund step returns 4K quota to the thread's container chain or, raising it to at most `THREAD_QUOTA_4K_REFUND_CAP`, to
-/// the running thread's own 4K quota.
+/// A refund step returns 4K quota to one container of the thread's chain or, raising it to at most `THREAD_QUOTA_4K_REFUND_CAP`,
+/// to the running thread. The thread's own container is credited only with an amount that would take the thread past the cap. U
+/// does not show the pending amounts, so it says neither which ancestor is credited nor how much any of them receives.
 #[verifier::opaque]
 pub open spec fn unmap_4k_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let own = thread.owning_container;
     let quota = new_u.thread_map.spec_index(thrd_ptr).quota_4k;
-    ||| kernel_u_container_quota_4k_increased(old_u, new_u, thread.owning_container)
+    ||| kernel_u_container_quota_4k_increased(old_u, new_u, own)
+        && (new_u.container_map[own] != old_u.container_map[own] ==> thread.quota_4k + (new_u.container_map[own].quota_4k - old_u.container_map[own].quota_4k) > THREAD_QUOTA_4K_REFUND_CAP)
     ||| new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: quota, ..thread }), ..old_u }) && thread.quota_4k < quota <= THREAD_QUOTA_4K_REFUND_CAP
 }
 

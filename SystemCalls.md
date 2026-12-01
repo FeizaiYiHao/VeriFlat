@@ -1944,8 +1944,11 @@ projects the frame, or `cpu_regs[c]` while the thread runs in user mode on
 `new_process`/`new_container` entries still take the new thread's initial
 `regs`, written into the raw frame before it is sealed. Trusted items:
 `split_region_tail_into_trap_frame` (external_body; splits the frame slot off
-a thread page and zero-initializes it), `CpuRegsArray::new_boot`
-(external_body; init only), the env events `kernel_k_trap_enter` (frame :=
+a thread page and zero-initializes it), the register array, the cpu-op array
+and the kernel-call permissions (created only by the unverified boot glue, as
+`Tracked::assume_new()` arguments of `finish_init_from_boot` /
+`Cpu::new_boot_array`, whose `requires` state what the glue guarantees), the
+env events `kernel_k_trap_enter` (frame :=
 `cpu_regs[c]`, `cpu_regs[c]` unconstrained), `kernel_k_trap_return`
 (`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_changed`
 (user code changes `cpu_regs[c]`) and `kernel_k_trap_return_values_written`

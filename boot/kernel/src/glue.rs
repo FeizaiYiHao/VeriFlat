@@ -567,7 +567,9 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
     }
 
     // 7. The cpu objects and the empty CPU TLB and IOTLB models.
-    let cpu_array = Cpu::new_boot_array(layout.root_container, default_pagetable.borrow().cr3);
+    // The tracked argument is the kernel-call permissions, which `new_boot_array` requires to hold, for every cpu id,
+    // one permission carrying that id.
+    let cpu_array = Cpu::new_boot_array(layout.root_container, default_pagetable.borrow().cr3, Tracked::assume_new());
     let cpu_tlb = CpuTLB::new_empty();
     let iommu_tlb = IommuTLB::new_empty();
 
@@ -581,12 +583,15 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
     }
     let pci_bars: &'static PciBarTable = (*(&raw mut PCI_BAR_TABLE)).write(PciBarTable::new(bar_entries, boot_info.bar_slots.len()));
 
+    // The two tracked arguments after the IOTLB are the cpu running states and every cpu's registers, which
+    // `finish_init_from_boot` requires to be cpu 0 Idle and the others Off with empty store buffers (no AP is started
+    // yet and no user code has run), and every cpu's registers equal to `initial_regs`.
     // Ghost arguments, in order: the kernel's L4 entries, dom0's 4K manifest (every present user leaf `walk_dom0`
     // checked, all RAM, at its VA, owned by the root container), every page pointer, and the boot table reverse maps;
     // the BAR table sits between the manifest and the page pointers. Every PCI function starts unowned.
     let _ = finish_init_from_boot(
         layout, KERNEL_MEM_END_L4INDEX, &initial_regs, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable, cpu_array, cpu_tlb, iommu_tlb,
-        free_4k_pool, free_2m_pool, free_1g_pool,
+        Tracked::assume_new(), Tracked::assume_new(), free_4k_pool, free_2m_pool, free_1g_pool,
         Ghost::assume_new(), Ghost::assume_new(), pci_bars, Ghost::assume_new(), Ghost::assume_new(),
         Tracked::assume_new(), Tracked::assume_new(), Tracked::assume_new(), Tracked::assume_new(),
         Tracked::assume_new(), Tracked::assume_new(), Tracked::assume_new(), Tracked::assume_new(), Tracked::assume_new(),

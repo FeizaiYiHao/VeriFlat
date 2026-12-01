@@ -65,11 +65,13 @@ pub ghost struct CpuU {
 }
 
 impl Cpu {
-    fn new_quiescent(owning_container: RwLockContainerPtr, container_depth: usize, state: CpuState, default_cr3: PageTableRoot, cpu_id: CpuId) -> (ret: Self)
+    fn new_quiescent(owning_container: RwLockContainerPtr, container_depth: usize, state: CpuState, default_cr3: PageTableRoot, cpu_id: CpuId,
+        Tracked(call_perm): Tracked<KernelCallPerm>) -> (ret: Self)
         requires
             state is Idle || state is Off,
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
+            call_perm.cpu_id() == cpu_id,
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
@@ -86,14 +88,16 @@ impl Cpu {
         Self {
             owning_container, state, current_process: None, current_thread: None, current_pagetable: None,
             cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), tlb_dirty_bitmap: BitMap::new_with_init_value(None),
-            container_depth, process_depth: 0, kernel_call_perm: Tracked(Some(KernelCallPerm::new_boot(cpu_id))),
+            container_depth, process_depth: 0, kernel_call_perm: Tracked(Some(call_perm)),
         }
     }
 
-    fn new_idle(owning_container: RwLockContainerPtr, container_depth: usize, default_cr3: PageTableRoot, cpu_id: CpuId) -> (ret: Self)
+    fn new_idle(owning_container: RwLockContainerPtr, container_depth: usize, default_cr3: PageTableRoot, cpu_id: CpuId,
+        Tracked(call_perm): Tracked<KernelCallPerm>) -> (ret: Self)
         requires
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
+            call_perm.cpu_id() == cpu_id,
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
@@ -107,13 +111,15 @@ impl Cpu {
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_bitmap().spec_index(pcid) is None,
     {
-        Self::new_quiescent(owning_container, container_depth, CpuState::Idle, default_cr3, cpu_id)
+        Self::new_quiescent(owning_container, container_depth, CpuState::Idle, default_cr3, cpu_id, Tracked(call_perm))
     }
 
-    fn new_off(owning_container: RwLockContainerPtr, container_depth: usize, default_cr3: PageTableRoot, cpu_id: CpuId) -> (ret: Self)
+    fn new_off(owning_container: RwLockContainerPtr, container_depth: usize, default_cr3: PageTableRoot, cpu_id: CpuId,
+        Tracked(call_perm): Tracked<KernelCallPerm>) -> (ret: Self)
         requires
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
+            call_perm.cpu_id() == cpu_id,
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
@@ -127,12 +133,17 @@ impl Cpu {
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_bitmap().spec_index(pcid) is None,
     {
-        Self::new_quiescent(owning_container, container_depth, CpuState::Off, default_cr3, cpu_id)
+        Self::new_quiescent(owning_container, container_depth, CpuState::Off, default_cr3, cpu_id, Tracked(call_perm))
     }
 
     /// Callable only from the unverified boot glue; `requires false` keeps verified code out.
-    pub fn new_boot_array(owning_container: RwLockContainerPtr, default_cr3: PageTableRoot) -> (ret: CpuLockedArray)
-        requires false,
+    pub fn new_boot_array(owning_container: RwLockContainerPtr, default_cr3: PageTableRoot,
+        Tracked(boot_call_perms): Tracked<Map<CpuId, KernelCallPerm>>) -> (ret: CpuLockedArray)
+        requires
+            false,
+            forall|cpu_id: CpuId|
+                #![trigger boot_call_perms.dom().contains(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> boot_call_perms.dom().contains(cpu_id) && boot_call_perms[cpu_id].cpu_id() == cpu_id,
         ensures
             ret.inv(),
             forall|cpu_id: CpuId|
@@ -151,11 +162,15 @@ impl Cpu {
                 },
     {
         let tracked mut perms = Map::<int, LockObjPerm<Cpu, (), Option<CpuId>, CPU_HAS_KILL_STATE>>::tracked_empty();
+        let tracked mut call_perms = boot_call_perms;
         let mut cpu_id = 0;
         while cpu_id < NUM_CPUS
             invariant
                 0 <= cpu_id <= NUM_CPUS,
                 page_ptr_valid(default_cr3),
+                forall|c: CpuId|
+                    #![trigger call_perms.dom().contains(c)]
+                    cpu_id <= c < NUM_CPUS ==> call_perms.dom().contains(c) && call_perms[c].cpu_id() == c,
                 forall|i: int| #![trigger perms.dom().contains(i)] perms.dom().contains(i) <==> 0 <= i < cpu_id,
                 forall|old_cpu: int|
                     #![trigger perms.index(old_cpu)]
@@ -175,7 +190,12 @@ impl Cpu {
                     },
             decreases NUM_CPUS - cpu_id,
         {
-            let cpu = if cpu_id == 0 { Self::new_idle(owning_container, 0, default_cr3, cpu_id) } else { Self::new_off(owning_container, 0, default_cr3, cpu_id) };
+            let tracked call_perm = call_perms.tracked_remove(cpu_id);
+            let cpu = if cpu_id == 0 {
+                Self::new_idle(owning_container, 0, default_cr3, cpu_id, Tracked(call_perm))
+            } else {
+                Self::new_off(owning_container, 0, default_cr3, cpu_id, Tracked(call_perm))
+            };
             let Tracked(cell) = cpu_cell_init(cpu_id, LockCell::new_unlocked(cpu, (), Ghost(None)));
             proof { perms.tracked_insert(cpu_id as int, cell); }
             cpu_id = cpu_id + 1;
