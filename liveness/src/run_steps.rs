@@ -597,7 +597,11 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::KillProcessDangling => { reveal(kill_process_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_dequeue_endpoint_step); },
-        StepLabel::KillProcessCpuToIdle => { reveal(kill_process_cpu_to_idle_step); },
+        StepLabel::KillProcessCpuToIdle => {
+            reveal(kill_process_cpu_to_idle_step); reveal(kernel_u_running_thread_cpu_wf);
+            let v = kill_stage(u, d)->Thread_thread;
+            assert(u.cpu_array[u.thread_map[v].state->RUNNING_cpu_id as int].state is Running);
+        },
         StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
@@ -809,5 +813,117 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
     else if ipc_pages_label(l) { ipc_pages_label_step_implies_sched_frame(u, u2, l, d); }
     else { ipc_block_implies_sched_frame(u, u2, l, d); }
     sched_frame_implies_run_step(u, u2, l, d, t);
+}
+
+/// The switch, the pulls, the offline step, and the rendezvous keep the cpu frame, whatever the run queues hold.
+proof fn cpu_queue_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
+        l is Schedule || l is RebalancePull || l is OrphanPull || l is CpuOfflineCheck || l is IpcRendezvous,
+    ensures cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::Schedule { .. } => { reveal(schedule_step_pre); reveal(kernel_u_context_switch_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::RebalancePull => {
+            reveal(rebalance_pull_step_pre); reveal(kernel_u_rebalance_pull_changed);
+            let queues = u.container_map[u.cpu_array[d as int].owning_container].scheduler;
+            let v = first_nonempty_shard(queues, 0, d)->Some_0;
+            assert(pull_shape(u, u2, d, v, queues[v as int][0]));
+        },
+        StepLabel::OrphanPull { cursor } => {
+            reveal(orphan_pull_step_pre); reveal(kernel_u_orphan_pull_changed);
+            let c0 = u.cpu_array[d as int].owning_container;
+            let v = orphan_victim(u, c0, cursor, d)->Some_0;
+            assert(pull_shape(u, u2, d, v, u.container_map[c0].scheduler[v as int][0]));
+        },
+        StepLabel::CpuOfflineCheck { .. } => { reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcRendezvous { .. } => { reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); assert(cpu_frame(u, u2, l, d)); },
+        _ => {},
+    }
+}
+
+/// The creations' finishes, the transfers' finishes, the reply that wakes, the kill's dequeue, and the exit's entry keep the
+/// cpu frame, whatever the run queues hold.
+proof fn wake_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
+        l is NewThreadFinish || l is NewProcessFinish || l is NewContainerFinish || l is IpcReplyWake || l is IpcEndpointFinish || l is IpcPagesFinish
+            || l is KillProcessDequeueScheduled || l is ThreadExitEnter,
+    ensures cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    match l {
+        StepLabel::NewThreadFinish => { reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::NewProcessFinish => { reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::NewContainerFinish => {
+            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d));
+        },
+        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_dequeue_scheduled_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); assert(cpu_frame(u, u2, l, d)); },
+        _ => {},
+    }
+}
+
+/// A reclaim step that wakes the caller of a killed thread keeps the cpu frame, whatever the run queues hold.
+proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
+        l is KillProcessCallerWoken || l is ThreadExitCallerWoken || l is IpcReplyDanglingReclaimed && kernel_u_killed_caller_woken(u, u2, d),
+    ensures cpu_frame(u, u2, l, d),
+{
+    assert(index_valid(NUM_CPUS, d) && kernel_u_killed_caller_woken(u, u2, d)) by {
+        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_step_pre); }
+        else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
+        else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
+    };
+    reveal(kernel_u_killed_caller_woken); reveal(kernel_u_thread_ownership_wf);
+    let woken = u.thread_map.dom().filter(|x: RwLockThreadPtr| u.thread_map[x].state is WAITING_REPLY && u2.thread_map[x].state is SCHEDULED);
+    if woken =~= Set::<RwLockThreadPtr>::empty() { assert(woken.len() == 0); }
+    let c = choose|c: RwLockThreadPtr| woken.contains(c);
+    assert(woken.contains(c));
+    assert(u.container_map.dom().contains(u.thread_map[c].owning_container));
+}
+
+/// Every world step keeps the cpu frame.
+pub proof fn world_step_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), world_label(l), labeled_step(l, u, u2, d),
+    ensures cpu_frame(u, u2, l, d),
+{
+    if l is IpcReplyDanglingReclaimed {
+        if kernel_u_killed_caller_woken(u, u2, d) { caller_woken_implies_cpu_frame(u, u2, l, d); } else { reclaim_not_woken_implies_sched_frame(u, u2, l, d); }
+        return;
+    }
+    if l is Schedule || l is RebalancePull || l is OrphanPull || l is CpuOfflineCheck || l is IpcRendezvous { cpu_queue_steps_implies_cpu_frame(u, u2, l, d); return; }
+    if l is NewThreadFinish || l is NewProcessFinish || l is NewContainerFinish || l is IpcReplyWake || l is IpcEndpointFinish || l is IpcPagesFinish
+        || l is KillProcessDequeueScheduled || l is ThreadExitEnter { wake_steps_implies_cpu_frame(u, u2, l, d); return; }
+    if l is KillProcessCallerWoken || l is ThreadExitCallerWoken { caller_woken_implies_cpu_frame(u, u2, l, d); return; }
+    if kill_reclaim_label(l) || exit_reclaim_label(l) { reclaim_not_woken_implies_sched_frame(u, u2, l, d); }
+    else if traced_label(l) { traced_step_implies_sched_frame(u, u2, l, d); }
+    else if alloc_label(l) { alloc_step_implies_sched_frame(u, u2, l, d); }
+    else if new_thread_label(l) { new_thread_enter_implies_sched_frame(u, u2, l, d); }
+    else if cpu_label(l) { cpu_step_implies_sched_frame(u, u2, l, d); }
+    else if pci_label(l) { pci_step_implies_sched_frame(u, u2, l, d); }
+    else if split_merge_label(l) { split_merge_step_implies_sched_frame(u, u2, l, d); }
+    else if env_label(l) { env_step_implies_sched_frame(u, u2, l, d); }
+    else if kill_label(l) { kill_step_implies_sched_frame(u, u2, l, d); }
+    else if new_container_label(l) { new_container_step_implies_sched_frame(u, u2, l, d); }
+    else if reply_dangling_label(l) { reply_dangling_hold_release_implies_sched_frame(u, u2, l, d); }
+    else if new_process_label(l) { new_process_step_implies_sched_frame(u, u2, l, d); }
+    else if exit_label(l) { exit_step_implies_sched_frame(u, u2, l, d); }
+    else if offline_label(l) { offline_hold_release_implies_sched_frame(u, u2, l, d); }
+    else if call_reply_label(l) { call_reply_step_implies_sched_frame(u, u2, l, d); }
+    else if map_1g_label(l) { map_1g_step_implies_sched_frame(u, u2, l, d); }
+    else if pci_bar_label(l) { pci_bar_step_implies_sched_frame(u, u2, l, d); }
+    else if map_2m_label(l) { map_2m_step_implies_sched_frame(u, u2, l, d); }
+    else if iommu_label(l) { iommu_step_implies_sched_frame(u, u2, l, d); }
+    else if unmap_caller_label(l) { unmap_caller_step_implies_sched_frame(u, u2, l, d); }
+    else if ipc_endpoint_label(l) { ipc_endpoint_transit_implies_sched_frame(u, u2, l, d); }
+    else if share_caller_label(l) { share_caller_label_step_implies_sched_frame(u, u2, l, d); }
+    else if ipc_pages_label(l) { ipc_pages_label_step_implies_sched_frame(u, u2, l, d); }
+    else { ipc_block_implies_sched_frame(u, u2, l, d); }
 }
 } // verus!

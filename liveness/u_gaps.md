@@ -24,7 +24,6 @@ Numbers follow the original list. Entries whose content cannot be recovered are 
 | G29 (pages read lock) | `ipc_pages_read_windows` (`src/family_ipc_pages.rs`): `IpcPagesLockTables` with `tables` `Read` and both ranges user ranges starts with every 2M window of the target range in the receiver's table | `ipc_pages_lock_tables_step_pre` (line 449) lets the transfer read-lock the receiver's table whatever page-table pages exist, and the check (`ipc_pages_check_result`) looks only at leaves; two such transfers into one table with a missing window could then share into overlapping pages, and the second leaf finds its page taken | [inferred, `syscall_ipc_pages_lock.rs` `ipc_pages_target_l2_present`] the read attempt goes on only when the target's page-table pages are present, and otherwise retries to fill | Restriction in `world_allowed` |
 | G30 (pages downgrade) | `ipc_pages_downgrade_windows` (`src/family_ipc_pages.rs`): `IpcPagesDowngrade` starts with every 2M window of the target range in the receiver's table | `ipc_pages_downgrade_step_pre` (line 541) needs no window; the same overlap as G29 follows | [inferred, `syscall_ipc_pages_fill.rs`] the fill installs every missing page-table page before downgrading | Restriction in `world_allowed` |
 | G31 (pages channel) | `ipc_pages_channel_own` (`src/family_ipc_pages.rs`): `IpcPagesFinish` names a channel the acting cpu write-holds | `ipc_pages_finish_step_pre` (line 718) requires, through `ipc_pages_held`, only that the endpoint at the named descriptor is `WriteLocked`, by any cpu, and the finish unlocks it, which would release another cpu's hold | The finish releases the channel the transfer locked at its enter step | Restriction in `world_allowed` |
-| G35 (new_container transfer cpu, crate visibility and a missing frame) | `new_container_transfer_ready` (`src/family_new_container.rs`): before publishing, the recorded transfer cpu is `Unlocked`, `Off`, and owned by the running container | `new_container_publish_step_pre` (`syscall_new_container/syscall_new_container_spec.rs:133`) needs the transfer cpu `Unlocked`, `Off`, and of the container. The enter pre checked `Off` and the container, not the lock. U has no fact that an `Off` cpu is unlocked, and this crate has no frame that keeps an unlocked cpu's state and container across the steps of other cpus | `cpu_online` and `cpu_online_child` need the container's cpu set unlocked (`syscall_cpu_hotplug_spec.rs:81, 205`), which the creation write-holds until publish, and only the publish step changes a cpu's container; K's `state is Off ==> op is Off \|\| InStep` (`cpu_op_spec.rs:28`, design N7) with `locked_cpus_in_step` would give the lock | Hypothesis of `world_quiescent_behavior_implies_new_container_never_blocked` |
 
 Start-state assumptions that are the same kind of gap (U lacks the clause, K's invariant has it); the theorems take them
 at the start and every world step keeps them:
@@ -77,7 +76,7 @@ write-locked, but the flush pres they are paired with in `labeled_step` (`unmap_
 `map_pci_bar_2m_l1_step_pre`, `unmap_pci_bar_4k_flush_step_pre`, `unmap_pci_bar_2m_flush_step_pre`,
 `unmap_caller_4k_flush_step_pre`) do not. `new_container` write-holds its container's cpu set from enter to publish, so
 while it does, a cpu of that container at its flush stage has its next pre (`world_next_pre`) but no successor: it waits
-for the publish step, which `world_quiescent_behavior_implies_new_container_never_blocked` shows enabled under G35. The
+for the publish step, which `world_quiescent_behavior_implies_new_container_never_blocked` shows enabled. The
 never-blocked claim for such a flush cpu is a claim about its pre, as for a held cpu's release above. Moving the guard into
 the flush pres would make the claim exact, and the flush stage would then need a "cpu set not write-held" wanted-free
 hypothesis.
@@ -106,6 +105,17 @@ dropped the restriction or hypothesis in the commit after it.
   `world_quiescent_behavior_implies_reclaim_never_blocked` are gone. `kernel_u_thread_caller_wf` now also says that a
   thread's caller is reply-waiting (`WAITING_REPLY` or `DANGLING`) with that thread as its callee, and that a thread has a
   callee exactly while it is reply-waiting, from `thread_caller_callee_wf` and `Thread::inv`.
+
+Closed inside the crate (G35, commit after d17cc8ca): `new_container_transfer_ready` is gone, and
+`world_quiescent_behavior_implies_new_container_never_blocked` is unconditional; `new_container` is in `in_world` and
+`WorldCall` (bound `4 * len + 3`). `world_base_inv` carries `off_cpus_unlocked` (every Off cpu is unlocked), and
+`new_container_holds_at` keeps the recorded transfer cpu an Off cpu of the creator's container until publishing. Every
+world step has `off_cpus_frame` (part of `cpu_frame`, `src/run_queue.rs`; `world_step_implies_cpu_frame`,
+`src/run_steps.rs`): a cpu Off after the step is unlocked or was Off with the same lock, and an Off cpu changes its state or
+container only while its container's cpu set is unlocked (`cpu_online`, `cpu_online_child`, the IPC cpu handover) or by the
+publish step that recorded it, which the creator's cpu-set write hold excludes for other cpus. U's start states admit a
+read-locked Off cpu, which no step unlocks and which would block the publish step forever, so `world_quiescent` now also
+requires every Off cpu to be unlocked (as after boot).
 
 - G23: the twelve read-hold TLB-flush steps (`unmap_4k_tlb_flush_step`, `unmap_4k_tlb_va_flush_step`,
   `unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`, which every flush label uses) require

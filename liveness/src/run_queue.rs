@@ -10,6 +10,8 @@
 //! runs `t`; and `t` changes shard only from the head, by a pull, onto a shard whose cpu serves its container.
 use vstd::prelude::*;
 use crate::*;
+use crate::pagetable_locks::*;
+use crate::family_new_container::*;
 
 verus! {
 /// `t` waits in a run queue: it exists, is not killed, and is SCHEDULED.
@@ -120,9 +122,37 @@ pub open spec fn sched_frame(u: KernelU, u2: KernelU) -> bool {
     &&& forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) ==> waiting(u2, x) || gone(u2, x)
 }
 
+/// Every Off cpu is unlocked. U has no such fact (the kernel write-holds an Off cpu inside a step, under its container's cpu
+/// set), but no world step leaves an Off cpu locked across a step boundary.
+pub open spec fn off_cpus_unlocked(u: KernelU) -> bool {
+    forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && u.cpu_array[x as int].state is Off ==> u.cpu_array[x as int].lock_state is Unlocked
+}
+
+/// What a step of `d` does to Off cpus: a cpu Off after the step is unlocked or was Off with the same lock, and an Off cpu
+/// leaves its state or container only while its container's cpu set is unlocked, or by the publish step of a container
+/// creation of `d` that recorded it as its transfer cpu.
+pub open spec fn off_cpus_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) ==> {
+        &&& u2.cpu_array[x as int].state is Off ==> u2.cpu_array[x as int].lock_state is Unlocked
+            || u.cpu_array[x as int].state is Off && u2.cpu_array[x as int].lock_state == u.cpu_array[x as int].lock_state
+        &&& u.cpu_array[x as int].state is Off && !(u2.cpu_array[x as int].state is Off && u2.cpu_array[x as int].owning_container == u.cpu_array[x as int].owning_container)
+            ==> u.container_map[u.cpu_array[x as int].owning_container].cpu_set_lock is Unlocked
+                || in_new_container(u, d) && table_progress(u, d) is NewContainer && container_record(u, d).transfer_cpu == x
+    }
+}
+
+/// A step with the Off-cpu frame keeps every Off cpu unlocked.
+pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires off_cpus_unlocked(u), off_cpus_frame(u, u2, d),
+    ensures off_cpus_unlocked(u2),
+{
+    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && u2.cpu_array[x as int].state is Off
+        implies u2.cpu_array[x as int].lock_state is Unlocked by { assert(u.cpu_array[x as int] == u.cpu_array[x as int]); };
+}
+
 /// The cpu frame of every world step: no container disappears and a new one carries no cpu-set kill mark, no cpu changes its
-/// kill mark, no container its cpu-set kill mark, and a cpu keeps its running thread and process or drops both, except by a
-/// Schedule or a call or reply handoff of that cpu.
+/// kill mark, no container its cpu-set kill mark, a cpu keeps its running thread and process or drops both, except by a
+/// Schedule or a call or reply handoff of that cpu, and Off cpus move as `off_cpus_frame` says.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
         && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
@@ -130,6 +160,7 @@ pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> b
     &&& u.container_map.dom().subset_of(u2.container_map.dom())
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c) ==> !u2.container_map[c].cpu_set_killed
+    &&& off_cpus_frame(u, u2, d)
 }
 
 /// `t` first occurs in `q` at `p`.

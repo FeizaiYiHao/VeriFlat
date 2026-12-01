@@ -138,6 +138,11 @@
 //! reference without waiters (G11, G32), and a killed thread's caller link and missing callee (G33, G34) leave the crate:
 //! `new_process_depth_room` and `ipc_pages_peer_range_wf` leave `world_allowed`, `kill_retire_quota_room` leaves
 //! `kill_wanted_free`, and the exit and reclaim never-blocked theorems lose `exit_endpoint_room` and `reclaim_room`.
+//! Round 28 (G35): every Off cpu is unlocked (`off_cpus_unlocked`, part of `world_base_inv`; `world_quiescent` now asks it
+//! of the start), every world step has `off_cpus_frame` (part of `cpu_frame`, proved without the run-queue invariant by
+//! `world_step_implies_cpu_frame`), and `new_container_holds_at` keeps the recorded transfer cpu an Off cpu of the creator's
+//! container, so the publish step is always enabled: `new_container` joins `in_world` and `WorldCall` (bound `4 * len + 3`)
+//! and its never-blocked theorem is unconditional.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

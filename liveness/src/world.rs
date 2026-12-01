@@ -2,7 +2,8 @@
 //! never blocked (`world_inv_implies_never_blocked`), and it leaves within the per-call bound of its own steps
 //! (`world_inv_conformant_fair_implies_leaves_within_call_bound`). Adding a syscall family means one file with its labels,
 //! inside predicate, frame lemmas, call traces, and bound, plus one line in each dispatch below. The 1G, PCI BAR, 2M,
-//! IOMMU, and `unmap_caller_4k` families joined in the integration round of 2026-11-30, `new_container` in round 25.
+//! IOMMU, and `unmap_caller_4k` families joined in the integration round of 2026-11-30, `new_container` in round 25 (in
+//! `in_world` since round 28).
 use vstd::prelude::*;
 use crate::*;
 use crate::trace::*;
@@ -41,6 +42,8 @@ use crate::family_ipc_endpoint::*;
 use crate::family_share_caller::*;
 use crate::family_ipc_pages::*;
 use crate::reclaim_enabled::*;
+use crate::run_queue::*;
+use crate::run_steps::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_finish_step_pre;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
@@ -71,7 +74,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| ipc_endpoint_label(l) // send_endpoint, receive_endpoint meeting a waiting peer (not in `in_world`: conditional theorem)
     ||| share_caller_label(l) // share_caller_4k, whose share steps are the Share4k labels of `new_process_label` taken by a pager
     ||| ipc_pages_label(l) // send_pages, receive_pages meeting a waiting peer (not in `in_world`: conditional theorem); shares as above
-    ||| new_container_label(l) // new_container, new_container_with_endpoint (not in `in_world`: conditional theorem); shares as above
+    ||| new_container_label(l) // new_container, new_container_with_endpoint; shares as above
     ||| reply_dangling_label(l) // reply, reply_and_receive to a dangling caller (not in `in_world`: no step bound)
 }
 
@@ -98,13 +101,14 @@ pub open spec fn world_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[t
 pub open spec fn in_world(u: KernelU, c: CpuId) -> bool {
     ||| in_traced(u, c) || in_new_thread(u, c) || in_new_process(u, c) || in_offline_check(u, c)
     ||| in_map_1g(u, c) || in_pci_bar(u, c) || in_map_2m(u, c) || in_iommu(u, c) || in_unmap_caller(u, c) || in_share_caller(u, c)
+    ||| in_new_container(u, c)
 }
 
 /// Some step of `c` inside a world syscall is enabled.
 pub open spec fn world_next_pre(u: KernelU, c: CpuId) -> bool {
     ||| traced_next_pre(u, c) || new_thread_finish_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
     ||| map_1g_next_pre(u, c) || pci_bar_next_pre(u, c) || map_2m_next_pre(u, c) || iommu_next_pre(u, c) || unmap_caller_next_pre(u, c)
-    ||| share_caller_next_pre(u, c)
+    ||| share_caller_next_pre(u, c) || new_container_next_pre(u, c)
 }
 
 pub open spec fn world_enabled(c: CpuId) -> spec_fn(KernelU) -> bool { |u: KernelU| in_world(u, c) && world_next_pre(u, c) }
@@ -114,15 +118,17 @@ pub open spec fn world_base_inv(u: KernelU) -> bool {
     &&& new_endpoint_locks_held(u) && new_thread_locks_held(u) && new_process_locks_held(u) && pagetable_locks_consistent(u) && table_ops_vas(u)
     &&& fill_quota(u) && locked_cpus_in_step(u)
     &&& fill_quota_2m(u) && iommu_ops_hold(u) && unmap_callers_hold(u) && ipc_endpoints_hold(u) && share_callers_hold(u) && ipc_pages_hold(u)
-    &&& new_container_locks_held(u)
+    &&& new_container_locks_held(u) && off_cpus_unlocked(u)
 }
 
 /// The world invariant: the base invariant and the kill invariants.
 pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world_inv(u) && exit_locks_held(u) }
 
-/// No cpu is inside a syscall, every pagetable and window is unlocked, and no process is marked, as after boot.
+/// No cpu is inside a syscall, every Off cpu is unlocked, every pagetable and window is unlocked, and no process is marked,
+/// as after boot.
 pub open spec fn world_quiescent(u: KernelU) -> bool {
-    (forall|x: CpuId| #![trigger u.cpu_array[x as int]] cpu_outside(u, x)) && pagetables_quiescent(u) && kill_quiescent(u)
+    &&& forall|x: CpuId| #![trigger u.cpu_array[x as int]] cpu_outside(u, x) && (u.cpu_array[x as int].state is Off ==> u.cpu_array[x as int].lock_state is Unlocked)
+    &&& pagetables_quiescent(u) && kill_quiescent(u)
 }
 
 pub proof fn world_quiescent_implies_world_inv(u: KernelU)
@@ -229,9 +235,10 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
 proof fn single_step_frame_implies_world_inv_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
         kernel_u_ownership_wf(u), world_base_inv(u), single_step_frame(u, u2, d), empty_held_procs_kept(u, u2, d), kill_frame(u, u2, d),
-        iommu_tables_kept(u, u2, d),
+        iommu_tables_kept(u, u2, d), off_cpus_frame(u, u2, d),
     ensures world_base_inv(u2),
 {
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
     object_locks_same_implies_foreign_holds_kept(u, u2, d);
     frame_implies_new_endpoint_locks_held_kept(u, u2, d);
@@ -260,8 +267,10 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d),
         in_iommu(u2, d) ==> iommu_op_holds(u2, d), in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d), in_ipc_endpoint(u2, d) ==> ipc_endpoint_holds(u2, d),
         in_share_caller(u2, d) ==> share_caller_holds(u2, d), in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d), !in_new_container(u2, d),
+        off_cpus_frame(u, u2, d),
     ensures world_inv(u2),
 {
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     kill_frame_implies_empty_held_procs_kept(u, u2, d);
     frame_implies_new_container_locks_held_kept(u, u2, d);
     op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
@@ -283,9 +292,10 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// A kill step keeps the base invariant: the killer is outside every other syscall, and the tables are kept or change only
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), kill_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     kill_step_implies_kill_world_inv_kept(u, u2, l, d);
     assert(!table_op(u, d) && !table_op(u2, d) && !in_new_endpoint(u2, d) && !in_new_thread(u2, d) && !table_sharer(u, d) && !table_sharer(u2, d));
     frame_implies_new_endpoint_locks_held_kept(u, u2, d);
@@ -316,9 +326,10 @@ proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// An exit step keeps the base invariant: the exiting cpu is outside every other syscall, and the tables are kept or
 /// change only at its own process.
 proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), exit_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), exit_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2), others_kept(u, u2, d),
 {
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     exit_step_implies_kill_world_inv_kept(u, u2, l, d);
     assert(!table_op(u, d) && !table_op(u2, d) && !in_new_endpoint(u2, d) && !in_new_thread(u2, d) && !table_sharer(u, d) && !table_sharer(u2, d));
     frame_implies_new_endpoint_locks_held_kept(u, u2, d);
@@ -349,9 +360,10 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// A step of the dangling-caller reply path keeps the world invariant: it holds no process, keeps every page table, and
 /// changes, besides its cpu and running thread, what a killed-thread reclaim step changes.
 proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
     ensures world_inv(u2),
 {
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     reply_dangling_step_implies_own_post(u, u2, l, d);
     kill_d_frame_implies_others_kept(u, u2, d);
     kill_d_frame_implies_held_procs_kept(u, u2, d);
@@ -390,6 +402,8 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         labeled_step(l, u, u2, d),
     ensures world_inv(u2),
 {
+    world_step_implies_cpu_frame(u, u2, l, d);
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     if kill_label(l) {
         kill_step_implies_world_base_inv_kept(u, u2, l, d);
         kill_step_implies_kill_world_inv_kept(u, u2, l, d);
@@ -671,6 +685,10 @@ pub proof fn world_inv_implies_never_blocked(u: KernelU, c: CpuId)
     else if in_iommu(u, c) { invariants_implies_iommu_never_blocked(u, c); }
     else if in_unmap_caller(u, c) { invariants_implies_unmap_caller_never_blocked(u, c); }
     else if in_share_caller(u, c) { invariants_implies_share_caller_never_blocked(u, c); }
+    else if in_new_container(u, c) {
+        assert(table_sharer(u, c) && new_container_holds(u, c) && sharer_holds_tables(u, c) && sharer_vas(u, c));
+        new_container_holds_implies_next_pre(u, c);
+    }
     else { new_process_invariants_implies_next_pre(u, c); }
 }
 
@@ -747,10 +765,10 @@ pub proof fn world_quiescent_behavior_implies_ipc_pages_never_blocked(b: Executi
     invariants_wanted_free_implies_ipc_pages_enabled(b(k).u, c);
 }
 
-/// Property (a) for container creation over a behaviour from a quiescent start: a cpu inside container creation whose
-/// recorded transfer cpu is ready has an enabled step.
+/// Property (a) for container creation over a behaviour from a quiescent start: a cpu inside container creation has an
+/// enabled step.
 pub proof fn world_quiescent_behavior_implies_new_container_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
-    requires world_behavior(b), world_quiescent(b(0).u), in_new_container(b(k).u, c), new_container_transfer_ready(b(k).u, c),
+    requires world_behavior(b), world_quiescent(b(0).u), in_new_container(b(k).u, c),
     ensures new_container_next_pre(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);
@@ -777,7 +795,7 @@ pub proof fn world_quiescent_behavior_implies_reply_dangling_never_blocked(b: Ex
 pub ghost enum WorldCall {
     Traced(PilotCall), Alloc(AllocCall), NewThread(NewThreadCall), Cpu(CpuCall), Pci(PciCall), Schedule(ScheduleCall), SplitMerge(SplitMergeCall), NewProcess(NewProcessCall),
     Offline(OfflineCall), Ipc(IpcCall), CallReply(CallReplyCall), Map1g(Map1gCall), PciBar(PciBarCall), Map2m(Map2mCall), Iommu(IommuCall),
-    UnmapCaller(UnmapCallerCall), ShareCaller(ShareCallerCall),
+    UnmapCaller(UnmapCallerCall), ShareCaller(ShareCallerCall), NewContainer(NewContainerCall),
 }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it.
@@ -800,6 +818,7 @@ pub open spec fn world_call_trace_ok(call: WorldCall, t: Seq<KernelStep>, c: Cpu
         WorldCall::Iommu(x) => iommu_call_trace_ok(x, t, c),
         WorldCall::UnmapCaller(x) => unmap_caller_call_trace_ok(x, t, c),
         WorldCall::ShareCaller(x) => share_caller_call_trace_ok(x, t, c),
+        WorldCall::NewContainer(x) => new_container_call_trace_ok(x, t, c),
     }
 }
 
@@ -823,6 +842,7 @@ pub open spec fn world_call_bound(call: WorldCall) -> nat {
         WorldCall::Iommu(x) => iommu_call_bound(x),
         WorldCall::UnmapCaller(x) => unmap_caller_call_bound(x),
         WorldCall::ShareCaller(x) => share_caller_call_bound(x),
+        WorldCall::NewContainer(x) => new_container_call_bound(x),
     }
 }
 
@@ -848,6 +868,7 @@ pub proof fn world_call_trace_ok_implies_len_bounded(call: WorldCall, t: Seq<Ker
         WorldCall::Iommu(x) => iommu_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::UnmapCaller(x) => unmap_caller_call_trace_ok_implies_len_bounded(x, t, c),
         WorldCall::ShareCaller(x) => share_caller_call_trace_ok_implies_len_bounded(x, t, c),
+        WorldCall::NewContainer(x) => new_container_call_trace_ok_implies_len_bounded(x, t, c),
     }
 }
 

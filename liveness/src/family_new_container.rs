@@ -9,12 +9,14 @@
 //! Its labels are world labels and `new_container_locks_held` is part of `world_base_inv`. Other cpus keep its holds: the
 //! frames keep a cpu-set write hold of another cpu (`foreign_holds_kept`, `object_locks_same`, `kill_d_frame`; the flush
 //! steps are guarded since 35127346) and every container with its root process and parent (`containers_kept` in
-//! `kill_frame` and `kill_d_frame`). Its never-blocked theorem is conditional, so a cpu inside is not in `in_world`: the
-//! publish step needs the recorded transfer cpu to be an unlocked Off cpu of the container
-//! (`new_container_transfer_ready`), which this crate does not prove (`u_gaps.md`, G35).
+//! `kill_frame` and `kill_d_frame`). The publish step needs the recorded transfer cpu to be an unlocked Off cpu of the
+//! container: `new_container_holds_at` keeps it an Off cpu of the container until publishing, since another cpu moves an
+//! Off cpu only while its container's cpu set is unlocked (`off_cpus_frame`), and the world invariant keeps every Off cpu
+//! unlocked (`off_cpus_unlocked`; G35, closed). A cpu inside is in `in_world`.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
+use crate::run_queue::*;
 use crate::pagetable_locks::*;
 use crate::sharer_tables::*;
 use crate::fill_quota::*;
@@ -68,6 +70,8 @@ pub open spec fn new_container_holds_at(u: KernelU, c: CpuId) -> bool {
     &&& prog is NewContainer ==> {
         &&& u.container_map[ctn].cpu_set_lock == (LockStateU::WriteLocked { writer: c })
         &&& rec.process_quota <= rec.funding && t.quota_4k >= 8 + rec.funding + 1 && t.quota_2m >= 2
+        &&& index_valid(NUM_CPUS, rec.transfer_cpu) && u.cpu_array[rec.transfer_cpu as int].state is Off
+        &&& u.cpu_array[rec.transfer_cpu as int].owning_container == ctn
     }
     &&& prog is Share4k ==> {
         &&& rec.child_container is Some && u.container_map.dom().contains(cc)
@@ -76,18 +80,6 @@ pub open spec fn new_container_holds_at(u: KernelU, c: CpuId) -> bool {
         &&& u.process_map[root].owning_container == cc && u.process_map[root].owned_threads.len() == 0 && !u.process_map[root].zombie
         &&& prog->Share4k_source_range == rec.range && prog->Share4k_target_range == rec.range && prog->Share4k_shared <= rec.range.len
         &&& t.quota_4k >= 1
-    }
-}
-
-/// Hypothesis of the never-blocked statement (G35, `u_gaps.md`): before publishing, the recorded transfer cpu is an unlocked
-/// Off cpu of the running container. Enter checked that it is an Off cpu of the container, and the creation write-holds the
-/// container's cpu set, which `cpu_online` and `cpu_online_child` need unlocked; this crate proves neither that no other
-/// step changes an Off cpu's state or container, nor that no Off cpu is write-locked (design N7).
-pub open spec fn new_container_transfer_ready(u: KernelU, c: CpuId) -> bool {
-    let x = container_record(u, c).transfer_cpu;
-    table_progress(u, c) is NewContainer ==> {
-        &&& index_valid(NUM_CPUS, x) && u.cpu_array[x as int].lock_state is Unlocked && u.cpu_array[x as int].state is Off
-        &&& u.cpu_array[x as int].owning_container == cur_thread(u, c).owning_container
     }
 }
 
@@ -102,12 +94,13 @@ pub open spec fn new_container_next_pre(u: KernelU, c: CpuId) -> bool {
 }
 
 /// Never blocked inside container creation: a cpu inside that holds what `new_container_holds_at` says and its tables
-/// (`sharer_holds_tables`, `sharer_vas`), and whose transfer cpu is ready, has the publish step enabled before publishing,
-/// the leaf step while pages remain, and the finish step once every page is shared.
+/// (`sharer_holds_tables`, `sharer_vas`), where every Off cpu is unlocked, has the publish step enabled before publishing
+/// (its recorded transfer cpu is an Off cpu of its container, hence unlocked), the leaf step while pages remain, and the
+/// finish step once every page is shared.
 pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), in_new_container(u, c), new_container_holds_at(u, c), sharer_holds_tables(u, c), sharer_vas(u, c),
-        new_container_transfer_ready(u, c),
+        off_cpus_unlocked(u),
     ensures new_container_next_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -117,6 +110,7 @@ pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
     let rec = container_record(u, c);
     if prog is NewContainer {
         reveal(new_container_publish_step_pre);
+        assert(u.cpu_array[rec.transfer_cpu as int].lock_state is Unlocked);
     } else if prog->Share4k_shared < rec.range.len {
         reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_locked);
         assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
@@ -213,7 +207,7 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
 pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
         kernel_u_ownership_wf(u), new_container_locks_held(u), others_kept(u, u2, d), foreign_holds_kept(u, u2, d), empty_held_procs_kept(u, u2, d),
-        containers_kept(u, u2), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+        containers_kept(u, u2), off_cpus_frame(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
     ensures new_container_locks_held(u2),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -233,6 +227,14 @@ pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU
                 assert(u.thread_map[tx].endpoint_descriptors[rec.endpoint_index->Some_0 as int] is Some);
                 assert(u.endpoint_map.dom().contains(ep_ptr));
                 assert(u2.endpoint_map[ep_ptr].lock_state == u.endpoint_map[ep_ptr].lock_state);
+            }
+            if table_progress(u, x) is NewContainer {
+                let y = rec.transfer_cpu;
+                assert(u2.cpu_array[y as int] == u2.cpu_array[y as int]);
+                if in_new_container(u, d) && table_progress(u, d) is NewContainer && container_record(u, d).transfer_cpu == y {
+                    assert(table_sharer(u, d) && new_container_holds(u, d));
+                    assert(cur_thread(u, d).owning_container == t.owning_container);
+                }
             }
             if table_progress(u, x) is Share4k {
                 let cc = rec.child_container->Some_0;
