@@ -196,11 +196,10 @@ pub proof fn killed_thread_implies_killed_later(b: Execution<Snap>, t: RwLockThr
 /// to `k` (a later thread creation may reuse its pointer).
 ///
 /// Root-process zombies are out of scope. A zombie of a container's root process (depth 0) waits for a `kill_container`
-/// of its container (`kernel_u_thread_zombie_wf`), and the world leaves `kill_container` out: no world label runs a
-/// `KillContainer*` step, and `thread_wf_at` forbids `KillContainer` progress. So no world behaviour reclaims such a
-/// zombie. In world behaviours it can only arise from a start state whose container is already marked, because the
-/// refused exit makes a root thread a zombie only under a container mark (`thread_exit_refused`), and only
-/// `kill_container` steps set one.
+/// of its container (`kernel_u_thread_zombie_wf`); the refused exit makes a root thread a zombie only under a container
+/// mark (`thread_exit_refused`), and only `kill_container` steps set one. Since round 34 that call is a world call, and
+/// this theorem follows the hold of a killer, of a process or a container kill, on a marked non-root process; the root
+/// case, whose process is unmarked until the container killer reaches it, is not stated.
 pub proof fn world_zombie_killer_returned_implies_zombie_reclaimed(b: Execution<Snap>, t: RwLockThreadPtr, w: CpuId, i: nat, j: nat, k: nat)
     requires
         world_behavior(b), world_quiescent(b(0).u), i <= j, j <= k,

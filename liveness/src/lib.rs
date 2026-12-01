@@ -158,6 +158,22 @@
 //! `reclaim_frame` records it and the invariant step and the kill, exit, and dangling-reply lemmas no longer take the
 //! successor state's ownership facts; `outside_progress_none` reads a running thread only where the thread map has it, and
 //! `reclaim_held` asks that no process lists the held thread.
+//! Round 34 (`kill_container`): the eleven `KillContainer*` labels join the world (`kc_label`); a container killer walks the
+//! processes of its target with the `kill_process` labels (stage `Process`). `in_kill` covers both kills, `kill_holds` adds
+//! `kc_holds` (its cpu, own container, target container, the parent chain `kc_chain` between them, and the facts of its
+//! stage) and generalises the process walk (`kill_walk_holds`: a container kill holds every ancestor of its process target),
+//! and `kill_world_inv` gains `killed_ctns_held` (a marked container lies on its killer's chain); `world_quiescent` asks that
+//! no container is marked. `kill_container` proves a container step's own facts and its enabled step at each container
+//! stage. `world_quiescent_behavior_implies_kill_never_blocked` now covers container killers
+//! (`world_quiescent_behavior_implies_kill_container_never_blocked`; for a process killer the container labels in
+//! `kill_enabled` are never enabled, `process_killer_enabled_implies_kill_label_enabled`). `world_post_allowed` gains
+//! `kc_allowed` (G36 to G38). The frames keep containers (`containers_kept`: removal only of a marked container the
+//! stepping cpu holds, marks only by it, processes and children of a container without processes that it does not hold,
+//! cpus moving only into containers with processes), `cpu_frame` admits the cpu-set mark of a container without processes,
+//! a retired container, and Off cpus moved under the killer's cpu-set hold, and the scheduling theorem keeps its statement
+//! through `kc_marks_ok`. `bounds` splits a container kill's trace; its step count stays relative (G39), and the container
+//! kill stays out of `in_world` and `WorldCall`, as the process kill does. Root-process zombies are reclaimable now in
+//! world behaviours, but `zombie_reclaim` still covers only non-root ones.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
