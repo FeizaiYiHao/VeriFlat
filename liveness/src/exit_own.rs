@@ -234,10 +234,14 @@ proof fn exit_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
+    let td = u.cpu_array[d as int].current_thread->Some_0;
+    let pd = u.thread_map[td].owning_proc;
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map == u.thread_map);
     assert(in_exit(u2, d) && exit_holds(u2, d));
     proc_shapes_same_implies_processes_wf(u, u2);
-    assert(tables_kept(u, u2));
+    sole_thread_implies_table_unworked(u, d, pd);
+    assert(table_killer(u2, d) && table_killer_proc(u2, d) == pd);
+    assert(kill_target_table_step(u, u2, d, pd));
 }
 
 proof fn exit_refund_implies_post(u: KernelU, u2: KernelU, d: CpuId)

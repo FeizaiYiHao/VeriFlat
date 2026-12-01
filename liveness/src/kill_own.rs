@@ -428,7 +428,8 @@ proof fn kill_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(kill_stage_ok(u2, d));
     kill_same_target_implies_holds(u, u2, d);
     proc_shapes_same_implies_processes_wf(u, u2);
-    assert(tables_kept(u, u2));
+    assert(table_killer(u2, d) && table_killer_proc(u2, d) == kill_target(u, d));
+    assert(kill_target_table_step(u, u2, d, kill_target(u, d)));
 }
 
 proof fn kill_refund_implies_post(u: KernelU, u2: KernelU, d: CpuId)

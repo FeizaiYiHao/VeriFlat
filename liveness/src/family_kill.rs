@@ -130,21 +130,20 @@ pub open spec fn killed_held(u: KernelU) -> bool {
     }
 }
 
-/// A thread with a syscall in progress or in IPC transit is write-locked, one waiting on an endpoint names it, no thread is
-/// inside `kill_container`, which the world leaves out, and a thread sharing pages shares them into a new process.
+/// A thread with a syscall in progress or in IPC transit is write-locked, one waiting on an endpoint names it, and no thread
+/// is inside `kill_container`, which the world leaves out. A thread may share pages for any origin (`NewProcess`,
+/// `NewContainer`, `IpcPages`, `ShareCaller4k`); `new_process_holds` keeps the world's own shares to process creation.
 pub open spec fn thread_wf_at(t: ThreadU) -> bool {
     &&& t.syscall_progress is Some ==> t.lock_state is WriteLocked && !(t.syscall_progress->Some_0 is KillContainer)
-    &&& t.syscall_progress is Some && t.syscall_progress->Some_0 is Share4k ==> t.syscall_progress->Some_0->Share4k_origin is NewProcess
     &&& t.state is IPC_TRANSIT ==> t.lock_state is WriteLocked
     &&& t.state.is_endpoint_waiting() ==> t.blocking_endpoint_ptr is Some
     &&& t.endpoint_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS
 }
 
 /// What `thread_wf_at` reads of a thread.
-pub open spec fn thread_wf_view(t: ThreadU) -> (bool, bool, bool, bool, bool, bool, bool, bool) {
+pub open spec fn thread_wf_view(t: ThreadU) -> (bool, bool, bool, bool, bool, bool, bool) {
     (t.endpoint_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS, t.syscall_progress is Some, t.lock_state is WriteLocked, t.state is IPC_TRANSIT, t.state.is_endpoint_waiting(), t.blocking_endpoint_ptr is Some,
-        t.syscall_progress is Some && t.syscall_progress->Some_0 is KillContainer,
-        t.syscall_progress is Some && t.syscall_progress->Some_0 is Share4k && !(t.syscall_progress->Some_0->Share4k_origin is NewProcess))
+        t.syscall_progress is Some && t.syscall_progress->Some_0 is KillContainer)
 }
 
 pub open spec fn threads_wf(u: KernelU) -> bool { forall|t: RwLockThreadPtr| #![trigger u.thread_map[t]] u.thread_map.dom().contains(t) ==> thread_wf_at(u.thread_map[t]) }

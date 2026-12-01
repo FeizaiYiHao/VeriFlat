@@ -35,7 +35,7 @@
 //! kill stays out of `in_world`: its trace spec bounds no length, so it has no per-call bound.
 //! Round 9: `family_new_process` adds `new_process` and its two variants to the world. A cpu inside holds its thread,
 //! the PCID allocator of its container until publish, and the child process after it (`new_process_locks_held`); as a
-//! `table_sharer` it read-holds its process's page table and write-holds the windows of its range there and, once
+//! creation `table_sharer` it read-holds its process's page table and write-holds the windows of its range there and, once
 //! published, the child's page table (`sharer_tables`). Its next step is always enabled, and a call takes at most
 //! `4 * len + 3` steps.
 //! Round 10: `family_exit` and `exit_own` add `thread_exit` to the world without its five killed-thread reclaim steps. An
@@ -68,9 +68,20 @@
 //! (`world_zombie_killer_returned_implies_zombie_reclaimed`). Root-process zombies wait for a `kill_container`, which
 //! the world leaves out, so they are out of scope; in world behaviours they arise only from a start state with a marked
 //! container.
-//! Round 18 (one-step calls): `family_call_reply` adds `receive_call`'s acceptance, `reply` to a live caller, `set_pager`,
-//! and `caller_pcid`, which records no step; `ipc_label` takes the rendezvous with a PCI payload. The call and reply
-//! handoffs stay out (`family_call_reply`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
+//! Round 18 (one-step calls): `family_call_reply` adds `call`, the page-fault entry, `receive_call`, `reply_and_receive`
+//! and `reply` to a live caller, `set_pager`, and `caller_pcid`, which records no step; `ipc_label` takes the rendezvous
+//! with a PCI payload. A call or reply handoff changes the acting cpu's running thread without a Schedule, and the kernel
+//! hands off to and from threads of kill-marked processes, so part B assumes that once a thread waits forever, the cpu
+//! of its shard runs a killed thread or process only finitely often (`run_fair`). `u_gaps.md` lists the clauses U lacks that the world restricts or the theorems assume.
+//! Round 19 (freeze of the page-table holders): `pagetable_locks` names every call that holds a page table or a window
+//! across steps, though only `mmap_4k`, `unmap_4k` and `new_process` are in the world yet. A `table_op` holds one table:
+//! the 4K, 2M and 1G map and unmap calls, the IOMMU map, the four PCI BAR calls, and `unmap_caller_4k`, whose table is its
+//! recorded caller's. A `table_sharer` holds two: process and container creation, `share_caller_4k` (`pager_sharer`), and
+//! a pages rendezvous between locking and unlocking its tables (`ipc_pages_tables_holder`); it read-holds its source table
+//! and write-holds the table it shares into or, a pager or rendezvous after filling, reads it. Writers, readers, windows,
+//! shapes, and VA progress are stated per kind; a holder write-holds the threads it names (`cpu_refs_held`), and a step
+//! of another cpu keeps them (`holder_refs_kept`, given by the kill frames). The share steps of the world carry no origin,
+//! so `new_process_holds` keeps every share in the world one of process creation until the other origins join.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

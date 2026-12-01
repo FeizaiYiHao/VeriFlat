@@ -473,17 +473,24 @@ pub proof fn split_merge_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Ste
     };
 }
 
-/// An acceptance, reply wake, or pager step keeps the kill frame: the threads it changes are unlocked and stay well formed.
+/// A handoff, acceptance, reply wake, or pager step keeps the kill frame: the threads it changes are unlocked and stay well
+/// formed.
 pub proof fn call_reply_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), threads_wf(u), call_reply_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
+    reveal(kernel_u_cpu_ownership_wf);
     match l {
+        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},
     }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    };
 }
 
 /// An environment step keeps the kill frame.

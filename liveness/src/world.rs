@@ -47,7 +47,7 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| exit_label(l) // thread_exit without its five killed-thread reclaim steps (`exit_label`)
     ||| offline_label(l) // cpu_offline_check
     ||| ipc_label(l) // ordinary IPC: block and rendezvous, PCI payload included
-    ||| call_reply_label(l) // receive_call's acceptance, reply to a live caller, set_pager (caller_pcid records no step)
+    ||| call_reply_label(l) // call, page-fault entry, receive_call, reply_and_receive and reply to a live caller, set_pager (caller_pcid records no step)
 }
 
 /// The liveness-side restrictions on world steps, each a clause U lacks (`u_gaps.md`): `offline_hold_at_rest` (G20) and
@@ -164,7 +164,7 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
 
 /// A step of a one-step family keeps the base invariant.
 proof fn single_step_frame_implies_world_inv_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_base_inv(u), single_step_frame(u, u2, d), empty_held_procs_kept(u, u2, d),
+    requires kernel_u_ownership_wf(u), world_base_inv(u), single_step_frame(u, u2, d), empty_held_procs_kept(u, u2, d), kill_frame(u, u2, d),
     ensures world_base_inv(u2),
 {
     op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
@@ -300,9 +300,9 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         new_thread_step_implies_frame(u, u2, l, d);
         frame_implies_new_endpoint_locks_held_kept(u, u2, d);
         frame_implies_new_thread_locks_held_kept(u, u2, d);
+        new_thread_step_implies_kill_frame(u, u2, l, d);
         tables_kept_implies_table_invariants_kept(u, u2, d);
         tables_kept_implies_fill_quota_kept(u, u2, d);
-        new_thread_step_implies_kill_frame(u, u2, l, d);
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         frame_implies_new_process_locks_held_kept(u, u2, d);
         kill_frame_implies_held_procs_kept(u, u2, d);
@@ -314,9 +314,9 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         object_locks_same_implies_foreign_holds_kept(u, u2, d);
         frame_implies_new_endpoint_locks_held_kept(u, u2, d);
         frame_implies_new_thread_locks_held_kept(u, u2, d);
+        split_merge_step_implies_kill_frame(u, u2, l, d);
         tables_kept_implies_table_invariants_kept(u, u2, d);
         tables_kept_implies_fill_quota_kept(u, u2, d);
-        split_merge_step_implies_kill_frame(u, u2, l, d);
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         frame_implies_new_process_locks_held_kept(u, u2, d);
         kill_frame_implies_held_procs_kept(u, u2, d);

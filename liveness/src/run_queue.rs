@@ -119,10 +119,11 @@ pub open spec fn sched_frame(u: KernelU, u2: KernelU) -> bool {
 }
 
 /// The cpu frame of every world step: no container appears or disappears, no cpu changes its kill mark, no container its
-/// cpu-set kill mark, and a cpu keeps its running thread and process or drops both, except by a Schedule of that cpu.
+/// cpu-set kill mark, and a cpu keeps its running thread and process or drops both, except by a Schedule or a call or
+/// reply handoff of that cpu.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
-        && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> l is Schedule && c == d
+        && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
             || u2.cpu_array[c as int].current_thread == u.cpu_array[c as int].current_thread && u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process)
     &&& u2.container_map.dom() =~= u.container_map.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed
