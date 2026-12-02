@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_kill_process_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -1036,7 +1036,7 @@ pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
 }
 
 /// Steps reclaiming killed threads of `victim_container`, the target's container, recorded after the partial trace that
@@ -1138,8 +1138,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
     if step_pre == step_post { assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int)); }
     else {
-        assert(steps.view()[before.len() as int] == KernelStep { old_u: step_pre, new_u: step_post });
-        assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
+        assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
     }
 }
 
@@ -1203,7 +1202,6 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
         pagetable_user_roots_below_unresolved_implies_u_pagetable_keys_at_or_above(&h.1, pagetable, h.0);
         kill_table_hidden_step_from_u(kernel_k_to_kernel_u(h.1), kernel_k_to_kernel_u(h.2), cpu_id, target, h.0);
         reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
-        assert(steps.subrange(start, before.len() + count) =~= steps.subrange(start, before.len() + count - 1).push(steps[before.len() + count - 1]));
     }
 }
 
@@ -1308,7 +1306,7 @@ pub(crate) proof fn kill_trace_finish_step(steps: &KernelSteps, before: Seq<Kern
     ensures kill_process_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_index, true),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_process_syscall_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
 }
 
 /// A rejected call records no step.
