@@ -26,7 +26,7 @@ members = [
     "crates/veriflat_syscall_pci",
     "crates/veriflat_syscall_pci_bar",
 ]
-exclude = ["verus", "noninterference", "liveness", "boot"]
+exclude = ["verus", "boot"]
 
 [package]
 name = "VeriFlat"

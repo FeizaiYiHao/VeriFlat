@@ -401,7 +401,7 @@ Special cases worth knowing:
   for the canonical shape.
 - **Page state with payload.** `Owned4k{thread_ptr}` is read as
   `state is Owned4k && state->Owned4k_thread_ptr == ...` (e.g.,
-  `pages_owned_spec.rs`). Verus auto-generates the `_thread_ptr` accessor
+  `page_object_owner_spec.rs`). Verus auto-generates the `_thread_ptr` accessor
   from the variant.
 - **Multi-hop / tree relations.** `container_thread_spec` uses both
   `owned_threads` (direct) and `owned_indirect_threads` (transitive
@@ -485,15 +485,15 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   IOMMU tables: hidden leaves are never re-cached (`CAP.CM = 0`).
 - Boot (`boot/kernel/src/iommu.rs`, unverified Rust) fails closed: each unit
   must report `CAP.CM = 0`, `CAP.RWBF = 0`, `CAP.ND >= 6` (16-bit DIDs),
-  4-level SAGAW, `ECAP.C` (or a hypervisor), and `ECAP.IR`, keep its
-  registers inside the mapped page, and start with translation and
-  interrupt remapping off; the root table address must be 4 KiB-aligned
-  below 48 bits (RTADDR, legacy mode). Every invalidation checks that
-  CCMD.CAIG / IOTLB.IAIG report a granularity covering the request
-  (`granularity_covers`), and `domain_id` panics on a DID at or above 2^16
-  instead of masking it. Every IOTLB invalidation drains the domain's pending
-  DMA reads and writes (IOTLB.DR, DW), so each unit must also report
-  `CAP.DRD` and `CAP.DWD` (bits 55 and 54).
+  4-level SAGAW, `ECAP.QI`, and `ECAP.IR`, keep its registers inside the
+  mapped page, and start with translation and interrupt remapping off; the
+  root table address must be 4 KiB-aligned below 48 bits (RTADDR, legacy
+  mode). Every invalidation goes through the unit's invalidation queue, and
+  `domain_id` panics on a DID at or above 2^16 instead of masking it. Every
+  IOTLB invalidation drains the domain's pending DMA reads and writes (DR,
+  DW), so each unit must also report `CAP.DRD` and `CAP.DWD` (bits 55 and
+  54). A unit with `ECAP.C = 0` gets every store into a structure it reads
+  written back (`veriflat_iommu_flush_to_memory`).
 - Pending writes (K only, not user-visible): `CpuOpArray::store_buffers`
   holds each cpu's issued and uncommitted user stores (`PendingStore`) and
   `IommuTLB::pending_dma` the translated and uncompleted DMA requests

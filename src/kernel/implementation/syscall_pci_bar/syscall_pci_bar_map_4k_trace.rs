@@ -225,11 +225,10 @@ pub(super) proof fn map_pci_bar_4k_trace_enter_step(steps: &KernelSteps, before:
         steps.view()[0].old_u == pre,
 { reveal(map_pci_bar_4k_trace_after_directories); }
 
-/// A directory step pushed after the partial trace after the directories, which holds at most two directory steps, keeps it.
+/// A directory step pushed after the partial trace after the directories keeps it.
 pub(super) proof fn map_pci_bar_4k_trace_directory_step(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr)
     requires
         map_pci_bar_4k_trace_after_directories(before, cpu_id, slot, page_index, va),
-        before.len() <= 3,
         steps.view() == before.push(steps.view().last()),
         map_pci_bar_4k_directory_step_pre(steps.view().last().old_u, cpu_id),
         map_pci_bar_4k_directory_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
