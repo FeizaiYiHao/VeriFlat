@@ -70,10 +70,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, parent_ptr); container_perms_wf_at(pre.ctn_mp, ctn_ptr);
         reveal(container_perms_wf); reveal(container_tree_fields_wf);
     };
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-        reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
-    };
+    create_process_with_iommu_from_staged_pages_eof_thread_perms_wf(pre, post, staging_thrd_ptr);
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
@@ -128,6 +125,29 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_perms_wf(
         process_perms_wf_at(pre.prc_mp, parent_ptr); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
     };
     assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+}
+
+/// The staging thread only loses its staged 4K pages and their quota; every other thread is unchanged.
+proof fn create_process_with_iommu_from_staged_pages_eof_thread_perms_wf(pre: KernelK, post: KernelK, staging_thrd_ptr: RwLockThreadPtr)
+    requires
+        thread_perms_wf(pre.thrd_mp),
+        post.thrd_mp.perms_wf(),
+        post.thrd_mp.spec_index(staging_thrd_ptr).inv(),
+        post.thrd_mp.unchanged_except(&pre.thrd_mp, staging_thrd_ptr),
+        post.thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
+            quota_4k: post.thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k,
+            temp_alloc_cache_4k: post.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k, ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
+        }),
+        post.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view().is_empty(),
+        post.thrd_mp.spec_index(staging_thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(staging_thrd_ptr).locking_thread(),
+        post.thrd_mp.spec_index(staging_thrd_ptr).being_killed() == pre.thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
+        post.thrd_mp.spec_index(staging_thrd_ptr).killer_info() == pre.thrd_mp.spec_index(staging_thrd_ptr).killer_info(),
+        post.thrd_mp.spec_index(staging_thrd_ptr).view_ghost() == pre.thrd_mp.spec_index(staging_thrd_ptr).view_ghost(),
+    ensures
+        thread_perms_wf(post.thrd_mp),
+{
+    reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
+    reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
 }
 
 proof fn create_process_with_iommu_from_staged_pages_eof_page_table_relations(

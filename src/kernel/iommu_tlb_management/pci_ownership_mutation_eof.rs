@@ -89,7 +89,7 @@ proof fn update_pci_entry_eof_higher_inv(pre: PageTableHigher, post: PageTableHi
         post.inv(),
 {
     update_pci_entry_eof_entries(pre, post);
-    assert(post.wf_l4()) by { update_pci_entry_eof_entries(pre, post); reveal(PageTableHigher::wf_l4); };
+    update_pci_entry_eof_wf_l4(pre, post);
     assert(post.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
     assert(post.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
     assert(post.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
@@ -99,6 +99,18 @@ proof fn update_pci_entry_eof_higher_inv(pre: PageTableHigher, post: PageTableHi
     assert(post.table_pages_wf()) by { reveal(PageTableHigher::table_pages_wf); };
     assert(post.tables_reachable_wf()) by { reveal(PageTableHigher::tables_reachable_wf); };
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
+}
+
+/// EOF closure of `KernelK::update_pci_entry` for `wf_l4`: the root entries read as before.
+proof fn update_pci_entry_eof_wf_l4(pre: PageTableHigher, post: PageTableHigher)
+    requires
+        pre.inv(),
+        post == (PageTableHigher { pci: post.pci, ..pre }),
+    ensures
+        post.wf_l4(),
+{
+    update_pci_entry_eof_entries(pre, post);
+    reveal(PageTableHigher::wf_l4);
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the root entries and the root and 1G walks, which do not read the PCI function
@@ -131,13 +143,26 @@ proof fn update_pci_entry_eof_table_wf(pre: WholePageTable, post: WholePageTable
     assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
     assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
     assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-    assert(post.wf_mapping_4k()) by { update_pci_entry_eof_resolve_4k(pre, post); reveal(WholePageTable::wf_mapping_4k); };
+    update_pci_entry_eof_wf_mapping_4k(pre, post);
     update_pci_entry_eof_resolve_2m(pre, post);
     assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
     assert(post.user_only()) by { reveal(WholePageTable::user_only); };
     assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
     assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
     assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
+}
+
+/// EOF closure of `KernelK::update_pci_entry` for `wf_mapping_4k`: the leaves and mappings are unchanged.
+proof fn update_pci_entry_eof_wf_mapping_4k(pre: WholePageTable, post: WholePageTable)
+    requires
+        pre.wf(),
+        post.higher == (PageTableHigher { pci: post.higher.pci, ..pre.higher }),
+        post.higher.pci.wf(),
+        post.lower == pre.lower,
+    ensures post.wf_mapping_4k(),
+{
+    update_pci_entry_eof_resolve_4k(pre, post);
+    reveal(WholePageTable::wf_mapping_4k);
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the 4K walks, which do not read the PCI function array: each resolves as
@@ -383,6 +408,16 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); };
 }
 
+/// EOF closure of `KernelK::update_pci_entry` for the IOMMU paging-structure caches: no context entry, DID, IOMMU table, or
+/// cache moves.
+proof fn update_pci_entry_eof_structure_cache(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
+    requires
+        pre.inv(),
+        update_pci_entry_eof_transition_framing(pre, post, root, index, update),
+        update_pci_entry_eof_owner_update(pre, post, root, index, update),
+    ensures iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
+{ reveal(update_pci_entry_eof_transition_framing); reveal(update_pci_entry_eof_owner_update); reveal(iommu_structure_cache_wf); }
+
 /// EOF closure of `KernelK::update_pci_entry`: every kernel invariant holds after the update.
 pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
     requires
@@ -415,9 +450,7 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
 {
     update_pci_entry_eof_page_tables(pre, post, root, index, update);
     update_pci_entry_eof_root_table(pre, post, root, index, update);
-    assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by {
-        reveal(update_pci_entry_eof_transition_framing); reveal(update_pci_entry_eof_owner_update); reveal(iommu_structure_cache_wf);
-    };
+    update_pci_entry_eof_structure_cache(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
     reveal(update_pci_entry_eof_owner_update);
     process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
