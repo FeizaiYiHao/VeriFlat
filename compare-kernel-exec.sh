@@ -9,8 +9,12 @@ REPO="$(cd "$(dirname "$0")" >/dev/null 2>&1 && pwd)"
 MAIN_REV="${1:-main}"
 PROOFS_REV="${2:-HEAD}"
 PROFILE="${PROFILE:-release}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/veriflat-exec-cmp.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+# A fixed work path: the path is part of the build, and a different one changes code layout between runs.
+WORK="${TMPDIR:-/tmp}/veriflat-exec-cmp"
+exec 9> "$WORK.lock"
+flock -n 9 || { echo "another compare-kernel-exec.sh run holds $WORK.lock" >&2; exit 3; }
+rm -rf "$WORK"; mkdir -p "$WORK"
+trap 'rm -rf "$WORK" "$WORK.lock"' EXIT
 
 build() {
     # $1 = revision, $2 = output ELF. Both builds use the tree $WORK/tree and the target directory $WORK/target, so every

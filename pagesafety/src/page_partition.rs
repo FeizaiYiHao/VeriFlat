@@ -400,4 +400,10 @@ pub proof fn kernel_inv_implies_allocated_page_holds_named_object_at(k: KernelK,
     if k.pt_mp.dom().contains(pt) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).page_closure().contains(pg_ptr) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, pg_ptr); }
     if k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().page_closure().contains(pg_ptr) { iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, pg_ptr); }
 }
+
+/// CPU `cpu_id`'s cache of the 1G allocator `allc_ptr` holds no page.
+pub proof fn allocator_1g_cpu_caches_empty_wf_at(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId)
+    requires allocator_1g_cpu_caches_empty_wf(allc_1g_mp), allc_1g_mp.dom().contains(allc_ptr), index_valid(NUM_CPUS, cpu_id),
+    ensures allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() == 0,
+{ reveal(allocator_1g_cpu_caches_empty_wf); }
 }
