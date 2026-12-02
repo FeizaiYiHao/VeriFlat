@@ -197,7 +197,7 @@ fn share_caller_4k_fill_target(
         final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 3 * target_range.len + 1,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len()
             ==> share_4k_range_step(final(steps).view()[j], cpu_id)
@@ -367,7 +367,7 @@ fn share_caller_4k_fill_target(
             lctx.thread_id() == old(lctx).thread_id(),
             steps.snapshot_k() == *krnl,
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + 3 * i,
+            old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id),
             share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(*old(krnl), cpu_id),

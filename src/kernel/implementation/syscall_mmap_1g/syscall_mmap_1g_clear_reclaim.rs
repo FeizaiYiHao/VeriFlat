@@ -68,7 +68,7 @@ pub(super) fn mmap_1g_reclaim_range(
         },
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513 * range.len,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
@@ -160,7 +160,7 @@ pub(super) fn mmap_1g_reclaim_range(
                 &&& forall|i: L2Index, i1: L1Index| #![trigger hc.spec_nonempty_4k_l1(l4i, l3i, i, i1)] pei_valid(i) && pei_valid(i1) ==> hc.spec_nonempty_4k_l1(l4i, l3i, i, i1) is None
             },
             steps.snapshot_k() == *krnl,
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + 513 * j,
+            old(steps).view().len() <= steps.view().len(),
             forall|k: int| #![trigger steps.view()[k]] 0 <= k < old(steps).view().len() ==> steps.view()[k] == old(steps).view()[k],
             forall|k: int| #![trigger steps.view()[k]] start <= k < steps.view().len() ==> mmap_1g_range_step(steps.view()[k], cpu_id),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
@@ -296,7 +296,7 @@ fn mmap_1g_reclaim_slot(
         }),
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
@@ -383,7 +383,7 @@ fn mmap_1g_reclaim_slot(
             forall|i: L2Index| #![trigger oc.spec_nonempty_2m_l2(l4i, l3i, i)] pei_valid(i) ==> oc.spec_nonempty_2m_l2(l4i, l3i, i) is None,
             forall|i: L2Index, i1: L1Index| #![trigger oc.spec_nonempty_4k_l1(l4i, l3i, i, i1)] pei_valid(i) && pei_valid(i1) ==> oc.spec_nonempty_4k_l1(l4i, l3i, i, i1) is None,
             steps.snapshot_k() == *krnl,
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + l2i,
+            old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),

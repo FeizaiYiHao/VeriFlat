@@ -34,7 +34,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         ret == iommu_map_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, iova, range),
-        ret is Success ==> range + 2 <= final(steps).view().len() <= 4 * range + 2,
+        ret is Success ==> range + 2 <= final(steps).view().len(),
         ret is Success ==> final(steps).view()[0].old_u == kernel_k_to_kernel_u(*old(krnl)),
         ret is Success ==> iommu_map_4k_syscall_trace(final(steps).view(), cpu_id, va, iova, range),
         !(ret is Success) ==> final(steps).view().len() == 0,

@@ -290,7 +290,7 @@ pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before:
     requires
         0 <= start <= before.len(),
         new_container_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx),
-        before.len() + range.len <= steps.view().len() <= before.len() + 4 * range.len,
+        before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id),
     ensures

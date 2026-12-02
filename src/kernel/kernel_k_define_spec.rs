@@ -418,21 +418,6 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
             ==> iommu_table_tlb_entries_present(post.iommu_tlb, post.irt.view(), post.it_mp, it)
 }
 
-/// The step-boundary framing composes for one thread, provided the thread holds its own cpu whenever that cpu is
-/// inside a kernel step at `a`: only then does the cpu stay inside the step, keeping its hardware cr3/pcid word, at `b`.
-pub proof fn kernel_step_boundary_framing_trans(a: KernelK, b: KernelK, c: KernelK, lctx: LocalContext)
-    requires
-        kernel_step_boundary_framing(a, b, lctx),
-        kernel_step_boundary_framing(b, c, lctx),
-        index_valid(NUM_CPUS, lctx.cpu_id()) && a.cpu_op.view().view()[lctx.cpu_id() as int] is InStep ==> lctx.cpu_lock_map().dom().contains(lctx.cpu_id()),
-    ensures
-        kernel_step_boundary_framing(a, c, lctx),
-{
-    assert(held_allocator_objects_unchanged(a.allc_4k_mp, c.allc_4k_mp, &lctx, PageSize::SZ4k)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
-    assert(held_allocator_objects_unchanged(a.allc_2m_mp, c.allc_2m_mp, &lctx, PageSize::SZ2m)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
-    assert(held_allocator_objects_unchanged(a.allc_1g_mp, c.allc_1g_mp, &lctx, PageSize::SZ1g)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
-}
-
 // ---- Held-lock / krnl-state alignment ----
 // The LocalContext held-lock set and the krnl's physical lock state are exact mirrors. Each set entry carries both the
 // current dynamic lock id and the object locator, so an id cannot be copied from one object to stand in for another.

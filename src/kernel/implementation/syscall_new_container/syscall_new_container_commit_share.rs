@@ -183,7 +183,7 @@ pub(super) fn commit_new_container_share_and_finish(
         old(lctx).pagetable_window_lock_map() == entry_lctx.pagetable_window_lock_map(),
         entry_lctx.thread_id() == old(lctx).thread_id(),
     ensures
-        old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int <= old(steps).view().len() as int + 4 * source_range.len as int + 1,
+        old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
             record.process_quota, record.transfer_cpu, *initial_regs, record.endpoint_index),

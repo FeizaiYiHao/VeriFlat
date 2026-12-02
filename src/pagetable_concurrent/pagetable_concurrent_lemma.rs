@@ -3,17 +3,6 @@ verus! {
 use crate::*;
 use vstd::set_lib::*;
 
-/// `f(i)` is in the image of `[lo, hi)` under `f` for every `i` in that range.
-pub proof fn in_range_implies_set_range_map_contains_image<B>(lo: usize, hi: usize, f: spec_fn(usize) -> B, i: usize)
-    requires
-        lo <= i < hi,
-    ensures
-        Set::range(lo, hi).map(f).contains(f(i)),
-{
-    assert(Set::range(lo, hi).contains(i)) by { range_set_properties(lo, hi); };
-    Set::range(lo, hi).lemma_map_contains(f, f(i));
-}
-
 impl PageTableHigher {
     pub proof fn wf_l4_cr3_at(&self)
         requires
@@ -229,18 +218,6 @@ impl WholePageTable {
             pei_valid(self.higher.l2_rev_map.view().spec_index(p).1),
             self.spec_nonempty_l3(self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1) is Some,
             self.spec_nonempty_l3(self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1)->0.addr == p,
-    { reveal(WholePageTable::tables_reachable_wf); }
-
-    pub proof fn tables_reachable_wf_l1_at(&self, p: PageMapPtr)
-        requires
-            self.tables_reachable_wf(),
-            self.lower.l1_rev_map.dom().contains(p),
-        ensures
-            self.kernel_l4_end() <= self.lower.l1_rev_map.spec_index(p).0 && pei_valid(self.lower.l1_rev_map.spec_index(p).0),
-            pei_valid(self.lower.l1_rev_map.spec_index(p).1) && pei_valid(self.lower.l1_rev_map.spec_index(p).2),
-            self.spec_nonempty_l3(self.lower.l1_rev_map.spec_index(p).0, self.lower.l1_rev_map.spec_index(p).1) is Some,
-            self.lower.l2_page(self.spec_nonempty_l3(self.lower.l1_rev_map.spec_index(p).0, self.lower.l1_rev_map.spec_index(p).1)->0.addr).entry_lock(self.lower.l1_rev_map.spec_index(p).2).l1() is Some,
-            self.lower.l2_entry(self.spec_nonempty_l3(self.lower.l1_rev_map.spec_index(p).0, self.lower.l1_rev_map.spec_index(p).1)->0.addr, self.lower.l1_rev_map.spec_index(p).2).addr == p,
     { reveal(WholePageTable::tables_reachable_wf); }
 
     pub proof fn wf_mapping_4k_at(&self, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index)

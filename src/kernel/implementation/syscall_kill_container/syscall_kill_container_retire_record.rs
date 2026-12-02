@@ -5,7 +5,7 @@ use super::syscall_kill_container_retire_commit::kill_container_retire_commit;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::kill_container_progress;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_trace::*;
+use super::syscall_kill_container_trace::kill_container_trace_push;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_trace::*;
 #[cfg(verus_keep_ghost)]

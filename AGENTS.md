@@ -85,9 +85,9 @@ they must point to these canonical sources instead of redefining their rules.
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short
   self-test per syscall). `proofs` is `main` plus `noninterference/`,
-  `liveness/`, and `deadlockfree/`, and the step-bound clauses of
-  `kill_process`, `thread_exit`, and `kill_container` in `src/`: their count and
-  bound specs, the count and length clauses of their trace specs, the matching
+  `liveness/`, and `deadlockfree/`, and the step-bound clauses in `src/`: the
+  count and bound specs of `kill_process`, `thread_exit`, and `kill_container`,
+  the upper bounds on trace length in the syscall trace specs, the matching
   clauses of exec contracts and loop invariants, and their fold lemmas. These
   clauses are ghost-only: `main` carries none of them, both branches have the
   same exec code, and `compare-kernel-exec.sh` on `proofs` checks that by

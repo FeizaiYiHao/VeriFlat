@@ -137,7 +137,7 @@ pub(super) proof fn iommu_unmap_4k_trace_range_steps(before: Seq<KernelStep>, af
 pub(super) proof fn iommu_unmap_4k_trace_exit_step(before: Seq<KernelStep>, trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, iova: VAddr, range: usize)
     requires
         iommu_unmap_4k_partial_trace(before, cpu_id, spec_va_range_4k(iova, range)),
-        range + 2 <= before.len() <= range + MAX_CONTAINER_TREE_DEPTH + 3,
+        range + 2 <= before.len(),
         trace == before.push(KernelStep { old_u: pre, new_u: post }),
         iommu_unmap_4k_exit_step_pre(pre, cpu_id),
         iommu_unmap_4k_exit_step(pre, post, cpu_id),

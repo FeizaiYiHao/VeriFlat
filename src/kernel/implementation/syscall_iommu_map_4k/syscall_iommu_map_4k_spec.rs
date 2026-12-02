@@ -206,13 +206,13 @@ pub open spec fn iommu_map_4k_range_step(step: KernelStep, cpu_id: CpuId) -> boo
 }
 
 /// The full trace of a successful IOMMU map of the `range` pages from `va` at the `range` pages from `iova`: one enter step,
-/// at most three directory steps and one leaf step per page, and one exit step.
+/// directory steps and one leaf step per page, and one exit step.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize) -> bool {
     let va_range = spec_va_range_4k(va, range);
     let iova_range = spec_va_range_4k(iova, range);
     // enter + (one leaf + up to three directories) per page + exit
-    &&& range + 2 <= trace.len() <= 4 * range + 2
+    &&& range + 2 <= trace.len()
     &&& iommu_map_4k_enter_step_pre(trace[0].old_u, cpu_id, va_range, iova_range)
     &&& iommu_map_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va_range, iova_range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> iommu_map_4k_range_step(trace[j], cpu_id)

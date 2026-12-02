@@ -239,13 +239,13 @@ pub open spec fn iommu_unmap_4k_partial_trace(trace: Seq<KernelStep>, cpu_id: Cp
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> iommu_unmap_4k_range_step(trace[j], cpu_id)
 }
 
-/// The full trace of a successful IOMMU unmap: one enter step; one step per hidden leaf; one flush step; at most one
-/// refund step per container level plus the direct refund; and one exit step.
+/// The full trace of a successful IOMMU unmap: one enter step; one step per hidden leaf; one flush step; refund steps
+/// to the container levels and the direct refund; and one exit step.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, iova: VAddr, range: usize) -> bool {
     let iova_range = spec_va_range_4k(iova, range);
     // enter + one leaf per page + flush + up to one refund per container level and one direct refund + exit
-    &&& range + 3 <= trace.len() <= range + MAX_CONTAINER_TREE_DEPTH + 4
+    &&& range + 3 <= trace.len()
     &&& iommu_unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, iova_range)
     &&& iommu_unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, iova_range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> iommu_unmap_4k_range_step(trace[j], cpu_id)

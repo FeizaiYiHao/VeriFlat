@@ -80,7 +80,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
             &&& final(steps).snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().read_held_by(local_cpu)
             &&& final(krnl).cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u() == final(steps).snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().without_reader(local_cpu)
         }),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + NUM_CPUS,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         // Every flush step read-locks the cpu set of the caller's container and clears at most one cpu's TLB for `pcid` from a
         // start that keeps the caller's held thread, process, containers, cpu, and table hold.

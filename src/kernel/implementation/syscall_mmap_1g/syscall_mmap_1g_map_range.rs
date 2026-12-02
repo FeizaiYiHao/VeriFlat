@@ -88,7 +88,7 @@ pub(super) fn mmap_1g_map_range(
         },
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() + range.len <= final(steps).view().len() <= old(steps).view().len() + 2 * range.len,
+        old(steps).view().len() + range.len <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),

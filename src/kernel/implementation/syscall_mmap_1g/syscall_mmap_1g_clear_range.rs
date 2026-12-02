@@ -91,7 +91,7 @@ pub(super) fn mmap_1g_clear_range(
         },
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 514 * range.len + NUM_CPUS + 1,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
@@ -195,7 +195,7 @@ pub(super) fn mmap_1g_clear_range(
             },
             !hid_any ==> *krnl == *old(krnl) && steps.view() == old(steps).view(),
             steps.snapshot_k() == *krnl,
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + i,
+            old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
@@ -483,7 +483,7 @@ fn mmap_1g_flush_and_reclaim_range(
         range.wf(),
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513 * range.len + NUM_CPUS + 1,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),

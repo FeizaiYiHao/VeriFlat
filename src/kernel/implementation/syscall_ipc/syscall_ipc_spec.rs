@@ -650,7 +650,7 @@ pub open spec fn ipc_pages_trace_after_lock(trace: Seq<KernelStep>, pre: KernelU
 pub open spec fn ipc_pages_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K) -> bool {
     &&& 0 <= start
     // enter + lock + check, then per page up to three directory steps and one share step, and at most one downgrade
-    &&& start + range.len + 3 <= trace.len() <= start + 4 * range.len + 4
+    &&& start + range.len + 3 <= trace.len()
     &&& trace[start].old_u == pre
     &&& ipc_pages_enter_step_pre(pre, cpu_id, ep_idx, waiting_state, range)
     &&& ipc_pages_enter_step(pre, trace[start].new_u, cpu_id, ep_idx, waiting_state, range)
@@ -668,7 +668,7 @@ pub open spec fn ipc_pages_trace_after_share(trace: Seq<KernelStep>, start: int,
 #[verifier::opaque]
 pub open spec fn ipc_pages_mapping_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, result: RetValueType) -> bool {
     // enter + lock + check, then on a pass per page up to three directory steps and one share step, at most one downgrade, and unlock
-    &&& if result is Success { range.len + 4 <= trace.len() <= 4 * range.len + 5 } else { trace.len() == 3 }
+    &&& if result is Success { range.len + 4 <= trace.len() } else { trace.len() == 3 }
     &&& trace[0].old_u == pre
     &&& ipc_pages_enter_step_pre(pre, cpu_id, ep_idx, waiting_state, range)
     &&& ipc_pages_enter_step(pre, trace[0].new_u, cpu_id, ep_idx, waiting_state, range)

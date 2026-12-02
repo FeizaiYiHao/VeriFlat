@@ -183,7 +183,7 @@ pub open spec fn map_pci_bar_2m_range_step(step: KernelStep, cpu_id: CpuId) -> b
 /// The partial trace before the exit: the enter step and the directory or empty-L1 steps.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, index: usize, va: VAddr) -> bool {
-    &&& 1 <= trace.len() <= NUM_CPUS + 3
+    &&& 1 <= trace.len()
     &&& map_pci_bar_2m_enter_step_pre(trace[0].old_u, cpu_id, slot, index, va)
     &&& map_pci_bar_2m_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> map_pci_bar_2m_range_step(trace[j], cpu_id)
@@ -197,7 +197,7 @@ pub open spec fn map_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: Cp
     let pre = trace[0].old_u;
     let thread = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0];
     let entry = map_pci_bar_io_entry(map_pci_bar_2m_chunk(pre, slot, index), thread.owning_container);
-    &&& 2 <= n <= NUM_CPUS + 4
+    &&& 2 <= n
     &&& map_pci_bar_2m_trace_after_range(trace.take(n - 1), cpu_id, slot, index, va)
     &&& map_pci_bar_2m_exit_step_pre(trace[n - 1].old_u, cpu_id, va)
     &&& map_pci_bar_2m_exit_step(trace[n - 1].old_u, trace[n - 1].new_u, cpu_id, va, pre.pci_bars[slot as int].bdf, entry)
@@ -290,16 +290,16 @@ pub open spec fn map_pci_bar_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace after the directories: the enter step and at most one directory step per missing L4, L3, and L2 entry.
+/// The partial trace after the directories: the enter step and directory steps for missing L4, L3, and L2 entries.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_trace_after_directories(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
-    &&& 1 <= trace.len() <= 4
+    &&& 1 <= trace.len()
     &&& map_pci_bar_4k_enter_step_pre(trace[0].old_u, cpu_id, slot, page_index, va)
     &&& map_pci_bar_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> map_pci_bar_4k_directory_step_pre(trace[j].old_u, cpu_id) && map_pci_bar_4k_directory_step(trace[j].old_u, trace[j].new_u, cpu_id)
 }
 
-/// The full trace of a successful BAR map: the enter step, at most one directory step per missing L4, L3, and L2 entry, and the exit
+/// The full trace of a successful BAR map: the enter step, directory steps for missing L4, L3, and L2 entries, and the exit
 /// step, which maps the slot's page for the thread's container and counts it for the slot's function.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
@@ -307,7 +307,7 @@ pub open spec fn map_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: Cp
     let pre = trace[0].old_u;
     let thread = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0];
     let entry = map_pci_bar_io_entry(map_pci_bar_4k_page(pre, slot, page_index), thread.owning_container);
-    &&& 2 <= n <= 5
+    &&& 2 <= n
     &&& map_pci_bar_4k_enter_step_pre(pre, cpu_id, slot, page_index, va)
     &&& map_pci_bar_4k_enter_step(pre, trace[0].new_u, cpu_id, va)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < n - 1 ==> map_pci_bar_4k_directory_step_pre(trace[j].old_u, cpu_id) && map_pci_bar_4k_directory_step(trace[j].old_u, trace[j].new_u, cpu_id)
@@ -432,21 +432,21 @@ pub open spec fn unmap_pci_bar_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_
     })
 }
 
-/// The partial trace after hiding the leaf and flushing every cpu: the hide step followed by at most one TLB flush per cpu.
+/// The partial trace after hiding the leaf and flushing every cpu: the hide step followed by TLB flush steps.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_trace_after_flush(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
-    &&& 1 <= trace.len() <= NUM_CPUS + 1
+    &&& 1 <= trace.len()
     &&& unmap_pci_bar_4k_hide_step_pre(trace[0].old_u, cpu_id, va)
     &&& unmap_pci_bar_4k_hide_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_4k_flush_step_pre(trace[j].old_u, cpu_id) && unmap_4k_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
 }
 
-/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the flushed step, and the exit step,
+/// The full trace of a successful BAR unmap: the hide step, TLB flush steps, the flushed step, and the exit step,
 /// which removes the leaf of the function owning its BAR page.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
     let n = trace.len() as int;
-    &&& 3 <= n <= NUM_CPUS + 3
+    &&& 3 <= n
     &&& unmap_pci_bar_4k_trace_after_flush(trace.take(n - 2), cpu_id, va)
     &&& unmap_pci_bar_4k_flush_step_pre(trace[n - 2].old_u, cpu_id)
     &&& unmap_pci_bar_4k_flushed_step(trace[n - 2].old_u, trace[n - 2].new_u, cpu_id)
@@ -570,21 +570,21 @@ pub open spec fn unmap_pci_bar_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_
     })
 }
 
-/// The partial trace after hiding the leaf and flushing every cpu: the hide step followed by at most one TLB flush per cpu.
+/// The partial trace after hiding the leaf and flushing every cpu: the hide step followed by TLB flush steps.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_trace_after_flush(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
-    &&& 1 <= trace.len() <= NUM_CPUS + 1
+    &&& 1 <= trace.len()
     &&& unmap_pci_bar_2m_hide_step_pre(trace[0].old_u, cpu_id, va)
     &&& unmap_pci_bar_2m_hide_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_2m_flush_step_pre(trace[j].old_u, cpu_id) && unmap_4k_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
 }
 
-/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the flushed step, and the exit step,
+/// The full trace of a successful BAR unmap: the hide step, TLB flush steps, the flushed step, and the exit step,
 /// which removes the leaf of the function owning its BAR page.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
     let n = trace.len() as int;
-    &&& 3 <= n <= NUM_CPUS + 3
+    &&& 3 <= n
     &&& unmap_pci_bar_2m_trace_after_flush(trace.take(n - 2), cpu_id, va)
     &&& unmap_pci_bar_2m_flush_step_pre(trace[n - 2].old_u, cpu_id)
     &&& unmap_pci_bar_2m_flushed_step(trace[n - 2].old_u, trace[n - 2].new_u, cpu_id)

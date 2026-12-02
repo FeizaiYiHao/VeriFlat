@@ -97,7 +97,7 @@ pub(super) fn mmap_4k_fill_enter(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         ret == mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
-        ret is Success ==> range + 3 <= final(steps).view().len() <= 4 * range + 4,
+        ret is Success ==> range + 3 <= final(steps).view().len(),
         ret is Success ==> final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
         ret is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap4kPhase::Fill),
         ret is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),

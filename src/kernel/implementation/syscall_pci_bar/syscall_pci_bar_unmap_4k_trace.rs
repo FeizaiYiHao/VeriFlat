@@ -194,7 +194,7 @@ pub(super) proof fn unmap_pci_bar_4k_tlb_flush_steps_from_k(
     requires
         unmap_pci_bar_4k_trace_after_flush(before, cpu_id, va),
         before.len() == 1,
-        before.len() <= steps.view().len() <= before.len() + NUM_CPUS,
+        before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),

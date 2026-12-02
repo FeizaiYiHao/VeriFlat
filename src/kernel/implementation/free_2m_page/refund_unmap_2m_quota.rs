@@ -234,8 +234,7 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) || !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH + 1,
-        *old(direct) == 0 ==> final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + refunds.view().len(),
@@ -298,9 +297,8 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
     while remaining > 0
         invariant
             steps.snapshot_k() == *krnl,
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + thread_depth + 1 - remaining,
+            old(steps).view().len() <= steps.view().len(),
             remaining == thread_depth + 1 ==> *direct == *old(direct),
-            *old(direct) == 0 && remaining <= thread_depth ==> steps.view().len() + remaining <= old(steps).view().len() + thread_depth,
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             steps.view().len() == old(steps).view().len() + refunds.len(),

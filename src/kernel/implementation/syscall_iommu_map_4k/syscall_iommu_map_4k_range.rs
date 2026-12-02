@@ -118,7 +118,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view()[0] == old(steps).view()[0],
         iommu_map_4k_syscall_trace(final(steps).view(), cpu_id, va_range.start, iova_range.start, va_range.len),
-        va_range.len + 2 <= final(steps).view().len() <= 4 * va_range.len + 2,
+        va_range.len + 2 <= final(steps).view().len(),
 {
     let range = va_range.len;
     let mut i: usize = 0;
@@ -137,7 +137,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             lctx.thread_id() == old(lctx).thread_id(),
             steps.snapshot_k() == *krnl,
             0 <= i <= range,
-            i + 1 <= steps.view().len() <= 4 * i + 1,
+            i + 1 <= steps.view().len(),
             steps.view()[0] == old(steps).view()[0],
             forall|j: int| #![trigger steps.view()[j]] 0 < j < steps.view().len() ==> iommu_map_4k_range_step(steps.view()[j], cpu_id),
             held_locks_order_below(krnl, lctx, ALLOCATOR_CACHE_4K_MAJOR),

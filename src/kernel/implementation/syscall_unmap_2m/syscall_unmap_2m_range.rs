@@ -96,7 +96,7 @@ pub(super) fn unmap_2m_range(
         old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc).view_rodata().view().pcid == pcid,
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() + range.len + 1 <= final(steps).view().len() <= old(steps).view().len() + range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 2,
+        old(steps).view().len() + range.len + 1 <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> unmap_2m_range_step(final(steps).view()[j], cpu_id),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
@@ -368,7 +368,7 @@ pub(super) fn unmap_2m_range(
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
             i <= range.len,
             held_locks_order_below(krnl, lctx, ALLOCATOR_CACHE_2M_MAJOR),
-            old(steps).view().len() + range.len + 1 <= steps.view().len() <= old(steps).view().len() + range.len + NUM_CPUS + 1,
+            old(steps).view().len() + range.len + 1 <= steps.view().len(),
             krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
                 direct_free_quota_pending_2m: krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m, indirect_free_quota_pending_2m: krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m,
                 syscall_progress: krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
@@ -504,7 +504,7 @@ fn flush_unmap_2m_range_tlbs(
             &&& final(steps).snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().read_held_by(cpu_id)
             &&& final(krnl).cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u() == final(steps).snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u().without_reader(cpu_id)
         }),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + NUM_CPUS,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_2m_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),

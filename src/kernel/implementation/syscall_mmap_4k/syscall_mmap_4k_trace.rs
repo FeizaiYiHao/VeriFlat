@@ -595,7 +595,7 @@ pub(super) proof fn mmap_4k_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 pub(super) proof fn mmap_4k_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase)
     requires
         mmap_4k_trace_after_enter(before, cpu_id, range, phase),
-        before.len() + range.len <= steps.view().len() <= before.len() + 4 * range.len + 1,
+        before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
     ensures

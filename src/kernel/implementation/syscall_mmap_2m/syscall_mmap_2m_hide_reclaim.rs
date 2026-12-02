@@ -351,7 +351,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         },
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + NUM_CPUS + 1 + va_range.len,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),
@@ -433,9 +433,9 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         invariant
             steps.snapshot_k() == *krnl,
             start == old(steps).view().len() as int,
-            old(steps).view().len() <= reclaim_start <= old(steps).view().len() + NUM_CPUS + 1,
+            old(steps).view().len() <= reclaim_start,
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-            reclaim_start <= steps.view().len() <= reclaim_start + i,
+            reclaim_start <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
             krnl.inv(),
