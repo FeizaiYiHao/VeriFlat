@@ -85,11 +85,20 @@ they must point to these canonical sources instead of redefining their rules.
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short
   self-test per syscall). `proofs` is `main` plus `noninterference/`,
-  `liveness/`, and `deadlockfree/`. `bench` is `main` plus the benchmark dom0
-  (`boot/dom0-bench`), the device drivers (`boot/ice`, `boot/ice-linux`), and
-  `boot/bench/`. Kernel work happens on `main`. After an integration or handoff
-  on `main`, merge `main` into `proofs` and `bench`, never the reverse, and run
-  each branch's own checks there. Work that touches only a branch's own
+  `liveness/`, and `deadlockfree/`, and the step-bound clauses of
+  `kill_process`, `thread_exit`, and `kill_container` in `src/`: their count and
+  bound specs, the count and length clauses of their trace specs, the matching
+  clauses of exec contracts and loop invariants, and their fold lemmas. These
+  clauses are ghost-only: `main` carries none of them, both branches have the
+  same exec code, and `compare-kernel-exec.sh` on `proofs` checks that by
+  comparing the kernel's executable sections. `bench` is `main` plus the
+  benchmark dom0 (`boot/dom0-bench`), the device drivers (`boot/ice`,
+  `boot/ice-linux`), and `boot/bench/`. Kernel work happens on `main`. After an
+  integration or handoff on `main`, merge `main` into `proofs` and `bench`,
+  never the reverse, and run each branch's own checks there. On `proofs` those
+  checks include its own kernel verification and the binary comparison, and a
+  step-bound proof that a merge breaks is repaired on `proofs`. Work that
+  touches only a branch's own
   directories is committed on that branch. Do not open other long-lived
   branches. Commit locally and report; the user decides when to push. Commit
   messages carry no AI attribution lines (no `Co-Authored-By` or
