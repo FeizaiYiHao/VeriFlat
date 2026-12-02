@@ -45,6 +45,20 @@ pub open spec fn hide_user_l4_entry_eof_transition_framing(pre: KernelK, post: K
     &&& forall|i4: L4Index, i3: L3Index| #![trigger new_c.spec_nonempty_1g_l3(i4, i3)] old_c.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) ==> new_c.spec_nonempty_1g_l3(i4, i3) == old_c.spec_nonempty_1g_l3(i4, i3)
 }
 
+/// The hide drops only mappings and keeps the PCI function array, every non-empty leaf, and every other table.
+proof fn hide_user_l4_entry_eof_pci_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
+    requires
+        pagetable_pci_mappings_wf(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view()),
+        hide_user_l4_entry_eof_transition_framing(pre, post, pagetable, l4i),
+        pre.pt_mp.dom().contains(pagetable),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is Some,
+    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
+{
+    reveal(hide_user_l4_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+}
+
 /// Every page record still names a non-empty leaf of the table with its frame: the hide removes mappings only under `l4i`.
 proof fn hide_user_l4_entry_eof_page_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
@@ -104,10 +118,7 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
         pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp),
     ensures post.inv(),
 {
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-        reveal(hide_user_l4_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
-        broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
-    };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { hide_user_l4_entry_eof_pci_mappings(pre, post, pagetable, l4i); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(hide_user_l4_entry_eof_transition_framing); reveal(pci_function_ownership_wf); };
     reveal(hide_user_l4_entry_eof_transition_framing);
     pre.default_pagetable_wf_at(pagetable);

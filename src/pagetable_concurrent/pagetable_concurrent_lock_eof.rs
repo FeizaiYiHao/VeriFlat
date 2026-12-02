@@ -62,16 +62,16 @@ pub(super) proof fn lock_window_eof(pre: WholePageTable, post: WholePageTable, l
     ensures
         post.wf(),
 {
-    assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::l3_links_l2_wf); };
-    assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
-    assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
-    assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
+    lock_window_eof_wf_l3(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_wf_l2(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_wf_l1(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_disjoint_l2(pre, post, l4i, l3i, l2i, thread_id, lock_token);
     lock_window_eof_wf_mapping_4k(pre, post, l4i, l3i, l2i, thread_id, lock_token);
     lock_window_eof_wf_mapping_2m(pre, post, l4i, l3i, l2i, thread_id, lock_token);
-    assert(post.user_only()) by { reveal(WholePageTable::user_only); };
-    assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
-    assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
-    assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); };
+    lock_window_eof_user_only(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_rwx_upper_level_entries(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_table_pages_wf(pre, post, l4i, l3i, l2i, thread_id, lock_token);
+    lock_window_eof_tables_reachable_wf(pre, post, l4i, l3i, l2i, thread_id, lock_token);
     lock_window_eof_window_locks(pre, post, l4i, l3i, l2i, thread_id, lock_token);
 }
 
@@ -109,16 +109,16 @@ pub(super) proof fn unlock_window_eof(pre: WholePageTable, post: WholePageTable,
     ensures
         post.wf(),
 {
-    assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::l3_links_l2_wf); };
-    assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
-    assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
-    assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
+    unlock_window_eof_wf_l3(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_wf_l2(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_wf_l1(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_disjoint_l2(pre, post, l4i, l3i, l2i);
     unlock_window_eof_wf_mapping_4k(pre, post, l4i, l3i, l2i);
     unlock_window_eof_wf_mapping_2m(pre, post, l4i, l3i, l2i);
-    assert(post.user_only()) by { reveal(WholePageTable::user_only); };
-    assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
-    assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
-    assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); };
+    unlock_window_eof_user_only(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_rwx_upper_level_entries(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_table_pages_wf(pre, post, l4i, l3i, l2i);
+    unlock_window_eof_tables_reachable_wf(pre, post, l4i, l3i, l2i);
     unlock_window_eof_window_locks(pre, post, l4i, l3i, l2i);
 }
 
@@ -141,6 +141,42 @@ proof fn unlock_window_eof_window_locks(pre: WholePageTable, post: WholePageTabl
     reveal(WholePageTable::wf_window_locks);
 }
 
+/// EOF closure of `lock_window` for `l3_links_l2_wf`.
+proof fn lock_window_eof_wf_l3(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.l3_links_l2_wf(),
+{ reveal(WholePageTable::l3_links_l2_wf); }
+
+/// EOF closure of `lock_window` for `wf_l2`.
+proof fn lock_window_eof_wf_l2(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.wf_l2(),
+{ reveal(WholePageTable::wf_l2); }
+
+/// EOF closure of `lock_window` for `wf_l1`.
+proof fn lock_window_eof_wf_l1(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.wf_l1(),
+{ reveal(WholePageTable::wf_l1); }
+
+/// EOF closure of `lock_window` for `disjoint_l2`.
+proof fn lock_window_eof_disjoint_l2(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.disjoint_l2(),
+{ reveal(WholePageTable::disjoint_l2); }
+
 /// EOF closure of `lock_window` for `wf_mapping_4k`.
 proof fn lock_window_eof_wf_mapping_4k(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
     requires
@@ -159,6 +195,78 @@ proof fn lock_window_eof_wf_mapping_2m(pre: WholePageTable, post: WholePageTable
         post.wf_mapping_2m(),
 { reveal(WholePageTable::wf_mapping_2m); }
 
+/// EOF closure of `lock_window` for `user_only`.
+proof fn lock_window_eof_user_only(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.user_only(),
+{ reveal(WholePageTable::user_only); }
+
+/// EOF closure of `lock_window` for `rwx_upper_level_entries`.
+proof fn lock_window_eof_rwx_upper_level_entries(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.rwx_upper_level_entries(),
+{ reveal(WholePageTable::rwx_upper_level_entries); }
+
+/// EOF closure of `lock_window` for `table_pages_wf`.
+proof fn lock_window_eof_table_pages_wf(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.table_pages_wf(),
+{ reveal(WholePageTable::table_pages_wf); }
+
+/// EOF closure of `lock_window` for `tables_reachable_wf`.
+proof fn lock_window_eof_tables_reachable_wf(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId, lock_token: LockToken)
+    requires
+        pre.wf(),
+        lock_window_eof_transition_framing(pre, post, l4i, l3i, l2i, thread_id, lock_token),
+    ensures
+        post.tables_reachable_wf(),
+{ reveal(WholePageTable::tables_reachable_wf); }
+
+/// EOF closure of `unlock_window` for `l3_links_l2_wf`.
+proof fn unlock_window_eof_wf_l3(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.l3_links_l2_wf(),
+{ reveal(WholePageTable::l3_links_l2_wf); }
+
+/// EOF closure of `unlock_window` for `wf_l2`.
+proof fn unlock_window_eof_wf_l2(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.wf_l2(),
+{ reveal(WholePageTable::wf_l2); }
+
+/// EOF closure of `unlock_window` for `wf_l1`.
+proof fn unlock_window_eof_wf_l1(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.wf_l1(),
+{ reveal(WholePageTable::wf_l1); }
+
+/// EOF closure of `unlock_window` for `disjoint_l2`.
+proof fn unlock_window_eof_disjoint_l2(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.disjoint_l2(),
+{ reveal(WholePageTable::disjoint_l2); }
+
 /// EOF closure of `unlock_window` for `wf_mapping_4k`.
 proof fn unlock_window_eof_wf_mapping_4k(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
     requires
@@ -176,6 +284,42 @@ proof fn unlock_window_eof_wf_mapping_2m(pre: WholePageTable, post: WholePageTab
     ensures
         post.wf_mapping_2m(),
 { reveal(WholePageTable::wf_mapping_2m); }
+
+/// EOF closure of `unlock_window` for `user_only`.
+proof fn unlock_window_eof_user_only(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.user_only(),
+{ reveal(WholePageTable::user_only); }
+
+/// EOF closure of `unlock_window` for `rwx_upper_level_entries`.
+proof fn unlock_window_eof_rwx_upper_level_entries(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.rwx_upper_level_entries(),
+{ reveal(WholePageTable::rwx_upper_level_entries); }
+
+/// EOF closure of `unlock_window` for `table_pages_wf`.
+proof fn unlock_window_eof_table_pages_wf(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.table_pages_wf(),
+{ reveal(WholePageTable::table_pages_wf); }
+
+/// EOF closure of `unlock_window` for `tables_reachable_wf`.
+proof fn unlock_window_eof_tables_reachable_wf(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index)
+    requires
+        pre.wf(),
+        unlock_window_eof_transition_framing(pre, post, l4i, l3i, l2i),
+    ensures
+        post.tables_reachable_wf(),
+{ reveal(WholePageTable::tables_reachable_wf); }
 
 /// EOF closure of `lock_window` for `hidden_l1_tables_in_locked_windows`: the window's entry is now write-locked.
 pub(super) proof fn lock_window_eof_hidden_l1_tables_in_locked_windows(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index,

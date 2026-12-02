@@ -64,10 +64,7 @@ impl WholePageTable {
         ensures
             post.higher.inv(),
     {
-        assert(post.higher.wf_mapping_1g()) by {
-            Self::map_1g_page_eof_resolve(pre, post, target_l4i, target_l3i, target_l3_p, target_entry); reveal(WholePageTable::map_1g_page_eof_transition_framing);
-            reveal(PageTableHigher::wf_mapping_1g); spec_index2va_injective();
-        };
+        Self::map_1g_page_eof_wf_mapping_1g(pre, post, target_l4i, target_l3i, target_l3_p, target_entry);
         reveal(WholePageTable::map_1g_page_eof_transition_framing);
         assert(post.higher.va_addr_valid()) by { spec_index2va_injective(); };
         assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
@@ -79,6 +76,30 @@ impl WholePageTable {
         assert(post.higher.table_pages_wf()) by { reveal(PageTableHigher::table_pages_wf); };
         assert(post.higher.tables_reachable_wf()) by { reveal(PageTableHigher::tables_reachable_wf); };
         assert(post.higher.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
+    }
+
+    /// EOF closure of `map_1g_page`: `wf_mapping_1g`; the new leaf resolves under the present root entry and every other walk is
+    /// unchanged.
+    proof fn map_1g_page_eof_wf_mapping_1g(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_entry: MapEntry)
+        requires
+            pre.wf(),
+            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
+            pei_valid(target_l3i),
+            pre.spec_resolve_mapping_l4(target_l4i) is Some,
+            pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
+            pre.spec_nonempty_l3(target_l4i, target_l3i) is None,
+            pre.spec_resolve_mapping_1g_l3(target_l4i, target_l3i) is None,
+            page_ptr_1g_valid(target_entry.addr),
+            va_1g_valid(spec_index2va((target_l4i, target_l3i, 0, 0))),
+            target_entry.present,
+            Self::map_1g_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, target_entry),
+        ensures
+            post.higher.wf_mapping_1g(),
+    {
+        Self::map_1g_page_eof_resolve(pre, post, target_l4i, target_l3i, target_l3_p, target_entry);
+        reveal(WholePageTable::map_1g_page_eof_transition_framing);
+        reveal(PageTableHigher::wf_mapping_1g);
+        spec_index2va_injective();
     }
 
     /// EOF closure of `map_1g_page`: the leaves of the window half that read no walk, and the unchanged page closure.
