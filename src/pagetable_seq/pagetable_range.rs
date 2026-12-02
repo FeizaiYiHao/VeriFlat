@@ -28,10 +28,6 @@ pub broadcast proof fn spec_l4_index_path_le_implies_spec_index2va_le(lhs: (L4In
     ensures spec_index2va(lhs) <= spec_index2va(rhs),
 { if spec_index2va(rhs) < spec_index2va(lhs) { spec_index2va_le_implies_4k_indices_lex_le(rhs, lhs); } }
 
-/// The position of an index path in the order of `spec_l4_index_path_le`, counting the L1 index up to 512 inclusive:
-/// 134,479,872 = 512 * 512 * 513 and 262,656 = 512 * 513.
-pub open spec fn spec_l4_index_path_rank(c: (L4Index, L3Index, L2Index, L1Index)) -> nat { c.0 as nat * 134_479_872 + c.1 as nat * 262_656 + c.2 as nat * 513 + c.3 as nat }
-
 /// An index path strictly below the L1 successor `succ` of `n` is `n` itself or strictly below `n`.
 pub proof fn index_path_successor_implies_path_le_drops_only_predecessor(n: (L4Index, L3Index, L2Index, L1Index), succ: (L4Index, L3Index, L2Index, L1Index))
     requires

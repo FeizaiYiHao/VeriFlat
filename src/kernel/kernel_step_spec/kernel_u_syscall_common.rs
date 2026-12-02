@@ -159,9 +159,4 @@ pub open spec fn process_iommu_leaf_removed(old_u: KernelU, new_u: KernelU, prc_
         ..old_u
     })
 }
-
-/// At most this many steps of a kill or an exit work on the tables of one process: 512 * 512 * 512 * 513 = 68,853,694,464
-/// IOMMU cursor positions plus 10,000 for locking the tables, the hidden root entries, the TLB flushes, the refunds, the
-/// quota and unlock steps, and for a kill the zombie, retire, and walk steps.
-pub open spec fn process_tables_step_bound() -> nat { 68_853_704_464 }
 } // verus!

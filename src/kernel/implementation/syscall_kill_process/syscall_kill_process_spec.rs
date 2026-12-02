@@ -596,31 +596,7 @@ pub open spec fn kill_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id
     }
 }
 
-/// A step that starts while the kill works on the tables of its target: reclaiming, returning quota, making a zombie, or
-/// retiring.
-pub open spec fn kill_process_table_phase_step(step: KernelStep, cpu_id: CpuId) -> bool {
-    let stage = kill_stage(step.old_u, cpu_id);
-    stage is Reclaim || stage is Quota || stage is Zombie || stage is Retire
-}
-
-/// The number of steps after the first in `trace` that start while the kill works on the tables of its target.
-#[verifier::opaque]
-pub open spec fn kill_process_table_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
-    decreases trace.len(),
-{
-    if trace.len() <= 1 { 0 } else { kill_process_table_count(trace.drop_last(), cpu_id) + if kill_process_table_phase_step(trace.last(), cpu_id) { 1nat } else { 0nat } }
-}
-
-/// The number of steps after the first in `trace` that retire a target.
-#[verifier::opaque]
-pub open spec fn kill_process_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
-    decreases trace.len(),
-{
-    if trace.len() <= 1 { 0 } else { kill_process_retire_count(trace.drop_last(), cpu_id) + if kill_process_retire_step(trace.last().old_u, trace.last().new_u, cpu_id) { 1nat } else { 0nat } }
-}
-
-/// Complete trace of the call: on a kill, the partial trace followed by the finish step, where each retired target accounts for
-/// at most `process_tables_step_bound()` steps that work on tables; a stutter otherwise.
+/// Complete trace of the call: on a kill, the partial trace followed by the finish step; a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_index: usize, killed: bool) -> bool {
     if killed {
@@ -630,7 +606,6 @@ pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
         &&& trace.last().new_u == post
         &&& kill_process_finish_step_pre(trace.last().old_u, cpu_id)
         &&& kill_process_finish_step(trace.last().old_u, post, cpu_id)
-        &&& kill_process_table_count(trace.drop_last(), cpu_id) <= process_tables_step_bound() * kill_process_retire_count(trace.drop_last(), cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

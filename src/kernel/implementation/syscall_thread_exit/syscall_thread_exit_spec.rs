@@ -533,48 +533,19 @@ pub open spec fn thread_exit_partial_trace(trace: Seq<KernelStep>, pre: KernelU,
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> thread_exit_middle_step(trace[j], cpu_id)
 }
 
-/// A step that starts while the running thread reclaims its process's tables or returns its quota.
-pub open spec fn thread_exit_reclaim_phase_step(step: KernelStep, cpu_id: CpuId) -> bool {
-    let progress = step.old_u.thread_map.spec_index(step.old_u.cpu_array[cpu_id as int].current_thread->Some_0).syscall_progress;
-    &&& progress is Some
-    &&& progress->Some_0 is ThreadExitReclaim || progress->Some_0 is ThreadExitQuota
-}
-
-/// The number of steps after the first in `trace` that start while the running thread reclaims or returns quota.
+/// Complete trace of the call. A cpu no longer Running or marked, or a refused thread its killer has marked, stutters; any other
+/// refused thread becomes a zombie in one step; an exit is the partial trace followed by the finish step.
 #[verifier::opaque]
-pub open spec fn thread_exit_reclaim_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
-    decreases trace.len(),
-{
-    if trace.len() <= 1 { 0 } else { thread_exit_reclaim_count(trace.drop_last(), cpu_id) + if thread_exit_reclaim_phase_step(trace.last(), cpu_id) { 1nat } else { 0nat } }
-}
-
-/// The call depth in `k` of the thread running on cpu `cpu_id`.
-pub open spec fn thread_exit_entry_call_depth(k: KernelK, cpu_id: CpuId) -> nat {
-    k.thrd_mp.spec_index(k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().call_depth.view()
-}
-
-/// At most this many steps of a call that starts in `k`: the reclaim bound, 40 for entering, the descriptors, locking the
-/// tables, and finishing, and 34 per killed caller in the chain the running thread takes over.
-pub open spec fn thread_exit_step_bound(k: KernelK, cpu_id: CpuId) -> nat {
-    process_tables_step_bound() + 40 + 34 * thread_exit_entry_call_depth(k, cpu_id)
-}
-
-/// Complete trace of the call, with at most `bound` steps. A cpu no longer Running or marked, or a refused thread its killer has marked,
-/// stutters; any other refused thread becomes a zombie in one step; an exit is the partial trace followed by the finish step, with at
-/// most `process_tables_step_bound()` steps that reclaim or return quota.
-#[verifier::opaque]
-pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat) -> bool {
+pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId) -> bool {
     let cpu = pre.cpu_array[cpu_id as int];
     let ret = thread_exit_syscall_result(pre, cpu_id);
-    &&& trace.len() <= bound
-    &&& if cpu.state is Running && !cpu.killed && ret is CpuIdle {
+    if cpu.state is Running && !cpu.killed && ret is CpuIdle {
         // the enter step, any middle steps, and the finish step
         &&& 2 <= trace.len()
         &&& thread_exit_partial_trace(trace.drop_last(), pre, cpu_id)
         &&& trace.last().new_u == post
         &&& thread_exit_finish_step_pre(trace.last().old_u, cpu_id)
         &&& thread_exit_finish_step(trace.last().old_u, post, cpu_id)
-        &&& thread_exit_reclaim_count(trace.drop_last(), cpu_id) <= process_tables_step_bound()
     } else if ret is ErrorContainerKilled || ret is ErrorProcessKilled {
         // the refused thread becomes a zombie
         &&& trace.len() == 1

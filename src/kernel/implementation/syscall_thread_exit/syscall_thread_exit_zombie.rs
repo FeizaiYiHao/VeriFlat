@@ -14,7 +14,7 @@ verus! {
 /// and the call returns ErrorContainerKilled for a root process, else ErrorProcessKilled.
 pub(super) fn thread_exit_running_to_zombie(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, Ghost(ctn_ptr): Ghost<RwLockContainerPtr>,
-    Ghost(prc_ptr): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, root: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>, Ghost(bound): Ghost<nat>,
+    Ghost(prc_ptr): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, root: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
 ) -> (ret: RetValueType)
     requires
         old(krnl).inv(),
@@ -22,7 +22,6 @@ pub(super) fn thread_exit_running_to_zombie(
         old(lctx).kernel_view_locking_state() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        1 <= bound,
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom().is_empty(),
@@ -92,7 +91,7 @@ pub(super) fn thread_exit_running_to_zombie(
         ret == thread_exit_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
         !(ret is CpuIdle),
         thread_exit_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            kernel_k_to_kernel_u(*final(krnl)), cpu_id, bound),
+            kernel_k_to_kernel_u(*final(krnl)), cpu_id),
 {
     let ghost snap = steps.snapshot_k();
     let ghost entry = *krnl;
@@ -102,7 +101,7 @@ pub(super) fn thread_exit_running_to_zombie(
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, if root { Some(ctn_ptr) } else { None }, if root { None } else { Some(prc_ptr) }, Some(thrd_ptr), None, None, None);
             thread_exit_syscall_result_from_k(&snap, cpu_id, RetValueType::ErrorThreadKilled);
-            thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), &snap, cpu_id, bound);
+            thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), &snap, cpu_id);
         }
         return RetValueType::ErrorThreadKilled;
     }
@@ -145,7 +144,7 @@ pub(super) fn thread_exit_running_to_zombie(
         thread_exit_zombie_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
         kernel_running_thread_to_zombie_implies_u_step(&snap, &*krnl, cpu_id, thrd_ptr, flushed);
         thread_exit_zombie_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
-        thread_exit_trace_zombie_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, bound);
+        thread_exit_trace_zombie_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id);
         thread_exit_syscall_result_from_k(&snap, cpu_id, if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled });
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);
     }

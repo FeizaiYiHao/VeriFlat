@@ -50,33 +50,6 @@ pub proof fn valid_root_and_4k_iova_pairs_implies_len_le_2_56(s: Set<(RwLockPage
     lemma_len_subset(s.map(g), set_int_range(0, 0x100_0000_0000_0000));
 }
 
-/// The pages of a CPU page table's closure are valid page pointers, so the closure holds at most `NUM_PAGES` pages.
-pub proof fn pagetable_pages_wf_implies_page_closure_len_le_num_pages(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pg_arr: PageLockedArray, pt_ptr: RwLockPageTableRoot)
-    requires
-        pagetable_pages_wf(pt_mp, pt_lower, pg_arr),
-        pt_mp.dom().contains(pt_ptr),
-    ensures whole_pagetable(pt_mp, pt_lower, pt_ptr).page_closure().len() <= NUM_PAGES,
-{ reveal(pagetable_pages_wf); page_ptrs_valid_implies_len_le_num_pages(whole_pagetable(pt_mp, pt_lower, pt_ptr).page_closure()); }
-
-/// The pages of an IOMMU table's closure are valid page pointers, so the closure holds at most `NUM_PAGES` pages.
-pub proof fn iommu_table_pages_wf_implies_page_closure_len_le_num_pages(it_mp: IommuTableLockedMap, pg_arr: PageLockedArray, it_ptr: RwLockPageTableRoot)
-    requires
-        iommu_table_pages_wf(it_mp, pg_arr),
-        it_mp.dom().contains(it_ptr),
-    ensures it_mp.spec_index(it_ptr).view().page_closure().len() <= NUM_PAGES,
-{ reveal(iommu_table_pages_wf); page_ptrs_valid_implies_len_le_num_pages(it_mp.spec_index(it_ptr).view().page_closure()); }
-
-/// The global free pool of the allocator `allc_ptr` lists distinct valid page pointers, so it holds at most `NUM_PAGES` pages.
-pub proof fn allocator_free_page_ptrs_wf_implies_global_pool_len_le_num_pages<const SIZE: usize>(allc_mp: PageAllocatorUnLockedMap<SIZE>, allc_ptr: RwLockPageAllocatorPtr)
-    requires allocator_perms_wf(allc_mp), allocator_free_page_ptrs_wf(allc_mp), allc_mp.dom().contains(allc_ptr),
-    ensures allc_mp.spec_index(allc_ptr).global_pool.view().view().len() <= NUM_PAGES,
-{
-    let pool = allc_mp.spec_index(allc_ptr).global_pool.view().view();
-    allocator_perms_wf_at(allc_mp, allc_ptr); allc_mp.spec_index(allc_ptr).global_pool.view().linked_list.wf_implies_view_len_eq_len(); pool.unique_seq_to_set(); pool.to_set_ensures();
-    reveal(allocator_free_page_ptrs_wf);
-    page_ptrs_valid_implies_len_le_num_pages(pool.to_set());
-}
-
 /// A `Mapped4k` page's CPU reverse mappings name page-table roots, which are valid pages, at valid 4K VAs.
 pub proof fn mapped_4k_page_pagetable_wf_implies_mappings_len_le_2_56(
     pagetable_map: PageTableLockedMap, pt_lower: PageTableLowerMap, page_array: PageLockedArray, pg_idx: PageIndex,
