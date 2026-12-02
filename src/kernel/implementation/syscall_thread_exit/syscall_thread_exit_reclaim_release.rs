@@ -460,14 +460,16 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
     let ghost reclaimed_k = *krnl;
     let ghost (refund_4k_before, refund_4k_k, refund_4k_lctx) = (steps.view(), *krnl, *lctx);
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
-    let Ghost(refunds) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect_4k, &mut direct_4k, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect_4k, &mut direct_4k, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let ghost (refunds, posts) = refund_states;
     proof {
-        refund_unmap_4k_steps_from_k(steps.view(), refund_4k_before.len() as int, refunds, &refund_4k_k, &refund_4k_lctx, thrd_ptr, refunds.len() as int);
+        refund_unmap_4k_steps_from_k(steps.view(), refund_4k_before.len() as int, refunds, posts, &refund_4k_k, &refund_4k_lctx, thrd_ptr, refunds.len() as int);
         thread_exit_trace_from_refund(&*steps, refund_4k_before, start, pre, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, &refund_4k_k, root); }
     let ghost (refund_2m_before, refund_2m_k, refund_2m_lctx) = (steps.view(), *krnl, *lctx);
-    let Ghost(refunds) = refund_unmap_2m_quota(krnl, thrd_ptr, &mut indirect_2m, &mut direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let Ghost(refund_states) = refund_unmap_2m_quota(krnl, thrd_ptr, &mut indirect_2m, &mut direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let ghost (refunds, posts) = refund_states;
     proof {
-        refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
+        refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, posts, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
             thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_perms_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
@@ -477,9 +479,10 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
         thread_exit_trace_from_refund(&*steps, refund_2m_before, start, pre, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, &refund_2m_k, root);
     }
     let ghost (refund_1g_before, refund_1g_k, refund_1g_lctx) = (steps.view(), *krnl, *lctx);
-    let Ghost(refunds) = refund_unmap_1g_quota(krnl, thrd_ptr, &mut indirect_1g, &mut direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let Ghost(refund_states) = refund_unmap_1g_quota(krnl, thrd_ptr, &mut indirect_1g, &mut direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let ghost (refunds, posts) = refund_states;
     proof {
-        refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
+        refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, posts, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
             thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_perms_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
@@ -860,9 +863,10 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
     proof { assert(krnl.it_mp.spec_index(iommu_table).view().mapping_4k().dom() =~= Set::<VAddr>::empty()) by { iommu_table_perms_wf_at(krnl.it_mp, iommu_table); broadcast use iova_4k_valid_index_roundtrip; }; }
     let ghost (refund_before, refund_k, refund_lctx) = (steps.view(), *krnl, *lctx);
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
-    let Ghost(refunds) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
+    let ghost (refunds, posts) = refund_states;
     proof {
-        refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
+        refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
             thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_perms_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };

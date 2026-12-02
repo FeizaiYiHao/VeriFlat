@@ -69,18 +69,22 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
 /// had three 4K quota per page at the fill attempt's start; when it was skipped, the first step after entering is the downgrade, which
 /// installs no page-table page.
 pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, phase: Mmap4kPhase,
-    filled: bool)
+    filled: bool, entered_k: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
         share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase),
         entered.len() + target.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
         forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
-        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * target.len,
+        entered.last().old_u == kernel_k_to_kernel_u(entered_k),
+        phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr)
+            && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
+            && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target.len,
         phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id),
     ensures share_caller_4k_trace_after_range(steps.view(), cpu_id, source, target, phase),
 {
     reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_range);
+    if phase is Fill && filled { kernel_cpu_projection_at(&entered_k, cpu_id); kernel_thread_projection_at(&entered_k, thrd_ptr); kernel_thread_projection_at(&entered_k, caller_ptr); }
     if phase is Fill && !filled {
         let step = steps.view()[entered.len() as int];
         assert(!share_4k_range_step(step, cpu_id)) by {

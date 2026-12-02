@@ -7,7 +7,7 @@ use super::super::free_4k_page::refund_unmap_4k_quota_eof::refund_unmap_4k_quota
 verus! {
 /// Returns `thrd_ptr`'s pending 2M quota at `depth` to `owner`'s allocator and records the quota step.
 fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr, amount: usize,
-    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>)
+    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>) -> (post: Ghost<KernelK>)
     requires
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
@@ -42,10 +42,8 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().last().old_u == kernel_k_to_kernel_u(*old(krnl)),
         kernel_u_container_quota_2m_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container),
-        final(steps).view().last().new_u.container_map[owner].quota_2m == final(steps).view().last().old_u.container_map[owner].quota_2m + amount,
-        owner != old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container
-            ==> final(steps).view().last().new_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container]
-                == final(steps).view().last().old_u.container_map[old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container],
+        final(steps).view().last().new_u == kernel_k_to_kernel_u(post@),
+        kernel_container_quota_2m_changed(old(krnl), &post@, owner, amount as int),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(krnl).ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
@@ -79,6 +77,7 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         depth > 0 ==> final(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1))
             && final(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1,
 {
+    let ghost mut post = *krnl;
     let mut counter = amount;
     assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr); };
     proof {
@@ -97,6 +96,7 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         assert(kernel_container_quota_2m_changed(&steps.snapshot_k(), &*krnl, owner, amount as int)) by {
             reveal(kernel_container_quota_2m_changed); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
+        post = *krnl;
         krnl.kernel_step_boundary_container_quota_2m_changed(&mut *lctx, &mut *steps, owner, amount as int, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
         assert(krnl.ctn_mp.dom().contains(owner) && (depth > 0 ==> krnl.ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1))
             && krnl.ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1)) by {
@@ -106,11 +106,12 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
             broadcast use vstd::seq::Seq::lemma_index_contains;
         };
     }
+    Ghost(post)
 }
 
 /// Refunds `thrd_ptr`'s pending 2M quota at `depth` to `owner`, clears that pending counter, and returns `owner`'s parent (or `owner` at depth 0).
 fn refund_unmap_2m_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, depth: usize, thread_depth: usize, indirect: &mut [usize; MAX_CONTAINER_TREE_DEPTH], direct: &mut usize,
-    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>) -> (next_owner: RwLockContainerPtr)
+    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>) -> (ret: (RwLockContainerPtr, Ghost<KernelK>))
     requires
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
@@ -148,11 +149,13 @@ fn refund_unmap_2m_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
         depth == thread_depth && *old(direct) == 0 ==> final(steps).view().len() == old(steps).view().len(),
         final(steps).view().len() == old(steps).view().len() + 1 ==> {
             let own = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            let q_pre = old(krnl).allc_2m_mp.spec_index(old(krnl).ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
+            let q_post = ret.1@.allc_2m_mp.spec_index(ret.1@.ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
             &&& final(steps).view() == old(steps).view().push(final(steps).view().last())
             &&& final(steps).view().last().old_u == kernel_k_to_kernel_u(*old(krnl))
             &&& kernel_u_container_quota_2m_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, own)
-            &&& final(steps).view().last().new_u.container_map[own] != final(steps).view().last().old_u.container_map[own]
-                ==> depth == thread_depth && 0 < *old(direct) && final(steps).view().last().new_u.container_map[own].quota_2m == final(steps).view().last().old_u.container_map[own].quota_2m + *old(direct)
+            &&& final(steps).view().last().new_u == kernel_k_to_kernel_u(ret.1@)
+            &&& q_post != q_pre ==> depth == thread_depth && 0 < *old(direct) && q_post == q_pre + *old(direct)
         },
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
@@ -185,10 +188,11 @@ fn refund_unmap_2m_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
         forall|d: int| #![trigger final(indirect)[d]] #![trigger final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().spec_index(d)] 0 <= d < final(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
             ==> final(indirect)[d] == final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().spec_index(d),
         forall|d: int| #![trigger final(indirect)[d]] depth <= d < thread_depth ==> final(indirect)[d] == 0,
-        final(krnl).ctn_mp.dom().contains(next_owner),
-        depth > 0 ==> final(krnl).ctn_mp.spec_index(next_owner).view_rodata().view().depth == depth - 1,
-        depth > 0 ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int - 1) == next_owner,
+        final(krnl).ctn_mp.dom().contains(ret.0),
+        depth > 0 ==> final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().depth == depth - 1,
+        depth > 0 ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int - 1) == ret.0,
 {
+    let ghost mut post = *krnl;
     assert(krnl.ctn_mp.view().spec_index(owner).is_init() && krnl.ctn_mp.view().spec_index(owner).addr() == owner) by { container_perms_wf_at(krnl.ctn_mp, owner); };
     let ro = krnl.ctn_mp.borrow_rodata(owner).borrow();
     let parent = ro.parent;
@@ -199,16 +203,21 @@ fn refund_unmap_2m_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
     };
     let counter = if depth == thread_depth { *direct } else { indirect[depth] };
     if counter != 0 {
-        refund_unmap_2m_quota_level(krnl, thrd_ptr, owner, depth, allc_ptr, counter, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
+        let Ghost(p) = refund_unmap_2m_quota_level(krnl, thrd_ptr, owner, depth, allc_ptr, counter, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
+        proof {
+            post = p;
+            let own = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            reveal(kernel_container_quota_2m_changed); container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, thrd_ptr);
+        }
     } else {
         proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); }
     }
     if depth == thread_depth { *direct = 0; } else { indirect[depth] = 0; }
-    if depth > 0 { parent.unwrap() } else { owner }
+    if depth > 0 { (parent.unwrap(), Ghost(post)) } else { (owner, Ghost(post)) }
 }
 
 pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indirect: &mut [usize; MAX_CONTAINER_TREE_DEPTH], direct: &mut usize,
-    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>) -> (refunds: Ghost<Seq<KernelK>>)
+    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>) -> (ret: Ghost<(Seq<KernelK>, Seq<KernelK>)>)
     requires
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
@@ -237,21 +246,25 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        final(steps).view().len() == old(steps).view().len() + refunds.view().len(),
-        forall|k: int| #![trigger refunds.view()[k]] 0 <= k < refunds.view().len() ==> {
+        final(steps).view().len() == old(steps).view().len() + ret@.0.len(),
+        ret@.1.len() == ret@.0.len(),
+        forall|k: int| #![trigger ret@.0[k]] 0 <= k < ret@.0.len() ==> {
             let own = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
             let step = final(steps).view()[old(steps).view().len() + k];
-            &&& step.old_u == kernel_k_to_kernel_u(refunds.view()[k])
+            let q_pre = ret@.0[k].allc_2m_mp.spec_index(ret@.0[k].ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
+            let q_post = ret@.1[k].allc_2m_mp.spec_index(ret@.1[k].ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
+            &&& step.old_u == kernel_k_to_kernel_u(ret@.0[k])
             &&& kernel_u_container_quota_2m_increased(step.old_u, step.new_u, own)
-            &&& step.new_u.container_map[own] != step.old_u.container_map[own] ==> 0 < *old(direct) && step.new_u.container_map[own].quota_2m == step.old_u.container_map[own].quota_2m + *old(direct)
-            &&& refunds.view()[k].inv()
-            &&& typed_lock_maps_aligned(&refunds.view()[k], old(lctx))
-            &&& refunds.view()[k].thrd_mp.dom().contains(thrd_ptr)
-            &&& refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m,
-                indirect_free_quota_pending_2m: refunds.view()[k].thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() })
-            &&& held_processes_unchanged(old(krnl).prc_mp, refunds.view()[k].prc_mp, old(lctx))
-            &&& held_cpus_unchanged(old(krnl).cpu_arr, refunds.view()[k].cpu_arr, old(lctx))
-            &&& refunds.view()[k].cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int]
+            &&& step.new_u == kernel_k_to_kernel_u(ret@.1[k])
+            &&& q_post != q_pre ==> 0 < *old(direct) && q_post == q_pre + *old(direct)
+            &&& ret@.0[k].inv()
+            &&& typed_lock_maps_aligned(&ret@.0[k], old(lctx))
+            &&& ret@.0[k].thrd_mp.dom().contains(thrd_ptr)
+            &&& ret@.0[k].thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: ret@.0[k].thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m,
+                indirect_free_quota_pending_2m: ret@.0[k].thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() })
+            &&& held_processes_unchanged(old(krnl).prc_mp, ret@.0[k].prc_mp, old(lctx))
+            &&& held_cpus_unchanged(old(krnl).cpu_arr, ret@.0[k].cpu_arr, old(lctx))
+            &&& ret@.0[k].cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int]
         },
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int],
@@ -293,6 +306,7 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, owner);
     };
     let ghost mut refunds: Seq<KernelK> = Seq::empty();
+    let ghost mut posts: Seq<KernelK> = Seq::empty();
     let mut remaining = thread_depth + 1;
     while remaining > 0
         invariant
@@ -302,12 +316,16 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             steps.view().len() == old(steps).view().len() + refunds.len(),
+            posts.len() == refunds.len(),
             forall|k: int| #![trigger refunds[k]] 0 <= k < refunds.len() ==> {
                 let own = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
                 let step = steps.view()[old(steps).view().len() + k];
+                let q_pre = refunds[k].allc_2m_mp.spec_index(refunds[k].ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
+                let q_post = posts[k].allc_2m_mp.spec_index(posts[k].ctn_mp.spec_index(own).view_rodata().view().allocator_ptr_2m).quota.view().view();
                 &&& step.old_u == kernel_k_to_kernel_u(refunds[k])
                 &&& kernel_u_container_quota_2m_increased(step.old_u, step.new_u, own)
-                &&& step.new_u.container_map[own] != step.old_u.container_map[own] ==> 0 < *old(direct) && step.new_u.container_map[own].quota_2m == step.old_u.container_map[own].quota_2m + *old(direct)
+                &&& step.new_u == kernel_k_to_kernel_u(posts[k])
+                &&& q_post != q_pre ==> 0 < *old(direct) && q_post == q_pre + *old(direct)
                 &&& refunds[k].inv()
                 &&& typed_lock_maps_aligned(&refunds[k], old(lctx))
                 &&& refunds[k].thrd_mp.dom().contains(thrd_ptr)
@@ -374,10 +392,11 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         let depth = remaining - 1;
         let ghost (krnl_i, len_i) = (*krnl, steps.view().len());
         assert(krnl.ctn_mp.spec_index(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container).view_rodata().view().depth == thread_depth) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); };
-        owner = refund_unmap_2m_quota_at_depth(krnl, thrd_ptr, owner, depth, thread_depth, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
-        proof { if steps.view().len() > len_i { refunds = refunds.push(krnl_i); } }
+        let (next_owner, post) = refund_unmap_2m_quota_at_depth(krnl, thrd_ptr, owner, depth, thread_depth, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
+        owner = next_owner;
+        proof { if steps.view().len() > len_i { refunds = refunds.push(krnl_i); posts = posts.push(post@); } }
         remaining = depth;
     }
-    Ghost(refunds)
+    Ghost((refunds, posts))
 }
 }
