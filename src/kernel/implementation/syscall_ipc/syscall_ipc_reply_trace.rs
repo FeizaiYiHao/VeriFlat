@@ -3,6 +3,7 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, ass
 use crate::*;
 use super::syscall_ipc_call_spec::*;
 use super::syscall_ipc_reply_spec::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_call_trace::reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps;
 #[cfg(verus_keep_ghost)]
 use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
