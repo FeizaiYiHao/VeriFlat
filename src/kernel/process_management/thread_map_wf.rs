@@ -110,14 +110,6 @@ pub open spec fn thread_exited_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bo
             ==> thrd_mp.spec_index(t).locking_thread() is Write
 }
 
-/// Exited thread `thrd_ptr` is write-held.
-pub proof fn thread_exited_only_when_wlocked_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
-    requires
-        thread_perms_wf(thrd_mp),
-        thrd_mp.dom().contains(thrd_ptr),
-    ensures thrd_mp.spec_index(thrd_ptr).view().exited.view() ==> thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-{ reveal(thread_perms_wf); reveal(thread_exited_only_when_wlocked); }
-
 /// Killed thread `thrd_ptr` is write-held.
 pub proof fn thread_killed_only_when_wlocked_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires

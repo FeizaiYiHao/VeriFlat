@@ -75,20 +75,6 @@ pub proof fn container_kill_retire_wf_at(
         }),
 { reveal(container_kill_retire_wf); }
 
-/// A container that owns the thread `thrd_ptr` directly or indirectly is not retire-ready.
-pub proof fn container_owns_thread_implies_not_retire_ready(
-    ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
-    allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
-)
-    requires
-        container_kill_retire_wf(ctn_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp),
-        ctn_mp.dom().contains(ctn_ptr),
-        ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr)
-            || ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view().contains(thrd_ptr),
-    ensures
-        !ctn_mp.spec_index(ctn_ptr).view().retire_ready.view(),
-{ reveal(container_kill_retire_wf); }
-
 /// The container `ctn_ptr` that owns no thread has no thread queued on shard `cpu_id` of its scheduler.
 pub proof fn container_owns_no_thread_implies_shard_empty(k: KernelK, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId)
     requires
