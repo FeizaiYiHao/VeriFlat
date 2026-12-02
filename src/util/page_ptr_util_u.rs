@@ -393,15 +393,6 @@ pub fn va_add_range_1g(va: usize, i: usize) -> (ret: usize)
 }
 
 // Arithmetic injectivity is only valid while the byte span does not wrap.
-pub proof fn bounded_va_range_implies_spec_va_add_range_injective(va: VAddr, len: usize, i: usize, j: usize)
-    requires
-        len <= usize::MAX / 4096,
-        va < usize::MAX - len * 4096,
-        i < len,
-        j < len,
-    ensures
-        (i == j) == (spec_va_add_range(va, i) == spec_va_add_range(va, j)),
-{ if spec_va_add_range(va, i) == spec_va_add_range(va, j) { vstd::arithmetic::mul::lemma_mul_equality_converse(4096, i as int, j as int); } }
 
 pub proof fn page_ptr_valid_implies_page_index_valid()
     ensures
@@ -586,24 +577,4 @@ pub broadcast proof fn iova_4k_valid_index_roundtrip(va: VAddr)
         && spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va))) == va) by (bit_vector);
 }
 
-/// A valid 2M I/O virtual address has valid page-table indices that rebuild it.
-pub broadcast proof fn iova_2m_valid_index_roundtrip(va: VAddr)
-    requires #[trigger] iova_2m_valid(va),
-    ensures
-        pei_valid(spec_v2l4index(va)) && pei_valid(spec_v2l3index(va)) && pei_valid(spec_v2l2index(va)),
-        spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0usize)) == va,
-{
-    assert(iova_2m_valid(va) ==> pei_valid(spec_v2l4index(va)) && pei_valid(spec_v2l3index(va)) && pei_valid(spec_v2l2index(va))
-        && spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0usize)) == va) by (bit_vector);
-}
-
-/// A valid 1G I/O virtual address has valid page-table indices that rebuild it.
-pub broadcast proof fn iova_1g_valid_index_roundtrip(va: VAddr)
-    requires #[trigger] iova_1g_valid(va),
-    ensures
-        pei_valid(spec_v2l4index(va)) && pei_valid(spec_v2l3index(va)),
-        spec_index2va((spec_v2l4index(va), spec_v2l3index(va), 0usize, 0usize)) == va,
-{
-    assert(iova_1g_valid(va) ==> pei_valid(spec_v2l4index(va)) && pei_valid(spec_v2l3index(va)) && spec_index2va((spec_v2l4index(va), spec_v2l3index(va), 0usize, 0usize)) == va) by (bit_vector);
-}
 } // verus!

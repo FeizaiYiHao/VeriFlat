@@ -16,7 +16,7 @@ use super::super::syscall_kill_process::syscall_kill_process_trace::kill_step_pr
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::{kill_container_progress, kill_container_retire_count, kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_trace::*;
+use super::syscall_kill_container_trace::{kill_container_retire_root_pre_from_k, kill_container_retire_root_step_from_u, kill_container_trace_push};
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_root_eof::*;
 

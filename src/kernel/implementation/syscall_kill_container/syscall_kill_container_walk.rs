@@ -8,7 +8,7 @@ use super::syscall_kill_container_walk_processes::kill_container_kill_processes;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_trace::*;
+use super::syscall_kill_container_trace::kill_container_trace_push;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_cpus_trace::kill_container_cpus_pre_from_k;
 #[cfg(verus_keep_ghost)]
