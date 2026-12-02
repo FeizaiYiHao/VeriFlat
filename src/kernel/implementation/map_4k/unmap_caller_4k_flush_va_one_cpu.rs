@@ -341,6 +341,7 @@ fn flush_caller_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLoc
                 || (cpu_id + 1 < NUM_CPUS && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range((cpu_id + 1) as usize, NUM_CPUS)))
         },
 {
+    hide(Set::is_empty);
     let ghost pre = *krnl;
     let hw_cr3_pcid = flush_caller_va_range_on_cpu_with_needflush_lock(krnl, pagetable, cr3, pcid, va, count, stride_2m, cpu_id, local_cpu, Tracked(&mut *lctx));
     let ghost flushed = *krnl;

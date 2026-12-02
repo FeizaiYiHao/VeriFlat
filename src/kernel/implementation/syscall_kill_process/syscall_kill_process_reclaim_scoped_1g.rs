@@ -258,7 +258,6 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped(
                 old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
         }),
 {
-    hide(Set::is_empty);
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost origin = krnl.prc_mp.spec_index(target).view_rodata().view().owning_container;
     let ghost snap = steps.snapshot_k();

@@ -91,7 +91,6 @@ pub(super) proof fn mmap_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAd
                     let cover = va_range.covering_4k_range();
                     va_range.wf_implies_view_index_is_start_plus_offset(); cover.wf_implies_view_index_is_start_plus_offset();
                     va_range_2m_windows_contains_window_of_first_n_pages(cover, cover.len as int);
-                    assert(spec_va_add_range(va, (512 * at) as usize) == spec_va_add_range_2m(va, at as usize)) by (nonlinear_arith) requires 0 <= at < range, range <= usize::MAX / 0x200000;
                     assert(cover.view()[512 * at] == at_va) by { cover.wf_implies_view_index_is_start_plus_offset(); };
                 };
                 if found is Some {

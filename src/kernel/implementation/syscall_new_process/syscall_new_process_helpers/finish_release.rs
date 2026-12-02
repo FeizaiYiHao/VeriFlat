@@ -303,6 +303,7 @@ pub(super) fn release_new_process_thread_locks_and_attach_endpoint(
                 &&& b.being_killed() == a.being_killed()
             },
 {
+    hide(Set::is_empty);
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&current_thread_lock_perm));
     match endpoint {
         Some(ep_ptr) => {

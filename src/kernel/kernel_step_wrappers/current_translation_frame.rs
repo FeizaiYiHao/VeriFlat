@@ -77,11 +77,6 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_fram
                 pagetable_pci_mappings_wf_nonempty_4k_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
                 assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
                 if frame <= leaf.addr && leaf.addr < end {
-                    assert(idx < NUM_PAGES && page_index2page_ptr(idx) == leaf.addr) by (nonlinear_arith)
-                        requires
-                            leaf.addr % 0x1000 == 0, idx == leaf.addr / 4096, frame % 0x1000 == 0, fidx == frame / 4096, fidx < NUM_PAGES, NUM_PAGES == 0x100000,
-                            leaf.addr < frame + 0x1000 || (fidx % 512 == 0 && leaf.addr < frame + 0x200000) || (fidx % 0x40000 == 0 && leaf.addr < frame + 0x40000000),
-                            frame <= leaf.addr;
                     pci_bar_pages_unavailable_wf_at(k.pci_bars.view(), k.pg_arr, idx);
                 }
             } else {
@@ -136,11 +131,6 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_fram
                     pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, fidx);
                 }
                 if frame < leaf.addr && leaf.addr < end {
-                    assert(idx < NUM_PAGES && page_index2page_ptr(idx) == leaf.addr) by (nonlinear_arith)
-                        requires
-                            leaf.addr % 0x1000 == 0, idx == leaf.addr / 4096, frame % 0x1000 == 0, fidx == frame / 4096, fidx < NUM_PAGES, NUM_PAGES == 0x100000,
-                            leaf.addr < frame + 0x1000 || (fidx % 512 == 0 && leaf.addr < frame + 0x200000) || (fidx % 0x40000 == 0 && leaf.addr < frame + 0x40000000),
-                            frame < leaf.addr;
                     pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, idx);
                 }
             } else {
@@ -214,7 +204,6 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
         let irt = k.irt.view();
         let anchor = pci_bdf_of_did(did);
         assert(vtd_domain_id_valid(did)) by { reveal(IommuTLB::inv); };
-        assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
         irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
         let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
         assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(va)

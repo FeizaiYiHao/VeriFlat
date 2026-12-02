@@ -334,6 +334,7 @@ fn ipc_pages_fill_target(
         final(krnl).ctn_mp.dom().contains(target_container),
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
 {
+    hide(Set::is_empty);
     let tracked mut window_perms = target_windows;
     let range_len = target_range.len;
     let start_indices = va2index(target_range.start);
@@ -853,6 +854,7 @@ fn ipc_pages_downgrade_target(
         final(krnl).ctn_mp.dom().contains(target_container),
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
 {
+    hide(Set::is_empty);
     let ghost pre_k = *krnl;
     let ghost before = steps.view();
     proof {
@@ -1224,6 +1226,7 @@ pub(super) fn ipc_pages_prepare_target(
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
         ret.0 == final(krnl).ctn_mp.spec_index(target_container).view_rodata().view().allocator_ptr_4k,
 {
+    hide(Set::is_empty);
     let ghost tables = if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read };
     let ghost check_pre_k = *krnl;
     proof {

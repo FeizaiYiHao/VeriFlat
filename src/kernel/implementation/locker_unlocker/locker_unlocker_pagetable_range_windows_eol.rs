@@ -957,6 +957,7 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
         (forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((p, w))]
             pre_lctx.pagetable_window_lock_map().dom().contains((p, w)) ==> p == root && perms.dom().contains(w)) ==> post_lctx.pagetable_window_lock_map().dom().is_empty(),
 {
+    hide(Set::is_empty);
     reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };

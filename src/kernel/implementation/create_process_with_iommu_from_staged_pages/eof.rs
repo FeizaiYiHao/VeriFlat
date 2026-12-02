@@ -54,7 +54,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
     ensures
         post.subsystems_inv(),
 {
-    hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(pagetable_perms_wf(post.pt_mp)) by { reveal(pagetable_perms_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
@@ -117,7 +116,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_perms_wf(
         process_tree_fields_wf(post.prc_mp),
         process_perms_wf(post.prc_mp),
 {
-    hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(process_tree_fields_wf(post.prc_mp)) by {
         reveal(Seq::contains);
@@ -255,7 +253,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_mapped_4k_page_pagetabl
     ensures
         mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
-    hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use whole_pagetable_is_empty_implies_no_nonempty_4k; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf); page_ptr_valid_implies_page_index_valid();
@@ -292,7 +289,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_mapped_2m_page_pagetabl
     ensures
         mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
-    hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use whole_pagetable_is_empty_implies_no_nonempty_2m; reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_lower_wf); page_ptr_valid_implies_page_index_valid();
@@ -638,7 +634,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_memory_relations_object
         thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr),
         endpoint_pages_wf(post.ep_mp, post.pg_arr),
 {
-    hide(Seq::contains); reveal(create_process_from_staged_pages_eof_transition_framing);
+    reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
     assert(hugepage_2m_wf(post.pg_arr)) by { hugepage_2m_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
     assert(hugepage_1g_wf(post.pg_arr)) by { hugepage_1g_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };

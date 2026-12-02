@@ -34,6 +34,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         split_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, n, ret),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
+    hide(Set::is_empty);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if n > usize::MAX / 512 {
         proof {

@@ -357,13 +357,6 @@ pub(super) fn mmap_2m_fill_range_structure(
     proof {
         range.wf_implies_view_index_is_start_plus_offset(); cover.wf_implies_view_index_is_start_plus_offset();
         let last = range.view()[range_len - 1];
-        assert(cover.view()[cover.len - 1] == add(last, 0x1ff000usize) && last < cover.view()[cover.len - 1]) by (nonlinear_arith)
-            requires
-                cover.view()[cover.len - 1] == spec_va_add_range(range.start, (cover.len - 1) as usize),
-                last == spec_va_add_range_2m(range.start, (range_len - 1) as usize),
-                cover.len == range_len * 512,
-                0 < range_len <= usize::MAX / 0x200000,
-                range.start < usize::MAX - range_len * 0x200000;
         assert(spec_v2l4index(add(last, 0x1ff000usize)) == spec_v2l4index(last) && spec_v2l3index(add(last, 0x1ff000usize)) == spec_v2l3index(last)) by (bit_vector)
             requires spec_va_2m_valid(last);
     }

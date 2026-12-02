@@ -417,6 +417,7 @@ pub(crate) fn kill_container_retire_root_commit(
         final(krnl).it_mp.dom() == match iommu_table { Some(it) => base.it_mp.dom().remove(it), None => base.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).it_mp.spec_index(t)] final(krnl).it_mp.dom().contains(t) ==> final(krnl).it_mp.spec_index(t) == base.it_mp.spec_index(t),
 {
+    hide(Set::is_empty);
     let ghost entry = *krnl;
     proof {
         process_perms_wf_implies_map_perms_wf(krnl.prc_mp); container_perms_wf_implies_map_perms_wf(krnl.ctn_mp);

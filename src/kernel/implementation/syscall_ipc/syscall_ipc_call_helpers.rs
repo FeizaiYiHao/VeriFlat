@@ -355,6 +355,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         ipc_reply_handoff_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr)),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
 {
+    hide(typed_lock_maps_aligned);
     if let Some(pcid) = switched_pcid {
         let tracked perm = needflush_perm.tracked_unwrap();
         krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));

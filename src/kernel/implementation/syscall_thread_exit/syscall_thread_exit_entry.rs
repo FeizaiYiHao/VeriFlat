@@ -103,6 +103,7 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).cpu_op.view().view()[cpu_id as int] is InStep
         }),
 {
+    hide(Set::is_empty);
     match thread_exit_lock_running_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
         Err(r) => Err(r),
         Ok(locked) => {

@@ -52,7 +52,6 @@ pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k
     let owner = k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
     let it = k.prc_mp.spec_index(owner).view().iommu_table->Some_0;
     pending_dma_covered_by_iotlb_at(k.iommu_tlb, r);
-    assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(r.did), anchor == pci_bdf_of_did(r.did);
     assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
     assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(r.iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(r.iova).addr == r.frame) by {
         reveal(iommu_root_table_process_wf); k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(iommu_tlb_wf);

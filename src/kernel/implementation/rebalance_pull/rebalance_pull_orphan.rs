@@ -634,6 +634,7 @@ fn rebalance_orphan_pull_locked(
             &&& ret is Pulled ==> ret->Pulled_thread_ptr == head
         }),
 {
+    hide(Set::is_empty);
     let ghost snap = steps.snapshot_k();
     let (Tracked(own_perm), Tracked(victim_perm)) = rebalance_orphan_pull_lock_shards(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, victim);
     proof {

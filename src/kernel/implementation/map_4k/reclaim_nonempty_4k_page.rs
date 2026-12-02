@@ -120,6 +120,7 @@ pub fn reclaim_nonempty_4k_page(
                 == whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).lower.pagetable_window_locks,
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().remove((pagetable, va)),
 {
+    hide(Set::is_empty);
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof { page_ptr_valid_implies_page_index_valid(); }
     let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));

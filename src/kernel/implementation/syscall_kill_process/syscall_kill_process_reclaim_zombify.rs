@@ -733,7 +733,6 @@ pub(crate) fn kill_reclaim_zombify(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
 {
-    hide(Seq::contains);
     let ghost entry_k = *krnl;
     let ghost entry_lctx = *lctx;
     let ghost entry_steps = steps.view();

@@ -38,7 +38,6 @@ pub broadcast proof fn merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchange
                 == merge_2m_cursor_suffix(pre.allc_4k_mp.spec_index(allocator_4k), cursor)
         }),
 {
-    hide(Merge2mCursorQueue::wf);
     let cursors = scanner.queue.cursors.view();
     let before_allocator = pre.allc_4k_mp.spec_index(allocator_4k);
     let after_allocator = post.allc_4k_mp.spec_index(allocator_4k);

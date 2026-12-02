@@ -77,6 +77,7 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         depth > 0 ==> final(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1))
             && final(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1,
 {
+    hide(Set::is_empty);
     let ghost mut post = *krnl;
     let mut counter = amount;
     assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr); };

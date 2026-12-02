@@ -80,6 +80,7 @@ pub(super) fn rebalance_pull_release_unpulled(
         rebalance_pull_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
             kernel_k_to_kernel_u(*final(krnl)), cpu_id, false),
 {
+    hide(Set::is_empty);
     if let Some(local_perm) = local_lock_perm { krnl.wunlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx), local_perm); }
     rebalance_unlock_shard_prefix(krnl, Tracked(&mut *lctx), sched_ptr, count, Tracked(shard_perms));
     proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; }; }

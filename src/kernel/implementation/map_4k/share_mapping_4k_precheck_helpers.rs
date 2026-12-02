@@ -94,6 +94,7 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
         final(krnl).ctn_mp.spec_index(target_container).view().uppertree_seq == old(krnl).ctn_mp.spec_index(target_container).view().uppertree_seq,
         ret == share_mapping_4k_leaf_owner_compatible(old(krnl), source_pagetable, target_container, source_range.view().spec_index(i as int)),
 {
+    hide(Set::is_empty);
     let source_va = source_range.index(i);
     let source_indices = va2index(source_va);
     proof {

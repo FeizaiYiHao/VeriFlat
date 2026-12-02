@@ -158,6 +158,7 @@ fn new_container_release_entry_locks(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
 {
+    hide(typed_lock_maps_aligned);
     krnl.wunlock_cpu_set(cpu_set_ptr, Tracked(&mut *lctx), Tracked(cpu_set_lock_perm));
     proof { container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock(&cpu_set_unlocked_k, &*krnl, cpu_set_ptr); }
     new_container_release_source_table(krnl, cpu_id, Tracked(&mut *lctx), pagetable_ptr, source_range, windows_held, Ghost(steps.snapshot_k()), Tracked(pagetable_lock_perm), Tracked(source_window_perms));
@@ -305,6 +306,7 @@ fn new_container_lock_owners(
             &&& e.thread_lock_perm.view().lock_id() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
         }),
 {
+    hide(Set::is_empty);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - 9usize) / 3usize || !va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS {
         proof {

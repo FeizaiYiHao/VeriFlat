@@ -202,14 +202,6 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
                     l4i < e4 || (l4i == e4 && (l3i < e3 || (l3i == e3 && (l2i < e2 || (l2i == e2 && l1i <= e1))))),
             ;
             let k = (fv - start) / 4096;
-            assert(k * 4096 == fv - start && k < target_range.len) by (nonlinear_arith)
-                requires
-                    k == (fv - start) / 4096,
-                    (fv - start) % 4096 == 0,
-                    start <= fv <= last,
-                    last == start + (target_range.len - 1) * 4096,
-                    target_range.len > 0,
-            ;
             assert(target_range.view()[k as int] == fv) by { target_range.wf_implies_view_index_is_start_plus_offset(); };
         } else {
             reveal(WholePageTable::spec_mapping_4k_va_range_empty);

@@ -127,6 +127,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
                 == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() })
         }),
 {
+    hide(Set::is_empty);
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);

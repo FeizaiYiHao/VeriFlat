@@ -161,6 +161,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
         final(krnl).pt_mp.dom().contains(pagetable),
         forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_2m().dom().contains(va_range.view()[j]),
 {
+    hide(Set::is_empty);
     proof {
         broadcast use spec_va_2m_valid_index_roundtrip;
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);

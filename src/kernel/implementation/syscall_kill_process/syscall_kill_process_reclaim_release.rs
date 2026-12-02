@@ -201,7 +201,6 @@ pub(crate) fn kill_reclaim_flush(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
-    hide(Set::is_empty);
     proof {
         pagetable_perms_wf_at(krnl.pt_mp, pagetable); process_perms_wf_at(krnl.prc_mp, target);
         assert({
@@ -528,7 +527,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
-    hide(LockedMap::lock_id_by_key);
     if same {
         let ghost entry_thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
         proof {

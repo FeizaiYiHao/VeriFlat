@@ -364,7 +364,6 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_page_remains(pr
                 && post.consumed_pages.view().contains(spec_page_index2page_ptr(page))
         }),
 {
-    hide(Merge2mScanner::candidate_prefix_valid); hide(Merge2mCursorQueue::wf);
     assert({
         &&& pre.queue.wf()
         &&& pre.queue.cursors.view().map_values(Merge2mCursor::source_value()).no_duplicates()
@@ -480,7 +479,6 @@ pub proof fn merge_2m_scan_page_eof_implies_scanner_wf(pre: Merge2mScanner, post
         complete ==> !pre.returned_heads.view().contains(post.candidate.head),
         complete ==> forall|head: PageIndex| #![trigger pre.returned_heads.view().contains(head)] pre.returned_heads.view().contains(head) ==> head < post.candidate.head,
 {
-    hide(Merge2mScanner::unscanned_pages); hide(merge_2m_source_pages); hide(Merge2mCursorQueue::wf);
     merge_2m_scan_page_eof_implies_cursor_coverage(pre, post, krnl, allocator, next);
     merge_2m_scan_page_eof_implies_candidate_prefix(pre, post, krnl, allocator, index, next, complete);
     assert(post.initial_pages.view() == post.consumed_pages.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {

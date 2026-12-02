@@ -230,6 +230,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
                 || single_structure_cache_subset_of_present_pagetable(final(krnl).cpu_tlb.structure_cache((cpu_id, pcid)), table)
         }),
 {
+    hide(typed_lock_maps_aligned);
     let Tracked(needflush_perm) = krnl.wlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx));
     let needflush = krnl.read_pcid_needflush(cpu_id, pcid, Tracked(&*lctx), Tracked(&needflush_perm));
     let ghost unmarked = *krnl;

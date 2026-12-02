@@ -417,7 +417,6 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
         forall|other_cpu: CpuId| #![trigger post.cpu_arr.spec_index(other_cpu)]
             index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> post.cpu_arr.spec_index(other_cpu) == pre.cpu_arr.spec_index(other_cpu),
 {
-    hide(Seq::contains);
     reveal(scheduler_context_switch_eof_transition_framing);
     scheduler_context_switch_eof_subsystems(pre, post, cpu_id, sched_ptr, next_thread);
     scheduler_context_switch_eof_memory(pre, post, cpu_id, sched_ptr, next_thread);

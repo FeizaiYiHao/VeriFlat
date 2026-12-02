@@ -143,6 +143,7 @@ pub(super) fn mmap_1g_clear_range(
                 ==> c.spec_nonempty_l3(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j])) is None && c.spec_nonempty_1g_l3(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j])) is None
         }),
 {
+    hide(Set::is_empty);
     proof { broadcast use spec_va_1g_valid_index_roundtrip; }
     let ghost entry = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     let ghost start = steps.view().len() as int;

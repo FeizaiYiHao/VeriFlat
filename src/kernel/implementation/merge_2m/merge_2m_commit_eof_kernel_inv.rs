@@ -109,6 +109,7 @@ pub proof fn merge_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         post.inv(),
         typed_lock_maps_aligned(&post, lctx),
 {
+    hide(typed_lock_maps_aligned);
     merge_2m_commit_eof_implies_allocator_and_quota_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     assert(thread_perms_wf(post.thrd_mp)) by {
         reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);

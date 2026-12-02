@@ -100,14 +100,6 @@ pub(super) proof fn mmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAd
                         l4i < e4 || (l4i == e4 && (l3i < e3 || (l3i == e3 && (l2i < e2 || (l2i == e2 && l1i <= e1))))),
                 ;
                 let k = (x - va) / 4096;
-                assert(k * 4096 == x - va && k < range) by (nonlinear_arith)
-                    requires
-                        k == (x - va) / 4096,
-                        (x - va) % 4096 == 0,
-                        va <= x <= last,
-                        last == va + (range - 1) * 4096,
-                        range > 0,
-                ;
                 assert(va_range.view()[k as int] == spec_va_add_range(va, k as usize)) by { va_range.wf_implies_view_index_is_start_plus_offset(); };
             };
             if !checked.leaves_present() {
