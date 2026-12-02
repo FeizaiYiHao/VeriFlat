@@ -9,6 +9,33 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// The owner order is transitive.
+pub proof fn lock_owner_id_gt_transitive(a: LockOwnerId, b: LockOwnerId, c: LockOwnerId)
+    requires
+        a > b,
+        b > c,
+    ensures
+        a > c,
+{}
+
+/// The lock order is transitive; the minor case inducts on the common prefix of the three minors.
+pub proof fn lock_id_gt_transitive(a: LockId, b: LockId, c: LockId)
+    requires
+        a > b,
+        b > c,
+    ensures
+        a > c,
+    decreases c.minor.len(),
+{
+    reveal_with_fuel(lock_minor_lt, 2);
+    if a.container != b.container && b.container != c.container { lock_owner_id_gt_transitive(a.container, b.container, c.container); }
+    else if a.container == b.container && b.container == c.container && a.process != b.process && b.process != c.process { lock_owner_id_gt_transitive(a.process, b.process, c.process); }
+    else if a.container == b.container && b.container == c.container && a.process == b.process && b.process == c.process && a.major == b.major && b.major == c.major
+        && c.minor.len() > 1 && b.minor.len() > 1 && c.minor[0] == b.minor[0] && b.minor[0] == a.minor[0] {
+        lock_id_gt_transitive(LockId { minor: a.minor.skip(1), ..a }, LockId { minor: b.minor.skip(1), ..b }, LockId { minor: c.minor.skip(1), ..c });
+    }
+}
+
 /// One instant of the machine as far as lock waiting goes. `held[c]` is cpu `c`'s `LocalContext`. `wanted[c]`, present
 /// exactly for the cpus spinning inside a lock primitive, is the object it spins on and the id its acquisition contract
 /// ordered against (`old(lctx).lock_id_acyclic(id)`). `blocked_by(a, b)` says spinning cpu `a` cannot take its lock

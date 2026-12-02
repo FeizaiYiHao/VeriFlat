@@ -28,7 +28,8 @@ follow the dependency boundaries in the
   (`boot/run.sh`).
 - `proofs`: `main` plus the theorem crates `noninterference/`, `liveness/`,
   `deadlockfree/`, and `pagesafety/` (page partition and TLB safety from the
-  kernel invariant, `pagesafety/verify-pagesafety.sh`).
+  kernel invariant, `pagesafety/verify-pagesafety.sh`),
+  and the step-bound clauses in `src/`.
 - `bench`: `main` plus the benchmark dom0 (`boot/dom0-bench`), the device
   drivers (`boot/ice`, `boot/ice-linux`), and the benchmark scripts
   (`boot/bench/`).
