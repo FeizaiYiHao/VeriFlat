@@ -190,6 +190,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
         ensures
             ret == self.spec_index(index).view().view(),
+            lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
     {
         assert({
             &&& lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view())
@@ -259,6 +260,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
         ensures
             ret == self.spec_index(index).view().view(),
+            lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
     {
         assert({
             &&& lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view())

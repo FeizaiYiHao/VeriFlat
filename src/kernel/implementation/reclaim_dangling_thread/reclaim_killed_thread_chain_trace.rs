@@ -33,11 +33,31 @@ pub open spec fn killed_thread_reclaim_step(
 
 /// Every step of `steps` from `start` reclaims killed threads of `container` on cpu `cpu_id` while keeping its projection
 /// at `entry`.
+#[verifier::opaque]
 pub open spec fn killed_thread_reclaim_partial_trace(
     steps: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr,
 ) -> bool {
     forall|j: int| #![trigger steps[j]] start <= j < steps.len() ==> killed_thread_reclaim_step(steps[j], entry, cpu_id, processes, containers, container)
 }
+
+/// A trace from its own length on holds no step, so it is a partial killed thread reclaim trace.
+pub(super) proof fn empty_steps_implies_killed_thread_reclaim_partial_trace(
+    steps: Seq<KernelStep>, entry: KernelU, cpu_id: CpuId, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr,
+)
+    ensures killed_thread_reclaim_partial_trace(steps, steps.len() as int, entry, cpu_id, processes, containers, container),
+{ reveal(killed_thread_reclaim_partial_trace); }
+
+/// A killed thread reclaim step `step` pushed after the partial trace of `before` from `start` extends it.
+pub(super) proof fn reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace(
+    steps: Seq<KernelStep>, before: Seq<KernelStep>, start: int, step: KernelStep, entry: KernelU, cpu_id: CpuId, processes: Set<RwLockProcessPtr>,
+    containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr,
+)
+    requires
+        killed_thread_reclaim_partial_trace(before, start, entry, cpu_id, processes, containers, container),
+        steps == before.push(step),
+        killed_thread_reclaim_step(step, entry, cpu_id, processes, containers, container),
+    ensures killed_thread_reclaim_partial_trace(steps, start, entry, cpu_id, processes, containers, container),
+{ reveal(killed_thread_reclaim_partial_trace); }
 
 /// A state that keeps the cpu `cpu_id` of `entry`, its trap-frame slot, and its running thread, the lock modes, kill marks, and owning
 /// containers of the held `processes`, and the lock modes and upper trees of the held `containers` keeps the projection at
@@ -145,7 +165,7 @@ pub(super) proof fn killed_thread_reclaim_chain_trace(
     ensures
         killed_thread_reclaim_partial_trace(trace, start, entry, cpu_id, processes, containers, container),
 {
-    reveal(kernel_steps_prefix_unchanged);
+    reveal(kernel_steps_prefix_unchanged); reveal(killed_thread_reclaim_partial_trace);
     assert(trace =~= (before + desc.subrange(before.len() as int, desc.len() as int) + caller.subrange(desc.len() as int, caller.len() as int)).push(trace[caller.len() as int]));
 }
 
@@ -173,7 +193,7 @@ pub(super) proof fn killed_thread_reclaim_link_trace(
     ensures
         killed_thread_reclaim_partial_trace(trace, start, entry, cpu_id, processes, containers, container),
 {
-    reveal(kernel_steps_prefix_unchanged);
+    reveal(kernel_steps_prefix_unchanged); reveal(killed_thread_reclaim_partial_trace);
     assert(trace =~= before + trace.subrange(before.len() as int, trace.len() as int));
 }
 } // verus!

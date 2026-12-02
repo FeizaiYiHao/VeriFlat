@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_thread_exit_spec::*;
+#[cfg(verus_keep_ghost)]
+use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
 use veriflat_map_4k::map_4k::hide_user_l4_entries_eof::hide_user_l4_entry_eof_transition_framing;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
@@ -1147,7 +1149,7 @@ pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<Kern
 /// their projection at `entry`, extend it without adding a reclaim step.
 pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
-    prc_ptr: RwLockProcessPtr, entry_k: &KernelK, root: bool,
+    prc_ptr: RwLockProcessPtr, entry_k: &KernelK, root: bool, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>,
 )
     requires
         0 <= start <= before.len(),
@@ -1160,27 +1162,15 @@ pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
         entry.cpu_array[cpu_id as int].owning_container == ctn_ptr,
         entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         entry.thread_map[entry.cpu_array[cpu_id as int].current_thread->Some_0].owning_container == ctn_ptr,
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
-            let old_u = steps.view()[j].old_u;
-            let new_u = steps.view()[j].new_u;
-            let thrd_ptr = entry.cpu_array[cpu_id as int].current_thread->Some_0;
-            &&& kernel_u_killed_thread_reclaim_step(old_u, new_u, cpu_id)
-            &&& forall|t: RwLockThreadPtr| #![trigger old_u.thread_map[t]]
-                old_u.thread_map.dom().contains(t) && (!new_u.thread_map.dom().contains(t) || new_u.thread_map[t] != old_u.thread_map[t]) ==> old_u.thread_map[t].owning_container == ctn_ptr
-            &&& old_u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr] == entry.thread_map[thrd_ptr]
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].lock_state == entry.process_map[prc_ptr].lock_state
-            &&& old_u.process_map[prc_ptr].depth == entry.process_map[prc_ptr].depth
-            &&& old_u.container_map.dom().contains(ctn_ptr)
-            &&& root ==> old_u.container_map[ctn_ptr].lock_state == entry.container_map[ctn_ptr].lock_state
-        },
+        killed_thread_reclaim_partial_trace(steps.view(), before.len() as int, entry, cpu_id, processes, containers, ctn_ptr),
+        processes.contains(prc_ptr),
+        root ==> containers.contains(ctn_ptr),
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
         thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == thread_exit_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
 {
     reveal(thread_exit_partial_trace); reveal(thread_exit_drop_step_pre); reveal(kernel_steps_prefix_unchanged); kernel_process_projection_at(entry_k, prc_ptr);
+    reveal(killed_thread_reclaim_partial_trace);
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_outside_reclaim_phase_implies_thread_exit_reclaim_count_unchanged(before, steps.view(), start, cpu_id);
 }

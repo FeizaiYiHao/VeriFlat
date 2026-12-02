@@ -633,7 +633,8 @@ pub(crate) fn kill_release_victim_caller(
     proof {
         let victim_container = before.thrd_mp.spec_index(victim_ptr).view().owning_container;
         kill_step_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thread: victim_ptr }, scope); kill_refund_pre_from_k(&before, target, victim_container);
-        kill_trace_from_killed_thread_reclaim(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Thread { thread: victim_ptr }, scope);
+        kill_trace_from_killed_thread_reclaim(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Thread { thread: victim_ptr }, scope,
+            before_lctx.process_lock_map().dom(), before_lctx.container_lock_map().dom());
     }
     if let Some(caller_ptr) = next {
         let ghost reclaim_k = *krnl;
@@ -644,7 +645,8 @@ pub(crate) fn kill_release_victim_caller(
         proof {
             let victim_container = reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_container;
             kill_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thread: victim_ptr }, scope); kill_refund_pre_from_k(&reclaim_k, target, victim_container);
-            kill_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(reclaim_k), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Thread { thread: victim_ptr }, scope);
+            kill_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(reclaim_k), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Thread { thread: victim_ptr }, scope,
+            reclaim_lctx.process_lock_map().dom(), reclaim_lctx.container_lock_map().dom());
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map());
         }
     }
@@ -858,7 +860,8 @@ pub(crate) fn kill_reclaim_victim(
     proof {
         let victim_container = reclaim_k.thrd_mp.spec_index(victim_ptr).view().owning_container;
         kill_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Walk, scope); kill_refund_pre_from_k(&reclaim_k, target, victim_container);
-        kill_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(reclaim_k), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Walk, scope);
+        kill_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(reclaim_k), cpu_id, ctx, prc_ptr, target, victim_container, KillStage::Walk, scope,
+            reclaim_lctx.process_lock_map().dom(), reclaim_lctx.container_lock_map().dom());
     }
 }
 

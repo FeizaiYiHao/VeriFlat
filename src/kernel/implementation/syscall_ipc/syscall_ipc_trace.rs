@@ -155,7 +155,7 @@ pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: C
     ensures
         ipc_block_step_pre(pre, cpu_id, ep_idx, waiting_state),
         ipc_block_step(pre, post, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid),
-{ reveal(ipc_block_step_pre); reveal(ipc_step_pre); }
+{ reveal(ipc_block_step_pre); reveal(ipc_step_pre); reveal(ipc_block_step); }
 
 /// The rendezvous wrapper's user-view facts are exactly the rendezvous step on `pre`/`post`.
 pub(super) proof fn ipc_rendezvous_step_from_u(
@@ -218,7 +218,7 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
         ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload),
         ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, payload),
 {
-    kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+    kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); reveal(ipc_rendezvous_step);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&pre_k); kernel_thread_projection_at(&pre_k, peer_thrd_ptr);
 }
 
