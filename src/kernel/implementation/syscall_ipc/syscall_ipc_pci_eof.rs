@@ -131,13 +131,7 @@ proof fn ipc_pci_detach_eof_iotlb(
 {
     let t = pre.it_mp.spec_index(table).view();
     let old_did = pre.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2);
-    assert(pci_bdf_of_did(pci_bdf_did(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
-    assert(pci_bdf_valid(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2)
-        && pci_bdf_did(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)
-        requires vtd_domain_id_valid(t.did->Some_0);
     if let Some(a) = anchor {
-        assert(pci_bdf_of_did(pci_bdf_did(a.0, a.1, a.2)) == a) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
-        assert(vtd_domain_id_valid(pci_bdf_did(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
     }
     if old_did is Some {
         let did = old_did->Some_0;
@@ -684,7 +678,6 @@ pub(super) proof fn ipc_pci_transfer_eof_within_may_cache(pre: KernelK, locked: 
 {
     assert(vtd_domain_id_valid(did)) by { pre.irt.view().wf_context_entry_at(bdf.0, bdf.1, bdf.2); };
     let a = pci_bdf_of_did(did);
-    assert(pci_bdf_valid(a.0, a.1, a.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), a == pci_bdf_of_did(did);
     if detached.irt.view().spec_index_iommu_did(a.0, a.1, a.2) == Some(did) {
         let owner = detached.irt.view().spec_index_owner(a.0, a.1, a.2)->Some_0;
         let it = pre.prc_mp.spec_index(owner).view().iommu_table->Some_0;

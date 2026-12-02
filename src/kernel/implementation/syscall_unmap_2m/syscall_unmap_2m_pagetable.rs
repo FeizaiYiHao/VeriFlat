@@ -337,7 +337,6 @@ fn unmap_2m_range_mapped_ram(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4
         let indices = va2index(va);
         proof {
             broadcast use spec_va_2m_valid_index_roundtrip;
-            assert(((512 * i) as usize) < cover.len && (512 * i) * 4096 == i * 0x200000) by (nonlinear_arith) requires i < range.len, cover.len == range.len * 512;
             assert(cover.view()[(512 * i) as int] == va);
             spec_v2l4index_monotonic(range.start, va);
             table.wf_mapping_2m_at(indices.0, indices.1, indices.2);

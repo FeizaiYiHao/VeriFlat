@@ -96,6 +96,7 @@ pub fn reclaim_nonempty_1g_page(
         }),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().remove((pagetable, va)),
 {
+    hide(Set::is_empty);
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof { page_ptr_valid_implies_page_index_valid(); }
     let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));

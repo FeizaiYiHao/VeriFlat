@@ -198,6 +198,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         forall|other_cpu: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu)]
             index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu).view().view().view() == entry_k.cpu_arr.spec_index(other_cpu).view().view().view(),
 {
+    hide(typed_lock_maps_aligned);
     proof { cpu_went_off_eof(before_k, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr); }
     let ghost mid = *krnl;
     krnl.wunlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx), Tracked(needflush_perm));

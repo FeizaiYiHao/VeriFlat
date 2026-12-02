@@ -192,6 +192,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
                     ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v)
             },
 {
+    hide(Set::is_empty);
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
     let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc;
     proof {

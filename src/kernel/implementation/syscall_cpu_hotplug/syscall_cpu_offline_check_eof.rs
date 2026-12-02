@@ -135,7 +135,6 @@ proof fn cpu_went_off_eof_thread_perms(pre: KernelK, post: KernelK, cpu_id: CpuI
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
     ensures thread_perms_wf(post.thrd_mp),
 {
-    hide(Seq::contains);
     reveal(cpu_went_off_eof_transition_framing);
     reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);

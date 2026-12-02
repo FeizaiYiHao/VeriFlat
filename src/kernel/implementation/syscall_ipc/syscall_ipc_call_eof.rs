@@ -224,7 +224,6 @@ proof fn ipc_call_handoff_eof_thread_perms_wf(pre: KernelK, post: KernelK, cpu_i
         endpoint_perms_wf(post.ep_mp),
     ensures thread_perms_wf(post.thrd_mp),
 {
-    hide(Seq::contains);
     reveal(ipc_call_handoff_eof_transition_framing);
     assert(thread_perms_wf(post.thrd_mp)) by {
         reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);

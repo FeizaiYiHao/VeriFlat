@@ -218,7 +218,6 @@ fn new_process_lock_entry(
         ret is Ok ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pagetable_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
 {
-    hide(Seq::contains);
     let owner = match new_process_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, ep_idx, with_iommu, Ghost(*initial_regs)) {
         Ok(owner) => owner,
         Err(ret) => return Err(ret),

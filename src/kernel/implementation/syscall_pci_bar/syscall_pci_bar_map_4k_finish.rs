@@ -163,6 +163,7 @@ pub(super) fn map_pci_bar_4k_map_and_finish(
         final(steps).snapshot_k() == *final(krnl),
         map_pci_bar_4k_syscall_trace(final(steps).view(), cpu_id, slot, page_index, va),
 {
+    hide(Set::is_empty);
     let ghost entry = old(steps).snapshot_k();
     assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);

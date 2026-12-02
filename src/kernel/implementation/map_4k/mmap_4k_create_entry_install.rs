@@ -272,6 +272,7 @@ use super::mmap_4k_create_entry_install_eof::*;
                     &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).spec_nonempty_1g_l3(indices.0, l3i) is None
                 },
     {
+        hide(Set::is_empty);
         let pg_idx = page_ptr2page_index(pg_ptr);
         let ghost window_va = WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0usize)) };
         let ghost staged_k = *krnl;

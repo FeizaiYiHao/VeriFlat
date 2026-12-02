@@ -430,7 +430,6 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by {
-        assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
         reveal(iommu_root_table_process_wf); pre.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
     };
     reveal(iommu_table_tlb_entries_present); reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf);

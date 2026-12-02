@@ -176,6 +176,7 @@ fn clear_4k_range_present(
             },
         held_windows_hidden_leaves_va_flushed(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable), final(lctx).pagetable_window_lock_map(), pagetable, range.start, range.len, false),
 {
+    hide(Set::is_empty);
     let ghost prc_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc;
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
     assert(held_containers_unchanged(krnl.ctn_mp, krnl.ctn_mp, lctx) && held_processes_unchanged(krnl.prc_mp, krnl.prc_mp, lctx)) by { held_kernel_objects_unchanged_reflexive(krnl, lctx); };

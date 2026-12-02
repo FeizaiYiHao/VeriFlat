@@ -103,6 +103,7 @@ pub(super) fn mmap_4k_fill_enter(
         ret is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret is Success) ==> mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
 {
+    hide(Set::is_empty);
     let ghost entry_lctx = *lctx;
     let Tracked(pagetable_lock_perm) = krnl.wlock_pagetable(pagetable_ptr, Tracked(&mut *lctx));
     let ghost checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);

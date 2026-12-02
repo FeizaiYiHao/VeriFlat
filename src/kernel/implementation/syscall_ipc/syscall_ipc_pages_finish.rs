@@ -104,7 +104,6 @@ pub(super) fn ipc_finish_pages_transit(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
 {
-    hide(Set::is_empty);
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
     let tracked endpoint_lock_perm = endpoint_lock_perm.get();

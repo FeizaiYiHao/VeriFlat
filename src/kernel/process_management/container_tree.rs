@@ -449,7 +449,6 @@ pub fn container_tree_check_is_ancestor(root_container: RwLockContainerPtr, ctn_
         ret == ctn_mp.spec_index(child_ptr).view().uppertree_seq.view().contains(a_ptr),
         ret == ctn_mp.spec_index(a_ptr).view_ghost().subtree_set.view().contains(child_ptr),
 {
-    hide(Seq::no_duplicates);
     assert({
         &&& ctn_mp.view().spec_index(child_ptr).is_init()
         &&& ctn_mp.view().spec_index(child_ptr).addr() == child_ptr

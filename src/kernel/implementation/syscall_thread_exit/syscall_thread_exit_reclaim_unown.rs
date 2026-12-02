@@ -166,7 +166,6 @@ pub(super) fn thread_exit_reclaim_unown(
                     if let Some(did) = locked_k.it_mp.spec_index(it).view().did {
                         assert(krnl.iommu_tlb.spec_index(did) == (SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) && krnl.iommu_tlb.structure_cache(did).is_empty()) by {
                             iommu_root_table_process_wf_table_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, it);
-                            assert(pci_bdf_valid(pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2)) by (nonlinear_arith) requires vtd_domain_id_valid(did);
                             pci_function_ownership_wf_function_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.pt_mp, pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2);
                             assert(krnl.iommu_tlb.spec_index(did).tlb_4k =~= Map::empty() && krnl.iommu_tlb.spec_index(did).tlb_2m =~= Map::empty() && krnl.iommu_tlb.spec_index(did).tlb_1g =~= Map::empty());
                         };
@@ -206,7 +205,6 @@ pub(super) fn thread_exit_reclaim_unown(
             if empty {
                 iommu_root_table_process_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);
                 if let Some(did) = unown_k.it_mp.spec_index(it).view().did {
-                    assert(pci_bdf_valid(pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2)) by (nonlinear_arith) requires vtd_domain_id_valid(did);
                     pci_function_ownership_wf_function_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.pt_mp, pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2);
                 }
             }

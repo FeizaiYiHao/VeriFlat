@@ -296,7 +296,6 @@ fn build_new_child_page_structure(
         },
         forall|w: WindowVa| #![trigger final(window_perms).dom().contains(w)] final(window_perms).dom().contains(w) ==> final(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
 {
-    hide(Set::is_empty);
     let cur_va = range.index(i);
     let cur = va2index(cur_va);
     let (lo, hi) = child_range_l2_bounds(range, cur_va, cur, start_indices, end_indices);

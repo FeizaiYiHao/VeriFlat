@@ -96,7 +96,6 @@ pub(super) proof fn boot_memory_management_inv_eof_pagetable_pages(
             cpu_page_closure, free_4k_pool, free_2m_pool, free_1g_pool, owned_pages, scheduler_node_addr, process_node_addr),
     ensures pagetable_pages_wf(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr),
 {
-    hide(Seq::no_duplicates);
     reveal(pagetable_pages_wf); reveal(boot_page_array_ready); reveal(WholePageTable::table_pages_wf);
 }
 

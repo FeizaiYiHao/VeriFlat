@@ -404,6 +404,7 @@ pub(super) fn cpu_offline_check_lock_and_commit(
         ),
         committed ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off,
 {
+    hide(Set::is_empty);
     let Tracked(flag_lock_perm) = krnl.wlock_cpu_offline_flag(flags_ptr, cpu_id, Tracked(&mut *lctx));
     let requested = krnl.cpu_offline_mp.read_flag(flags_ptr, cpu_id, Tracked(&flag_lock_perm));
     let ghost flagged_k = *krnl;

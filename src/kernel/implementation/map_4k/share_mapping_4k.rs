@@ -1095,7 +1095,6 @@ pub fn share_mapping_4k_build_and_share(
                         ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_entry_hides_l1(p, i)
         },
 {
-    hide(Set::is_empty);
     proof {
         assert({
             &&& held_containers_unchanged(old(krnl).ctn_mp, krnl.ctn_mp, old(lctx))

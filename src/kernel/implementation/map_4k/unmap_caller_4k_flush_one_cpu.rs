@@ -206,6 +206,7 @@ pub(super) fn flush_caller_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut Ke
                     ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v)
             },
 {
+    hide(Set::is_empty);
     let hw_cr3_pcid = flush_caller_pcid_and_drop_stale_cpu::<WRITE>(krnl, pagetable, cr3, pcid, cpu_id, local_cpu, Tracked(&mut *lctx), cpu_perm, Tracked(table_perm));
     let ghost (snap, before) = (steps.snapshot_k(), steps.view());
     proof {

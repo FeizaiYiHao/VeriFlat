@@ -122,6 +122,7 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
         final(steps).snapshot_k() == *final(krnl),
         map_pci_bar_2m_syscall_trace(final(steps).view(), cpu_id, slot, index, va),
 {
+    hide(Set::is_empty);
     let ghost dir_steps = steps.view();
     let ghost exit_start = *krnl;
     let ghost exit_lctx = *lctx;

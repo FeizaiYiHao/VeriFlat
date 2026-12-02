@@ -315,6 +315,7 @@ pub(super) fn ipc_begin_endpoint_transfer(
         final(lctx).pcid_needflush_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
 {
+    hide(Set::is_empty);
     let tracked channel_endpoint_lock_perm = channel_endpoint_lock_perm.get();
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcEndpoint { peer: peer_thrd_ptr, caller_sends: waiting_state is SENDING, payload_index })),
         Tracked(&*lctx), current_thread_lock_perm);
@@ -566,7 +567,6 @@ pub(super) fn ipc_finish_endpoint_transit(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
 {
-    hide(Set::is_empty);
     let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();

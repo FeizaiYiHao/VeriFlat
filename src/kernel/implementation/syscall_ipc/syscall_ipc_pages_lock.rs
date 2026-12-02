@@ -610,6 +610,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
             },
         !(ret.0 && ret.1) ==> final(lctx).pagetable_window_lock_map().dom().is_empty(),
 {
+    hide(Set::is_empty);
     proof {
         krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable);
         krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
@@ -1566,6 +1567,7 @@ pub(super) fn ipc_pages_release_tables_and_progress(
         final(krnl).ep_mp.dom().contains(ep_ptr),
         final(krnl).ep_mp.spec_index(ep_ptr) == old(krnl).ep_mp.spec_index(ep_ptr),
 {
+    hide(Set::is_empty);
     proof {
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         if target_write { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }

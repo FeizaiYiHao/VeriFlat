@@ -93,6 +93,7 @@ pub(super) fn thread_exit_running_to_zombie(
         thread_exit_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
             kernel_k_to_kernel_u(*final(krnl)), cpu_id),
 {
+    hide(Set::is_empty);
     let ghost snap = steps.snapshot_k();
     let ghost entry = *krnl;
     let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));

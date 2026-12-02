@@ -314,7 +314,6 @@ pub(super) fn publish_new_container_staged_root(
         ret.5.view().lock_id() == final(krnl).cpu_set_mp.spec_index(pages_4k.view().spec_index(8)).locking_thread()->Write_lock_id,
 {
     // The publish contracts mention sequence membership repeatedly; this equation never needs its definition.
-    hide(Seq::contains);
     let allocator_4k_page = *pages_4k.get(0);
     let allocator_2m_page = *pages_4k.get(1);
     let allocator_1g_page = *pages_4k.get(2);

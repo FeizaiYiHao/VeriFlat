@@ -103,7 +103,6 @@ proof fn staged_4k_page_container_transfer_eof_process_management_inv(pre: Kerne
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
-    hide(Seq::contains);
     reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing);
     staged_4k_page_container_transfer_eof_container_tree(pre, post, pg_ptr, staging_thrd_ptr, parent, child);
     assert(post.process_management_inv()) by {

@@ -107,7 +107,6 @@ impl KernelK {
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PageTableWindow(root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
                 TypedHeldLock { lock_id: window_lock_id_of(root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }), mode: TypedLockMode::Write }),
     {
-        hide(lock_window_eof_transition_framing);
         let ghost w = WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) };
         let ghost pre_c = whole_pagetable(self.pt_mp, self.pt_lower.view(), root);
         proof {

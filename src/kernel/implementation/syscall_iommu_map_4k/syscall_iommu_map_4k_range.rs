@@ -120,6 +120,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         iommu_map_4k_syscall_trace(final(steps).view(), cpu_id, va_range.start, iova_range.start, va_range.len),
         va_range.len + 2 <= final(steps).view().len(),
 {
+    hide(Set::is_empty);
     let range = va_range.len;
     let mut i: usize = 0;
     proof {
