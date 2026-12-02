@@ -60,7 +60,6 @@ pub(super) fn new_container_publish_staging_heads(
             page_ptr2page_index(pages_4k.view().spec_index(5)), page_ptr2page_index(pages_4k.view().spec_index(6)), ret.0, ret.1,
         ]) == set![page_ptr2page_index(pages_4k.view().spec_index(7))],
 {
-    hide(Seq::contains);
     let allocator_4k_page = *pages_4k.get(0);
     let allocator_2m_page = *pages_4k.get(1);
     let allocator_1g_page = *pages_4k.get(2);

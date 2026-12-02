@@ -552,6 +552,7 @@ verus! {
             ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers,
             waiting_state is CALLING && (ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize) ==> ret == ipc_call_result(payload),
     {
+        hide(Set::is_empty);
         assert(krnl.ep_mp.perms_wf() && krnl.ep_mp.spec_index(ep_ptr).is_init() && krnl.ep_mp.spec_index(ep_ptr).view().queue.wf()) by { endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp); endpoint_perms_wf_at(krnl.ep_mp, ep_ptr); };
         let endpoint_ref = krnl.ep_mp.borrow_typed(ep_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
         let (_, peer_thrd_ptr) = endpoint_ref.queue.peek_head();

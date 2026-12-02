@@ -195,7 +195,6 @@ verus! {
             final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().state == (PageState::Owned4k { thread_ptr: thrd_ptr }),
             final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().owning_container == ctn_ptr,
     {
-        hide(Seq::contains);
         assert({
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()

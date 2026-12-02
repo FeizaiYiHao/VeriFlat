@@ -145,6 +145,7 @@ pub(super) fn mmap_1g_map_range(
             &&& !post.mapping_1g().spec_index(range.view()[j]).execute_disable
         },
 {
+    hide(Set::is_empty);
     let ghost entry = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     let ghost q1g = krnl.thrd_mp.spec_index(thrd_ptr).view().quota_1g;
     let ghost q4k = krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k;

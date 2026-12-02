@@ -263,6 +263,7 @@ verus! {
             ipc_rejection(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
             ret is Success || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
     {
+        hide(Set::is_empty);
         let ghost held_k = *krnl;
         proof { thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr); }
         let caller_res = krnl.wlock_reply_waiting_caller_unless_killed(caller_ptr, Tracked(&mut *lctx));

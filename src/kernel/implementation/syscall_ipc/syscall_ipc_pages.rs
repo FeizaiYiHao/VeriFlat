@@ -384,6 +384,7 @@ fn ipc_map_pages_and_release_tables(
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
 {
+    hide(Set::is_empty);
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
     let tracked peer_thread_lock_perm = peer_thread_lock_perm.get();
     let tracked endpoint_lock_perm = endpoint_lock_perm.get();

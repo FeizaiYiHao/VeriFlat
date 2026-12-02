@@ -280,6 +280,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
         kind is L2m ==> ret == (next.0, next.1, next.2, 512usize),
         kind is L4k ==> ret == (next.0, next.1, next.2, (next.3 + 1) as usize),
 {
+    hide(typed_lock_maps_aligned);
     let va = index2va(next);
     proof {
         page_index_valid_implies_page_ptr_valid();

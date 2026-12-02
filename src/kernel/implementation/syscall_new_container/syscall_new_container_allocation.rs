@@ -131,7 +131,6 @@ pub(super) fn allocate_new_container_pages(
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
 {
-    hide(Seq::no_duplicates);
     let (pages_4k, Tracked(page_4k_lock_perms)) = allocate_free_4k_pages::<9>(krnl, current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm));
     let ghost staged_4k_cache = krnl.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view();
     proof { assert(staged_4k_cache == pages_4k.view().to_set()) by { vstd::set::axiom_set_ext_equal(staged_4k_cache, pages_4k.view().to_set()); }; }

@@ -696,6 +696,7 @@ fn create_new_container_root_thread_and_unlock(
                 else { final(krnl).cpu_arr.spec_index(i).value.locking_thread() == old(krnl).cpu_arr.spec_index(i).value.locking_thread() },
         final(krnl).thrd_mp.spec_index(new_thrd_ptr).locking_thread() is None,
 {
+    hide(Set::is_empty);
     proof {
         assert(!krnl.thrd_mp.dom().contains(thread_pg_ptr)) by { thread_pages_wf_page_at(krnl.thrd_mp, krnl.pg_arr, thread_pg_ptr); };
         assert(krnl.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_processes.view().contains(parent_prc_ptr)

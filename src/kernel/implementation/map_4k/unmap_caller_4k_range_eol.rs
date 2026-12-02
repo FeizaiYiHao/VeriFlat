@@ -172,6 +172,7 @@ pub(super) proof fn unmap_caller_4k_range_eol_step(pre: KernelK, mid: KernelK, p
         unmap_caller_4k_range_eol_loop_framing(pre, post, pre_lctx, pagetable, thrd_ptr, cpu_id, range, indirect, direct, (i + 1) as usize, pt_lock_id),
         held_locks_order_below(&post, post_lctx, ALLOCATOR_CACHE_4K_MAJOR),
 {
+    hide(Set::is_empty);
     reveal(unmap_caller_4k_range_eol_loop_framing);
     broadcast use held_threads_unchanged_except_transitive;
     range.wf_implies_view_index_is_start_plus_offset();

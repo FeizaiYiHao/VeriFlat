@@ -336,6 +336,7 @@ pub proof fn unmap_caller_4k_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, en
             &&& u.kernel_l4_end == entry_u.kernel_l4_end
         }),
 {
+    hide(typed_lock_maps_aligned);
     let prc_ptr = entry.thrd_mp.spec_index(caller_ptr).view().owning_proc;
     cpu_array_wf_at(entry.cpu_arr, entry.dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(entry.thrd_mp, entry.cpu_arr, cpu_id); thread_cpu_wf_thread_at(entry.thrd_mp, entry.cpu_arr, thrd_ptr);
     cpu_array_wf_at(snap.cpu_arr, snap.dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(snap.thrd_mp, snap.cpu_arr, cpu_id);

@@ -344,6 +344,7 @@ fn kill_container_retire_detach(
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_1g_mp.spec_index(a)] final(krnl).allc_1g_mp.dom().contains(a) ==> final(krnl).allc_1g_mp.spec_index(a) == old(krnl).allc_1g_mp.spec_index(a)
         }),
 {
+    hide(Set::is_empty);
     let ghost entry = *krnl;
     let ghost ro = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     let ghost owner_ro = krnl.ctn_mp.spec_index(owner_ptr).view_rodata().view();

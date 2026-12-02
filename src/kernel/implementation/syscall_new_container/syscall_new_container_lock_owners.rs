@@ -192,6 +192,7 @@ pub(super) fn new_container_lock_process_and_thread(
             &&& e.thread_lock_perm.view().lock_id() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
         }),
 {
+    hide(Set::is_empty);
     proof {
         assert(!krnl.prc_mp.spec_index(parent_prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), krnl.prc_mp.lock_id_by_key(parent_prc_ptr))) by { process_perms_wf_at(krnl.prc_mp, parent_prc_ptr); };
     }

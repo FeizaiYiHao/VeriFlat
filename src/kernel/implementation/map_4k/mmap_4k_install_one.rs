@@ -433,6 +433,7 @@ verus! {
                 },
             final(krnl).pci_bars == old(krnl).pci_bars,
     {
+        hide(Set::is_empty);
         let ghost share_guard = old(steps).snapshot_k() == *old(krnl) && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread)
             && typed_lock_map_contains_mode(old(lctx).thread_lock_map(), progress_thread, TypedLockMode::Write)
             && old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view() is Some

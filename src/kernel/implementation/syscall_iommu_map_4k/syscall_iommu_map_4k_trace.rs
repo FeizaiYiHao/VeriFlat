@@ -206,6 +206,7 @@ pub(super) proof fn iommu_map_4k_exit_step_from_k(
         iommu_map_4k_exit_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         iommu_map_4k_exit_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
 {
+    hide(typed_lock_maps_aligned);
     reveal(iommu_map_4k_exit_step_pre); reveal(iommu_map_4k_exit_step);
     process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr);
