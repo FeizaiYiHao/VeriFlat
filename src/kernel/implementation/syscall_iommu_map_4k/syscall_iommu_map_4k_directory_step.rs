@@ -151,7 +151,7 @@ pub(super) fn iommu_map_4k_install_directory(
 }
 
 /// Below a linked L4 entry of `indices`, the path of page `i` of `iova_range`: install the missing L3 directory when
-/// `!l3_present` and the missing L2 directory when `!l2_present`, recording at most two directory steps.
+/// `!l3_present` and the missing L2 directory when `!l2_present`, recording one directory step for each.
 fn iommu_map_4k_ensure_l1_below_l4(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4K, iova_range: &VaRange4K, i: usize,
     thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
@@ -292,7 +292,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
 }
 
 /// Install every missing IOMMU directory level on the path of page `i` of `iova_range` so its L1 page is linked; `k0` and
-/// `lctx0` are the state and lock context at the start of the range. Records at most three directory steps.
+/// `lctx0` are the state and lock context at the start of the range. Records one directory step per installed level.
 pub(super) fn iommu_map_4k_ensure_l1(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4K, iova_range: &VaRange4K, i: usize,
     thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,

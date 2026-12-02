@@ -228,11 +228,10 @@ pub(super) proof fn map_pci_bar_2m_trace_enter_step(steps: &KernelSteps, before:
         steps.view()[0].old_u == pre,
 { reveal(map_pci_bar_2m_trace_after_range); }
 
-/// A directory step pushed after the partial trace before the exit, which holds at most one range step, keeps it.
+/// A directory step pushed after the partial trace before the exit keeps it.
 pub(super) proof fn map_pci_bar_2m_trace_directory_step(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, slot: usize, index: usize, va: VAddr)
     requires
         map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
-        before.len() <= 2,
         steps.view() == before.push(steps.view().last()),
         map_pci_bar_2m_directory_step_pre(steps.view().last().old_u, cpu_id),
         map_pci_bar_2m_directory_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),

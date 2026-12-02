@@ -7,7 +7,7 @@ use super::syscall_iommu_map_4k_trace::*;
 
 verus! {
 /// Map page `i` of `va_range` at page `i` of `iova_range`, installing each missing IOMMU directory level first; `k0` and `lctx0`
-/// are the state and lock context at the start of the range. Records one leaf step and at most three directory steps.
+/// are the state and lock context at the start of the range. Records one directory step per installed level and one leaf step.
 pub(super) fn iommu_map_4k_map_one_page(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4K, iova_range: &VaRange4K, i: usize,
     thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,

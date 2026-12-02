@@ -324,7 +324,7 @@ fn build_new_child_page_structure(
 }
 
 /// Under the child table's big write lock, builds the L4, L3 and L2 directories on the walk to every page of `range` in the
-/// table of the new child process `child_ptr`, page by page, recording at most three directory steps per page; the caller's
+/// table of the new child process `child_ptr`, page by page, recording one directory step per installed directory; the caller's
 /// thread funds the directory pages, which with a `transfer_source` move from that parent container into the child container
 /// `ctn_ptr`. A new L2 page starts with the range's windows under it held, and their perms join the returned map.
 /// Afterwards every page of `range` has its child window held and an L1 table, and the source window that covers it is held
