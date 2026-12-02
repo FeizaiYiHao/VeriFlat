@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 use super::syscall_thread_exit_quota::thread_exit_return_quota;
@@ -74,6 +76,7 @@ pub(super) fn thread_exit_reclaim_return_quota_size(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         thread_exit_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id),
@@ -120,6 +123,7 @@ pub(super) fn thread_exit_reclaim_return_quota_size(
     thread_exit_return_quota(krnl, Tracked(&mut *lctx), ctn_ptr, prc_ptr, thrd_ptr, size, Tracked(process_lock_perm), Tracked(thread_lock_perm));
     proof {
         let returned_k = *krnl;
+
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {
             thread_exit_quota_step_pre_from_k(&size_k, &size_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, size);
@@ -218,6 +222,7 @@ pub(super) fn thread_exit_reclaim_release_tables(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         thread_exit_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id),
@@ -267,6 +272,13 @@ pub(super) fn thread_exit_reclaim_release_tables(
         process_thread_wf_thread_at(zombie.prc_mp, zombie.thrd_mp, thrd_ptr);
         assert(thread_exit_tables_emptied_eof_transition_framing(zombie, *krnl, prc_ptr, thrd_ptr)) by { reveal(thread_exit_tables_emptied_eof_transition_framing); };
         thread_exit_tables_emptied_eof(zombie, *krnl, prc_ptr, thrd_ptr, pagetable);
+        assert(other_threads_holdings_kept(zombie, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(zombie, old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(thread_exit_tables_emptied_eof_transition_framing);
+            old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), thrd_ptr);
+            old(krnl).prc_mp.typed_lock_map_aligned_write_at(old(lctx).process_lock_map(), old(lctx).thread_id(), prc_ptr);
+        };
     }
     if let Some(it) = iommu_table {
         krnl.wunlock_iommu_table(it, Tracked(&mut *lctx), Tracked(iommu_table_lock_perm.tracked_unwrap()));
@@ -276,9 +288,8 @@ pub(super) fn thread_exit_reclaim_release_tables(
     proof {
         let unlocked_k = *krnl;
         let unlocked_lctx = *lctx;
-        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
-            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
-            reveal(crate::kernel::other_threads_holdings_kept);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
         };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {

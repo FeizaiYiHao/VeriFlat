@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// Hiding the present 1G leaf `va` of the write-held `pagetable` changes only that table's record: the leaf keeps its frame and access bits with the present bit clear, every other resolved or non-empty entry and every other field of the record stay, and the lower half and every other table are
@@ -174,7 +176,7 @@ proof fn unmap_1g_hide_leaf_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetable: 
 
 /// The invariant survives hiding the present 1G leaf `va` of the write-held `pagetable` while every CPU is listed stale for the whole table: a translation cached for `va` is covered by the table record, every page record still names a non-empty leaf with its frame, and every other entry
 /// resolves as before.
-pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
+pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, actor: LockThreadId)
     requires
         pre.inv(),
         unmap_1g_hide_leaf_eof_transition_framing(pre, post, pagetable, va),
@@ -183,6 +185,7 @@ pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetabl
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g().dom().contains(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_1g_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
         pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
+        pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id == actor,
         pre.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
         pagetable_perms_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
@@ -192,10 +195,23 @@ pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetabl
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
 {
     reveal(unmap_1g_hide_leaf_eof_transition_framing);
     pre.default_pagetable_wf_at(pagetable);
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            broadcast use spec_index2va_2m_valid;
+        };
+    };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {

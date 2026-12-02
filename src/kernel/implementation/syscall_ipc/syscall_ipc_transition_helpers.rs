@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_spec::*;
@@ -91,6 +91,7 @@ pub(super) fn unlock_ipc_scheduled_peer_locks(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -129,6 +130,7 @@ pub(super) fn unlock_ipc_scheduled_peer_locks(
     krnl.wunlock_scheduler_shard(peer_sched_ptr, wake_cpu, Tracked(&mut *lctx), Tracked(peer_scheduler_lock_perm));
     krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }
 }
 
@@ -301,6 +303,7 @@ pub(super) fn ipc_block_current_release_and_end_step(
     Tracked(needflush_perm): Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         entry_k == (KernelK { cpu_arr: entry_k.cpu_arr, cpu_op: entry_k.cpu_op, thrd_mp: entry_k.thrd_mp, ep_mp: entry_k.ep_mp, ..old(steps).snapshot_k() }),
         entry_k.cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
@@ -401,6 +404,7 @@ pub(super) fn ipc_block_current_release_and_end_step(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom() =~= set![(cpu_id, KERNEL_DEFAULT_PCID)],
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -428,6 +432,8 @@ pub(super) fn ipc_block_current_release_and_end_step(
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
             reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
         };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_ipc_block(&*krnl, &*lctx, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed);
         assert({
             &&& ipc_block_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state)

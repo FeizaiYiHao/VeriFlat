@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// Clears the present bit of the 4K leaf `va` in the window half of `pagetable`, keeping its stale-CPU map, its L2 entries
@@ -104,7 +106,7 @@ proof fn clear_4k_mapping_present_eof_cpu_tlb(pre: KernelK, post: KernelK, paget
     reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr)
+pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, actor: LockThreadId)
     requires
         pre.inv(),
         clear_4k_mapping_present_eof_transition_framing(pre, post, pagetable, va),
@@ -122,7 +124,9 @@ pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pa
         pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        pre.pt_mp.spec_index(pagetable).wlocked_by_thread(actor) ==> other_threads_holdings_kept(pre, post, actor),
 {
     reveal(clear_4k_mapping_present_eof_transition_framing);
     clear_4k_mapping_present_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va);
@@ -143,5 +147,20 @@ pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pa
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { clear_4k_mapping_present_eof_cpu_tlb(pre, post, pagetable, va); };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    if pre.pt_mp.spec_index(pagetable).wlocked_by_thread(actor) {
+        assert(other_threads_holdings_kept(pre, post, actor)) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            assert(table_roots_kept(pre, post, actor)) by {
+                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            };
+            assert(table_owners_and_windows_kept(pre, post, actor)) by {
+                reveal(pagetable_window_holders_hold_pagetable);
+                pre.default_pagetable_wf_at(pagetable);
+                post.default_pagetable_wf_at(pagetable);
+            };
+        };
+    }
 }
 }

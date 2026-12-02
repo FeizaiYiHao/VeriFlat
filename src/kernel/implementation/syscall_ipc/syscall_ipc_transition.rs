@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_ipc_transition_helpers::{ipc_block_current_release_and_end_step, ipc_schedule_peer_on_shard, unlock_ipc_scheduled_peer_locks};
 use super::syscall_ipc_queue::{ipc_block_thread_on_endpoint, ipc_enqueue_endpoint_waiter};
 use super::syscall_ipc_spec::*;
@@ -16,6 +18,7 @@ verus! {
         current_thread_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<LockPerm>,
     ) -> (ret: RetValueType)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, ..old(steps).snapshot_k() }),
             old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
@@ -96,6 +99,7 @@ verus! {
                 },
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             ret is CpuIdle,
@@ -148,13 +152,27 @@ verus! {
             lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));
             assert(ipc_block_current_eof_transition_framing(locked_k, *krnl, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, default_cr3)) by { reveal(ipc_block_current_eof_transition_framing); };
             ipc_block_current_eof(locked_k, *krnl, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, default_cr3);
+            assert(other_threads_holdings_kept(locked_k, *krnl, old(lctx).thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(locked_k, old(lctx).thread_id());
+                reveal(ipc_block_current_eof_transition_framing); reveal(other_threads_holdings_kept);
+                locked_k.thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), current_thrd_ptr);
+                locked_k.ep_mp.typed_lock_map_aligned_write_at(old(lctx).endpoint_lock_map(), old(lctx).thread_id(), ep_ptr);
+                thread_perms_wf_implies_map_perms_wf(locked_k.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+                lock_id_fields_eq_implies_eq();
+                endpoint_perms_wf_implies_map_perms_wf(locked_k.ep_mp);
+                endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp);
+                lock_id_fields_eq_implies_eq();
+            };
         }
 
         proof { assert(old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container)) by { container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, current_thrd_ptr); }; }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         ipc_block_current_release_and_end_step(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload,
             Ghost(default_cr3), Ghost(*old(krnl)), Ghost(locked_k), Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(needflush_perm),
         );
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         RetValueType::CpuIdle
     }
 
@@ -169,6 +187,7 @@ verus! {
         Tracked(peer_thread_lock_perm): Tracked<LockPerm>, Tracked(peer_scheduler_lock_perm): Tracked<LockPerm>,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
                 old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
@@ -279,6 +298,7 @@ verus! {
             pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
             pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state,
@@ -304,6 +324,8 @@ verus! {
                 && krnl.cpu_regs.view().view() == steps.snapshot_k().cpu_regs.view().view() && krnl.cpu_trap_frame.view().view() == steps.snapshot_k().cpu_trap_frame.view().view()) by {
                 broadcast use kernel_process_nonlock_fields_unchanged_transitive; reveal(kernel_ipc_rendezvous_fields);
             };
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             steps.end_kernel_step_ipc_rendezvous(&*krnl, &*lctx, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, None, None, payload, false, false);
             assert({
                 &&& ipc_rendezvous_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
@@ -323,6 +345,7 @@ verus! {
         endpoint_lock_perm: Tracked<LockPerm>, peer_thread_lock_perm: Tracked<LockPerm>,
     ) -> (ret: RetValueType)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
                 old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
@@ -443,6 +466,7 @@ verus! {
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state,
@@ -481,11 +505,13 @@ verus! {
                 peer_sched_ptr, wake_cpu, peer_result, lctx.thread_id());
         }
         proof { assert(!steps.snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); }; }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         ipc_release_scheduled_peer_and_end_step(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx), Ghost(waiting_state), Ghost(payload),
             peer_thrd_ptr, Ghost(result), peer_result, peer_sched_ptr, wake_cpu, Ghost(*old(krnl)), Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm),
             Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm), Tracked(peer_scheduler_lock_perm),
         );
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         peer_result
     }
 } // verus!

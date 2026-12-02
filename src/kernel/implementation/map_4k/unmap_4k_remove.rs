@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::unmap_4k_mapped_page_ptr::unmap_4k_leaf_table_ptrs;
 #[cfg(verus_keep_ghost)]
 use super::unmap_4k_remove_eof::*;
@@ -35,6 +37,7 @@ pub fn remove_4k_mapping_without_free(krnl: &mut KernelK, pagetable: RwLockPageT
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
@@ -102,6 +105,22 @@ pub fn remove_4k_mapping_without_free(krnl: &mut KernelK, pagetable: RwLockPageT
     proof {
         assert(remove_4k_mapping_without_free_eof_transition_framing(*old(krnl), *krnl, pagetable, va, pg_ptr)) by { reveal(remove_4k_mapping_without_free_eof_transition_framing); };
         remove_4k_mapping_without_free_eof(*old(krnl), *krnl, pagetable, va, pg_ptr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), actor);
+            reveal(other_threads_holdings_kept);
+            assert(cpu_and_page_slots_kept(*old(krnl), *krnl, actor)) by {
+                reveal(remove_4k_mapping_without_free_eof_transition_framing);
+            };
+            assert(table_roots_kept(*old(krnl), *krnl, actor)) by {
+                pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
+            };
+            assert(table_owners_and_windows_kept(*old(krnl), *krnl, actor)) by {
+                old(krnl).default_pagetable_wf_at(pagetable);
+                krnl.default_pagetable_wf_at(pagetable);
+            };
+        };
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k =~= whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k);
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by {
@@ -143,6 +162,7 @@ pub fn remove_4k_mapping_without_free_in_window(krnl: &mut KernelK, pagetable: R
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
@@ -204,6 +224,22 @@ pub fn remove_4k_mapping_without_free_in_window(krnl: &mut KernelK, pagetable: R
     proof {
         assert(remove_4k_mapping_without_free_eof_transition_framing(*old(krnl), *krnl, pagetable, va, pg_ptr)) by { reveal(remove_4k_mapping_without_free_eof_transition_framing); };
         remove_4k_mapping_without_free_eof(*old(krnl), *krnl, pagetable, va, pg_ptr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), actor);
+            reveal(other_threads_holdings_kept);
+            assert(cpu_and_page_slots_kept(*old(krnl), *krnl, actor)) by {
+                reveal(remove_4k_mapping_without_free_eof_transition_framing);
+            };
+            assert(table_roots_kept(*old(krnl), *krnl, actor)) by {
+                pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
+            };
+            assert(table_owners_and_windows_kept(*old(krnl), *krnl, actor)) by {
+                old(krnl).default_pagetable_wf_at(pagetable);
+                krnl.default_pagetable_wf_at(pagetable);
+            };
+        };
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k =~= whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k);
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by {

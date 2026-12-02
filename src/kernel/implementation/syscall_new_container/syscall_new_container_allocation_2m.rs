@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
 
 verus! {
 /// Stages the container root page and the PCID-allocator page as two 2M pages of the parent container on the caller thread,
@@ -30,6 +32,7 @@ pub(super) fn allocate_new_container_2m_pages(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         allocated_4k_page_lock_perms_wf(page_4k_lock_perms, old(krnl), old(lctx), current_thrd_ptr, parent_ctn_ptr),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -106,8 +109,11 @@ pub(super) fn allocate_new_container_2m_pages(
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let (container_page, Tracked(container_page_lock_perm)) = allocate_free_2m_page(krnl, current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm));
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let (pcid_allocator_page, Tracked(pcid_allocator_page_lock_perm)) = allocate_free_2m_page(krnl, current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm));
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     (container_page, pcid_allocator_page, Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm))

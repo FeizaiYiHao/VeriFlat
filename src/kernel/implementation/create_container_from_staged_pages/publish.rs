@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::*;
 
 verus! {
@@ -140,6 +142,10 @@ pub(super) fn publish_staged_container_root_mutation(
         l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_page)).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(l4_page), TypedLockMode::Write),
     ensures
+        forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)]
+            index_valid(NUM_PAGES, i) && final(krnl).pg_arr.spec_index(i) != old(krnl).pg_arr.spec_index(i)
+                ==> old(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()) && final(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).kernel_view_locking_state() is Release,
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -391,6 +397,13 @@ pub(super) fn publish_staged_container_root_mutation(
     let scheduler_value = Scheduler::new_empty(child_ctn_ptr);
     let mut pcid_allocator_value = PcidAllocator::new_empty(child_ctn_ptr, child_depth);
     pcid_allocator_value.alloc(root_pcid, child_prc_ptr);
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+        reveal(other_threads_holdings_kept);
+    };
+    assert(other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+        reveal(other_threads_holdings_kept);
+    };
     let (Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Ghost(process_page_locks)) = publish_new_container_process_and_pagetable(
         krnl, child_ctn_ptr, child_prc_ptr, child_pagetable_ptr, l4_page, root_pcid, child_depth, process_quota_4k, Ghost(prepared_page_locks),
         Tracked(&mut *lctx), Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm),
@@ -428,7 +441,7 @@ pub(super) fn publish_staged_container_root_mutation(
         };
     }
     let (Tracked(child_pcid_allocator_lock_perm), Tracked(child_container_lock_perm)) = publish_new_container_pcid_allocator_and_container(
-        krnl, child_pcid_allc_ptr, pcid_allocator_value, child_ctn_ptr, container_value, container_rodata, container_ghost,
+        krnl, Ghost(pre_krnl), child_pcid_allc_ptr, pcid_allocator_value, child_ctn_ptr, container_value, container_rodata, container_ghost,
         Ghost(allocator_4k_page), Ghost(allocator_2m_page), Ghost(allocator_1g_page), Ghost(scheduler_page), Ghost(cpu_set_page), Ghost(child_prc_ptr),
         Ghost(child_pagetable_ptr), Ghost(l4_page), Ghost(bootstrap_seq), Ghost(funding_pages), Ghost(funding_indices), Ghost(pool_page_locks),
         Ghost(cpu_set_page_locks), Tracked(&mut *lctx), Tracked(pcid_allocator_perm), Tracked(container_region_perm),
@@ -468,6 +481,14 @@ pub(super) fn publish_staged_container_root_mutation(
             old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), current_thrd_ptr);
         };
     }
+    assert(other_threads_holdings_kept(pre_krnl, *krnl, old(lctx).thread_id())) by {
+        publish_staged_container_root_eof_postconditions(
+            pre_krnl, *krnl, *old(lctx), parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page,
+            allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page,
+            l4_page, thread_page, funding_pages, allocator_quota_4k, process_quota_4k,
+            *parent_container_lock_perm, *current_thread_lock_perm, *lctx, *funding_page_lock_perms,
+        );
+    };
     (Tracked(child_container_lock_perm), Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(child_pcid_allocator_lock_perm), Tracked(child_cpu_set_lock_perm))
 }
 
@@ -619,6 +640,7 @@ pub fn publish_staged_container_root(
         l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_page)).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(l4_page), TypedLockMode::Write),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).ctn_mp.spec_index(container_page).locking_thread() is Write,
         final(krnl).pt_mp.spec_index(pagetable_page).locking_thread() is Write,
         final(krnl).cpu_set_mp.spec_index(cpu_set_page).locking_thread() is Write,

@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::syscall_unmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_unmap_1g_trace::unmap_1g_lock_rejected_result_from_k;
@@ -26,6 +30,7 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         old(steps).view().len() == 0,
         old(steps).snapshot_k() == *old(krnl),
     ensures
+        !(ret.0 is Success) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -49,12 +54,20 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     let ghost entry_u = kernel_k_to_kernel_u(*krnl);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 0x40000000usize || !va_1g_valid(va) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
+        proof {
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
+            steps.end_kernel_step_unchanged(&*krnl, &*lctx);
+        }
         return (RetValueType::Error, Ghost(entry_u));
     }
     let span = len * 0x40000000usize;
     if va >= usize::MAX - span || !va_1g_range_valid(va, len) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
+        proof {
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
+            steps.end_kernel_step_unchanged(&*krnl, &*lctx);
+        }
         return (RetValueType::Error, Ghost(entry_u));
     }
     match unmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
@@ -67,6 +80,11 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             let Tracked(thread_perm) = locked.thread_lock_perm;
             let ret = unmap_1g_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.process_ptr, locked.thread_ptr, Ghost(*old(lctx)),
                 Tracked(cpu_perm), Tracked(thread_perm));
+            proof {
+                if !(ret is Success) {
+                    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+                }
+            }
             (ret, Ghost(entry_u))
         },
     }

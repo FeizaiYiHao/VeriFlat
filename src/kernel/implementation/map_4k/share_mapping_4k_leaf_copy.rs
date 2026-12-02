@@ -1,6 +1,12 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{cpu_and_page_slots_kept, table_roots_kept, table_owners_and_windows_kept};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::share_mapping_4k::share_mapping_4k_leaf_ready;
 #[cfg(verus_keep_ghost)]
 use super::share_mapping_4k_eof::*;
@@ -58,6 +64,7 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
         share_mapping_4k_leaf_ready(old(krnl), source_pagetable, target_pagetable, target_container, source_va, target_va),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -178,10 +185,22 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
             if target_write_held { locked_k.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
             else { locked_k.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
         };
-        share_one_mapping_4k_eof(locked_k, *krnl, pg_idx, source_pagetable, source_va, target_pagetable, target_va, target_process, target_container, target_thread);
+        assert(locked_k.pg_arr.spec_index(pg_idx).view().wlocked_by_thread(old(lctx).thread_id())) by { reveal(wlock_ensures); };
+        assert(table_roots_kept(locked_k, *krnl, old(lctx).thread_id())) by {
+            pagetable_perms_wf_implies_map_perms_wf(locked_k.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(locked_k, *krnl, old(lctx).thread_id())) by {
+            assert(krnl.pt_mp.spec_index(target_pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX) by {
+                locked_k.default_pagetable_wf_at(target_pagetable);
+            };
+            broadcast use spec_index2va_2m_valid, spec_va_4k_valid_index_roundtrip;
+        };
+        share_one_mapping_4k_eof(locked_k, *krnl, pg_idx, source_pagetable, source_va, target_pagetable, target_va, target_process, target_container, target_thread, old(lctx).thread_id());
     }
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by { absent_key_implies_map_insert_remove_eq_map(old(lctx).page_lock_map(), pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pg_idx), mode: TypedLockMode::Write }); };
     }
 }

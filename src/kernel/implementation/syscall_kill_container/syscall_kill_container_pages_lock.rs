@@ -4,6 +4,9 @@ use crate::*;
 use super::syscall_kill_container_pages_spec::*;
 use super::syscall_kill_container_lock_pairs::{kill_container_wlock_pool_pairs, kill_container_wlock_quota_pairs, kill_container_wlock_pool_pair_1g, kill_container_wlock_quota_pair_1g};
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+
 verus! {
 /// Write-hold the 4K and then the 2M allocator caches of the marked container `ctn_ptr` on every cpu in cpu order,
 /// then the 4K, 2M, and 1G global pools and quotas of its allocators and of the killer's container `owner_ptr`'s
@@ -34,6 +37,7 @@ pub(crate) fn kill_container_pages_lock(
         old(pools_1g).dom().is_empty(),
         old(quotas_1g).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -49,6 +53,7 @@ pub(crate) fn kill_container_pages_lock(
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
 {
+    proof { crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     proof {
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner_ptr);
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_perms_wf_at(krnl.ctn_mp, owner_ptr);
@@ -67,6 +72,7 @@ pub(crate) fn kill_container_pages_lock(
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             lctx.container_lock_map() == old(lctx).container_lock_map(),
             lctx.cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
             0 <= c <= NUM_CPUS,
@@ -109,6 +115,7 @@ pub(crate) fn kill_container_pages_lock(
         decreases NUM_CPUS - c,
     {
         let Tracked(perm) = krnl.wlock_allocator_cache_4k(a4, c, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof {
             caches_4k.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
@@ -121,6 +128,7 @@ pub(crate) fn kill_container_pages_lock(
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             lctx.container_lock_map() == old(lctx).container_lock_map(),
             lctx.cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
             0 <= c <= NUM_CPUS,
@@ -174,6 +182,7 @@ pub(crate) fn kill_container_pages_lock(
         decreases NUM_CPUS - c,
     {
         let Tracked(perm) = krnl.wlock_allocator_cache_2m(a2, c, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof {
             caches_2m.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
@@ -183,9 +192,13 @@ pub(crate) fn kill_container_pages_lock(
         c = c + 1;
     }
     kill_container_wlock_pool_pairs(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, Tracked(&mut *pools_4k), Tracked(&mut *pools_2m));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     kill_container_wlock_pool_pair_1g(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a1, o1, Tracked(&mut *pools_1g));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     kill_container_wlock_quota_pairs(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, Tracked(&mut *quotas_4k), Tracked(&mut *quotas_2m));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     kill_container_wlock_quota_pair_1g(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a1, o1, Tracked(&mut *quotas_1g));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
@@ -209,6 +222,7 @@ pub(crate) fn kill_container_pages_unlock(
         kill_container_pages_allocator_locks(*old(krnl), *old(lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, caches_4k, caches_2m, pools_4k, pools_2m, quotas_4k, quotas_2m,
             pools_1g, quotas_1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -237,6 +251,7 @@ pub(crate) fn kill_container_pages_unlock(
         final(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
 {
+    proof { crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let tracked mut caches_4k = caches_4k;
     let tracked mut caches_2m = caches_2m;
     let tracked mut pools_4k = pools_4k;
@@ -247,28 +262,40 @@ pub(crate) fn kill_container_pages_unlock(
     let tracked mut quotas_1g = quotas_1g;
     let tracked quota = quotas_1g.tracked_remove(a1);
     krnl.wunlock_allocator_quota_1g(a1, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked quota = quotas_1g.tracked_remove(o1);
     krnl.wunlock_allocator_quota_1g(o1, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_1g.tracked_remove(a1);
     krnl.wunlock_allocator_global_pool_1g(a1, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_1g.tracked_remove(o1);
     krnl.wunlock_allocator_global_pool_1g(o1, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked quota = quotas_2m.tracked_remove(a2);
     krnl.wunlock_allocator_quota_2m(a2, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked quota = quotas_2m.tracked_remove(o2);
     krnl.wunlock_allocator_quota_2m(o2, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked quota = quotas_4k.tracked_remove(a4);
     krnl.wunlock_allocator_quota_4k(a4, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked quota = quotas_4k.tracked_remove(o4);
     krnl.wunlock_allocator_quota_4k(o4, Tracked(&mut *lctx), Tracked(quota));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_2m.tracked_remove(a2);
     krnl.wunlock_allocator_global_pool_2m(a2, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_2m.tracked_remove(o2);
     krnl.wunlock_allocator_global_pool_2m(o2, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_4k.tracked_remove(a4);
     krnl.wunlock_allocator_global_pool_4k(a4, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let tracked pool = pools_4k.tracked_remove(o4);
     krnl.wunlock_allocator_global_pool_4k(o4, Tracked(&mut *lctx), Tracked(pool));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
@@ -277,6 +304,7 @@ pub(crate) fn kill_container_pages_unlock(
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             0 <= c <= NUM_CPUS,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
@@ -329,8 +357,10 @@ pub(crate) fn kill_container_pages_unlock(
     {
         let tracked perm = caches_4k.tracked_remove(c);
         krnl.wunlock_allocator_cache_4k(a4, c, Tracked(&mut *lctx), Tracked(perm));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         let tracked perm = caches_2m.tracked_remove(c);
         krnl.wunlock_allocator_cache_2m(a2, c, Tracked(&mut *lctx), Tracked(perm));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };

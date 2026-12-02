@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 
 verus! {
 /// Inserts `page`, absent from the strictly increasing `ret`, at the index it returns, keeping `ret` strictly increasing.
@@ -131,6 +133,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             &&& major < PAGETABLE_PAGE_MAJOR ==> page.orders_below_table_locks()
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -183,8 +186,10 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
     let tracked mut perms = perms;
     let mut k: usize = 0;
     proof { assert(sorted.view().subrange(0, 0).to_set() =~= Set::<PageIndex>::empty()) by { sorted.view().subrange(0, 0).to_set_ensures(); }; }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while k < sorted.len()
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             typed_lock_maps_aligned(krnl, &*lctx),
             lctx.thread_id() == old(lctx).thread_id(),
@@ -277,6 +282,9 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         let pg_idx = *sorted.get(k);
         let Tracked(perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             perms.tracked_insert(pg_idx, perm);
             assert(sorted.view().subrange(0, k + 1).to_set() == sorted.view().subrange(0, k as int).to_set().insert(pg_idx)) by {
                 assert(sorted.view().subrange(0, k + 1) =~= sorted.view().subrange(0, k as int).push(pg_idx));
@@ -313,6 +321,7 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
             &&& perms.spec_index(p).lock_id() == old(krnl).pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
             index_valid(NUM_PAGES, p) && pages.view().to_set().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
         forall|p: PageIndex| #![trigger final(krnl).pg_arr.spec_index(p).view().locking_thread()]
@@ -355,8 +364,10 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
     let tracked mut perms = perms;
     let mut k: usize = 0;
     proof { assert(pages.view().subrange(0, 0).to_set() =~= Set::<PageIndex>::empty()) by { pages.view().subrange(0, 0).to_set_ensures(); }; }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while k < pages.len()
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
                 index_valid(NUM_PAGES, p) && pages.view().subrange(0, k as int).to_set().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
             forall|p: PageIndex| #![trigger krnl.pg_arr.spec_index(p).view().locking_thread()]
@@ -410,6 +421,9 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
         let tracked perm = perms.tracked_remove(pg_idx);
         krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             assert(pages.view().subrange(0, k + 1).to_set() == pages.view().subrange(0, k as int).to_set().insert(pg_idx)) by {
                 assert(pages.view().subrange(0, k + 1) =~= pages.view().subrange(0, k as int).push(pg_idx));
                 pages.view().subrange(0, k as int).lemma_push_to_set_commute(pg_idx);
@@ -429,10 +443,11 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
 /// `page_perms`, through their free-list nodes into shard `cpu_id` of the 4K allocator `allc_ptr`, during Release.
 /// The quota is left to the caller.
 pub(crate) fn kill_retire_pages_to_cache(
-    krnl: &mut KernelK, pages: &ArrayVec<PageIndex, 5>, Tracked(page_perms): Tracked<Map<PageIndex, PagePerm4k>>, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
+    krnl: &mut KernelK, Ghost(section_start): Ghost<KernelK>, pages: &ArrayVec<PageIndex, 5>, Tracked(page_perms): Tracked<Map<PageIndex, PagePerm4k>>, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId,
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(page_lock_perms): Tracked<&Map<PageIndex, LockPerm>>, Tracked(cache_lock_perm): Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(section_start, *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         page_array_wf(old(krnl).pg_arr),
@@ -463,6 +478,7 @@ pub(crate) fn kill_retire_pages_to_cache(
             &&& !old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(pg_idx))
         },
     ensures
+        other_threads_holdings_kept(section_start, *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -594,11 +610,13 @@ pub(crate) fn kill_retire_pages_to_cache(
                 &&& cur_page.view_rodata() == pre_page.view_rodata()
                 &&& cur_page.view_ghost() == pre_page.view_ghost()
                 &&& cur_page.locking_thread() == pre_page.locking_thread()
+                &&& cur_page.wlocked_by_thread(old(lctx).thread_id())
                 &&& cur_page.being_killed() == pre_page.being_killed()
                 &&& cur_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
                 &&& cur_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } },
                     free_list_node_storage: cur_page.view().free_list_node_storage, perm_4k: cur_page.view().perm_4k, ..pre_page.view() })
             },
+            k == 0 ==> krnl.allc_4k_mp == old(krnl).allc_4k_mp,
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             krnl.allc_4k_mp.unchanged_except(&old(krnl).allc_4k_mp, allc_ptr),
             ({
@@ -619,6 +637,7 @@ pub(crate) fn kill_retire_pages_to_cache(
                 }
                 &&& cur_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
                 &&& cur_cache.locking_thread() == pre_cache.locking_thread()
+                &&& k > 0 ==> cur_cache.wlocked_by_thread(old(lctx).thread_id())
                 &&& cur_allocator.global_pool == pre_allocator.global_pool
                 &&& cur_allocator.owning_container == pre_allocator.owning_container
                 &&& cur_allocator.quota == pre_allocator.quota
@@ -642,5 +661,8 @@ pub(crate) fn kill_retire_pages_to_cache(
         }
         k = k + 1;
     }
+    assert(other_threads_holdings_kept(section_start, *krnl, old(lctx).thread_id())) by {
+        reveal(other_threads_holdings_kept);
+    };
 }
 } // verus!

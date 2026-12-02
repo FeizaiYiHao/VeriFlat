@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_4k_map_range::mmap_4k_map_leaves_and_finish;
 use super::syscall_mmap_4k_precheck::{mmap_4k_precheck, Mmap4kPrecheck};
 use super::syscall_mmap_4k_spec::*;
@@ -24,6 +28,7 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         typed_lock_maps_aligned(&pre_k, &pre_lctx),
         old(steps).view().len() == 0,
         old(steps).snapshot_k().inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &pre_k),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, pre_k.ep_mp),
@@ -115,6 +120,8 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         old(krnl).pt_mp.spec_index(pagetable_ptr).view().higher.kernel_l4_end <= spec_va2index(va).0,
         old(krnl).pt_mp.spec_index(pagetable_ptr).view().higher.spec_mapping_4k_va_range_windows_exist(va_range),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+        ret is Success || ret is ErrorVaInUse,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -128,6 +135,7 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         ret is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret is Success) ==> final(steps).view().len() == 0,
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof {
         pre_k.pt_mp.typed_lock_map_aligned_locked_at(pre_lctx.pagetable_lock_map(), pre_lctx.thread_id(), pagetable_ptr); pagetable_perms_wf_implies_map_perms_wf(pre_k.pt_mp); pagetable_perms_wf_at(pre_k.pt_mp, pagetable_ptr);
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -140,6 +148,7 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
     if !ready {
         krnl.unlock_pagetable_range_windows::<false>(pagetable_ptr, va_range, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx), Tracked(window_perms));
         proof { assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks =~= unlocked_windows); }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         mmap_4k_unlock_read_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable_ptr, Tracked(pagetable_lock_perm), Tracked(thread_lock_perm),
             Tracked(cpu_lock_perm));
         proof { mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::ErrorVaInUse, Some(checked), found); }
@@ -151,6 +160,7 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
     let ghost entered_k = *krnl;
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(mmap_4k_trace_after_enter(steps.view(), cpu_id, *va_range, Mmap4kPhase::Read)) by {
             kernel_cpu_thread_wlocked_pagetable_rlocked_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);

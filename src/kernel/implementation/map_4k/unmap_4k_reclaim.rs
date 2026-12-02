@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::unmap_4k_mapped_page_ptr::unmap_4k_leaf_table_ptrs;
 #[cfg(verus_keep_ghost)]
 use super::unmap_4k_reclaim_eof::reclaim_last_4k_mapping_to_cpu_cache_eof;
@@ -62,6 +64,7 @@ pub fn remove_last_4k_mapping_to_allocator(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
@@ -165,7 +168,17 @@ pub fn remove_last_4k_mapping_to_allocator(
         assert(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing(*old(krnl), *krnl, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, cpu_id, *old(counter), *counter, node_addr)) by {
             reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
         };
-        reclaim_last_4k_mapping_to_cpu_cache_eof(*old(krnl), *krnl, pagetable, va, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, *old(counter), *counter, node_addr);
+        old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), thrd_ptr);
+        assert(table_roots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            assert(krnl.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX) by {
+                old(krnl).default_pagetable_wf_at(pagetable);
+            };
+        };
+        reclaim_last_4k_mapping_to_cpu_cache_eof(*old(krnl), *krnl, pagetable, va, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, *old(counter), *counter, node_addr, old(lctx).thread_id());
         held_threads_unchanged_except_for_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), thrd_ptr);
     }
 }

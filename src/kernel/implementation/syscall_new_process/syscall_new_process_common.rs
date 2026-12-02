@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept};
 #[cfg(feature = "split-crates")]
 use veriflat_kernel_core::kernel_u_new_thread_changed;
 #[cfg(not(feature = "split-crates"))]
@@ -43,6 +45,7 @@ fn new_process_lock_entry(
         old(steps).snapshot_k() == *old(krnl),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -240,11 +243,13 @@ fn new_process_lock_entry(
     let endpoint_missing = ep_idx.is_some() && endpoint_option.is_none();
     if free_pcid.is_none() || endpoint_missing || thread_ref.quota_4k < base_quota + 3 * range {
         let error = if free_pcid.is_none() { RetValueType::ErrorNoPcid } else if endpoint_missing { RetValueType::Error } else { RetValueType::ErrorNoQuota };
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         new_process_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, None, None, Tracked(cpu_lock_perm), Tracked(parent_lock_perm),
             Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(None), Tracked(None), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(ep_idx),
             Ghost(with_iommu), Ghost(error),
         );
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, error, if free_pcid is Some { free_pcid->Some_0 } else { 0 }); }
         return Err(error);
     }
@@ -270,11 +275,13 @@ fn new_process_lock_entry(
     let Tracked(source_window_perms) = source_window_perms;
     proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr); }
     if !source_ready {
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         new_process_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, endpoint_option, Some(source_pagetable_ptr),
             Tracked(cpu_lock_perm), Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(endpoint_lock_perm_opt),
             Tracked(Some(source_pagetable_lock_perm)), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(ep_idx), Ghost(with_iommu), Ghost(RetValueType::Error),
         );
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::Error, pcid); }
         return Err(RetValueType::Error);
     }
@@ -291,6 +298,7 @@ fn new_process_lock_entry(
         new_process_enter_step_pre_from_k(old(krnl), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, source_pagetable_ptr, endpoint, pcid_allc_ptr, pcid, source_range,
             ep_idx, with_iommu);
     }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     Ok(NewProcessEntryLocked {
         container_ptr: ctn_ptr, parent_ptr, current_thread_ptr: current_thrd_ptr, scheduler_ptr: sched_ptr, allocator_ptr: allc_ptr, pcid_allocator_ptr: pcid_allc_ptr, source_pagetable_ptr, endpoint, endpoint_slot, pcid,
         source_range, cpu_lock_perm: Tracked(cpu_lock_perm), pcid_allocator_lock_perm: Tracked(pcid_allocator_lock_perm), parent_lock_perm: Tracked(parent_lock_perm),
@@ -315,6 +323,7 @@ pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx):
         old(steps).snapshot_k() == *old(krnl),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        !(ret is SuccessPairUsize || ret is SuccessThreeUsize) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),

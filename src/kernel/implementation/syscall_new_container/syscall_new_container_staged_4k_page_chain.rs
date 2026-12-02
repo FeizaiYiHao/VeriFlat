@@ -1,6 +1,8 @@
 use vstd::{assert_maps_equal, assert_seqs_equal, assert_sets_equal};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_container_staged_4k_page_chain_eof::{allocate_staged_4k_page_chain_eof_owned_pages, set_4k_page_staging_next_eof, set_4k_page_staging_next_eof_transition_framing};
@@ -115,6 +117,7 @@ pub(super) fn cleanup_published_4k_page_chain(
                 &&& page_lock_perms.spec_index(pg_ptr).lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -161,8 +164,10 @@ pub(super) fn cleanup_published_4k_page_chain(
     let mut current = head;
     let mut remaining = count;
     proof { assert(page_ptrs.subrange(0, count as int) == page_ptrs) by { assert_seqs_equal!(page_ptrs.subrange(0, count as int), page_ptrs, i => {}); }; }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while remaining > 0
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             lctx.thread_id() == old(lctx).thread_id(),
@@ -243,6 +248,7 @@ pub(super) fn cleanup_published_4k_page_chain(
         set_4k_page_staging_next(krnl, Tracked(&*lctx), pg_ptr, 0, Tracked(page_lock_perms.tracked_borrow(pg_ptr)));
         let tracked page_lock_perm = page_lock_perms.tracked_remove(pg_ptr);
         krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         current = next;
         remaining = remaining - 1;
         proof {
@@ -285,6 +291,7 @@ pub(super) fn allocate_staged_4k_page_chain(
     cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(thread_lock_perm): Tracked<&LockPerm>
 ) -> (ret: (PagePtr, Ghost<Seq<PagePtr>>, Tracked<Map<PagePtr, LockPerm>>))
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
@@ -308,10 +315,12 @@ pub(super) fn allocate_staged_4k_page_chain(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         count == 0 ==> final(steps).view() == old(steps).view() && *final(krnl) == *old(krnl),
         count > 0 ==> final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
-        old(steps).snapshot_k() == *old(krnl) || count > 0 ==> final(steps).snapshot_k() == *final(krnl),
+        count == 0 ==> final(steps).snapshot_k() == old(steps).snapshot_k(),
+        count > 0 ==> *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..final(steps).snapshot_k() }),
         old(steps).snapshot_k() == *old(krnl) ==> final(steps).view() == old(steps).view(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
@@ -388,7 +397,7 @@ pub(super) fn allocate_staged_4k_page_chain(
         final(krnl).iommu_tlb.view() == final(steps).snapshot_k().iommu_tlb.view(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
 {
-    proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
+    proof { use_type_invariant(&*steps); }
     let mut head = STAGED_4K_PAGE_CHAIN_END;
     let ghost mut page_ptrs = Seq::<PagePtr>::empty();
     let tracked mut page_lock_perms: Map<PagePtr, LockPerm> = Map::tracked_empty();
@@ -416,10 +425,13 @@ pub(super) fn allocate_staged_4k_page_chain(
     }
     while i < count
         invariant
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             i == 0 ==> steps.view() == old(steps).view() && *krnl == *old(krnl) && steps.snapshot_u() == old(steps).snapshot_u(),
             i > 0 ==> steps.view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
-            i > 0 || old(steps).snapshot_k() == *old(krnl) ==> steps.snapshot_k() == *krnl,
+            i == 0 ==> steps.snapshot_k() == old(steps).snapshot_k(),
+            i > 0 ==> *krnl == (KernelK { pg_arr: krnl.pg_arr, ..steps.snapshot_k() }),
+            old(steps).snapshots_consistent(),
             old(steps).snapshot_k() == *old(krnl) ==> steps.view() == old(steps).view(),
             forall|pt: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(pt)] old(lctx).pagetable_lock_map().dom().contains(pt) ==> old(krnl).pt_mp.dom().contains(pt),
             krnl.inv(),
@@ -504,6 +516,9 @@ pub(super) fn allocate_staged_4k_page_chain(
             0 <= i <= count,
         decreases count - i,
     {
+        proof {
+            if i > 0 { kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&*steps, &*krnl); }
+        }
         let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_4k_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
         proof {
             assert(lctx.page_lock_map().dom() == old(lctx).page_lock_map().dom().union(page_ptrs_to_indices(page_ptrs.push(pg_ptr)))) by {
@@ -549,7 +564,8 @@ pub(super) fn allocate_staged_4k_page_chain(
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&*steps, &*krnl);
-            steps.rebase_snapshot_k_if_unchanged(&*krnl);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
         }
         head = pg_ptr;
         i = i + 1;

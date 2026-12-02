@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_kill_process_spec::*;
 use super::syscall_kill_process_trace::*;
 use super::syscall_kill_process_walk::*;
@@ -43,6 +45,7 @@ pub(crate) fn kill_reclaim_target(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -134,6 +137,7 @@ pub(crate) fn kill_retire_zombie(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         final(steps).view().len() <= old(steps).view().len() + 1,
@@ -168,6 +172,7 @@ pub(crate) fn kill_retire_zombie(
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         process_perms_wf_at(krnl.prc_mp, target);
         let before_u = kernel_k_to_kernel_u(before);
@@ -210,6 +215,7 @@ pub(crate) fn kill_reclaim_live(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -307,6 +313,7 @@ pub(crate) fn kill_reclaim_lock_table(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -358,6 +365,7 @@ pub(crate) fn kill_reclaim_lock_table(
         kernel_cpu_nonlock_fields_unchanged_for_equal(after.cpu_arr, stale.cpu_arr); kernel_cpu_tlb_updated_implies_u_step(&after, &stale);
         kill_lock_table_step_from_k(&before, &after, &stale, &after_lctx, cpu_id, thrd_ptr, target, pagetable, scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         process_perms_wf_at(krnl.prc_mp, target);
         kill_trace_push(&*steps, before_steps, start, pre, before_u, kernel_k_to_kernel_u(stale), cpu_id, ctx);
@@ -405,6 +413,7 @@ pub(crate) fn kill_reclaim_unown_functions(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -443,6 +452,7 @@ pub(crate) fn kill_reclaim_unown_functions(
         iommu_table is Some ==> final(krnl).it_mp.spec_index(iommu_table->Some_0).view().leaves_present(),
         iommu_table is Some ==> final(krnl).it_mp.spec_index(iommu_table->Some_0).view().did is None,
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost before = *krnl;
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
@@ -485,13 +495,22 @@ pub(crate) fn kill_reclaim_unown_functions(
                     };
                     kill_unown_detach_eof(locked, *krnl, pagetable, it);
                 }
+                proof { assert(other_threads_holdings_kept(before, *krnl, old(lctx).thread_id())) by {
+                    broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+                }; }
                 Tracked(Some(perm))
             },
             None => Tracked(None),
         };
         proof { mid = *krnl; }
+        proof { assert(other_threads_holdings_kept(before, *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        }; }
         krnl.release_pci_functions(pagetable, Tracked(&*lctx), Tracked(pagetable_perm), Tracked(&irt_perm));
         krnl.wunlock_iommu_root_table(Tracked(&mut *lctx), Tracked(irt_perm));
+        proof { assert(other_threads_holdings_kept(before, *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        }; }
         iommu_perm
     } else {
         let it = iommu_table.unwrap();
@@ -519,6 +538,7 @@ pub(crate) fn kill_reclaim_unown_functions(
         kill_reclaim_pre_from_k(&before, &before_lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: true }, pagetable, iommu_table);
         kill_unown_step_from_k(&before, &mid, &after, &*lctx, cpu_id, target, pagetable, iommu_table);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(after), cpu_id, ctx);
     }

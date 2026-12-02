@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 
 verus! {
 pub proof fn kernel_process_1g_mapping_changed_implies_u_neq(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
@@ -18,12 +20,14 @@ impl KernelK {
         tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_process_1g_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -48,6 +52,7 @@ impl KernelK {
         kernel_process_1g_mapping_changed_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr, pagetable_ptr, va);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
         pagetable_lower_backup_wf_at(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr); pagetable_lower_backup_wf_at(self.pt_mp, self.pt_lower.view(), pagetable_ptr);

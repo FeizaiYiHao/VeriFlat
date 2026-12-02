@@ -1,20 +1,22 @@
 //! Step-boundary framing for the concurrent kernel model (`KernelK`).
 //!
-//! T composes holdings steps by one actor, and F establishes the original framing for a distinct
-//! observer aligned at the first of two invariant endpoints.
-//! The section argument uses checked leaf guarantees at their actual cuts and guards, under the
-//! trusted instruction-level reduction and the existing lock primitive and hardware contracts.
-//! Composition with the fourteen environment lemmas via `kernel_step_boundary_framing_trans`
-//! requires the observer's own CPU lock when its valid CPU is `InStep` at the initial endpoint.
-//! With public `KernelK` fields the mutation inventory is a convention, and compiler enforcement
-//! would require private fields, read-only accessors, and verified mutation entry points.
+//! Production boundary checks establish R (`other_threads_holdings_kept`) from the actor's
+//! section origin to its state before interleaving. T composes successive R steps of that actor.
+//! F yields the original framing for a distinct observer aligned at the first of two invariant
+//! endpoints. A returning boundary with an identity kernel transition leaves that state unchanged.
+//! A return that allows other actors to progress starts the next section at the returned state.
+//! The fourteen environment lemmas compose via `kernel_step_boundary_framing_trans`, which requires
+//! the observer's own CPU lock when its valid CPU is `InStep` at the initial endpoint.
+//!
+//! The instruction-to-model reduction and the primitive, hardware, and boot glue remain trusted.
+//! Public `KernelK` fields make the mutation inventory a convention. Compiler enforcement would
+//! require private fields, read-only accessors, and verified mutation entry points.
 
 mod framing;
-mod transitivity;
+pub use veriflat_kernel_core::kernel::step_boundary_transitivity::*;
 pub mod shared_readers;
 
 pub use framing::*;
-pub use transitivity::*;
 
 pub mod unlocked_map_membership;
 pub mod process_retire;

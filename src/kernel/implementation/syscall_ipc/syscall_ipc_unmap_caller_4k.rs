@@ -2,6 +2,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_page_fault_caller::lock_page_fault_caller;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_unmap_caller_4k_spec::*;
@@ -38,18 +40,20 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         ret == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
         !(ret is Success) ==> final(steps).view().len() == 0,
         ret is Success ==> unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, range),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
+        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
     let span = range * 4096usize;
     if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
+        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
     let locked = match lock_page_fault_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
@@ -97,6 +101,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         let (present, ram) = share_mapping_4k_source_precheck(krnl, &va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm));
         if present && ram {
             proof { va_range_2m_windows_contains_window_of_first_n_pages(va_range, range as int); }
+            proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             unmap_caller_4k_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(range), &va_range, Ghost(thrd_prc), thrd_ptr, caller_ptr,
                 Ghost(prc_ptr), pagetable, cr3, pcid, Ghost(*old(lctx)), Ghost(held_k), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm),
                 Tracked(window_perms));
@@ -111,6 +116,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     unmap_caller_4k_unlock_all_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, pagetable, Ghost(held_k), Tracked(cpu_perm),
         Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm));
     proof { unmap_caller_4k_result_from_k(&*old(krnl), cpu_id, va, range, caller_ptr, RetValueType::Error); }
@@ -126,6 +132,7 @@ fn unmap_caller_4k_unlock_all_rejected(
     Tracked(pagetable_perm): Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
@@ -207,6 +214,7 @@ fn unmap_caller_4k_unlock_all_rejected(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -229,11 +237,13 @@ fn unmap_caller_4k_unlock_all_rejected(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_perm), Tracked(cpu_perm));
     proof {
         assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&old(steps).snapshot_k(), &*krnl);
     }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
 }
 
 /// With cpu `cpu_id` and its running thread write-held since `held`, the thread's recorded caller `caller_ptr` write-held since, the
@@ -247,6 +257,7 @@ fn unmap_caller_4k_unmap_and_finish(
     Tracked(thread_perm): Tracked<LockPerm>, Tracked(caller_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
@@ -401,9 +412,11 @@ fn unmap_caller_4k_unmap_and_finish(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, range),
         RetValueType::Success == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost checked_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     proof {
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
@@ -413,6 +426,7 @@ fn unmap_caller_4k_unmap_and_finish(
     proof {
         let entered_k = *krnl;
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_caller_4k_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
             unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success);

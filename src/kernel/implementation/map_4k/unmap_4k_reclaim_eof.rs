@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::unmap_4k_reclaim_spec::reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing;
 
 verus! {
@@ -339,9 +341,14 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_memory_management_inv(
 
 pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr,
-    depth: usize, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, old_counter: usize, new_counter: usize, node_addr: usize,
+    depth: usize, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, old_counter: usize, new_counter: usize, node_addr: usize, actor: LockThreadId,
 )
     requires
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        table_roots_kept(pre, post, actor),
+        table_owners_and_windows_kept(pre, post, actor),
         pre.inv(),
         reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr),
         ({
@@ -386,6 +393,7 @@ pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures
+        other_threads_holdings_kept(pre, post, actor),
         post.inv(),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, allc_4k_mp: post.allc_4k_mp, ..pre }),
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable),
@@ -453,5 +461,20 @@ pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
     kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+            reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
+        };
+
+        assert(process_objects_kept(pre, post, actor)) by {
+            thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        };
+        assert(allocator_4k_kept(pre, post, actor)) by {
+            reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
+        };
+    };
 }
 }

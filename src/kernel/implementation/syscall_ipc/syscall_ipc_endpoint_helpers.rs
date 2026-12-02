@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_endpoint::ipc_finish_endpoint_transit;
 use super::syscall_ipc_endpoint_lock_copy::ipc_endpoint_lock_and_copy;
 use super::syscall_ipc_spec::*;
@@ -91,6 +93,7 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
         ipc_endpoint_finish_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
@@ -126,10 +129,15 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
     proof { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, peer_ctn_ptr); }
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu, Tracked(&mut *lctx));
     proof { container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu, peer_thrd_ptr); }
-    ipc_finish_endpoint_transit(
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        }; }
+    let ret = ipc_finish_endpoint_transit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, payload_ep_ptr, peer_thrd_ptr, peer_sched_ptr,
         wake_cpu, result, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(payload_endpoint_lock_perm),
         Ghost(receiver_thrd_ptr), Ghost(target_ep_idx), Ghost(source_ep_idx), Tracked(peer_thread_lock_perm), Tracked(peer_scheduler_lock_perm),
-    )
+    );
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
+    ret
 }
 }

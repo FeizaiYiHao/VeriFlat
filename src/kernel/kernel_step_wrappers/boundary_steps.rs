@@ -2,12 +2,15 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::boundary::{kernel_process_added_implies_u_neq, kernel_thread_quota_4k_changed_implies_u_neq};
 
 verus! {
 impl KernelK {
     pub proof fn kernel_step_boundary_nonlock_fields_unchanged(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(self)),
             kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(self).ep_mp),
@@ -18,6 +21,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
@@ -46,6 +50,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         old(self).thrd_mp.typed_lock_map_aligned_held_in_dom(old(lctx).thread_lock_map(), old(lctx).thread_id());
@@ -55,6 +60,7 @@ impl KernelK {
 
     pub proof fn kernel_step_boundary_cpu_tlb_updated(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, cpu_id: CpuId, pcid: Pcid, flushed: bool)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             *old(self) == (KernelK {
                 cpu_arr: old(self).cpu_arr, cpu_tlb: old(self).cpu_tlb, pcid_needflush: old(self).pcid_needflush, pt_mp: old(self).pt_mp, pt_lower: old(self).pt_lower, ..old(steps).snapshot_k()
             }),
@@ -89,6 +95,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==>
                 kernel_u_cpu_tlb_cleared(final(steps).view()[j].old_u, final(steps).view()[j].new_u, pcid, None),
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
@@ -130,6 +137,7 @@ impl KernelK {
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -137,6 +145,7 @@ impl KernelK {
 
     pub proof fn kernel_step_boundary_container_quota_4k_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, ctn_ptr: RwLockContainerPtr, delta: int, origin: RwLockContainerPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             delta > 0,
             kernel_container_quota_4k_changed(&old(steps).snapshot_k(), old(self), ctn_ptr, delta),
@@ -145,6 +154,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             kernel_u_container_quota_4k_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
             old(steps).snapshot_u().container_map.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)).container_map[ctn_ptr].quota_4k as int == old(steps).snapshot_u().container_map[ctn_ptr].quota_4k as int + delta,
@@ -195,6 +205,7 @@ impl KernelK {
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -203,12 +214,14 @@ impl KernelK {
 
     pub proof fn kernel_step_boundary_thread_quota_4k_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, thrd_ptr: RwLockThreadPtr, delta: int)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             delta != 0,
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(self), thrd_ptr, delta),
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -233,6 +246,7 @@ impl KernelK {
         kernel_thread_quota_4k_changed_implies_u_neq(&steps.snapshot_k(), &*self, thrd_ptr, delta);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -240,6 +254,7 @@ impl KernelK {
 
     pub proof fn kernel_step_boundary_thread_syscall_progress_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, thrd_ptr: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             old(steps).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             old(self).thrd_mp.dom().contains(thrd_ptr),
@@ -247,6 +262,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -270,6 +286,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_thread_syscall_progress_changed(&*self, &*lctx, thrd_ptr);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -278,11 +295,13 @@ impl KernelK {
     /// Records the section that changed both the complete and the business projection.
     pub proof fn kernel_step_boundary_user_view_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_k_to_kernel_u(old(steps).snapshot_k()) != kernel_k_to_kernel_u(*old(self)),
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -319,6 +338,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -327,6 +347,7 @@ impl KernelK {
     #[verifier::spinoff_prover]
     pub proof fn kernel_step_boundary_thread_state_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, thrd_ptr: RwLockThreadPtr, old_state: ThreadState, new_state: ThreadState)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_thread_state_changed(&old(steps).snapshot_k(), old(self), thrd_ptr),
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().state == old_state,
@@ -335,6 +356,7 @@ impl KernelK {
             old(lctx).thread_lock_map().dom().contains(thrd_ptr),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
@@ -359,6 +381,7 @@ impl KernelK {
         assert(steps.snapshot_k().thrd_mp.dom().contains(thrd_ptr) && old(self).thrd_mp.dom().contains(thrd_ptr)) by { reveal(kernel_thread_state_changed); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
@@ -366,6 +389,7 @@ impl KernelK {
 
     pub proof fn kernel_step_boundary_process_added(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_process_added(&old(steps).snapshot_k(), old(self), prc_ptr),
             !old(self).prc_mp.spec_index(prc_ptr).view().zombie,
@@ -381,6 +405,7 @@ impl KernelK {
             },
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
@@ -406,6 +431,7 @@ impl KernelK {
         kernel_process_added_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         let pagetable = old(self).prc_mp.spec_index(prc_ptr).view().pagetable;
         old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
@@ -428,6 +454,7 @@ impl KernelK {
         stable_thrd_ptr: RwLockThreadPtr, stable_owner_thrd_ptr: RwLockThreadPtr,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_process_4k_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
@@ -444,6 +471,7 @@ impl KernelK {
             !thread_is_dangling(old(self).thrd_mp.spec_index(stable_owner_thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -483,6 +511,7 @@ impl KernelK {
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) {

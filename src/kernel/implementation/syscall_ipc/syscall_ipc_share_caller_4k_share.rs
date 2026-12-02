@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_pages_check::ipc_pages_target_free;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_spec::*;
@@ -241,10 +243,12 @@ pub(super) fn share_caller_4k_share_and_exit(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, phase),
         final(steps).view().len() >= 2,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entered.len() ==> final(steps).view()[j] == entered[j],
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
     proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
     let target_allocator = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
@@ -259,6 +263,7 @@ pub(super) fn share_caller_4k_share_and_exit(
             &&& share_4k_objects_k(*krnl, cpu_id).transfer_source is None
         }) by { reveal(share_4k_objects_k); };
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     share_mapping_4k_build_and_share(
         krnl, source_range, target_range, target_allocator, thrd_ptr, caller_ptr, thrd_ptr, caller_process, ctn_ptr, cpu_id, source_pagetable, target_pagetable, false, None,
         Ghost(Share4kOrigin::ShareCaller4k), Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_lock_perm), Tracked(&caller_lock_perm), Tracked(&source_pagetable_lock_perm),
@@ -285,6 +290,7 @@ pub(super) fn share_caller_4k_share_and_exit(
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&caller_unlocked_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         unlocked_k.thrd_mp.typed_lock_map_aligned_write_at(unlocked_lctx.thread_lock_map(), unlocked_lctx.thread_id(), caller_ptr);
         kernel_pagetable_pair_runlocked_and_progress_changed_implies_u_step(&exit_k, &unlocked_k, cpu_id, prc_ptr, caller_process, source_pagetable, target_pagetable, thrd_ptr);

@@ -1,5 +1,6 @@
 pub mod kernel_k_define_spec;
 pub mod step_boundary_holdings;
+pub mod step_boundary_transitivity;
 pub mod kernel_u_define_spec;
 pub mod kernel_total_define_spec;
 pub mod kernel_step_wrappers;

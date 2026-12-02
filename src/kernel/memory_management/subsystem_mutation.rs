@@ -765,6 +765,12 @@ pub fn page_allocator_map_insert_new<const SIZE: usize>(
         allocator_perms_wf(*old(allocator_map)) ==> allocator_perms_wf(*final(allocator_map)),
         final(allocator_map).dom() =~= old(allocator_map).dom().insert(allocator_page),
         final(allocator_map).spec_index(allocator_page) == allocator_value,
+        final(allocator_map).spec_index(allocator_page).quota.locking_thread() is None,
+        final(allocator_map).spec_index(allocator_page).global_pool.locking_thread() is None,
+        forall|cpu_id: CpuId|
+            #![trigger final(allocator_map).spec_index(allocator_page).cpu_caches.spec_index(cpu_id).view().locking_thread()]
+            index_valid(NUM_CPUS, cpu_id)
+                ==> final(allocator_map).spec_index(allocator_page).cpu_caches.spec_index(cpu_id).view().locking_thread() is None,
         forall|ptr: RwLockPageAllocatorPtr| #![trigger final(allocator_map).spec_index(ptr)] old(allocator_map).dom().contains(ptr) ==> final(allocator_map).spec_index(ptr) == old(allocator_map).spec_index(ptr),
         final(allocator_map).typed_quota_lock_map_aligned(quota_lock_map, lctx.thread_id()),
         final(allocator_map).typed_cache_lock_map_aligned(cache_lock_map, lctx.thread_id()),

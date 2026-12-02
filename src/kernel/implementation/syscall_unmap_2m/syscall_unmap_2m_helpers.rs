@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_unmap_2m_spec::*;
 use super::syscall_unmap_2m_trace::*;
 use super::syscall_unmap_2m_exit::unmap_2m_release_and_exit;
@@ -23,6 +27,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
         old(steps).snapshot_k().inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         !(len == 0 || len > usize::MAX / 0x200000 || !spec_va_2m_valid(va) || va >= usize::MAX - len * 0x200000 || !spec_va_2m_range_valid(va, len)),
         *va_range == spec_va_range_2m(va, len),
@@ -148,6 +153,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -170,6 +176,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
     proof {
         let ghost entered_k = *krnl;
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_2m_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
             unmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success);
@@ -186,5 +193,8 @@ pub(super) fn unmap_2m_unmap_and_finish(
     unmap_2m_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, cover, prc_ptr, thrd_ptr, pagetable, Tracked(cpu_perm), Tracked(thread_perm),
         Tracked(pagetable_perm), Tracked(window_perms));
     proof { unmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success); }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
+    };
 }
 } // verus!

@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::unmap_4k_mapped_page_ptr::unmap_4k_leaf_table_ptrs;
 #[cfg(verus_keep_ghost)]
 use super::unmap_4k_present_eof::*;
@@ -37,6 +41,7 @@ pub fn clear_4k_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
         forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_table_locks(),
     ensures
         final(krnl).inv(),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -77,6 +82,11 @@ pub fn clear_4k_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
     krnl.replace_window_stale_cpus::<true>(pagetable, Ghost(WindowStaleUpdate::Set { window: window_va, cpus: Set::range(0usize, NUM_CPUS) }), Tracked(&*lctx), Tracked(Some(pagetable_perm.get())));
     let ghost locked = *krnl;
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), locked, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
+    }
+    proof {
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).wf_mapping_4k_at(indices.0, indices.1, indices.2, indices.3);
     }
@@ -84,10 +94,17 @@ pub fn clear_4k_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
     pagetable_map_clear_4k_present(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, indices, l2_ptr, l1_ptr, Tracked(&window_perm), Tracked(&mut *lctx), pagetable_perm);
     proof {
         assert(clear_4k_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va)) by { reveal(clear_4k_mapping_present_eof_transition_framing); };
-        clear_4k_mapping_present_eof(locked, *krnl, pagetable, va);
+        clear_4k_mapping_present_eof(locked, *krnl, pagetable, va, old(lctx).thread_id());
     }
     krnl.unlock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, pagetable_perm, Tracked(&mut *lctx), Tracked(window_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let actor = old(lctx).thread_id();
+            assert(other_threads_holdings_kept(locked, *krnl, actor)) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
+            consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept(*old(krnl), locked, *krnl, actor);
+        };
         broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
         assert(krnl.pt_lower.view() =~= old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         let old_c = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
@@ -122,6 +139,7 @@ pub fn clear_4k_mapping_present_in_window(krnl: &mut KernelK, pagetable: RwLockP
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
         final(krnl).inv(),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -174,7 +192,15 @@ pub fn clear_4k_mapping_present_in_window(krnl: &mut KernelK, pagetable: RwLockP
     pagetable_map_clear_4k_present_rlocked(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, indices, l2_ptr, l1_ptr, Tracked(window_perm), Tracked(&mut *lctx), pagetable_perm);
     proof {
         assert(clear_4k_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va)) by { reveal(clear_4k_mapping_present_eof_transition_framing); };
-        clear_4k_mapping_present_eof(locked, *krnl, pagetable, va);
+        clear_4k_mapping_present_eof(locked, *krnl, pagetable, va, old(lctx).thread_id());
+        assert(other_threads_holdings_kept(locked, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(locked, old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            assert(table_owners_and_windows_kept(locked, *krnl, old(lctx).thread_id())) by { locked.default_pagetable_wf_at(pagetable); };
+        };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         assert(krnl.pt_lower.view() =~= old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
     }
 }

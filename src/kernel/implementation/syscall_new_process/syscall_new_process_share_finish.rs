@@ -9,6 +9,9 @@ use super::syscall_new_process_spec::*;
 use super::syscall_new_process_trace::*;
 use super::syscall_new_process_helpers::create_initial_thread_and_finish_new_process;
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
+
 verus! {
 /// Shares the caller's range into the published child and finishes the call: the share steps and the finish step
 /// after the partial trace that starts at `start`.
@@ -167,6 +170,7 @@ pub(super) fn share_and_finish_new_process(
         target_pagetable_lock_perm.view().thread_id() == old(lctx).thread_id(),
         target_pagetable_lock_perm.view().lock_id() == old(krnl).pt_mp.spec_index(target_pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int <= old(steps).view().len() as int + 4 * source_range.len as int + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, *source_range, *initial_regs,
@@ -223,6 +227,7 @@ pub(super) fn share_and_finish_new_process(
         };
         assert(krnl.sched_mp.dom().contains(sched_ptr) && krnl.sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id).major == SCHEDULER_LOCK_MAJOR) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); };
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     let Tracked(scheduler_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };

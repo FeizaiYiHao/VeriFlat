@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 
 verus! {
 pub struct Unmap4kLocked {
@@ -28,6 +32,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         old(steps).snapshot_k() == *old(krnl),
     ensures
         final(krnl).inv(),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -162,6 +167,9 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         DynamicWLockResult::Killed(_) => {
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
             proof {
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                    broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+                };
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
             }
             return Err(RetValueType::ErrorContainerKilled);
@@ -169,6 +177,9 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         DynamicWLockResult::DepthConflict { .. } => {
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
             proof {
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                    broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+                };
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
             }
             return Err(RetValueType::ErrorContainerLockOrderConflict);
@@ -179,6 +190,9 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
         }
         return Err(RetValueType::ErrorContainerZombie);
@@ -189,6 +203,9 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
         }
         return Err(RetValueType::ErrorProcessKilled);
@@ -200,11 +217,17 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), Some(thrd_ptr), None, None, None);
         }
         return Err(RetValueType::ErrorThreadKilled);
     }
     let Tracked(thread_perm) = thread_res.unwrap();
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    };
     Ok(Unmap4kLocked {
         container_ptr: ctn_ptr, process_ptr: prc_ptr, thread_ptr: thrd_ptr, cpu_lock_perm: Tracked(cpu_perm), container_lock_perm: Tracked(container_perm), process_lock_perm: Tracked(process_perm),
         thread_lock_perm: Tracked(thread_perm),
@@ -227,6 +250,7 @@ pub fn unmap_4k_lock_current_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         old(steps).snapshot_k() == *old(krnl),
     ensures
         final(krnl).inv(),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -327,11 +351,17 @@ pub fn unmap_4k_lock_current_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
     let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));
     if thread_res.is_none() {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, None, None);
         }
         return Err(RetValueType::ErrorThreadKilled);
     }
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    };
     let Tracked(thread_perm) = thread_res.unwrap();
     Ok(Unmap4kThreadLocked { process_ptr: prc_ptr, thread_ptr: thrd_ptr, cpu_lock_perm: Tracked(cpu_perm), thread_lock_perm: Tracked(thread_perm) })
 }

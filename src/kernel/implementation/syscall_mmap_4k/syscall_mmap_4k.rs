@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 
 use super::syscall_mmap_4k_lock_helpers::mmap_4k_attempt;
 use super::syscall_mmap_4k_spec::*;
@@ -28,6 +30,12 @@ verus! {
             old(steps).view().len() == 0,
             old(steps).snapshot_k() == *old(krnl),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+            (ret.0 is CpuIdle || ret.0 is ErrorThreadKilled || ret.0 is ErrorNoQuota)
+                ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+            (range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(va)
+                || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range))
+                ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -45,12 +53,20 @@ verus! {
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
-            proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
+            proof {
+                enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
+                steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
+            }
             return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
         }
         let span = range * 4096usize;
         if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
-            proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
+            proof {
+                enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
+                steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
+            }
             return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
         }
         let va_range = VaRange4K::new(va, range);

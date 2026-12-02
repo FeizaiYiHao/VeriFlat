@@ -65,7 +65,9 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
     ensures
         other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
-        final(steps).snapshot_k() == *final(krnl),
+        final(steps).snapshot_k() == old(steps).snapshot_k(),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -127,8 +129,7 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
-        steps.rebase_snapshot_k_if_unchanged(&*krnl);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
     }
     (l2_ptr, l1_ptr)
 }
@@ -136,7 +137,7 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
 /// Hide the L1 page that the 2M window of `va` in the write-held `pagetable` links and that maps no 4K page: every CPU is
 /// listed stale for the window first, then its L2 entry is published with the present bit clear and the L1 address kept, and
 /// the lock's payload backup follows the window half. The caller holds the window; no user-visible state changes, so the
-/// snapshot moves to the returned state. Returns the window's L2 page and the hidden L1 page.
+/// original snapshot is retained for the next boundary. Returns the window's L2 page and the hidden L1 page.
 pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, va: VAddr, Tracked(lctx): Tracked<&mut LocalContext>,
     Tracked(steps): Tracked<&mut KernelSteps>, pagetable_perm: Tracked<&LockPerm>, Tracked(window_perm): Tracked<&LockPerm>) -> (ret: (PageMapPtr, PageMapPtr))
     requires
@@ -162,7 +163,9 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
     ensures
         other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
-        final(steps).snapshot_k() == *final(krnl),
+        *final(steps) == *old(steps),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -226,8 +229,7 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
-        steps.rebase_snapshot_k_if_unchanged(&*krnl);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
     }
     (l2_ptr, l1_ptr)
 }

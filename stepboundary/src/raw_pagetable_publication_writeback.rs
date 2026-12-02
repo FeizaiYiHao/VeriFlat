@@ -24,19 +24,7 @@ pub fn retype_page_to_pagetable_and_insert_carries_holdings(
     ensures
         other_threads_holdings_kept(section_start, *final(krnl), old(lctx).thread_id()),
 {
-    let ret = krnl.retype_page_to_pagetable_and_insert(pg_ptr, higher, Tracked(lower), Tracked(page_perm), Tracked(lctx));
-    proof {
-        assert(other_threads_holdings_kept(section_start, *krnl, old(lctx).thread_id())) by {
-            reveal(other_threads_holdings_kept);
-            assert(table_roots_kept(section_start, *krnl, old(lctx).thread_id())) by {
-                broadcast use vstd::map::axiom_map_insert_different;
-            };
-            assert(table_owners_and_windows_kept(section_start, *krnl, old(lctx).thread_id())) by {
-                broadcast use PageTableHigher::wf_l4_at;
-            };
-        };
-    }
-    ret
+    krnl.retype_page_to_pagetable_and_insert(Ghost(section_start), pg_ptr, higher, Tracked(lower), Tracked(page_perm), Tracked(lctx))
 }
 
 }

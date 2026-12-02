@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_new_process_spec::*;
 use super::syscall_new_process_trace::*;
 
@@ -29,6 +31,7 @@ pub(super) fn new_process_lock_cpu_owner(
         old(steps).snapshot_k() == *old(krnl),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -146,6 +149,8 @@ pub(super) fn new_process_lock_cpu_owner(
     {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, None, None, None, None);
             new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, ep_idx, with_iommu, RetValueType::Error);
         }
@@ -203,6 +208,8 @@ pub(super) fn new_process_lock_cpu_owner(
     if process_res.is_none() {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), None, None, None, None);
             new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
                 kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, ep_idx, with_iommu, RetValueType::ErrorProcessKilled);
@@ -216,6 +223,8 @@ pub(super) fn new_process_lock_cpu_owner(
         krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, None, None);
             new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, ep_idx, with_iommu, RetValueType::ErrorThreadKilled);
             new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::ErrorThreadKilled, 0);
@@ -229,6 +238,7 @@ pub(super) fn new_process_lock_cpu_owner(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &unlocked_k)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     Ok(NewProcessOwnerLocked {
         container_ptr: ctn_ptr, parent_ptr, current_thread_ptr: current_thrd_ptr, scheduler_ptr: sched_ptr, allocator_ptr: allc_ptr, pcid_allocator_ptr: pcid_allc_ptr, source_range, cpu_lock_perm: Tracked(cpu_lock_perm),
         parent_lock_perm: Tracked(parent_lock_perm), current_thread_lock_perm: Tracked(current_thread_lock_perm), pcid_allocator_lock_perm: Tracked(pcid_allocator_lock_perm),
@@ -247,6 +257,7 @@ pub(super) fn new_process_unlock_and_stutter(
     Ghost(error): Ghost<RetValueType>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
@@ -356,6 +367,7 @@ pub(super) fn new_process_unlock_and_stutter(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -368,6 +380,7 @@ pub(super) fn new_process_unlock_and_stutter(
         final(lctx).no_locks_held(),
 {
     hide(LockedMap::lock_id_by_key);
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if source_pagetable.is_some() {
         let tracked perm = source_pagetable_lock_perm.tracked_unwrap();
         proof {
@@ -378,6 +391,7 @@ pub(super) fn new_process_unlock_and_stutter(
         }
         krnl.runlock_pagetable(cpu_id, source_pagetable.unwrap(), Tracked(&mut *lctx), Tracked(perm));
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if endpoint.is_some() {
         let tracked perm = endpoint_lock_perm.tracked_unwrap();
         krnl.wunlock_endpoint(endpoint.unwrap(), Tracked(&mut *lctx), Tracked(perm));
@@ -387,6 +401,8 @@ pub(super) fn new_process_unlock_and_stutter(
     krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(pcid_allocator_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), endpoint, source_pagetable, Some(pcid_allc_ptr));
         new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, ep_idx, with_iommu, error);
     }
@@ -432,6 +448,7 @@ pub(super) fn new_process_lock_endpoint_and_source(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -490,6 +507,7 @@ pub(super) fn new_process_lock_endpoint_and_source(
         final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
 {
     let tracked mut endpoint_lock_perm_opt: Option<LockPerm> = None;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if endpoint.is_some() {
         let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(endpoint.unwrap(), Tracked(&mut *lctx));
         proof { endpoint_lock_perm_opt = Some(endpoint_lock_perm); }
@@ -504,6 +522,7 @@ pub(super) fn new_process_lock_endpoint_and_source(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     (Tracked(endpoint_lock_perm_opt), source_pagetable_lock_perm)
 }
 
@@ -537,6 +556,7 @@ pub(super) fn new_process_lock_source_windows(
         old(krnl).pt_mp.spec_index(root).locking_thread() is Read,
         old(krnl).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -590,6 +610,7 @@ pub(super) fn new_process_lock_source_windows(
     proof { assert(krnl.pt_mp.perms_wf()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); }; }
     let pagetable = krnl.pt_mp.borrow_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
     let tracked empty_perms: Map<WindowVa, LockPerm> = Map::tracked_empty();
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if pagetable.higher.kernel_l4_end > start_indices.0 {
         proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), root); }
         return (false, Tracked(empty_perms));
@@ -600,6 +621,7 @@ pub(super) fn new_process_lock_source_windows(
         return (true, Tracked(window_perms));
     }
     krnl.unlock_pagetable_range_existing_windows::<false>(root, range, Tracked(big), Tracked(&mut *lctx), Tracked(window_perms));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     (false, Tracked(empty_perms))
 }
 }

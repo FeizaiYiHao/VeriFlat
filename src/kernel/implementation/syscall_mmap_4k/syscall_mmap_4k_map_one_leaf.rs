@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_4k_map_owned::map_owned_4k_page;
 use super::syscall_mmap_4k_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -68,6 +72,7 @@ pub(super) fn map_one_mmap_4k_page(
         !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().dom().contains(va),
         !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -158,6 +163,7 @@ pub(super) fn map_one_mmap_4k_page(
         pagetable.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3_entry).is_some()
     };
     if !l2_present {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         let _ = install_one_mmap_4k_directory_page(
             krnl, MissingPageTableLevel::L2, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, (indices.0, indices.1, indices.2), indices.2, indices.2, false, None,
             thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(None), Tracked(None),
@@ -168,6 +174,7 @@ pub(super) fn map_one_mmap_4k_page(
     let ghost leaf_steps = steps.view();
     let ghost installed_lctx = *lctx;
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_4k_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
@@ -191,6 +198,7 @@ pub(super) fn map_one_mmap_4k_page(
         };
         process_thread_wf_thread_at(section_start.prc_mp, section_start.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(section_start.prc_mp, section_start.pt_mp, prc_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_4k_mapping_changed_windowed(&mut *lctx, &mut *steps, prc_ptr, pagetable_ptr, va, prc_ptr, pagetable_ptr, thrd_ptr, thrd_ptr);
         held_pagetable_window_mapping_4k_unchanged_at(leaf_k.pt_mp, leaf_k.pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), &leaf_lctx, pagetable_ptr, window, va);
         mmap_4k_leaf_step_from_k(&*steps, leaf_steps, entry_steps.len() as int, &section_start, &leaf_k, &leaf_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, va, range, mapped, phase);

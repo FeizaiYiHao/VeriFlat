@@ -1,6 +1,8 @@
 use vstd::assert_sets_equal;
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use super::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_container_allocation_eof::allocate_new_container_pages_eof;
@@ -12,6 +14,7 @@ pub(super) fn allocate_new_container_pages(
     parent_ctn_ptr: RwLockContainerPtr, caller_cpu_id: CpuId, Tracked(current_thread_lock_perm): Tracked<&LockPerm>
 ) -> (ret: (ArrayVec<PagePtr, 9>, PagePtr, PagePtr, Tracked<Map<PagePtr, LockPerm>>, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         index_valid(NUM_CPUS, caller_cpu_id),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
@@ -39,6 +42,7 @@ pub(super) fn allocate_new_container_pages(
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
         final(lctx).cpu_id() == old(lctx).cpu_id(),

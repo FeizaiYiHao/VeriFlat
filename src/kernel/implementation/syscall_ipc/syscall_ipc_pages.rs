@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_endpoint_eof::ipc_begin_transit_eof;
@@ -123,6 +125,7 @@ fn ipc_lock_tables_and_share_pages(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() < final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         ret is Success || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser,
@@ -199,6 +202,7 @@ fn ipc_map_pages_and_release_tables(
 ) -> (ret: RetValueType)
     requires
         old(krnl).inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
             old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
                 old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() is None
@@ -352,6 +356,7 @@ fn ipc_map_pages_and_release_tables(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() < final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         ret is Success || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser,
@@ -455,6 +460,22 @@ fn ipc_map_pages_and_release_tables(
         lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
         assert(ipc_begin_transit_eof_transition_framing(recorded_k, *krnl, current_thrd_ptr, peer_thrd_ptr, ep_ptr)) by { reveal(ipc_begin_transit_eof_transition_framing); };
         ipc_begin_transit_eof(recorded_k, *krnl, current_thrd_ptr, peer_thrd_ptr, ep_ptr);
+        assert(other_threads_holdings_kept(recorded_k, *krnl, old(lctx).thread_id())) by {
+            reveal(ipc_begin_transit_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(recorded_k, old(lctx).thread_id());
+            old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), peer_thrd_ptr);
+            old(krnl).ep_mp.typed_lock_map_aligned_write_at(old(lctx).endpoint_lock_map(), old(lctx).thread_id(), ep_ptr);
+            thread_perms_wf_implies_map_perms_wf(recorded_k.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+            lock_id_fields_eq_implies_eq();
+            endpoint_perms_wf_implies_map_perms_wf(recorded_k.ep_mp);
+            endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp);
+            lock_id_fields_eq_implies_eq();
+        };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         let pre_k = old(steps).snapshot_k();
         assert(kernel_thread_state_changed(&pre_k, &*krnl, peer_thrd_ptr)) by { reveal(kernel_thread_state_changed); };
         kernel_thread_dequeued_and_locks_changed_implies_u_step(&pre_k, old(krnl), &*krnl, &*lctx, cpu_id, current_thrd_ptr, peer_thrd_ptr, ep_ptr, true);
@@ -500,6 +521,7 @@ pub(super) fn ipc_rendezvous_pages(
     peer_thread_lock_perm: Tracked<LockPerm>, Ghost(channel_index): Ghost<EndpointIdx>, Ghost(waiting_state): Ghost<ThreadState>,
 ) -> (ret: RetValueType)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         edp_idx_valid(channel_index),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(ep_ptr),
@@ -634,10 +656,12 @@ pub(super) fn ipc_rendezvous_pages(
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Release,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
     let tracked endpoint_lock_perm = endpoint_lock_perm.get();

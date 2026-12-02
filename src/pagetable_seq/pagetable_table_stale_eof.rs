@@ -111,6 +111,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
+        table_stale_cpus_update_eof_transition_framing(pre, post, root),
         other_threads_holdings_kept(pre, post, pre.pt_mp.spec_index(root).locking_thread()->Write_thread_id),
         post.inv(),
 {

@@ -626,9 +626,9 @@ pub open spec fn other_threads_holdings_kept(pre: KernelK, post: KernelK, actor:
     &&& table_owners_and_windows_kept(pre, post, actor)
 }
 
-pub proof fn kernel_invariant_implies_other_threads_holdings_kept_reflexive(k: KernelK, actor: LockThreadId)
+pub broadcast proof fn kernel_invariant_implies_other_threads_holdings_kept_reflexive(k: KernelK, actor: LockThreadId)
     requires k.inv(),
-    ensures other_threads_holdings_kept(k, k, actor),
+    ensures #[trigger] other_threads_holdings_kept(k, k, actor),
 {
     reveal(other_threads_holdings_kept);
     reveal(container_process_wf);

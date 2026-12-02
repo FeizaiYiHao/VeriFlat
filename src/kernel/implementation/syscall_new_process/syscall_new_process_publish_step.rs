@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::syscall_new_process_spec::{new_process_publish_step, new_process_publish_step_pre};
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_trace::new_process_publish_step_from_u;
@@ -15,6 +17,7 @@ pub(super) fn end_new_process_publish_step(
     Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         new_process_publish_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
@@ -103,6 +106,7 @@ pub(super) fn end_new_process_publish_step(
             &&& old(krnl).it_mp.spec_index(t).view().did is None
         },
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         new_process_publish_step_pre(final(steps).view().last().old_u, cpu_id),
@@ -162,7 +166,9 @@ pub(super) fn end_new_process_publish_step(
         let ghost published_k = *krnl;
         let ghost published_lctx = *lctx;
         assert(kernel_process_added(&steps.snapshot_k(), &*krnl, child_ptr)) by { reveal(kernel_process_added); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_added(&mut *lctx, &mut *steps, child_ptr, current_thrd_ptr);
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
         assert(new_process_publish_step_pre(steps.view().last().old_u, cpu_id) && new_process_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id)) by {
             reveal(kernel_thread_quota_4k_changed);
             kernel_process_published_and_parent_unlocked_implies_u_step(&old(steps).snapshot_k(), &published_k, &published_lctx, parent_ptr, child_ptr, current_thrd_ptr,

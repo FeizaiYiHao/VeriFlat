@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept};
 
 verus! {
 /// Release phase of the thread creation: unlocks the scheduled new thread, its page, and the scheduler shard, clears the
@@ -86,6 +88,7 @@ pub(super) fn release_new_thread_locks(
         forall|t: RwLockThreadPtr| #![trigger old(krnl).thrd_mp.spec_index(t)]
             finish_k.thrd_mp.dom().contains(t) && t != current_thrd_ptr ==> old(krnl).thrd_mp.spec_index(t) == finish_k.thrd_mp.spec_index(t),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -115,6 +118,7 @@ pub(super) fn release_new_thread_locks(
     krnl.wunlock_thread(current_thrd_ptr, Tracked(&mut *lctx), Tracked(current_thread_lock_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { assert(kernel_new_thread_fields(&finish_k, krnl, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, None, None)) by { reveal(kernel_new_thread_fields); }; }
 }
 } // verus!

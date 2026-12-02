@@ -2,6 +2,10 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::reclaim_nonempty_2m_page_eof::*;
 
 verus! {
@@ -15,6 +19,7 @@ pub fn reclaim_nonempty_2m_page(
     direct: &mut usize, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, pagetable_perm: Tracked<&LockPerm>, thread_perm: Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
@@ -63,6 +68,7 @@ pub fn reclaim_nonempty_2m_page(
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Mapped2m,
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().contains((pagetable, va)),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view() && final(steps).snapshot_k() == old(steps).snapshot_k()
             || final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))) && old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..final(steps).snapshot_k() }),
@@ -140,10 +146,12 @@ pub fn reclaim_nonempty_2m_page(
     if page.ref_count > 1 {
         remove_nonempty_2m_mapping_without_free(krnl, pagetable, va, pg_ptr, Tracked(&mut *lctx), pagetable_perm, Tracked(&page_perm));
     } else {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         reclaim_last_nonempty_2m_mapping(krnl, pagetable, va, pg_ptr, page.owning_container, thrd_ptr, cpu_id, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&page_perm),
             pagetable_perm, thread_perm);
     }
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_perm));
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by {
             broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
@@ -185,6 +193,7 @@ pub fn remove_nonempty_2m_mapping_without_free(krnl: &mut KernelK, pagetable: Rw
         page_perm.view().thread_id() == old(lctx).thread_id(),
         page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
@@ -242,6 +251,23 @@ pub fn remove_nonempty_2m_mapping_without_free(krnl: &mut KernelK, pagetable: Rw
         lctx.update_lock_id(KernelObjId::Page(pg_idx), old_page_lock_id, krnl.pg_arr.lock_id_by_index(pg_idx));
         assert(remove_nonempty_2m_mapping_without_free_eof_transition_framing(*old(krnl), *krnl, pagetable, va, pg_ptr)) by { reveal(remove_nonempty_2m_mapping_without_free_eof_transition_framing); };
         remove_nonempty_2m_mapping_without_free_eof(*old(krnl), *krnl, pagetable, va, pg_ptr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            reveal(remove_nonempty_2m_mapping_without_free_eof_transition_framing);
+            assert(table_roots_kept(pre, post, actor)) by {
+                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            };
+            assert(table_owners_and_windows_kept(pre, post, actor)) by {
+                reveal(pagetable_window_holders_hold_pagetable);
+                pre.default_pagetable_wf_at(pagetable);
+                post.default_pagetable_wf_at(pagetable);
+            };
+        };
     }
 }
 
@@ -255,6 +281,7 @@ fn reclaim_last_nonempty_2m_mapping(
     pagetable_perm: Tracked<&LockPerm>, thread_perm: Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
@@ -304,6 +331,7 @@ fn reclaim_last_nonempty_2m_mapping(
         page_perm.view().thread_id() == old(lctx).thread_id(),
         page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view() && final(steps).snapshot_k() == old(steps).snapshot_k()
             || final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))) && old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..final(steps).snapshot_k() }),
@@ -389,6 +417,7 @@ fn reclaim_last_nonempty_2m_mapping(
         Tracked(&cache_perm));
     if depth == thread_depth { *direct = counter; } else { indirect[depth] = counter; }
     krnl.wunlock_allocator_cache_2m(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_perm));
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
@@ -451,6 +480,7 @@ fn remove_last_nonempty_2m_mapping_to_allocator(
         page_perm.view().thread_id() == old(lctx).thread_id(),
         page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
@@ -537,6 +567,28 @@ fn remove_last_nonempty_2m_mapping_to_allocator(
             reveal(remove_last_nonempty_2m_mapping_to_allocator_eof_transition_framing);
         };
         remove_last_nonempty_2m_mapping_to_allocator_eof(*old(krnl), *krnl, pagetable, va, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, *old(counter), *counter, node_addr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            reveal(remove_last_nonempty_2m_mapping_to_allocator_eof_transition_framing);
+            assert(table_roots_kept(pre, post, actor)) by {
+                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            };
+            assert(table_owners_and_windows_kept(pre, post, actor)) by {
+                reveal(pagetable_window_holders_hold_pagetable);
+                pre.default_pagetable_wf_at(pagetable);
+                post.default_pagetable_wf_at(pagetable);
+            };
+            assert(process_objects_kept(pre, post, actor)) by {
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            };
+            assert(allocator_2m_kept(pre, post, actor)) by { reveal(remove_last_nonempty_2m_mapping_to_allocator_eof_transition_framing); };
+        };
         held_threads_unchanged_except_for_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), thrd_ptr);
     }
 }
@@ -547,6 +599,7 @@ fn remove_last_nonempty_2m_mapping_to_allocator(
 pub fn reclaim_last_lock_2m_cache_with_room(krnl: &mut KernelK, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>,
     Tracked(steps): Tracked<&mut KernelSteps>) -> (ret: Tracked<LockPerm>)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
@@ -560,6 +613,7 @@ pub fn reclaim_last_lock_2m_cache_with_room(krnl: &mut KernelK, allc_ptr: RwLock
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view() && final(steps).snapshot_k() == old(steps).snapshot_k() && *final(krnl) == (KernelK { allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) })
             || final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl)))
                 && old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()) && final(steps).snapshot_k() == *final(krnl),
@@ -615,18 +669,22 @@ pub fn reclaim_last_lock_2m_cache_with_room(krnl: &mut KernelK, allc_ptr: RwLock
             };
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(old(krnl), &*krnl);
         }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         drain_2m_cache_batch(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&cache_perm), Tracked(&pool_perm));
         krnl.wunlock_allocator_global_pool_2m(allc_ptr, Tracked(&mut *lctx), Tracked(pool_perm));
         proof {
             broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         }
     }
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     Tracked(cache_perm)
 }
 }

@@ -1,7 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use crate::kernel::step_boundary_holdings::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept,
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{other_threads_holdings_kept,
     process_objects_kept, table_owners_and_windows_kept};
 use super::syscall_kill_process_spec::*;
 use super::syscall_kill_process_trace::*;
@@ -47,6 +49,7 @@ pub(crate) fn kill_retire_target(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -127,6 +130,7 @@ pub(crate) fn kill_retire_hold_tables(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         kill_retire_held_state(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, target, ret.1.view(), ret.2.view(), ret.3.view()),
         held_locks_order_below(final(krnl), final(lctx), PAGE_TABLE_LOCK_MAJOR),
@@ -206,6 +210,9 @@ pub(crate) fn kill_retire_hold_tables(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         kernel_lock_states_unchanged_except_tables_of_implies_u_eq(&steps.snapshot_k(), &*krnl, Some(target));
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         assert(held.view().to_set() =~= kill_retire_held_pages(*krnl, target)) by { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
         assert(lctx.page_lock_map().dom() =~= held.view().to_set() && lctx.pagetable_lock_map().dom() =~= set![pagetable] && lctx.iommu_table_lock_map().dom() =~= match iommu_table { Some(it) => set![it], None => Set::<RwLockPageTableRoot>::empty() });
@@ -249,6 +256,7 @@ pub(crate) fn kill_retire_process(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -313,6 +321,7 @@ pub(crate) fn kill_retire_process(
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let Tracked(cache_lock_perm) = kill_retire_lock_cache(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), allc_ptr, cpu_id, pages.len(), Ghost(pages.view()[0]));
     proof { process_perms_wf_at(krnl.prc_mp, target); }
     let ghost base = steps.snapshot_k();
@@ -327,6 +336,9 @@ pub(crate) fn kill_retire_process(
     let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
     kill_retire_commit(krnl, Tracked(&mut *lctx), cpu_id, target, parent, ctn_ptr, allc_ptr, pagetable, iommu_table, &pages, Tracked(target_perm), Tracked(parent_perm),
         Tracked(page_lock_perms), Tracked(pt_perm), Tracked(it_perm), Tracked(cache_lock_perm), Tracked(quota_lock_perm), Ghost(base));
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    }; }
     kill_retire_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, parent, ctn_ptr, allc_ptr, Tracked(thread_perm),
         Ghost(base), Ghost(base_lctx), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     parent
@@ -347,6 +359,7 @@ pub(crate) fn kill_retire_end_step(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(steps).snapshot_k() == base,
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -422,6 +435,7 @@ pub(crate) fn kill_retire_end_step(
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|b: Seq<KernelStep>| kernel_steps_prefix_unchanged(b, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(b, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
@@ -452,6 +466,9 @@ pub(crate) fn kill_retire_end_step(
         kernel_thread_syscall_progress_changed_implies_u_step(&retired, &*krnl, thrd_ptr);
         kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_trace_push(&*steps, before, start, pre, pre_u, post_u, cpu_id, ctx);
     }
@@ -652,10 +669,10 @@ pub(crate) fn kill_retire_commit(
     assert(krnl.pt_mp.spec_index(krnl.prc_mp.spec_index(target).view_rodata().view().pagetable).write_lock_perm_match(&pt_lock_perm))
         by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); };
     let Tracked(process_page_perm) = kill_retire_unlink_process(krnl, Tracked(&mut *lctx), target, parent_ptr, ctn_ptr, Tracked(target_perm), Tracked(parent_perm), Tracked(&pt_lock_perm));
-    let tables = kill_retire_remove_tables(krnl, Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
+    let tables = kill_retire_remove_tables(krnl, Ghost(entry), Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
     let tracked mut page_perms = tables.get();
     proof { page_perms.tracked_insert(page_ptr2page_index(target), process_page_perm); }
-    kill_retire_pages_to_cache(krnl, pages, Tracked(page_perms), allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perms), Tracked(&cache_lock_perm));
+    kill_retire_pages_to_cache(krnl, Ghost(entry), pages, Tracked(page_perms), allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perms), Tracked(&cache_lock_perm));
     {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
             Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&quota_lock_perm));
@@ -823,10 +840,11 @@ pub(crate) fn kill_retire_unlink_process(
 /// Remove the write-held page table `pagetable` and IOMMU table `iommu_table`, which hold only their root tables, from their
 /// maps, returning the permissions of each table's object and root table pages.
 pub(crate) fn kill_retire_remove_tables(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>,
+    krnl: &mut KernelK, Ghost(section_start): Ghost<KernelK>, Tracked(lctx): Tracked<&mut LocalContext>, pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>,
     Tracked(pt_lock_perm): Tracked<LockPerm>, Tracked(it_lock_perm): Tracked<Option<LockPerm>>,
 ) -> (ret: Tracked<Map<PageIndex, PagePerm4k>>)
     requires
+        other_threads_holdings_kept(section_start, *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         pagetable_perms_wf(old(krnl).pt_mp),
@@ -860,6 +878,7 @@ pub(crate) fn kill_retire_remove_tables(
             &&& it_lock_perm->Some_0.lock_id() == it.locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(section_start, *final(krnl), old(lctx).thread_id()),
         forall|l4i: L4Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
         crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
@@ -909,7 +928,7 @@ pub(crate) fn kill_retire_remove_tables(
 {
     let ghost entry = *krnl;
     proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); page_ptr_roundtrip(); }
-    let (Tracked(pt_object_perm), Tracked(pt_root_perm)) = krnl.remove_pagetable_and_reclaim_4k_page_perms(pagetable, Tracked(pt_lock_perm), Tracked(&mut *lctx));
+    let (Tracked(pt_object_perm), Tracked(pt_root_perm)) = krnl.remove_pagetable_and_reclaim_4k_page_perms(Ghost(section_start), pagetable, Tracked(pt_lock_perm), Tracked(&mut *lctx));
     let tracked mut page_perms: Map<PageIndex, PagePerm4k> = Map::tracked_empty();
     proof {
         page_perms.tracked_insert(page_ptr2page_index(pagetable), pt_object_perm);

@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::mmap_4k_build_structure::MissingPageTableLevel;
 use super::mmap_4k_build_structure_spec::*;
 use super::mmap_1g_install_directory_spec::*;
@@ -67,6 +71,7 @@ verus! {
                 ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_table_locks(),
             held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == old(steps).view().push(final(steps).view().last()),
             mmap_1g_directory_step_pre(final(steps).view().last().old_u, cpu_id),
@@ -189,6 +194,7 @@ verus! {
     {
         let ghost entry_lctx = *lctx;
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_4k_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
         proof {
             assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
@@ -197,6 +203,7 @@ verus! {
         }
         install_one_mmap_1g_directory_page_link(krnl, Tracked(&mut *lctx), pg_ptr, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, l4i, Ghost(entry_lctx), Tracked(page_lock_perm),
             Tracked(thread_lock_perm), Tracked(pagetable_lock_perm));
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         install_one_mmap_1g_directory_page_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, Tracked(thread_lock_perm));
         proof {
             assert(krnl.allc_4k_mp.dom().contains(alloc_ptr_4k) && krnl.ctn_mp.dom().contains(ctn_ptr)) by {
@@ -263,6 +270,7 @@ verus! {
             old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -335,6 +343,7 @@ verus! {
         let ghost installed_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
         krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             assert(nonwindow_typed_lock_maps_unchanged(&entry_lctx, lctx)) by {
                 broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
                 map_insert_twice_implies_eq_last_insert(entry_lctx.page_lock_map(), pg_idx, TypedHeldLock { lock_id: staged_page_lock_id, mode: TypedLockMode::Write },
@@ -350,6 +359,7 @@ verus! {
         prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, Tracked(thread_lock_perm): Tracked<&LockPerm>,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -393,6 +403,7 @@ verus! {
                 &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == progress
             },
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == old(steps).view().push(final(steps).view().last()),
             mmap_1g_directory_step_pre(final(steps).view().last().old_u, cpu_id),
@@ -487,6 +498,7 @@ verus! {
             let before_lctx = *lctx;
             assert(kernel_thread_quota_4k_changed(&pre, &before, thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
             mid.thrd_mp.typed_lock_map_aligned_held_in_dom(before_lctx.thread_lock_map(), before_lctx.thread_id());
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, -1);
             mmap_1g_directory_step_from_k(&pre, &before, &before_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);
         }

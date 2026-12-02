@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_endpoint::ipc_copy_endpoint_reference;
 use super::syscall_ipc_spec::*;
 
@@ -81,6 +83,7 @@ pub(super) fn ipc_endpoint_lock_and_copy(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -166,6 +169,9 @@ pub(super) fn ipc_endpoint_lock_and_copy(
     } else {
         RetValueType::ErrorIpcEndpointOwnerMismatch
     };
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        }; }
     (result, Tracked(payload_endpoint_lock_perm))
 }
 }

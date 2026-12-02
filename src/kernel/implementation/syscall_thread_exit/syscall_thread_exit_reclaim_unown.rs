@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -85,6 +87,7 @@ pub(super) fn thread_exit_reclaim_unown(
         iommu_table is Some ==> typed_lock_maps_inserted(&table_lctx, final(lctx), KernelObjId::IommuTable(iommu_table->Some_0), ret.1.view()),
         iommu_table is None ==> typed_lock_maps_unchanged(&table_lctx, final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         thread_exit_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id),
@@ -167,6 +170,7 @@ pub(super) fn thread_exit_reclaim_unown(
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm)).higher.pci, Ghost(locked_k), Tracked(&*lctx),
                     Tracked(&irt_lock_perm), Tracked(&perm));
                 proof {
+
                     // The DID's anchor is a function of the array, so nothing may stay cached for that DID.
                     if let Some(did) = locked_k.it_mp.spec_index(it).view().did {
                         assert(krnl.iommu_tlb.spec_index(did) == (SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) && krnl.iommu_tlb.structure_cache(did).is_empty()) by {
@@ -180,6 +184,11 @@ pub(super) fn thread_exit_reclaim_unown(
                     thread_exit_detach_process_functions_eof(locked_k, *krnl, prc_ptr, pagetable, it);
                     detached_irt = krnl.irt.view();
                 }
+                proof {
+                    assert(other_threads_holdings_kept(unown_k, *krnl, old(lctx).thread_id())) by {
+                        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+                    };
+                }
                 krnl.release_pci_functions(pagetable, Tracked(&*lctx), Tracked(pagetable_lock_perm), Tracked(&irt_lock_perm));
                 Tracked(Some(perm))
             },
@@ -188,6 +197,11 @@ pub(super) fn thread_exit_reclaim_unown(
                 Tracked(None)
             },
         };
+        proof {
+            assert(other_threads_holdings_kept(unown_k, *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
+        }
         krnl.wunlock_iommu_root_table(Tracked(&mut *lctx), Tracked(irt_lock_perm));
         proof { assert(lctx.iommu_root_table_lock_map() =~= unown_lctx.iommu_root_table_lock_map()); }
         perm
@@ -220,10 +234,12 @@ pub(super) fn thread_exit_reclaim_unown(
             thread_exit_unown_step_from_k(&unown_k, &unowned_k, &unown_lctx, &unowned_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table, detached_irt);
             if lctx.kernel_view_locking_state() is Acquire { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
             assert(lctx.pagetable_lock_map().dom().contains(pagetable));
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             thread_exit_trace_push(&*steps, unown_before, start, pre, kernel_k_to_kernel_u(unown_k), kernel_k_to_kernel_u(unowned_k), cpu_id);
         }
     }
+    proof { crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     (iommu_table_lock_perm, Ghost(it_entry))
 }
 } // verus!

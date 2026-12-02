@@ -1,7 +1,9 @@
 #[cfg(verus_keep_ghost)]
-use crate::kernel::other_threads_holdings_kept;
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 #[cfg(verus_keep_ghost)]
 use super::hide_user_l4_entries_eof::*;
 #[cfg(verus_keep_ghost)]
@@ -67,6 +69,7 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
         hide_user_l4_entry_eof(pre, mid, pagetable, l4i);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &mid)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, mid.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         if kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view()) {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &mid)) by {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
@@ -105,6 +108,11 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
                 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i) is None,
     ensures
+        {
+            let e = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
+            (forall|i4: L4Index| #![trigger e.spec_resolve_mapping_l4(i4)] e.kernel_l4_end() <= i4 && pei_valid(i4) ==> e.spec_resolve_mapping_l4(i4) is None)
+                ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id())
+        },
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -194,6 +202,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
     let mut l4i: L4Index = KERNEL_MEM_END_L4INDEX;
     while l4i < 512
         invariant
+            (forall|i4: L4Index| #![trigger e.spec_resolve_mapping_l4(i4)] e.kernel_l4_end() <= i4 && pei_valid(i4) ==> e.spec_resolve_mapping_l4(i4) is None) ==> *krnl == *old(krnl),
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             typed_lock_maps_unchanged(old(lctx), lctx),
@@ -291,7 +300,10 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
         }
         l4i = l4i + 1;
     }
-    proof { hide_user_l4_entries_eof(*krnl, pagetable); }
+    proof {
+        hide_user_l4_entries_eof(*krnl, pagetable);
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+    }
     Ghost(hidden)
 }
 }

@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::container_quota_1g::{kernel_process2thread_quota_1g_changed_implies_u_step, kernel_process_quota_1g_changed_implies_u_step};
 #[cfg(verus_keep_ghost)]
 use super::boundary::{
@@ -15,6 +17,7 @@ impl KernelSteps {
     /// Ends the section in which the live process running on `cpu_id` took `delta` quota of page size `size` from its live container.
     pub proof fn end_kernel_step_process_quota_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_process_quota_changed(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, ctn_ptr, delta, size),
@@ -26,6 +29,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_only_process_quota_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -78,6 +82,7 @@ impl KernelSteps {
     /// Ends the section in which the live process running on `cpu_id` moved `delta` quota of page size `size` to its live running thread.
     pub proof fn end_kernel_step_process2thread_quota_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_process2thread_quota_changed(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, thrd_ptr, delta, size),
@@ -88,6 +93,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_only_process2thread_quota_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -139,6 +145,7 @@ impl KernelSteps {
     /// Records the offline-request step of `syscall_cpu_offline_request` or `syscall_cpu_offline_request_child`.
     pub proof fn end_kernel_step_cpu_offline_request_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target: CpuId)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target),
@@ -150,6 +157,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_cpu_offline_request_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -185,6 +193,7 @@ impl KernelSteps {
     /// Records the online step of `syscall_cpu_online` or `syscall_cpu_online_child`.
     pub proof fn end_kernel_step_cpu_online_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target: CpuId)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target),
@@ -196,6 +205,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_cpu_online_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -238,6 +248,7 @@ impl KernelSteps {
         root: PageTableRoot,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             index_valid(NUM_CPUS, cpu_id),
@@ -305,6 +316,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_pci_attach_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
@@ -372,6 +384,7 @@ impl KernelSteps {
         index: int,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             index_valid(NUM_CPUS, cpu_id),
@@ -444,6 +457,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_pci_claim_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
@@ -492,6 +506,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_cpu_went_off(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, flushed_default_pcid: bool)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_cpu_went_off_fields(&old(self).snapshot_k(), krnl, cpu_id, flushed_default_pcid),
@@ -506,6 +521,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_cpu_went_off_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());

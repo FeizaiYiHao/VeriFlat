@@ -5,6 +5,8 @@ use super::syscall_new_process_spec::{new_process_publish_step, new_process_publ
 use super::syscall_new_process_trace::new_process_publish_step_pre_from_k;
 use super::syscall_new_process_publish_step::end_new_process_publish_step;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept};
 use super::syscall_new_process_with_iommu_release::release_staged_process_with_iommu_input_locks;
 
 verus! {
@@ -124,6 +126,7 @@ pub(super) fn publish_staged_process_with_iommu(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         new_process_publish_step_pre(final(steps).view().last().old_u, cpu_id),
@@ -274,6 +277,7 @@ pub(super) fn publish_staged_process_with_iommu(
         Tracked(iommu_l4_page_lock_perm), Tracked(parent_lock_perm), Tracked(pcid_allocator_lock_perm),
     );
     proof { reveal(create_process_from_staged_pages_eof_transition_framing); reveal(kernel_thread_quota_4k_changed); }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     end_new_process_publish_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr,
         target_pagetable_ptr, Some(iommu_table_ptr), source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(ep_idx),

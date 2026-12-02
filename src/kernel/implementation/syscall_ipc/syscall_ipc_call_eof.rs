@@ -390,6 +390,39 @@ pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: Cp
     };
 }
 
+/// The handoff changes the actor's CPU, the actor-held participants and channel, and its destination PCID.
+pub(super) proof fn ipc_call_handoff_eof_holdings(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    callee_ptr: RwLockThreadPtr, in_interrupt: bool, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        cpu_id == actor,
+        index_valid(NUM_CPUS, cpu_id),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
+        pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(actor),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        pre.thrd_mp.dom().contains(callee_ptr),
+        pre.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(callee_ptr).wlocked_by_thread(actor),
+        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.spec_index(ep_ptr).wlocked_by_thread(actor),
+        ({
+            let next_process = pre.thrd_mp.spec_index(callee_ptr).view().owning_proc;
+            let target = pre.prc_mp.spec_index(next_process).view_rodata().view();
+            &&& pre.prc_mp.dom().contains(next_process)
+            &&& pcid_valid(target.pcid)
+            &&& pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process != Some(next_process)
+                ==> pre.pcid_needflush.spec_index(cpu_id, target.pcid).wlocked_by_thread(actor)
+        }),
+        ipc_call_handoff_eof_transition_framing(pre, post, cpu_id, caller_ptr, ep_ptr, callee_ptr, in_interrupt),
+    ensures crate::kernel::other_threads_holdings_kept(pre, post, actor),
+{
+    crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    reveal(ipc_call_handoff_eof_transition_framing); reveal(crate::kernel::other_threads_holdings_kept);
+}
+
 /// The cpu and emptied-thread relations close after the acceptance.
 proof fn ipc_accept_call_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
     requires
@@ -981,9 +1014,14 @@ pub(super) proof fn ipc_reply_handoff_eof_memory(pre: KernelK, post: KernelK, cp
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
 }
 
-pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr, actor: LockThreadId)
     requires
         pre.inv(),
+        actor == cpu_id,
+        pre.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(callee_ptr).wlocked_by_thread(actor),
+        pre.ep_mp.spec_index(ep_ptr).wlocked_by_thread(actor),
+        cpu_and_page_slots_kept(pre, post, actor),
         index_valid(NUM_CPUS, cpu_id),
         caller_ptr != callee_ptr,
         pre.thrd_mp.dom().contains(caller_ptr),
@@ -1016,7 +1054,7 @@ pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: C
         post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
         endpoint_perms_wf(post.ep_mp),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
-    ensures post.inv(),
+    ensures post.inv(), other_threads_holdings_kept(pre, post, actor),
 {
     reveal(ipc_reply_handoff_eof_transition_framing);
     ipc_reply_handoff_eof_subsystems(pre, post, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr);
@@ -1032,6 +1070,16 @@ pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: C
     };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
+    };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(process_objects_kept(pre, post, actor)) by {
+            thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            endpoint_perms_wf_implies_map_perms_wf(pre.ep_mp);
+            endpoint_perms_wf_implies_map_perms_wf(post.ep_mp);
+        };
     };
 }
 pub(super) proof fn ipc_accept_call_unlock_eof_implies_other_threads_holdings_kept(

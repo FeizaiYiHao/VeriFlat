@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::reclaim_nonempty_4k_page::reclaim_nonempty_4k_page;
 use super::reclaim_nonempty_2m_page::reclaim_nonempty_2m_page;
 use super::reclaim_nonempty_1g_page::reclaim_nonempty_1g_page;
@@ -64,6 +68,13 @@ pub fn reclaim_nonempty_leaves(
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
                 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i) is None,
     ensures
+        {
+            let e = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
+            (forall|i4: L4Index, i3: L3Index| #![trigger e.spec_nonempty_1g_l3(i4, i3)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) ==> e.spec_nonempty_1g_l3(i4, i3) is None)
+                && (forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger e.spec_nonempty_2m_l2(i4, i3, i2)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) ==> e.spec_nonempty_2m_l2(i4, i3, i2) is None)
+                && (forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger e.spec_nonempty_4k_l1(i4, i3, i2, i1)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1) ==> e.spec_nonempty_4k_l1(i4, i3, i2, i1) is None)
+                ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id())
+        },
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -132,6 +143,10 @@ pub fn reclaim_nonempty_leaves(
     }
     loop
         invariant
+            (forall|i4: L4Index, i3: L3Index| #![trigger e.spec_nonempty_1g_l3(i4, i3)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) ==> e.spec_nonempty_1g_l3(i4, i3) is None)
+                && (forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger e.spec_nonempty_2m_l2(i4, i3, i2)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) ==> e.spec_nonempty_2m_l2(i4, i3, i2) is None)
+                && (forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger e.spec_nonempty_4k_l1(i4, i3, i2, i1)] e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1) ==> e.spec_nonempty_4k_l1(i4, i3, i2, i1) is None)
+                ==> *krnl == *old(krnl),
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             typed_lock_maps_unchanged(old(lctx), lctx),
@@ -173,6 +188,7 @@ pub fn reclaim_nonempty_leaves(
         proof { reclaim_nonempty_leaves_eol_iteration_pre(*old(krnl), *krnl, old(lctx), lctx, pagetable, thrd_ptr, *indirect_4k, *direct_4k, *indirect_2m, *direct_2m, *indirect_1g, *direct_1g, cursor); }
         let found = pagetable_map_next_nonempty_leaf_from(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, cursor, Tracked(&*lctx), pagetable_perm);
         if found.is_none() {
+            proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
             proof { reclaim_nonempty_leaves_eol_exit(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, *indirect_4k, *direct_4k, *indirect_2m, *direct_2m, *indirect_1g, *direct_1g, cursor); }
             return;
         }
@@ -243,6 +259,7 @@ fn reclaim_nonempty_leaf(
                 pei_valid(i4) && pei_valid(i3) && spec_l4_index_path_le(cursor, (i4, i3, 0, 0)) && !spec_l4_index_path_le(next, (i4, i3, 0, 0)) ==> c.spec_nonempty_1g_l3(i4, i3) is None
         }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(&lctx0, final(lctx)),
@@ -281,6 +298,7 @@ fn reclaim_nonempty_leaf(
             let ghost (krnl_c, lctx_c) = (*krnl, *lctx);
             proof {
                 kernel_restored_locks_implies_u_eq(&steps.snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable));
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
                 reclaim_nonempty_leaves_eol_step_1g(k0, krnl_i, krnl_c, *krnl, &lctx0, &lctx_i, &lctx_c, pagetable, thrd_ptr, va, *indirect_4k, *direct_4k, *indirect_2m, *direct_2m, indirect_i,
                     direct_i, *indirect_1g, *direct_1g, cursor, next);
@@ -302,11 +320,13 @@ fn reclaim_nonempty_leaf(
                     mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable, next.0, next.1, next.2);
                     mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(pg_ptr), pagetable, va);
                 }
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
                 reclaim_nonempty_2m_page(krnl, pagetable, va, pg_ptr, thrd_ptr, cpu_id, indirect_2m, direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm);
             }
             let ghost (krnl_c, lctx_c) = (*krnl, *lctx);
             proof {
                 kernel_restored_locks_implies_u_eq(&steps.snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable));
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
                 reclaim_nonempty_leaves_eol_step_2m(k0, krnl_i, krnl_c, *krnl, &lctx0, &lctx_i, &lctx_c, pagetable, thrd_ptr, va, *indirect_4k, *direct_4k, indirect_i, direct_i, *indirect_2m,
                     *direct_2m, *indirect_1g, *direct_1g, cursor, next);
@@ -328,11 +348,13 @@ fn reclaim_nonempty_leaf(
                     mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable, next.0, next.1, next.2, next.3);
                     mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(pg_ptr), pagetable, va);
                 }
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
                 reclaim_nonempty_4k_page(krnl, pagetable, va, pg_ptr, thrd_ptr, cpu_id, indirect_4k, direct_4k, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm);
             }
             let ghost (krnl_c, lctx_c) = (*krnl, *lctx);
             proof {
                 kernel_restored_locks_implies_u_eq(&steps.snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable));
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
                 reclaim_nonempty_leaves_eol_step_4k(k0, krnl_i, krnl_c, *krnl, &lctx0, &lctx_i, &lctx_c, pagetable, thrd_ptr, va, indirect_i, direct_i, *indirect_4k, *direct_4k, *indirect_2m,
                     *direct_2m, *indirect_1g, *direct_1g, cursor, next);

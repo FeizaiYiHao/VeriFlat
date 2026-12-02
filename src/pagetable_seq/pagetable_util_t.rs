@@ -2,7 +2,7 @@ use vstd::prelude::*;
 verus! {
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use crate::kernel::other_threads_holdings_kept;
+use crate::kernel::step_boundary_holdings::*;
 use vstd::simple_pptr::*;
 pub use super::pagetable_window_stale_eof::*;
 use super::pagetable_table_stale_eof::*;
@@ -89,7 +89,7 @@ pub fn retype_iommu_table_rwlock_to_4k_page_perms(
 impl KernelK {
     /// Publish a fresh, empty page table: retype `pg_ptr` into the write-held big lock around `higher`, insert it into
     /// `pt_mp`, and file its window half `lower` under the same root in `pt_lower`.
-    pub fn retype_page_to_pagetable_and_insert(&mut self, pg_ptr: PagePtr, higher: PageTableHigher, Tracked(lower): Tracked<PageTableLower>,
+    pub fn retype_page_to_pagetable_and_insert(&mut self, Ghost(section_start): Ghost<KernelK>, pg_ptr: PagePtr, higher: PageTableHigher, Tracked(lower): Tracked<PageTableLower>,
         Tracked(page_perm): Tracked<PagePerm4k>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
         requires
             old(self).pt_mp.perms_wf(),
@@ -102,6 +102,8 @@ impl KernelK {
             old(self).pt_mp.typed_lock_map_aligned(old(lctx).pagetable_lock_map(), old(lctx).thread_id()),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
@@ -153,7 +155,7 @@ impl KernelK {
                 ==> pagetable_window_typed_lock_map_aligned(final(self).pt_mp, final(self).pt_lower.view(), final(lctx).pagetable_window_lock_map(), final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
     {
         let ret = retype_page_to_whole_pagetable_and_insert(&mut self.pt_mp, Tracked(self.pt_lower.borrow_mut()), pg_ptr, higher, Tracked(lower), Tracked(page_perm), Tracked(&mut *lctx));
-        proof { retype_page_to_pagetable_and_insert_eof(*old(self), *self, *old(lctx), *lctx, pg_ptr, higher, lower, ret.view()); }
+        proof { retype_page_to_pagetable_and_insert_eof(section_start, *old(self), *self, *old(lctx), *lctx, pg_ptr, higher, lower, ret.view()); }
         ret
     }
 
@@ -168,6 +170,8 @@ impl KernelK {
             old(self).it_mp.typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).pt_mp == old(self).pt_mp,
             final(self).pt_lower == old(self).pt_lower,
@@ -226,12 +230,16 @@ impl KernelK {
             pg_ptr, iommu_table_value, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::IommuTable(pg_ptr)));
         self.it_mp.insert_with_perm(pg_ptr, Tracked(iommu_table_rwlock_perm), Tracked(&*lctx));
         proof { assert(self.it_mp.typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+        proof {
+            assert(forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *self, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); reveal(iommu_table_tlb_entries_present); };
+        }
         Tracked(iommu_table_perm)
     }
 
     /// Remove the write-held page table `pagetable_ptr` and reclaim the page that held it and its root table's page.
     /// Its root table is its only table page: its L3, L2, and L1 pages, and so its whole window half, are already gone.
-    pub fn remove_pagetable_and_reclaim_4k_page_perms(&mut self, pagetable_ptr: RwLockPageTableRoot, Tracked(lock_perm): Tracked<LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>)
+    pub fn remove_pagetable_and_reclaim_4k_page_perms(&mut self, Ghost(section_start): Ghost<KernelK>, pagetable_ptr: RwLockPageTableRoot, Tracked(lock_perm): Tracked<LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>)
         -> (ret: (Tracked<PagePerm4k>, Tracked<PagePerm4k>))
         requires
             old(self).pt_mp.perms_wf(),
@@ -247,6 +255,8 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             forall|l4i: L4Index| #![trigger whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
                 whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None,
             old(self).pt_mp.spec_index(pagetable_ptr).wlocked_by_thread(old(lctx).thread_id()),
@@ -286,7 +296,7 @@ impl KernelK {
             let tracked _lower = self.pt_lower.borrow_mut().tracked_remove(pagetable_ptr);
         }
         let ret = retype_pagetable_rwlock_to_4k_page_perms(pagetable_ptr, Tracked(pagetable_perm), Tracked(lock_perm), Tracked(&mut *lctx));
-        proof { remove_pagetable_and_reclaim_4k_page_perms_eof(*old(self), *self, *old(lctx), *lctx, pagetable_ptr); }
+        proof { remove_pagetable_and_reclaim_4k_page_perms_eof(section_start, *old(self), *self, *old(lctx), *lctx, pagetable_ptr); }
         ret
     }
 
@@ -310,6 +320,8 @@ impl KernelK {
             forall|b: usize, d: usize, f: usize| #![trigger old(self).irt.view().spec_index_iommu_root(b, d, f)]
                 pci_bdf_valid(b, d, f) ==> old(self).irt.view().spec_index_iommu_root(b, d, f) != Some(old(self).it_mp.spec_index(iommu_table_ptr).view().cr3),
         ensures
+            forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             old(self).it_mp.spec_index(iommu_table_ptr).wlocked_by_thread(old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -333,6 +345,10 @@ impl KernelK {
         proof {
             remove_iommu_table_and_reclaim_4k_page_perms_eof(old(self).it_mp, self.it_mp, iommu_table_ptr);
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
+        }
+        proof {
+            assert(forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *self, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); reveal(iommu_table_tlb_entries_present); };
         }
         ret
     }
@@ -521,13 +537,13 @@ impl KernelK {
         let pagetable = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(table_perm));
         pagetable.higher.table_stale_cpus = Ghost(table_stale_cpus_after(update, pagetable.higher.table_stale_cpus.view()));
         proof {
-            assert(table_stale_cpus_update_eof_transition_framing(*old(self), *self, root)) by {
-                reveal(table_stale_cpus_update_eof_transition_framing);
-            };
+            reveal(table_stale_cpus_update_eof_transition_framing);
             table_stale_cpus_update_eof(*old(self), *self, root, update);
-            assert(typed_lock_maps_aligned(self, lctx)) by {
-                reveal(table_stale_cpus_update_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
+            assert(pagetable_window_typed_lock_map_aligned(self.pt_mp, self.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id())) by {
+                reveal(table_stale_cpus_update_eof_transition_framing);
+                reveal(pagetable_window_typed_lock_map_aligned);
             };
+            assert(typed_lock_maps_aligned(self, lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;

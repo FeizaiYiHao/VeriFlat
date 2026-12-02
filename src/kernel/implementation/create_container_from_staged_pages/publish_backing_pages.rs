@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::*;
 
 verus! {
@@ -45,6 +47,8 @@ pub(super) fn build_staged_4k_global_pool(
                 &&& page_lock_perms.spec_index(pg_ptr).lock_id() == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
+        forall|i: PageIndex| #![trigger final(pages).spec_index(i)] index_valid(NUM_PAGES, i) && final(pages).spec_index(i) != old(pages).spec_index(i)
+            ==> old(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && final(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         ret.0.wf(),
@@ -105,6 +109,8 @@ pub(super) fn build_staged_4k_global_pool(
     proof { broadcast use page_ptr_sequence_index_in_equal_set; }
     while remaining > 0
         invariant
+            forall|i: PageIndex| #![trigger pages.spec_index(i)] index_valid(NUM_PAGES, i) && pages.spec_index(i) != old(pages).spec_index(i)
+                ==> old(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && pages.spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
             pages.inv(),
             page_array_wf(*old(pages)),
             forall|index: PageIndex|
@@ -283,6 +289,8 @@ pub(super) fn retype_new_container_owned_2m_pages(
         pcid_allocator_page_lock_perm.thread_id() == lctx.thread_id(),
         pcid_allocator_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
     ensures
+        forall|i: PageIndex| #![trigger final(pages).spec_index(i)] index_valid(NUM_PAGES, i) && final(pages).spec_index(i) != old(pages).spec_index(i)
+            ==> old(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && final(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(pages).typed_lock_map_aligned(page_locks.insert(page_ptr2page_index(container_page), TypedHeldLock { lock_id: final(pages).lock_id_by_index(page_ptr2page_index(container_page)), mode: TypedLockMode::Write })
@@ -394,6 +402,9 @@ pub(super) fn prepare_new_container_backing_pages(
         pcid_allocator_page_lock_perm.thread_id() == lctx.thread_id(),
         pcid_allocator_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
     ensures
+        forall|i: PageIndex| #![trigger final(pages).spec_index(i)] index_valid(NUM_PAGES, i) && final(pages).spec_index(i) != old(pages).spec_index(i)
+            ==> old(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && final(pages).spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
+        reference_krnl.inv() ==> other_threads_holdings_kept(reference_krnl, KernelK { pg_arr: *final(pages), ..reference_krnl }, lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(pages).typed_lock_map_aligned(ret.4.view(), lctx.thread_id()),
@@ -528,6 +539,14 @@ pub(super) fn prepare_new_container_backing_pages(
     }
     let ghost prepared_page_locks = pool_page_locks.insert(container_head, TypedHeldLock { lock_id: pages.lock_id_by_index(container_head), mode: TypedLockMode::Write })
         .insert(pcid_allocator_head, TypedHeldLock { lock_id: pages.lock_id_by_index(pcid_allocator_head), mode: TypedLockMode::Write });
+    proof {
+        if reference_krnl.inv() {
+            assert(other_threads_holdings_kept(reference_krnl, KernelK { pg_arr: *pages, ..reference_krnl }, lctx.thread_id())) by {
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(reference_krnl, lctx.thread_id());
+                reveal(other_threads_holdings_kept);
+            };
+        }
+    }
     (global_pool, Tracked(container_perm), Tracked(pcid_allocator_perm), Ghost(pool_page_locks), Ghost(prepared_page_locks))
 }
 }

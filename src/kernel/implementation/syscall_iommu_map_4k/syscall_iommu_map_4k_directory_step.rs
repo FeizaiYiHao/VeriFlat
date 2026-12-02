@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_iommu_map_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_iommu_map_4k_trace::*;
@@ -68,6 +72,7 @@ pub(super) fn iommu_map_4k_install_directory(
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, va_range.view(), iova_range.view()),
         forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -124,6 +129,7 @@ pub(super) fn iommu_map_4k_install_directory(
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     let ghost entry_lctx = *lctx;
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_4k_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
@@ -144,6 +150,7 @@ pub(super) fn iommu_map_4k_install_directory(
         section_start.thrd_mp.typed_lock_map_aligned_write_at(section_lctx.thread_lock_map(), section_lctx.thread_id(), thrd_ptr);
         installed_k.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
         assert(kernel_thread_quota_4k_changed(&section_start, krnl, thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, -1);
         iommu_map_4k_directory_step_from_k(&section_start, &installed_k, &section_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr, level);
         iommu_map_4k_trace_push_range_step(steps.view(), before_steps, kernel_k_to_kernel_u(section_start), kernel_k_to_kernel_u(installed_k), cpu_id, va_range.view(), iova_range.view());
@@ -232,6 +239,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         l2_present ==> l3_present,
         l3_present ==> l2_present == (old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is Some),
     ensures
+        l3_present && l2_present ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -281,6 +289,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(spec_va2index(iova_range.view()[i as int]).0, spec_va2index(iova_range.view()[i as int]).1,
             spec_va2index(iova_range.view()[i as int]).2) is Some,
 {
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     if !l3_present {
         iommu_map_4k_install_directory(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), MissingPageTableLevel::L3, cpu_id, Ghost(*va_range), Ghost(*iova_range), thrd_ptr, prc_ptr,
             ctn_ptr, pagetable_ptr, iommu_table_ptr, (indices.0, indices.1, indices.2), Tracked(thread_lock_perm), Tracked(iommu_table_lock_perm));
@@ -363,6 +372,11 @@ pub(super) fn iommu_map_4k_ensure_l1(
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
     ensures
+        {
+            let idx = spec_va2index(iova_range.view()[i as int]);
+            old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is Some ==>
+                other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id())
+        },
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),

@@ -3,6 +3,8 @@ use super::super::allocator_cache_spec::*;
 use vstd::prelude::*;
 use vstd::simple_pptr::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::allocate_free_4k_page_sources::{allocate_free_4k_page_from_cache, allocate_free_4k_page_from_pool};
 use super::allocate_free_4k_page_pop_impl::pop_stage_4k_page;
 
@@ -14,6 +16,7 @@ verus! {
         Tracked(steps): Tracked<&mut KernelSteps>, Tracked(thread_lock_perm): Tracked<&LockPerm>,
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             index_valid(NUM_CPUS, cpu_id),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -37,6 +40,7 @@ verus! {
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
@@ -113,9 +117,11 @@ verus! {
         let cache_len = cache_ref.linked_list.len();
 
         if cache_len > 0 {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             return allocate_free_4k_page_from_cache(krnl, alloc_ptr_4k, cpu_id, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cache_lock_perm), Tracked(thread_lock_perm),
                 Ghost(*old(krnl)), Ghost(*old(lctx)));
         }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         allocate_free_4k_page_from_pool(krnl, alloc_ptr_4k, cpu_id, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cache_lock_perm), Tracked(thread_lock_perm),
             Ghost(*old(krnl)), Ghost(*old(lctx)))
     }
@@ -125,6 +131,7 @@ verus! {
         Tracked(steps): Tracked<&mut KernelSteps>, Tracked(thread_lock_perm): Tracked<&LockPerm>,
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             old(lctx).kernel_view_locking_state() is Acquire,
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -141,6 +148,7 @@ verus! {
             old(steps).snapshot_k() == *old(krnl),
             thread_effective_quota_4k(old(krnl).thrd_mp.spec_index(thrd_ptr)) >= 1,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
@@ -248,6 +256,7 @@ verus! {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by { kernel_thread_write_held_section_implies_u_eq(old(krnl), &*krnl, old(lctx), &*lctx, thrd_ptr); };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         }
         (pg_ptr, Tracked(page_lock_perm))
@@ -261,6 +270,7 @@ verus! {
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
@@ -304,8 +314,10 @@ verus! {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 
         let mut cpu: CpuId = 0;
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
         while cpu < NUM_CPUS
             invariant
+                other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
                 krnl.inv(),
                 typed_lock_maps_aligned(krnl, &*lctx),
                 krnl.allc_4k_mp.dom().contains(alloc_ptr_4k),
@@ -359,6 +371,7 @@ verus! {
             decreases NUM_CPUS - cpu,
         {
             let Tracked(cache_perm) = krnl.wlock_allocator_cache_4k(alloc_ptr_4k, cpu, Tracked(&mut *lctx));
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             proof {
                 assert(krnl.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.lock_id_by_index(cpu) == allocator_cache_lock_id(ALLOCATOR_SIZE_4K, cpu)) by { allocator_perms_wf_at(krnl.allc_4k_mp, alloc_ptr_4k); };
                 assert(allocator_cache_key_prefix(alloc_ptr_4k, (cpu + 1) as CpuId) =~= allocator_cache_key_prefix(alloc_ptr_4k, cpu).insert((alloc_ptr_4k, cpu))) by {
@@ -372,6 +385,7 @@ verus! {
         }
 
         let Tracked(pool_perm) = krnl.wlock_allocator_global_pool_4k(alloc_ptr_4k, Tracked(&mut *lctx));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         proof { assert(cache_perms_match_lctx(krnl.allc_4k_mp, alloc_ptr_4k, &*lctx, &cache_perms)) by { reveal(cache_perms_match_lctx); }; }
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -386,6 +400,7 @@ verus! {
             old(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
             typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), alloc_ptr_4k, TypedLockMode::Write),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
@@ -424,8 +439,10 @@ verus! {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(cache_perms_match_lctx_from(krnl.allc_4k_mp, alloc_ptr_4k, &*lctx, &perms, 0)) by { reveal(cache_perms_match_lctx); reveal(cache_perms_match_lctx_from); };
         let mut cpu: CpuId = 0;
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
         while cpu < NUM_CPUS
             invariant
+                other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
                 krnl.inv(),
                 typed_lock_maps_aligned(krnl, &*lctx),
                 *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, ..*old(krnl) }),
@@ -481,6 +498,7 @@ verus! {
             }
             let tracked cache_perm = perms.tracked_remove(cpu);
             krnl.wunlock_allocator_cache_4k(alloc_ptr_4k, cpu, Tracked(&mut *lctx), Tracked(cache_perm));
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             proof {
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
                 assert(allocator_cache_key_prefix(alloc_ptr_4k, (cpu + 1) as CpuId) =~= allocator_cache_key_prefix(alloc_ptr_4k, cpu).insert((alloc_ptr_4k, cpu))) by {
@@ -556,6 +574,7 @@ verus! {
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
             forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
@@ -609,8 +628,10 @@ verus! {
             },
     {
         let mut cpu: CpuId = 0;
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         while cpu < NUM_CPUS
             invariant
+                other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
                 *krnl == *old(krnl),
                 *lctx == *old(lctx),
                 krnl.inv(),
@@ -654,6 +675,7 @@ verus! {
                 let tracked selected_cache_perm = cache_perms.tracked_borrow(cpu);
                 let (pg_ptr, Tracked(page_lock_perm)) = pop_stage_4k_page(krnl, alloc_ptr_4k, Some(cpu), thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(selected_cache_perm), Tracked(thread_lock_perm));
                 assert(cache_perms_match_lctx(krnl.allc_4k_mp, alloc_ptr_4k, &*lctx, cache_perms)) by { reveal(cache_perms_match_lctx); };
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 return Some((pg_ptr, Tracked(page_lock_perm)));
             }
             assert(krnl.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.view().take(cpu as int + 1).fold_left(0int, |sum: int, cache: LockCell<AllocatorCache<ALLOCATOR_SIZE_4K>, (), (), NO_KILL_STATE>| { sum + cache.view().linked_list.len() }) == 0) by {

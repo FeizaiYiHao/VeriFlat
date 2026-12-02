@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::simple_pptr::*;
 
 /// TCB: reinterpret a raw 4k page's memory as a fresh, WRITE-LOCKED
@@ -709,6 +711,8 @@ impl KernelK {
             old(self).prc_mp.typed_lock_map_aligned(old(lctx).process_lock_map(), old(lctx).thread_id()),
             old(lctx).kernel_view_locking_state() is Acquire,
         ensures
+            forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).pt_mp == old(self).pt_mp,
             final(self).pt_lower == old(self).pt_lower,
@@ -780,6 +784,10 @@ impl KernelK {
             super::process_util_t_eof::retype_page_to_process_and_insert_eof(old(self).prc_mp, self.prc_mp, pg_ptr, process_value, rodata, process_ghost);
             assert(self.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         }
+        proof {
+            assert(forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *self, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); };
+        }
         Tracked(process_perm)
     }
 
@@ -809,6 +817,8 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             old(self).thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -829,6 +839,10 @@ impl KernelK {
         let Tracked(thread_perm) = self.thrd_mp.remove_with_perm(thrd_ptr, Tracked(&*lctx));
         let ret = retype_thread_rwlock_to_4k_page_perm(thrd_ptr, Tracked(thread_perm), Tracked(proc_node_perm), Tracked(lock_perm), Tracked(&mut *lctx));
         proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+        proof {
+            assert(forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *self, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); };
+        }
         ret
     }
 }

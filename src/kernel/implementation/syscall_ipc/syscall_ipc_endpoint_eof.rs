@@ -185,6 +185,28 @@ pub(super) proof fn ipc_finish_transit_eof(
         };
     };
 }
+/// The scheduled peer and the changed scheduler shard were both held by the executing actor.
+pub(super) proof fn ipc_finish_transit_eof_holdings(
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, peer_sched_ptr: RwLockSchedulerPtr,
+    wake_cpu: CpuId, peer_result: RetValueType, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        index_valid(NUM_CPUS, wake_cpu),
+        pre.thrd_mp.dom().contains(peer_thrd_ptr),
+        pre.thrd_mp.spec_index(peer_thrd_ptr).wlocked_by_thread(actor),
+        pre.sched_mp.dom().contains(peer_sched_ptr),
+        pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().wlocked_by_thread(actor),
+        ipc_finish_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu, peer_result),
+    ensures crate::kernel::other_threads_holdings_kept(pre, post, actor),
+{
+    crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    reveal(crate::kernel::other_threads_holdings_kept); reveal(ipc_finish_transit_eof_transition_framing);
+    thread_perms_wf_implies_map_perms_wf(pre.thrd_mp); thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+    lock_id_fields_eq_implies_eq();
+}
+
 pub(super) proof fn ipc_finish_endpoint_transit_release_eof_implies_other_threads_holdings_kept(
     pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr,
     payload_ep_ptr: RwLockEndpointPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, actor: LockThreadId,

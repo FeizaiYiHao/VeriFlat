@@ -407,6 +407,9 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
 )
     requires
         mid.inv(),
+        mid.thrd_mp.spec_index(peer_thrd_ptr).wlocked_by_thread(thread_id),
+        mid.ep_mp.spec_index(ep_ptr).wlocked_by_thread(thread_id),
+        !mid.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().locked(),
         current_thrd_ptr != peer_thrd_ptr,
         index_valid(NUM_CPUS, wake_cpu),
         mid.thrd_mp.dom().contains(current_thrd_ptr),
@@ -428,6 +431,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu).queue.wf(),
     ensures
         post.inv(),
+        crate::kernel::other_threads_holdings_kept(mid, post, thread_id),
 {
     reveal(ipc_pci_rendezvous_eof_transition_framing);
     assert(post.subsystems_inv()) by {
@@ -448,6 +452,33 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
     ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
         transferred, peer_result, thread_id, iommu_table, anchor);
     assert(post.inv()) by { reveal(cpu_dirty_map_proc_pcid_match); };
+    ipc_pci_rendezvous_eof_holdings(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt,
+        bdf, transferred, peer_result, thread_id, iommu_table, anchor);
+}
+
+/// The PCI transfer has finished at mid. Scheduling changes the actor-held peer, endpoint, and previously unlocked shard.
+proof fn ipc_pci_rendezvous_eof_holdings(
+    pre: KernelK, mid: KernelK, post: KernelK, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_sched_ptr: RwLockSchedulerPtr,
+    wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, receiver_pt: RwLockPageTableRoot,
+    bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>, anchor: Option<PciBdf>,
+)
+    requires
+        mid.inv(),
+        post.inv(),
+        index_valid(NUM_CPUS, wake_cpu),
+        mid.thrd_mp.dom().contains(peer_thrd_ptr),
+        mid.ep_mp.dom().contains(ep_ptr),
+        mid.sched_mp.dom().contains(peer_sched_ptr),
+        mid.thrd_mp.spec_index(peer_thrd_ptr).wlocked_by_thread(thread_id),
+        mid.ep_mp.spec_index(ep_ptr).wlocked_by_thread(thread_id),
+        !mid.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().locked(),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt,
+            bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+    ensures crate::kernel::other_threads_holdings_kept(mid, post, thread_id),
+{
+    crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(mid, thread_id);
+    reveal(crate::kernel::other_threads_holdings_kept);
+    reveal(ipc_pci_rendezvous_eof_transition_framing);
 }
 
 /// Every function the sender owns sits in its page table's PCI function array, and an attached one carries the DID of the

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 
 verus! {
 /// Changing only the lock mode of the cpu set of the container `ctn_ptr`, with its mark kept, changes only that
@@ -129,6 +131,7 @@ impl KernelK {
         tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, cpu_id: CpuId, pcid: Pcid, flushed: bool, ctn_ptr: RwLockContainerPtr,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             *old(self) == (KernelK {
                 cpu_arr: old(self).cpu_arr, cpu_tlb: old(self).cpu_tlb, pcid_needflush: old(self).pcid_needflush, pt_mp: old(self).pt_mp, pt_lower: old(self).pt_lower,
                 cpu_set_mp: old(self).cpu_set_mp, cpu_op: old(self).cpu_op, ..old(steps).snapshot_k()
@@ -164,6 +167,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                 let old_u = final(steps).view()[j].old_u;
                 let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(old(lctx).cpu_id()), ..old_u.container_map[ctn_ptr] }), ..old_u };
@@ -224,6 +228,7 @@ impl KernelK {
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }

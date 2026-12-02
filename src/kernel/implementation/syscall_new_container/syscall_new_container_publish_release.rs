@@ -1,6 +1,8 @@
 use vstd::assert_sets_equal;
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_new_container_staged_4k_page_chain::cleanup_published_4k_page_chain;
 use super::syscall_new_container_publish_indices::new_container_publish_staging_heads;
 use super::*;
@@ -137,6 +139,7 @@ pub(super) fn release_new_container_publish_staging(
         thread_page_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pages_4k.view().spec_index(7))).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         ret.4.view() == (KernelK { pg_arr: ret.4.view().pg_arr, thrd_mp: ret.4.view().thrd_mp, ..*old(krnl) }),
         ret.4.view().inv(),
         ret.4.view().thrd_mp.unchanged_except(&old(krnl).thrd_mp, current_thrd_ptr),
@@ -217,6 +220,9 @@ pub(super) fn release_new_container_publish_staging(
         Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm), Tracked(thread_page_lock_perm), Tracked(child_container_lock_perm),
         Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(child_pcid_allocator_lock_perm),
     );
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    }; }
     (Tracked(child_container_lock_perm), Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Ghost(progressed_k))
 }
 } // verus!

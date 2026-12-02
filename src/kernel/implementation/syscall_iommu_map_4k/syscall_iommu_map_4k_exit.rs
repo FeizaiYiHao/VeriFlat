@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_iommu_map_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_iommu_map_4k_trace::*;
@@ -112,6 +116,7 @@ pub(super) fn iommu_map_4k_exit(
         old(krnl).it_mp.dom().contains(iommu_table_ptr),
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -139,6 +144,7 @@ pub(super) fn iommu_map_4k_exit(
         process_thread_wf_thread_at(exit_start.prc_mp, exit_start.thrd_mp, thrd_ptr); cpu_op_wf_at(exit_start.cpu_op.view().view(), exit_start.cpu_arr, cpu_id);
         process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr); process_iommu_table_wf_process_at(exit_start.prc_mp, exit_start.it_mp, prc_ptr);
         iommu_map_4k_exit_step_from_k(&exit_start, &*krnl, &exit_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         iommu_map_4k_trace_exit(steps.view(), exit_steps, kernel_k_to_kernel_u(exit_start), kernel_k_to_kernel_u(*krnl), cpu_id, *va_range, *iova_range);
     }

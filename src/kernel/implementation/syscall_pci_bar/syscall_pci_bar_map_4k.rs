@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_pci_bar_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_pci_bar_map_4k_trace::*;
@@ -29,6 +33,7 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         old(steps).view().len() == 0,
         old(steps).snapshot_k() == *old(krnl),
     ensures
+        !(ret is Success) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -43,7 +48,11 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if !va_4k_valid(va) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
+        proof {
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
+            steps.end_kernel_step_unchanged(&*krnl, &*lctx);
+        }
         return RetValueType::Error;
     }
     let locked = match unmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
@@ -66,7 +75,10 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         }
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
-        proof { steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, None, None); }
+        proof {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, None, None);
+        }
         return RetValueType::ErrorPciBarSlotInvalid;
     }
     let addr = page.unwrap();
@@ -100,10 +112,14 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         krnl.wunlock_pagetable(pagetable, Tracked(&mut *lctx), Tracked(pagetable_perm));
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
-        proof { steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable), None); }
+        proof {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable), None);
+        }
         return ret;
     }
     proof { map_pci_bar_4k_result_from_k(&*old(krnl), cpu_id, slot, page_index, va, RetValueType::Success); }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     map_pci_bar_4k_map_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, slot, page_index, va, addr, index.unwrap(), prc_ptr, thrd_ptr, ctn_ptr, pagetable,
         Ghost(entry_lctx), Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm));
     RetValueType::Success

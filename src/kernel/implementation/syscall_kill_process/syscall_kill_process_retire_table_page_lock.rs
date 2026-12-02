@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::syscall_kill_process_retire_pages::kill_retire_lock_cache;
 
 verus! {
@@ -54,6 +56,7 @@ pub(crate) fn kill_retire_lock_table_page(
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         ret.4.view().thread_id() == old(lctx).thread_id(),
         !old(lctx).page_lock_map().dom().contains(page_ptr2page_index(pg_ptr)),
         typed_lock_maps_inserted(old(lctx), &ret.4.view(), KernelObjId::Page(page_ptr2page_index(pg_ptr)), ret.4.view().page_lock_map()[page_ptr2page_index(pg_ptr)]),
@@ -96,6 +99,7 @@ pub(crate) fn kill_retire_lock_table_page(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         krnl.prc_mp.typed_lock_map_aligned_held_in_dom(lctx.process_lock_map(), lctx.thread_id());
         kernel_endpoint_nonlock_fields_unchanged_for_equal(steps.snapshot_k().ep_mp, krnl.ep_mp); kernel_lock_states_unchanged_except_tables_of_implies_u_eq(&steps.snapshot_k(), &*krnl, Some(target));
+
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         page_array_wf_implies_page_array_inv(krnl.pg_arr);
         page_array_wf_at(krnl.pg_arr, pg_idx);
@@ -107,6 +111,7 @@ pub(crate) fn kill_retire_lock_table_page(
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
     proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }
     let ghost page_lctx = *lctx;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let Tracked(cache_perm) = kill_retire_lock_cache(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), allc_ptr, cpu_id, 1, Ghost(pg_idx));
     proof {
         assert(old(lctx).page_lock_map() =~= page_lctx.page_lock_map().remove(pg_idx));

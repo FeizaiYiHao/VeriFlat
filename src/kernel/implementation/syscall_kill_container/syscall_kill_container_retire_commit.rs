@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept};
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
 use veriflat_alloc_page::free_4k_page::kill_container_quota_fold::{container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages, kernel_inv_implies_container_allocator_2m_quota_bounded};
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
@@ -58,6 +60,7 @@ pub(crate) fn kill_container_retire_commit(
         owner_perm.state() is WriteLock && owner_perm.thread_id() == old(lctx).thread_id(),
         owner_perm.lock_id() == old(krnl).ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -202,6 +205,7 @@ pub(crate) fn kill_container_retire_commit(
     }
     kill_container_retire_unlock(krnl, Tracked(&mut *lctx), o4, o2, container_head, pcid_head, &pages, Tracked(pools_4k), Tracked(pools_2m), Tracked(quotas_4k),
         Tracked(quotas_2m), Tracked(page_perms));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { reveal(kill_container_retire_eof_transition_framing); }
 }
 
@@ -260,6 +264,7 @@ fn kill_container_retire_detach(
         owner_perm.state() is WriteLock && owner_perm.thread_id() == old(lctx).thread_id(),
         owner_perm.lock_id() == old(krnl).ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().is_empty()
             && (forall|p: PageIndex| #![trigger page_perms.dom().contains(p)] page_perms.dom().contains(p)
                 ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()))
@@ -441,6 +446,7 @@ fn kill_container_retire_unlink_and_transfer_pages(
         forall|p: PageIndex| #![trigger page_perms.dom().contains(p)] page_perms.dom().contains(p)
             ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(lctx.thread_id()),
     ensures
+        other_threads_holdings_kept(*final(krnl), *final(krnl), lctx.thread_id()),
         crate::kernel::other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         kill_container_raw_remove_guard(*final(krnl), ctn_ptr, lctx.thread_id()),
         old(krnl).ctn_mp.spec_index(parent_ptr).wlocked_by_thread(lctx.thread_id()),
@@ -555,6 +561,13 @@ fn kill_container_retire_unlink_and_transfer_pages(
             reveal(crate::kernel::other_threads_holdings_kept);
         };
     }
+    proof {
+        assert(other_threads_holdings_kept(*krnl, *krnl, lctx.thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), lctx.thread_id());
+            reveal(kill_container_raw_remove_guard);
+            reveal(other_threads_holdings_kept);
+        };
+    }
     Tracked(node_perm)
 }
 
@@ -566,6 +579,7 @@ fn kill_container_retire_fill_pools(
     Tracked(quota_4k): Tracked<&LockPerm>, Tracked(pool_2m): Tracked<&LockPerm>, Tracked(quota_2m): Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         page_array_wf(old(krnl).pg_arr),

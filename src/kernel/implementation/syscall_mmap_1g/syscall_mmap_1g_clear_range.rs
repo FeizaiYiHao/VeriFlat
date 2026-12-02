@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_clear_trace::*;
@@ -90,6 +94,7 @@ pub(super) fn mmap_1g_clear_range(
                 ==> !table.mapping_4k().dom().contains(spec_index2va((idx.0, idx.1, l2i, l1i)))
         },
     ensures
+        !hidden.view() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 514 * range.len + NUM_CPUS + 1,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -288,6 +293,7 @@ pub(super) fn mmap_1g_clear_range(
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     Ghost(hid_any)
 }
 
@@ -342,6 +348,7 @@ fn mmap_1g_hide_range_slot(
                 pei_valid(l2i) && pei_valid(l1i) ==> c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is None
         }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view().len() == old(steps).view().len() + 1,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -482,6 +489,7 @@ fn mmap_1g_flush_and_reclaim_range(
         }),
         range.wf(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513 * range.len + NUM_CPUS + 1,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -527,6 +535,7 @@ fn mmap_1g_flush_and_reclaim_range(
                 ==> c.spec_nonempty_l3(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j])) is None && c.spec_nonempty_1g_l3(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j])) is None
         }),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost hc = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
@@ -550,6 +559,7 @@ fn mmap_1g_flush_and_reclaim_range(
     proof {
         let ghost flushed_before = steps.view();
         let ghost flushed_k = *krnl;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         mmap_1g_flushed_range_steps_from_k(&*steps, flushed_before, start, &flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable,
             *range);

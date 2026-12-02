@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// Clears the present bit of the 2M leaf `va` of the write-held `pagetable`, whose L2 page is `l2_ptr`: only that window's L2
@@ -95,8 +97,9 @@ proof fn clear_2m_mapping_present_eof_pci_mappings(pre: KernelK, post: KernelK, 
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(clear_2m_mapping_present_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
 
-pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr)
+pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, l2_ptr: PageMapPtr, actor: LockThreadId)
     requires
+        pre.pt_mp.spec_index(pagetable).wlocked_by_thread(actor),
         pre.inv(),
         clear_2m_mapping_present_eof_transition_framing(pre, post, pagetable, va, l2_ptr),
         pre.pt_mp.dom().contains(pagetable),
@@ -113,7 +116,9 @@ pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pa
         pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
 {
     reveal(clear_2m_mapping_present_eof_transition_framing);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { clear_2m_mapping_present_eof_pci_mappings(pre, post, pagetable, va, l2_ptr); };
@@ -136,5 +141,18 @@ pub(super) proof fn clear_2m_mapping_present_eof(pre: KernelK, post: KernelK, pa
     clear_2m_mapping_present_eof_tlb(pre, post, pagetable, va, l2_ptr);
     clear_2m_mapping_present_eof_structure_cache(pre, post, pagetable, va, l2_ptr);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(pagetable_window_holders_hold_pagetable);
+            pre.default_pagetable_wf_at(pagetable);
+            post.default_pagetable_wf_at(pagetable);
+        };
+    };
 }
 }

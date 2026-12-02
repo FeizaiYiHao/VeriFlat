@@ -2,6 +2,10 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::unmap_2m_present_in_window_eof::*;
 
 verus! {
@@ -66,6 +70,7 @@ pub fn clear_2m_mapping_present_in_window(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped, flushed: false }),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(ret.0.view()) }),
         final(steps).snapshot_k() == *final(krnl),
         ret.0.view().inv(),
@@ -126,6 +131,12 @@ pub fn clear_2m_mapping_present_in_window(
     proof {
         assert(clear_2m_mapping_present_in_window_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(clear_2m_mapping_present_in_window_eof_transition_framing); };
         clear_2m_mapping_present_in_window_eof(locked, *krnl, pagetable, va, l2_ptr);
+        assert(other_threads_holdings_kept(locked, *krnl, old(lctx).thread_id())) by {
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(locked, actor);
+            reveal(other_threads_holdings_kept);
+            assert(table_owners_and_windows_kept(locked, *krnl, actor)) by { locked.default_pagetable_wf_at(pagetable); };
+        };
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Unmap2m { range, unmapped: (unmapped + 1) as usize, flushed: false })), Tracked(&*lctx), thread_perm);
     let ghost leaf_k = *krnl;
@@ -133,6 +144,7 @@ pub fn clear_2m_mapping_present_in_window(
     proof {
         assert_maps_equal!(krnl.pt_lower.view(), old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         assert(kernel_process_2m_mapping_changed(&steps.snapshot_k(), &*krnl, prc_ptr, pagetable, va)) by { reveal(kernel_process_2m_mapping_changed); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_2m_mapping_changed_windowed(&mut *lctx, &mut *steps, prc_ptr, pagetable, va, prc_ptr, pagetable, thrd_ptr, thrd_ptr);
     }
     (Ghost(leaf_k), Ghost(leaf_lctx))

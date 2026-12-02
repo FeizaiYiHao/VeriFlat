@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -35,6 +35,7 @@ pub(crate) fn kill_leave_process(
         forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
             lctx.thread_lock_map().dom().contains(t) ==> !(old(krnl).thrd_mp.spec_index(t).view().state is KILLED) || old(krnl).thrd_mp.spec_index(t).being_killed(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
         kill_leave_process_eof_transition_framing(*old(krnl), *final(krnl), prc_ptr, victim_ptr, callers.view()),
@@ -83,6 +84,10 @@ pub(crate) fn kill_leave_process(
     proof {
         assert(kill_leave_process_eof_transition_framing(pre, *krnl, prc_ptr, victim_ptr, callers)) by { reveal(kill_leave_process_eof_transition_framing); };
         assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); kill_leave_process_eof(pre, *krnl, prc_ptr, victim_ptr, callers, lctx.thread_id()); };
+        assert(other_threads_holdings_kept(pre, *krnl, lctx.thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, lctx.thread_id());
+            reveal(kill_leave_process_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
     Ghost(callers)
 }
@@ -112,6 +117,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
         forall|held_thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)] old(lctx).thread_lock_map().dom().contains(held_thread)
             ==> !(old(krnl).thrd_mp.spec_index(held_thread).view().state is SCHEDULED) || old(krnl).thrd_mp.spec_index(held_thread).being_killed(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -165,8 +171,13 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     proof {
         assert(kill_dequeue_scheduled_eof_transition_framing(pre, *krnl, victim_ptr, sched_ptr, shard)) by { reveal(kill_dequeue_scheduled_eof_transition_framing); };
         kill_dequeue_scheduled_eof(pre, *krnl, victim_ptr, sched_ptr, shard);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(kill_dequeue_scheduled_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
     krnl.wunlock_scheduler_shard(sched_ptr, shard, Tracked(&mut *lctx), Tracked(shard_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { assert(lctx.scheduler_lock_map() =~= old(lctx).scheduler_lock_map()); }
 }
 
@@ -189,6 +200,7 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
         victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -243,8 +255,13 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
     proof {
         assert(kill_dequeue_endpoint_eof_transition_framing(pre, *krnl, victim_ptr, ep_ptr)) by { reveal(kill_dequeue_endpoint_eof_transition_framing); };
         kill_dequeue_endpoint_eof(pre, *krnl, victim_ptr, ep_ptr);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(kill_dequeue_endpoint_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
     krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
 }
 
@@ -262,6 +279,7 @@ pub(crate) fn kill_zombie_victim(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
         victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -288,6 +306,10 @@ pub(crate) fn kill_zombie_victim(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut
     proof {
         assert(kill_zombie_victim_eof_transition_framing(pre, *krnl, victim_ptr)) by { reveal(kill_zombie_victim_eof_transition_framing); };
         kill_zombie_victim_eof(pre, *krnl, victim_ptr);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(kill_zombie_victim_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
 }
 

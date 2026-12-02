@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_pages_fill::ipc_pages_fill_target_page;
 use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present};
 use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
@@ -181,6 +183,7 @@ fn share_caller_4k_fill_target(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -712,6 +715,7 @@ fn share_caller_4k_downgrade_target(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -900,6 +904,7 @@ fn share_caller_4k_downgrade_target(
         kernel_pagetable_downgraded_implies_u_step(&pre_k, &*krnl, cpu_id, target_process, target_pagetable);
         share_caller_4k_downgrade_step_from_u(kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(*krnl), cpu_id, target_process);
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         share_caller_4k_trace_downgrade_step(&*steps, before, start, kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(downgraded_k), cpu_id);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
@@ -1008,6 +1013,7 @@ pub(super) fn share_caller_4k_fill_attempt(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view().len() >= 2,
         ret is Success ==> share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, Mmap4kPhase::Fill)
             && final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
@@ -1016,6 +1022,7 @@ pub(super) fn share_caller_4k_fill_attempt(
             && ret == share_caller_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, source_va, target_va, range, Mmap4kPhase::Fill),
 {
     hide(Seq::contains);
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost start_k = *krnl;
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
@@ -1027,6 +1034,7 @@ pub(super) fn share_caller_4k_fill_attempt(
     let (_source_user, _target_user, Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows)) =
         ipc_pages_lock_tables_and_windows::<true>(krnl, cpu_id, source_range, target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx));
     let ghost tables_k = *krnl;
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), tables_k, old(lctx).thread_id())) by { consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept(steps.snapshot_k(), start_k, tables_k, old(lctx).thread_id()); }; }
     let (tables, Ghost(found)) = share_caller_4k_check(&*krnl, source_range, target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(&*lctx), Tracked(&source_perm),
         Tracked(&target_perm));
     let passed = match tables { RetValueType::Success => true, _ => false };
@@ -1047,6 +1055,7 @@ pub(super) fn share_caller_4k_fill_attempt(
         share_caller_4k_release_tables(krnl, source_range, target_range, source_pagetable, target_pagetable, cpu_id, true, true, Tracked(&mut *lctx),
             Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows));
         let ghost unlocked_k = *krnl;
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), unlocked_k, old(lctx).thread_id())) by { consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept(steps.snapshot_k(), tables_k, unlocked_k, old(lctx).thread_id()); }; }
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&start_k, krnl)) by {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
@@ -1069,6 +1078,7 @@ pub(super) fn share_caller_4k_fill_attempt(
             kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(&steps.snapshot_k(), krnl);
             kernel_endpoint_nonlock_fields_unchanged_for_equal(steps.snapshot_k().ep_mp, krnl.ep_mp);
         }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), caller_unlocked_k, old(lctx).thread_id())) by { consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept(steps.snapshot_k(), unlocked_k, caller_unlocked_k, old(lctx).thread_id()); }; }
         release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_perm), Tracked(cpu_perm));
         proof {
             kernel_cpu_and_thread_unlocked_implies_u_step(&caller_unlocked_k, &*krnl, cpu_id, thrd_ptr);
@@ -1082,11 +1092,10 @@ pub(super) fn share_caller_4k_fill_attempt(
         directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k })), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost entered_k = *krnl;
     proof {
-        reveal(share_caller_4k_leaf_checks);
-        reveal(share_caller_4k_source_windows_mapped);
         share_caller_4k_enter_step_pre_from_k(&start_k, &tables_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range,
             *target_range, Mmap4kPhase::Fill);
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), entered_k, old(lctx).thread_id())) by { consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept(steps.snapshot_k(), tables_k, entered_k, old(lctx).thread_id()); };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(&start_k, &entered_k, cpu_id, true, prc_ptr, caller_process, source_pagetable, target_pagetable, thrd_ptr);
         share_caller_4k_fill_enter_step_from_u(&start_k, &entered_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range,
@@ -1098,6 +1107,8 @@ pub(super) fn share_caller_4k_fill_attempt(
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
         va_range_2m_windows_contains_window_of_first_n_pages(*source_range, range as int);
         assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, source_range)) by {
+            reveal(share_caller_4k_leaf_checks);
+            reveal(share_caller_4k_source_windows_mapped);
             container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
             container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         };
@@ -1111,6 +1122,10 @@ pub(super) fn share_caller_4k_fill_attempt(
             &&& share_4k_objects_k(*krnl, cpu_id).target == caller_process && share_4k_objects_k(*krnl, cpu_id).target_container == ctn_ptr
             &&& share_4k_objects_k(*krnl, cpu_id).transfer_source is None
         }) by { reveal(share_4k_objects_k); };
+    }
+    proof {
+        reveal(share_caller_4k_leaf_checks);
+        reveal(share_caller_4k_source_windows_mapped);
     }
     let (Tracked(target_read_perm), Tracked(target_windows)) = if missing {
         share_caller_4k_fill_target(krnl, Ghost(*source_range), target_range, Ghost(thrd_ptr), caller_ptr, cpu_id, Ghost(prc_ptr), thrd_ptr, Ghost(caller_ptr), Ghost(prc_ptr),

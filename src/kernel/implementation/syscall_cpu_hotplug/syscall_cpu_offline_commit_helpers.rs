@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_cpu_offline_check_spec::*;
 use super::syscall_cpu_offline_check_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -18,6 +20,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
     Ghost(entry_k): Ghost<KernelK>, Ghost(before_k): Ghost<KernelK>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         entry_k.inv(),
         entry_k == (KernelK {
             cpu_arr: entry_k.cpu_arr, prc_mp: entry_k.prc_mp, thrd_mp: entry_k.thrd_mp, sched_mp: entry_k.sched_mp, cpu_set_mp: entry_k.cpu_set_mp,
@@ -182,6 +185,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         flag_lock_perm.thread_id() == old(lctx).thread_id(),
         flag_lock_perm.lock_id() == old(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -212,6 +216,8 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
     proof {
         let flushed = cpu_offline_check_flushed_default_pcid(entry_k, cpu_id);
         cpu_went_off_eof_fields(steps.snapshot_k(), entry_k, before_k, mid, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr, current_process, current_thread);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_cpu_went_off(&*krnl, &*lctx, cpu_id, flushed);
         cpu_offline_check_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed);
     }
@@ -228,6 +234,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     cpu_set_lock_perm: Tracked<LockPerm>, scheduler_lock_perm: Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         *old(krnl) == (KernelK {
             cpu_arr: old(krnl).cpu_arr, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, sched_mp: old(krnl).sched_mp,
@@ -381,6 +388,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().inv()
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -446,9 +454,17 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         assert(!krnl.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()) by { reveal(cpu_went_off_eof_transition_framing); };
         if current_thread is Some { process_thread_wf_thread_at(before.prc_mp, before.thrd_mp, current_thread.unwrap()); }
     }
+    proof {
+        assert(other_threads_holdings_kept(before, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(before, old(lctx).thread_id());
+            reveal(cpu_went_off_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
+    }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     cpu_offline_commit_unlock_and_record(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr,
         current_process, current_thread, process_lock_perm, thread_lock_perm, Tracked(cpu_lock_perm), Tracked(flag_lock_perm), Tracked(cpu_set_lock_perm),
         Tracked(scheduler_lock_perm), Tracked(needflush_perm), Ghost(*old(krnl)), Ghost(before));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
 }
 
 } // verus!

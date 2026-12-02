@@ -108,6 +108,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
             },
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -181,5 +182,8 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
     }
     iommu_map_4k_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va_range, iova_range, thrd_ptr, prc_ptr, pagetable_ptr, iommu_table_ptr, Ghost(*old(krnl)),
         Ghost(*old(lctx)), Tracked(cpu_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(iommu_table_lock_perm), Tracked(window_perms));
+    assert(crate::kernel::other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
+    };
 }
 } // verus!

@@ -1,6 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+
 verus! {
 /// Write-hold the 4K and then the 2M global pools of the marked container `ctn_ptr`'s allocators `a4` and `a2`
 /// and of the killer's container `owner_ptr`'s allocators `o4` and `o2`, each pair in container order.
@@ -26,6 +29,7 @@ pub(crate) fn kill_container_wlock_pool_pairs(
         old(krnl).allc_2m_mp.spec_index(a2).owning_container == ctn_ptr && old(krnl).allc_2m_mp.spec_index(o2).owning_container == owner_ptr,
         old(pools_4k).dom().is_empty() && old(pools_2m).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -86,21 +90,29 @@ pub(crate) fn kill_container_wlock_pool_pairs(
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_4k_ordered(a4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_4k.tracked_insert(a4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_4k_ordered(o4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_4k.tracked_insert(o4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_2m_ordered(a2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_2m.tracked_insert(a2, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_2m_ordered(o2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_2m.tracked_insert(o2, perm); }
     } else {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_4k_ordered(o4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_4k.tracked_insert(o4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_4k_ordered(a4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_4k.tracked_insert(a4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_2m_ordered(o2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_2m.tracked_insert(o2, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_2m_ordered(a2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_2m.tracked_insert(a2, perm); }
     }
     proof {
@@ -131,6 +143,7 @@ pub(crate) fn kill_container_wlock_quota_pairs(
         old(krnl).allc_2m_mp.spec_index(a2).owning_container == ctn_ptr && old(krnl).allc_2m_mp.spec_index(o2).owning_container == owner_ptr,
         old(quotas_4k).dom().is_empty() && old(quotas_2m).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -193,21 +206,29 @@ pub(crate) fn kill_container_wlock_quota_pairs(
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_quota_4k_ordered(a4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_4k.tracked_insert(a4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_4k_ordered(o4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_4k.tracked_insert(o4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_2m_ordered(a2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_2m.tracked_insert(a2, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_2m_ordered(o2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_2m.tracked_insert(o2, perm); }
     } else {
         let Tracked(perm) = krnl.wlock_allocator_quota_4k_ordered(o4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_4k.tracked_insert(o4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_4k_ordered(a4, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_4k.tracked_insert(a4, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_2m_ordered(o2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_2m.tracked_insert(o2, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_2m_ordered(a2, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_2m.tracked_insert(a2, perm); }
     }
     proof {
@@ -238,6 +259,7 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
         old(krnl).allc_1g_mp.spec_index(a1).owning_container == ctn_ptr && old(krnl).allc_1g_mp.spec_index(o1).owning_container == owner_ptr,
         old(pools_1g).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -288,13 +310,17 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_1g_ordered(a1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_1g.tracked_insert(a1, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_1g_ordered(o1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_1g.tracked_insert(o1, perm); }
     } else {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_1g_ordered(o1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_1g.tracked_insert(o1, perm); }
         let Tracked(perm) = krnl.wlock_allocator_global_pool_1g_ordered(a1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { pools_1g.tracked_insert(a1, perm); }
     }
     proof {
@@ -322,6 +348,7 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
         old(krnl).allc_1g_mp.spec_index(a1).owning_container == ctn_ptr && old(krnl).allc_1g_mp.spec_index(o1).owning_container == owner_ptr,
         old(quotas_1g).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -372,13 +399,17 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_quota_1g_ordered(a1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_1g.tracked_insert(a1, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_1g_ordered(o1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_1g.tracked_insert(o1, perm); }
     } else {
         let Tracked(perm) = krnl.wlock_allocator_quota_1g_ordered(o1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_1g.tracked_insert(o1, perm); }
         let Tracked(perm) = krnl.wlock_allocator_quota_1g_ordered(a1, Tracked(&mut *lctx));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { quotas_1g.tracked_insert(a1, perm); }
     }
     proof {

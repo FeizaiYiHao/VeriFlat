@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_hide_entry_eof::*;
 
 verus! {
@@ -43,6 +47,7 @@ pub(super) fn mmap_1g_hide_l3_entry(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(progress),
         progress is Mmap1g,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(ret.0.view()) }),
         final(steps).snapshot_k() == *final(krnl),
         ret.0.view().inv(),
@@ -122,7 +127,7 @@ pub(super) fn mmap_1g_hide_l3_entry(
     pagetable_map_hide_l3_entry(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (l4i, l3i), Tracked(&mut *lctx), pagetable_perm);
     proof {
         assert(mmap_1g_hide_l3_entry_eof_transition_framing(locked, *krnl, pagetable, l4i, l3i)) by { reveal(mmap_1g_hide_l3_entry_eof_transition_framing); };
-        mmap_1g_hide_l3_entry_eof(locked, *krnl, pagetable, l4i, l3i);
+        mmap_1g_hide_l3_entry_eof(locked, *krnl, pagetable, l4i, l3i, old(lctx).thread_id());
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap1g {
         range: progress->Mmap1g_range, mapped: progress->Mmap1g_mapped, directory: progress->Mmap1g_directory, hidden: true, flushed: progress->Mmap1g_flushed,
@@ -131,6 +136,7 @@ pub(super) fn mmap_1g_hide_l3_entry(
     let ghost hidden_lctx = *lctx;
     proof {
         kernel_pagetable_l3_windows_removed_implies_u_neq(&steps.snapshot_k(), &*krnl, pagetable, l4i, l3i);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
     }
     (Ghost(hidden_k), Ghost(hidden_lctx))

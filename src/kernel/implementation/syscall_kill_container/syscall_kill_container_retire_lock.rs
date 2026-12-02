@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_spec::*;
 use super::super::syscall_kill_process::syscall_kill_process_retire_pages_lock::{kill_retire_sort_pages, wlock_kill_retire_pages};
 use super::syscall_kill_container_lock_pairs::{kill_container_wlock_pool_pairs, kill_container_wlock_quota_pairs};
@@ -52,6 +54,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -111,8 +114,10 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
     let flags_ptr = ctn_ptr + 4096;
     let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     let mut c: usize = 0;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).kernel_view_locking_state() is Acquire,
@@ -200,6 +205,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         let Tracked(perm) = krnl.wlock_cpu_offline_flag(flags_ptr, c, Tracked(&mut *lctx));
         proof {
             flag_perms.tracked_insert(c, perm);
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -208,6 +214,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
     }
     let ret = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
     }
@@ -249,6 +256,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -364,6 +372,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         old(shard_perms).dom().is_empty(),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -416,8 +425,10 @@ pub(crate) fn kill_container_retire_lock_shards(
     }
     let sched = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
     let mut c: usize = 0;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).kernel_view_locking_state() is Acquire,
@@ -493,6 +504,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         let Tracked(perm) = krnl.wlock_scheduler_shard(sched, c, Tracked(&mut *lctx));
         proof {
             shard_perms.tracked_insert(c, perm);
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             container_owns_no_thread_implies_shard_empty(*old(krnl), ctn_ptr, c);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
@@ -535,6 +547,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         old(caches_2m).dom().is_empty(),
         old(caches_1g).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -629,8 +642,10 @@ pub(crate) fn kill_container_retire_lock_caches(
     let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
     let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
     let mut c: usize = 0;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).kernel_view_locking_state() is Acquire,
@@ -709,6 +724,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         let Tracked(perm) = krnl.wlock_allocator_cache_4k(a4, c, Tracked(&mut *lctx));
         proof {
             caches_4k.tracked_insert(c, perm);
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -718,6 +734,7 @@ pub(crate) fn kill_container_retire_lock_caches(
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).kernel_view_locking_state() is Acquire,
@@ -811,6 +828,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         let Tracked(perm) = krnl.wlock_allocator_cache_2m(a2, c, Tracked(&mut *lctx));
         proof {
             caches_2m.tracked_insert(c, perm);
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -820,6 +838,7 @@ pub(crate) fn kill_container_retire_lock_caches(
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).kernel_view_locking_state() is Acquire,
@@ -928,6 +947,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         let Tracked(perm) = krnl.wlock_allocator_cache_1g(a1, c, Tracked(&mut *lctx));
         proof {
             caches_1g.tracked_insert(c, perm);
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -971,6 +991,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty() && old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty(),
         old(pools_4k).dom().is_empty() && old(pools_2m).dom().is_empty() && old(quotas_4k).dom().is_empty() && old(quotas_2m).dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -1071,6 +1092,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
     kill_container_wlock_quota_pairs(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, Tracked(&mut *quotas_4k), Tracked(&mut *quotas_2m));
     let quota_1g = krnl.wlock_allocator_quota_1g_ordered(a1, Tracked(&mut *lctx));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };

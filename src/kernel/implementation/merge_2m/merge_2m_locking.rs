@@ -2,6 +2,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 #[cfg(verus_keep_ghost)]
 use super::merge_2m_scanner_spec::*;
@@ -26,6 +28,7 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
         (forall|i: PageIndex| #![trigger old(krnl).pg_arr.lock_id_by_index(i)] head <= i < head + 512 ==> old(krnl).pg_arr.lock_id_by_index(i).major == FREE_PAGE_LOCK_MAJOR)
             || old(krnl).pg_arr.spec_index(head).view().view().state is Free2m,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -69,8 +72,10 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
 {
     let tracked mut perms: Map<PageIndex, LockPerm> = Map::tracked_empty();
     let mut i = 0usize;
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
     while i < 512
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
             lctx.cpu_offline_flag_lock_map().dom().is_empty(),
             forall|cpu: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(cpu)] lctx.cpu_lock_map().dom().contains(cpu) ==> index_valid(NUM_CPUS, cpu) && !(krnl.cpu_arr.spec_index(cpu).view().view().view().state is Off),
@@ -134,6 +139,7 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
             };
         }
         let Tracked(perm) = krnl.wlock_page(head + i, Tracked(&mut *lctx));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         proof { perms.tracked_insert((head + i) as usize, perm); }
         i += 1;
     }
@@ -155,6 +161,7 @@ pub fn merge_2m_unlock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx):
             &&& perms[i].lock_id() == old(krnl).pg_arr.spec_index(i).view().locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -190,8 +197,10 @@ pub fn merge_2m_unlock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx):
 {
     let tracked mut perms = perms;
     let mut i = 0usize;
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
     while i < 512
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             i <= 512,
             head <= NUM_PAGES - 512,
             krnl.inv(),
@@ -238,6 +247,7 @@ pub fn merge_2m_unlock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx):
     {
         let tracked perm = perms.tracked_remove((head + i) as usize);
         krnl.wunlock_page(head + i, Tracked(&mut *lctx), Tracked(perm));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         i += 1;
     }
 }
@@ -258,6 +268,7 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         forall|thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(thread)] old(lctx).thread_lock_map().dom().contains(thread)
             ==> old(krnl).thrd_mp.dom().contains(thread) && !(old(krnl).thrd_mp.spec_index(thread).view().state is SCHEDULED),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_4k_mp.spec_index(a)] old(krnl).allc_4k_mp.dom().contains(a) ==> final(krnl).allc_4k_mp.spec_index(a).quota == old(krnl).allc_4k_mp.spec_index(a).quota,
         final(krnl).allc_4k_mp.spec_index(allocator_4k).total_free_pages == old(krnl).allc_4k_mp.spec_index(allocator_4k).total_free_pages,
@@ -318,8 +329,10 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
 {
     let tracked mut cache: Map<CpuId, LockPerm> = Map::tracked_empty();
     let mut cpu = 0usize;
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
     while cpu < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).allc_4k_mp.dom().contains(allocator_4k),
             old(krnl).allc_2m_mp.dom().contains(allocator_2m),
             krnl.allc_2m_mp.dom().contains(allocator_2m),
@@ -384,6 +397,7 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         decreases NUM_CPUS - cpu,
     {
         let Tracked(perm) = krnl.wlock_allocator_cache_4k(allocator_4k, cpu, Tracked(&mut *lctx));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         proof {
             cache.tracked_insert(cpu, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
@@ -392,7 +406,9 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         cpu += 1;
     }
     let Tracked(pool4k) = krnl.wlock_allocator_global_pool_4k(allocator_4k, Tracked(&mut *lctx));
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     let Tracked(pool2m) = krnl.wlock_allocator_global_pool_2m_ordered(allocator_2m, Tracked(&mut *lctx));
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -428,6 +444,7 @@ pub fn thaw_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
         locks.pool4k.lock_id() == old(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()->Write_lock_id,
         locks.pool2m.lock_id() == old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allocator_4k)) == merge_2m_source_pages(old(krnl).allc_4k_mp.spec_index(allocator_4k)),
         forall|source: usize| #![trigger final(krnl).allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source)] source <= NUM_CPUS ==>
             final(krnl).allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source) == old(krnl).allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source),
@@ -471,8 +488,11 @@ pub fn thaw_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
         final(lctx).allocator_global_pool_1g_lock_map() == old(lctx).allocator_global_pool_1g_lock_map(),
 {
     let tracked mut cache = locks.cache;
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); };
     krnl.wunlock_allocator_global_pool_2m(allocator_2m, Tracked(&mut *lctx), Tracked(locks.pool2m));
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     krnl.wunlock_allocator_global_pool_4k(allocator_4k, Tracked(&mut *lctx), Tracked(locks.pool4k));
+    assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -480,6 +500,7 @@ pub fn thaw_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
     let mut cpu = 0usize;
     while cpu < NUM_CPUS
         invariant
+            other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             old(krnl).allc_4k_mp.dom().contains(allocator_4k),
             old(krnl).allc_2m_mp.dom().contains(allocator_2m),
             krnl.allc_2m_mp.dom().contains(allocator_2m),
@@ -537,6 +558,7 @@ pub fn thaw_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
     {
         let tracked perm = cache.tracked_remove(cpu);
         krnl.wunlock_allocator_cache_4k(allocator_4k, cpu, Tracked(&mut *lctx), Tracked(perm));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };

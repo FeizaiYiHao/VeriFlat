@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use super::unmap_4k_reclaim_last_cache::reclaim_last_lock_4k_cache_with_room;
 #[cfg(verus_keep_ghost)]
@@ -168,36 +172,7 @@ fn mmap_1g_reclaim_table_page_to_cache(
     }
     proof {
         reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-        mmap_1g_reclaim_table_page_to_cache_eof(pre, *krnl, pagetable, l4i, l3i, l2i, l1, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
-    }
-    proof {
-        let pre = *old(krnl);
-        let post = *krnl;
-        let actor = old(lctx).thread_id();
-        assert(crate::kernel::other_threads_holdings_kept(pre, post, actor)) by {
-            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
-            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
-                reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-                reveal(crate::kernel::other_threads_holdings_kept);
-            };
-            assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
-                reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-                reveal(crate::kernel::other_threads_holdings_kept);
-            };
-            assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
-                reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
-                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
-                reveal(crate::kernel::other_threads_holdings_kept);
-            };
-            assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
-                reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-                reveal(pagetable_window_holders_hold_pagetable);
-                broadcast use spec_index2va_2m_valid;
-                reveal(crate::kernel::other_threads_holdings_kept);
-            };
-            reveal(crate::kernel::other_threads_holdings_kept);
-        };
+        mmap_1g_reclaim_table_page_to_cache_eof(pre, *krnl, pagetable, l4i, l3i, l2i, l1, pg_ptr, owner, allc_ptr, cpu_id, node_addr, old(lctx).thread_id());
     }
 }
 
@@ -245,6 +220,7 @@ pub fn mmap_1g_reclaim_table_page(
         !l1 ==> forall|i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_nonempty_2m_l2(l4i, l3i, i)] pei_valid(i)
             ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_nonempty_2m_l2(l4i, l3i, i) is None,
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view().len() == old(steps).view().len() + 1,
         final(steps).view().drop_last() == old(steps).view(),
         final(steps).view().last().old_u == kernel_k_to_kernel_u(ret.1.view()),
@@ -340,7 +316,8 @@ pub fn mmap_1g_reclaim_table_page(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
-        steps.rebase_snapshot_k_if_unchanged(&*krnl);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     }
     let Tracked(cache_perm) = reclaim_last_lock_4k_cache_with_room(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps));
     proof {
@@ -366,6 +343,7 @@ pub fn mmap_1g_reclaim_table_page(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert_maps_equal!(krnl.pt_lower.view(), steps.snapshot_k().pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         kernel_page_freed_to_owner_quota_implies_u_step(&steps.snapshot_k(), &*krnl, false, pagetable, owner, allc_ptr, owner);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
     }
     (owner, Ghost(mid), Ghost(mid_lctx))

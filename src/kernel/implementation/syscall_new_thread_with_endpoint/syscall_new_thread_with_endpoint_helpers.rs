@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::super::syscall_new_thread::syscall_new_thread_helpers::create_thread_from_staged_page_merged;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_new_thread::syscall_new_thread_helpers::kernel_u_new_thread_changed;
@@ -16,6 +18,7 @@ verus! {
             endpoint_lock_perm: Tracked<LockPerm>, initial_regs: &Registers,
         )
             requires
+                other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
                 index_valid(NUM_CPUS, cpu_id),
                 cpu_id == old(lctx).cpu_id(),
                 old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
@@ -96,6 +99,7 @@ verus! {
                 held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
                 typed_lock_maps_aligned(old(krnl), old(lctx)),
             ensures
+                crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
                 final(steps).view().len() == old(steps).view().len() + 2,
                 final(lctx).cpu_id() == old(lctx).cpu_id(),
                 typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -117,7 +121,9 @@ verus! {
                 let ghost enter_before = steps.view();
                 let ghost entered_k = *krnl;
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, current_thrd_ptr);
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
                 assert(new_thread_trace_after_enter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, *initial_regs, Some(ep_idx))) by {
                     kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&old(steps).snapshot_k(), old(krnl), &enter_lctx, cpu_id, prc_ptr, current_thrd_ptr, Some(ep_ptr), true, None, false, None);
                     kernel_thread_syscall_progress_changed_implies_u_step(old(krnl), &entered_k, current_thrd_ptr);
@@ -146,6 +152,7 @@ verus! {
             proof {
                 let ghost finish_k = steps.snapshot_k();
                 let ghost finish_before = steps.view();
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 steps.end_kernel_step_new_thread(&*krnl, &*lctx, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, Some(ep_ptr), None);
                 assert(new_thread_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
                     kernel_k_to_kernel_u(*krnl), cpu_id, *initial_regs, Some(ep_idx), true)) by {

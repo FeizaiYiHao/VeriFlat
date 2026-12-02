@@ -87,6 +87,7 @@ pub(super) fn mmap_1g_map_range(
             &&& old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l3(spec_v2l4index(range.view()[j]), spec_v2l3index(range.view()[j])) is None
         },
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() + range.len <= final(steps).view().len() <= old(steps).view().len() + 2 * range.len,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -145,6 +146,7 @@ pub(super) fn mmap_1g_map_range(
             &&& !post.mapping_1g().spec_index(range.view()[j]).execute_disable
         },
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost entry = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     let ghost q1g = krnl.thrd_mp.spec_index(thrd_ptr).view().quota_1g;
     let ghost q4k = krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k;

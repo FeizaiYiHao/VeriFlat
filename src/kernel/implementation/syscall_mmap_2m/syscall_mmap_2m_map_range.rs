@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_mmap_2m_hide_reclaim::{mmap_2m_flush_and_reclaim_hidden_l1_range, mmap_2m_hide_linked_l1_range};
 use super::syscall_mmap_2m_finish::mmap_2m_unlock_range_and_finish;
 use super::syscall_mmap_2m_map_one_leaf::mmap_2m_page;
@@ -76,6 +78,7 @@ fn mmap_2m_map_leaf_range(
             &&& !table.mapping_2m().dom().contains(v)
         },
     ensures
+        va_range.len == 0 ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -132,8 +135,10 @@ fn mmap_2m_map_leaf_range(
     let ghost t0 = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let ghost quota = krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m;
     let mut i: usize = 0;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     while i < va_range.len
         invariant
+            i == 0 ==> other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(krnl, lctx),
@@ -313,6 +318,7 @@ fn mmap_2m_clear_range_windows(
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -506,6 +512,7 @@ pub(super) fn mmap_2m_map_leaves_and_finish(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -519,6 +526,7 @@ pub(super) fn mmap_2m_map_leaves_and_finish(
         mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, enter_phase),
         mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost cover = va_range.covering_4k_range();
     let ghost phase = if enter_phase is Read { Mmap2mPhase::Read } else { Mmap2mPhase::Filled };
     proof {

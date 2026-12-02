@@ -432,7 +432,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_pci(
 /// The table page leaving the write-held table for the cpu cache of its owner, whose 4K quota grows by one, keeps the kernel invariant and every non-lock field of processes, threads, CPUs and endpoints.
 pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
     pre: KernelK, post: KernelK, table: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1: bool, pg_ptr: PagePtr, owner: RwLockContainerPtr,
-    allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize,
+    allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize, actor: LockThreadId,
 )
     requires
         pre.inv(),
@@ -445,6 +445,10 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
         pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pt_mp.dom().contains(table),
+        pre.pt_mp.spec_index(table).wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).quota.wlocked_by_thread(actor),
+        pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(actor),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).page_closure().contains(pg_ptr),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i),
         pei_valid(l3i),
@@ -466,10 +470,36 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures
+        crate::kernel::other_threads_holdings_kept(pre, post, actor),
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
 {
+    assert(crate::kernel::other_threads_holdings_kept(pre, post, actor)) by {
+        reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
+            reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+            reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor)) by {
+            reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
+            reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
+            reveal(pagetable_window_holders_hold_pagetable);
+            broadcast use spec_index2va_2m_valid;
+            reveal(crate::kernel::other_threads_holdings_kept);
+        };
+        reveal(crate::kernel::other_threads_holdings_kept);
+    };
     mmap_1g_reclaim_table_page_to_cache_eof_subsystems_inv(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     mmap_1g_reclaim_table_page_to_cache_eof_table_pages(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     mmap_1g_reclaim_table_page_to_cache_eof_page_relations(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, owner, allc_ptr, cpu_id, node_addr);

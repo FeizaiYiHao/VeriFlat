@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use crate::kernel::step_boundary_holdings::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept,
     process_objects_kept, table_owners_and_windows_kept};
 use super::super::syscall_kill_process::syscall_kill_process_spec::*;
@@ -54,6 +56,7 @@ pub(crate) fn kill_container_retire_root(
         container_perm.lock_id() == old(krnl).ctn_mp.spec_index(scope->Container_container).locking_thread()->Write_lock_id,
         old(krnl).ctn_mp.spec_index(scope->Container_container).view().uppertree_seq.view().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -160,6 +163,7 @@ pub(crate) fn kill_container_retire_root_process(
         container_perm.lock_id() == old(krnl).ctn_mp.spec_index(scope->Container_container).locking_thread()->Write_lock_id,
         old(krnl).ctn_mp.spec_index(scope->Container_container).view().uppertree_seq.view().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -237,6 +241,7 @@ pub(crate) fn kill_container_retire_root_process(
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let Tracked(cache_lock_perm) = kill_retire_lock_cache(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), allc_ptr, cpu_id, pages.len(), Ghost(pages.view()[0]));
     proof { process_perms_wf_at(krnl.prc_mp, target); }
     let ghost base = steps.snapshot_k();
@@ -263,6 +268,7 @@ pub(crate) fn kill_container_retire_root_process(
         kernel_thread_syscall_progress_changed_implies_u_step(&retired_k, &*krnl, thrd_ptr);
         kill_container_retire_root_step_from_u(pre_u, kernel_k_to_kernel_u(retired_k), post_u, cpu_id, thrd_ptr, ctn_ptr, target,
             retired_k.allc_4k_mp.spec_index(allc_ptr).quota.view().view());
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_root_removed_implies_no_owned_processes(*krnl, ctn_ptr);
         kill_container_trace_push(&*steps, base_steps, start, pre, pre_u, post_u, cpu_id, ctx);
@@ -447,10 +453,10 @@ pub(crate) fn kill_container_retire_root_commit(
     assert(krnl.pt_mp.spec_index(krnl.prc_mp.spec_index(target).view_rodata().view().pagetable).write_lock_perm_match(&pt_lock_perm))
         by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); };
     let Tracked(process_page_perm) = kill_container_retire_root_unlink(krnl, Tracked(&mut *lctx), target, ctn_ptr, Tracked(target_perm), Tracked(container_perm), Tracked(&pt_lock_perm));
-    let tables = kill_retire_remove_tables(krnl, Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
+    let tables = kill_retire_remove_tables(krnl, Ghost(entry), Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
     let tracked mut page_perms = tables.get();
     proof { page_perms.tracked_insert(page_ptr2page_index(target), process_page_perm); }
-    kill_retire_pages_to_cache(krnl, pages, Tracked(page_perms), allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perms), Tracked(&cache_lock_perm));
+    kill_retire_pages_to_cache(krnl, Ghost(entry), pages, Tracked(page_perms), allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perms), Tracked(&cache_lock_perm));
     {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
             Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&quota_lock_perm));
@@ -459,31 +465,20 @@ pub(crate) fn kill_container_retire_root_commit(
     let ghost mid = *krnl;
     proof {
         assert(kill_retire_eof_transition_framing(entry, mid, cpu_id, target, None, ctn_ptr, allc_ptr)) by { reveal(kill_retire_eof_transition_framing); };
-        assert(mid.inv() && mid.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()) by {
+        assert({
+            &&& mid.inv()
+            &&& mid.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
+            &&& other_threads_holdings_kept(entry, mid, old(lctx).thread_id())
+        }) by {
             reveal(LockedMap::typed_lock_map_aligned); kill_container_retire_root_eof(entry, mid, *old(lctx), cpu_id, target, ctn_ptr, allc_ptr);
         };
-        kill_container_retire_root_eof_implies_table_holdings(entry, mid, cpu_id, target, ctn_ptr, allc_ptr, old(lctx).thread_id());
     }
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm));
     krnl.wunlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_lock_perm));
     wunlock_kill_retire_pages(krnl, pages, Tracked(&mut *lctx), Tracked(page_lock_perms));
     proof {
-        assert(crate::kernel::other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
-            let actor = old(lctx).thread_id();
-            assert({
-                &&& crate::kernel::step_boundary_holdings::process_objects_kept(entry, *krnl, actor)
-                &&& crate::kernel::step_boundary_holdings::allocator_4k_kept(entry, *krnl, actor)
-            }) by {
-                crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(entry, actor);
-                reveal(kill_retire_eof_transition_framing);
-                reveal(crate::kernel::other_threads_holdings_kept);
-            };
-            assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
-                reveal(kill_retire_eof_transition_framing);
-                broadcast use cpu_op_wf_at;
-                broadcast use container_owned_pages_wf_backward_at;
-            };
-            reveal(crate::kernel::other_threads_holdings_kept);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
         };
     }
 }

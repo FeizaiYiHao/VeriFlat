@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 
@@ -14,6 +16,7 @@ pub(super) fn thread_exit_enter_record_progress(
     Ghost(root): Ghost<bool>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
@@ -114,6 +117,7 @@ pub(super) fn thread_exit_enter_record_progress(
                 } else { scheduler_shards_of(held_k.sched_mp.spec_index(s)) }
         },
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -165,7 +169,9 @@ pub(super) fn thread_exit_enter_record_progress(
     proof {
         let entered_k = *krnl;
         let enter_before = steps.view();
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
         assert(thread_exit_partial_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(pre), cpu_id)
             && thread_exit_reclaim_count(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id) == 0) by {
             thread_exit_enter_step_pre_from_k(&pre, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, caller, dangling);

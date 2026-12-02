@@ -21,6 +21,9 @@ use super::syscall_kill_container_retire_trace::kill_container_retire_pre_from_k
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_pages_eof::kill_container_pages_eof_retire_ready;
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+
 verus! {
 /// With the 4K and 2M caches and the 4K, 2M, and 1G global pools of the marked container `ctn_ptr` drained, mark it ready to retire,
 /// record the step that starts retiring it, and release the allocator locks `kill_container_pages_allocator_locks` names.
@@ -38,7 +41,9 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
-        old(steps).snapshot_k() == *old(krnl),
+        *old(krnl) == (KernelK { allc_4k_mp: old(krnl).allc_4k_mp, allc_2m_mp: old(krnl).allc_2m_mp, allc_1g_mp: old(krnl).allc_1g_mp, ..old(steps).snapshot_k() }),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
         ctx is Container,
@@ -58,6 +63,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         forall|i: CpuId| #![trigger old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
             ==> old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view().view().len() == 0,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -106,6 +112,16 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         a4_caches.view_index_eq_element_value(); empty_caches_implies_cache_len_fold_zero(a4_caches.view()); a2_caches.view_index_eq_element_value(); empty_caches_implies_cache_len_fold_zero(a2_caches.view());
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(*krnl, ctn_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
     }
+    proof {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+            broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+        };
+        assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by {
+            broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal;
+        };
+        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
+    }
     let ghost drained = *krnl;
     proof {
         container_allocators_hold_no_quota_implies_projected_container_quotas_zero(&drained, ctn_ptr); container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
@@ -118,7 +134,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         kill_container_pages_eof_retire_ready(drained, *krnl, ctn_ptr);
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
         kernel_endpoint_nonlock_fields_unchanged_for_equal(drained.ep_mp, krnl.ep_mp);
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&drained, &*krnl); steps.rebase_snapshot_k_if_unchanged(&*krnl);
+        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&drained, &*krnl);
     }
     let ghost base = *krnl;
     let ghost base_lctx = *lctx;
@@ -131,9 +147,12 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         kernel_thread_syscall_progress_changed_implies_u_step(&base, &*krnl, thrd_ptr);
         kill_container_retire_stage_step_from_u(pre_u, post_u, cpu_id, thrd_ptr, ctn_ptr);
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-        assert(crate::kernel::other_threads_holdings_kept(drained, *krnl, old(lctx).thread_id())) by {
+        assert(other_threads_holdings_kept(drained, *krnl, old(lctx).thread_id())) by {
             crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(drained, old(lctx).thread_id());
-            reveal(crate::kernel::other_threads_holdings_kept);
+            reveal(other_threads_holdings_kept);
+        };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
         };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, base_steps, start, pre, pre_u, post_u, cpu_id, ctx);
@@ -143,6 +162,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         Tracked(pools_2m), Tracked(quotas_4k), Tracked(quotas_2m), Tracked(pools_1g), Tracked(quotas_1g));
     proof {
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&retired, &*krnl);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_root_removed_implies_no_owned_processes(*krnl, ctn_ptr);
         assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().is_empty() && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view().is_empty()) by { container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr); };

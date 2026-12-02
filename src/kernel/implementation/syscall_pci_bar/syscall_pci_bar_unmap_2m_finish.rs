@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_pci_bar_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_pci_bar_unmap_2m_trace::*;
@@ -19,6 +23,7 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
     Tracked(thread_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
@@ -140,6 +145,7 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -170,6 +176,7 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::UnmapPciBar2m { va, flushed: false })), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost hidden = *krnl;
     proof {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
@@ -192,7 +199,10 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
     let ghost flushed_lctx = *lctx;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::UnmapPciBar2m { va, flushed: true })), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost flushed_k = *krnl;
-    proof { krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr); }
+    proof {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
+    }
     // exit step: remove the leaf in its window, clear the progress, and release every lock
     let ghost exit_steps = steps.view();
     let ghost exit_start = *krnl;
@@ -231,6 +241,7 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
         unmap_pci_bar_2m_flushed_step_from_k(&flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va);
         let exit_k = *krnl;
         let f = pci_bar_function_of_page(entry.pci_bars.view(), addr)->0;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         process_thread_wf_thread_at(exit_start.prc_mp, exit_start.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr);
         kernel_pci_bar_unmapped_implies_u_step(&exit_start, &removed, pagetable, va, f, PageSize::SZ2m);

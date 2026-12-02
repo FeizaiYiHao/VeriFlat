@@ -93,6 +93,13 @@ pub(super) fn release_backing_page_lock_group(
         page_array_wf(*final(pages)),
         page_invariant_fields_unchanged(*old(pages), *final(pages)),
         final(pages).typed_lock_map_aligned(final(lctx).page_lock_map(), final(lctx).thread_id()),
+        old(pages).spec_index(indices.0).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(indices.1).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(indices.2).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(indices.3).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(indices.4).view().wlocked_by_thread(old(lctx).thread_id()),
+        forall|index: PageIndex| #![trigger final(pages).spec_index(index)] (set![indices.0, indices.1, indices.2, indices.3, indices.4].contains(index))
+            ==> final(pages).spec_index(index).view().locking_thread() is None,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,

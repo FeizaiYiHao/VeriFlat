@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::mmap_4k_install_one::install_one_mmap_4k_directory_page;
 use super::mmap_4k_build_structure_spec::*;
 
@@ -23,6 +25,7 @@ verus! {
         Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
     ) -> (ret: Tracked<Map<WindowVa, LockPerm>>)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             old(lctx).kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -107,6 +110,9 @@ verus! {
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_exists(spec_v2l4index(va), spec_v2l3index(va))
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)),
         ensures
+            old(steps).view().len() <= final(steps).view().len(),
+            final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             old(steps).snapshot_k() == *old(krnl) && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread)
                 && typed_lock_map_contains_mode(old(lctx).thread_lock_map(), progress_thread, TypedLockMode::Write)
@@ -335,7 +341,11 @@ verus! {
             final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
     {
         hide(Set::is_empty);
-        proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
+        proof {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by {
+                if steps.snapshot_k() == *krnl { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
+            };
+        }
 
         let indices = va2index(va);
         proof {
@@ -382,6 +392,7 @@ verus! {
         Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
     ) -> (ret: Tracked<Map<L2Index, LockPerm>>)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             old(lctx).kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -474,6 +485,9 @@ verus! {
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(indices.0, indices.1) is Some
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(indices.0, indices.1), indices.2),
         ensures
+            old(steps).view().len() <= final(steps).view().len(),
+            final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             old(steps).snapshot_k() == *old(krnl) && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread)
                 && typed_lock_map_contains_mode(old(lctx).thread_lock_map(), progress_thread, TypedLockMode::Write)
@@ -700,13 +714,18 @@ verus! {
             final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
     {
         hide(KernelK::inv);
-        proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
+        proof {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by {
+                if steps.snapshot_k() == *krnl { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
+            };
+        }
         if !l4_present {
             let _ = install_one_mmap_4k_directory_page(
                 krnl, MissingPageTableLevel::L4, alloc_ptr_4k, quota_thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, indices, indices.2, indices.2, true, transfer_source,
                 progress_thread, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(quota_thread_lock_perm), Tracked(progress_thread_lock_perm), Tracked(pagetable_lock_perm),
                 Tracked(transfer_source_lock_perm), Tracked(transfer_target_lock_perm), Tracked(None),
             );
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         }
         let ghost before_lower = *krnl;
         let ghost lctx_lower = *lctx;
@@ -743,6 +762,7 @@ verus! {
         Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
     ) -> (ret: Tracked<Map<L2Index, LockPerm>>)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             old(lctx).kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -836,6 +856,9 @@ verus! {
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(indices.0, indices.1) is Some
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(indices.0, indices.1), indices.2),
         ensures
+            old(steps).view().len() <= final(steps).view().len(),
+            final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             old(steps).snapshot_k() == *old(krnl) && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(progress_thread)
                 && typed_lock_map_contains_mode(old(lctx).thread_lock_map(), progress_thread, TypedLockMode::Write)
@@ -1062,7 +1085,12 @@ verus! {
             final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
     {
         hide(KernelK::inv);
-        proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
+        proof {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by {
+                if steps.snapshot_k() == *krnl { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
+            };
+        }
+        proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
         let ghost window_va = WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0usize)) };
         let tracked mut windows: Map<L2Index, LockPerm> = Map::tracked_empty();
         if !l3_present {
@@ -1071,6 +1099,7 @@ verus! {
                 progress_thread, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(quota_thread_lock_perm), Tracked(progress_thread_lock_perm), Tracked(pagetable_lock_perm),
                 Tracked(transfer_source_lock_perm), Tracked(transfer_target_lock_perm), Tracked(None),
             );
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
             proof {
                 broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
                 windows = minted;
@@ -1085,6 +1114,7 @@ verus! {
                 progress_thread, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(quota_thread_lock_perm), Tracked(progress_thread_lock_perm), Tracked(pagetable_lock_perm),
                 Tracked(transfer_source_lock_perm), Tracked(transfer_target_lock_perm), Tracked(Some(window_perm)),
             );
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         }
         proof {
             broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;

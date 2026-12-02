@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::free_quota_4k::return_free_quota_4k;
 #[cfg(verus_keep_ghost)]
 use super::refund_unmap_4k_quota_eof::refund_unmap_4k_quota_owner_at_depth_implies_parent_is_previous_chain_entry;
@@ -37,6 +41,7 @@ fn refund_unmap_4k_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         0 < amount,
         amount == old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -99,6 +104,7 @@ fn refund_unmap_4k_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
         assert(kernel_container_quota_4k_changed(&steps.snapshot_k(), &*krnl, owner, amount as int)) by {
             reveal(kernel_container_quota_4k_changed); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_container_quota_4k_changed(&mut *lctx, &mut *steps, owner, amount as int, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
         assert(krnl.ctn_mp.dom().contains(owner) && (depth > 0 ==> krnl.ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1))
             && krnl.ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1)) by {
@@ -144,6 +150,7 @@ fn refund_unmap_4k_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
         old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container).view_rodata().view().depth == thread_depth,
         if depth == thread_depth { owner == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
         final(steps).view().len() == old(steps).view().len() ==> final(steps).view() == old(steps).view(),
@@ -204,7 +211,10 @@ fn refund_unmap_4k_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
     if counter != 0 {
         refund_unmap_4k_quota_level(krnl, thrd_ptr, owner, depth, allc_ptr, counter, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     } else {
-        proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); }
+        proof {
+            held_kernel_objects_unchanged_reflexive(krnl, lctx);
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
+        }
     }
     if depth == thread_depth { *direct = 0; } else { indirect[depth] = 0; }
     if depth > 0 { parent.unwrap() } else { owner }
@@ -236,6 +246,7 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) || !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
     ensures
+        refunds.view().len() == 0 ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH + 1,
         *old(direct) == 0 ==> final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH,
@@ -302,8 +313,10 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
     proof { held_threads_unchanged_except_for_unchanged_except(krnl.thrd_mp, krnl.thrd_mp, lctx, thrd_ptr); }
     let ghost mut refunds: Seq<KernelK> = Seq::empty();
     let mut remaining = thread_depth + 1;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     while remaining > 0
         invariant
+            refunds.len() == 0 ==> other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             steps.snapshot_k() == *krnl,
             old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + thread_depth + 1 - remaining,
             remaining == thread_depth + 1 ==> *direct == *old(direct),
@@ -386,7 +399,13 @@ pub fn refund_unmap_4k_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         let ghost (krnl_i, len_i) = (*krnl, steps.view().len());
         assert(krnl.ctn_mp.spec_index(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container).view_rodata().view().depth == thread_depth) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); };
         owner = refund_unmap_4k_quota_at_depth(krnl, thrd_ptr, owner, depth, thread_depth, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
-        proof { if steps.view().len() > len_i { refunds = refunds.push(krnl_i); } }
+        proof {
+            if steps.view().len() > len_i {
+                refunds = refunds.push(krnl_i);
+            } else if refunds.len() == 0 {
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            }
+        }
         remaining = depth;
     }
     Ghost(refunds)

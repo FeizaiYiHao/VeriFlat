@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_ipc_call_spec::*;
 use super::syscall_ipc_call_trace::*;
 
@@ -35,6 +37,8 @@ pub(super) fn ipc_handoff_switch_to_thread(
         old(krnl).prc_mp.view().spec_index(next_process).is_init(),
         old(krnl).prc_mp.view().spec_index(next_process).addr() == next_process,
     ensures
+        other_threads_holdings_kept(*old(krnl), ret.1.view(), old(lctx).thread_id()),
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -67,6 +71,9 @@ pub(super) fn ipc_handoff_switch_to_thread(
             &&& ret.2.view().unwrap().lock_id() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
         },
         ret.1.view().inv(),
+        ret.1.view().cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(old(lctx).thread_id()),
+        ret.0 matches Some(pcid) ==> ret.1.view().pcid_needflush.spec_index(cpu_id, pcid).wlocked_by_thread(old(lctx).thread_id()),
+        ret.0 is None ==> final(krnl).pcid_needflush == ret.1.view().pcid_needflush,
         ret.1.view() == (KernelK { pcid_needflush: ret.1.view().pcid_needflush, ..*old(krnl) }),
         forall|c: CpuId, p: Pcid| #![trigger ret.1.view().pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> {
             &&& ret.1.view().pcid_needflush.spec_index(c, p).view() == old(krnl).pcid_needflush.spec_index(c, p).view()
@@ -135,6 +142,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
             &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
         }),
 {
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     let ghost mut before_switch = *krnl;
     let tracked mut needflush_perm: Option<LockPerm> = None;
     let switched_pcid = if next_process == prc_ptr {
@@ -176,6 +184,12 @@ pub(super) fn ipc_handoff_switch_to_thread(
         Some(pcid)
     };
     proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), before_switch.cpu_arr.lock_id_by_index(cpu_id), krnl.cpu_arr.lock_id_by_index(cpu_id)); }
+    proof {
+        assert(other_threads_holdings_kept(before_switch, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(before_switch, old(lctx).thread_id()); reveal(other_threads_holdings_kept);
+        };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+    }
     (switched_pcid, Ghost(before_switch), Tracked(needflush_perm))
 }
 
@@ -190,6 +204,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
     Tracked(caller_lock_perm): Tracked<LockPerm>, Tracked(needflush_perm): Tracked<Option<LockPerm>>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         entry_k == (KernelK { cpu_arr: entry_k.cpu_arr, cpu_op: entry_k.cpu_op, thrd_mp: entry_k.thrd_mp, ep_mp: entry_k.ep_mp, ..old(steps).snapshot_k() }),
         old(steps).snapshot_k().cpu_trap_frame.view().view().dom().contains(cpu_id),
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
@@ -342,6 +357,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom() =~= match switched_pcid { Some(pcid) => set![(cpu_id, pcid)], None => Set::empty() },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -355,6 +371,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         ipc_reply_handoff_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr)),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
 {
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if let Some(pcid) = switched_pcid {
         let tracked perm = needflush_perm.tracked_unwrap();
         krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));
@@ -374,6 +391,8 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
             reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
             assert(krnl.cpu_trap_frame.view().view().remove(cpu_id) =~= steps.snapshot_k().cpu_trap_frame.view().view().remove(cpu_id));
         };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_ipc_reply_handoff(&*krnl, &*lctx, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid);
         assert(!old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); };
         ipc_reply_handoff_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid, old(steps).snapshot_k());

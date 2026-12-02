@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::syscall_new_container_spec::{new_container_finish_step, new_container_finish_step_pre};
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_container_trace::{new_container_finish_step_from_u, new_container_finish_step_pre_from_k};
@@ -24,6 +26,7 @@ pub(super) fn end_new_container_created_step(
     transfer_cpu_lock_perm: Tracked<LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>, child_cpu_set_lock_perm: Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         old(lctx).kernel_view_locking_state() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -100,6 +103,7 @@ pub(super) fn end_new_container_created_step(
         thread_page_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         final(steps).view().last().old_u == kernel_k_to_kernel_u(old(steps).snapshot_k()),
@@ -207,7 +211,9 @@ pub(super) fn end_new_container_created_step(
         assert(kernel_u_cpu_and_page_owner_changed(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), transfer_cpu_id, parent_ctn_ptr, child_ctn_ptr, thread_pg_ptr)) by {
             kernel_cpu_and_page_owner_changed_implies_u_step(old(krnl), &*krnl, transfer_cpu_id, parent_ctn_ptr, child_ctn_ptr, thread_pg_ptr);
         };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_added(&mut *lctx, &mut *steps, child_prc_ptr, current_thrd_ptr);
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
     }
 }
 
@@ -325,6 +331,7 @@ pub(super) fn share_new_container_range(
         old(lctx).pagetable_window_lock_map() == entry_lctx.pagetable_window_lock_map(),
         entry_lctx.thread_id() == old(lctx).thread_id(),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(krnl).prc_mp.spec_index(child_prc_ptr).view().pagetable == child_pagetable_ptr,
         final(krnl).prc_mp.spec_index(parent_prc_ptr).view().pagetable == source_pagetable_ptr,
@@ -430,6 +437,7 @@ pub(super) fn share_new_container_range(
         final(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view() == old(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view(),
 {
     hide(window_of);
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof {
         assert(krnl.allc_4k_mp.dom().contains(child_allocator_4k_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, child_ctn_ptr); };
         assert(lctx.page_lock_map().dom().contains(page_ptr2page_index(thread_pg_ptr)));
@@ -654,6 +662,7 @@ fn create_new_container_root_thread_and_unlock(
         child_scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
         child_scheduler_lock_perm.lock_id() == old(krnl).sched_mp.spec_index(child_sched_ptr).shards.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(lctx).no_locks_held(),
@@ -723,6 +732,7 @@ fn create_new_container_root_thread_and_unlock(
         };
         create_new_container_root_thread_and_unlock_eof(*old(krnl), mid_k, *krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint);
     }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     new_thrd_ptr
 }
 
@@ -919,6 +929,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
         thread_page_lock_perm.view().thread_id() == old(lctx).thread_id(),
         thread_page_lock_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
@@ -931,11 +942,13 @@ pub(super) fn create_new_container_root_thread_and_finish(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof { assert(krnl.sched_mp.dom().contains(child_sched_ptr)) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, child_ctn_ptr); }; }
     let child_scheduler_lock_perm = krnl.wlock_scheduler_shard(child_sched_ptr, caller_cpu_id, Tracked(&mut *lctx));
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         let released_k = *krnl;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         assert(steps.view() == old(steps).view()) by { kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&old(steps).snapshot_k(), &released_k); };
     }
@@ -959,6 +972,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
         child_pagetable_lock_perm, thread_page_lock_perm, child_scheduler_lock_perm, endpoint_lock_perm, initial_regs, source_range, Tracked(source_window_perms),
         Tracked(child_window_perms), Ghost(entry_k), Ghost(entry_lctx),
     );
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     end_new_container_finish_step(
         &*krnl, Tracked(&*lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr, child_prc_ptr,
         current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, new_thrd_ptr, endpoint, ep_idx, initial_regs, Ghost(finish_lctx), Ghost(*source_range),
@@ -974,6 +988,7 @@ fn end_new_container_finish_step(
     endpoint: Option<RwLockEndpointPtr>, ep_idx: EndpointIdx, initial_regs: &Registers, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4K>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *krnl, lctx.thread_id()),
         krnl.inv(),
         krnl.pt_lower.view() =~= old(steps).snapshot_k().pt_lower.view().insert(source_pagetable_ptr, krnl.pt_lower.view().spec_index(source_pagetable_ptr)) .insert(child_pagetable_ptr, krnl.pt_lower.view().spec_index(child_pagetable_ptr)),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks

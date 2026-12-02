@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use crate::kernel::step_boundary_holdings::*;
+use crate::kernel::step_boundary_holdings::other_threads_holdings_kept;
 use super::*;
 
 verus! {
@@ -218,7 +218,7 @@ pub fn create_process_from_staged_pages(
     let ghost pagetable_page_locks = l4_page_locks.insert(pagetable_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pagetable_pg_idx), mode: TypedLockMode::Write });
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, pagetable_pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     proof { assert(krnl.pt_mp.perms_wf()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); }; }
-    let Tracked(pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(pagetable_pg_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_page_perm), Tracked(&mut *lctx));
+    let Tracked(pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(Ghost(*old(krnl)), pagetable_pg_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_page_perm), Tracked(&mut *lctx));
 
     let parent_depth = krnl.prc_mp.borrow_rodata(parent_ptr).borrow().depth;
     let cr3 = l4_ptr;
@@ -253,38 +253,10 @@ pub fn create_process_from_staged_pages(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr,
             pcid_allc_ptr, pcid,
         )) by { reveal(create_process_from_staged_pages_eof_transition_framing); ancestors.to_set_ensures(); };
-        create_process_from_staged_pages_eof_inv(*old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
-    }
-    proof {
-        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
-            let pre = *old(krnl);
-            let post = *krnl;
-            let actor = old(lctx).thread_id();
-            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
-            reveal(other_threads_holdings_kept);
-            reveal(create_process_from_staged_pages_eof_transition_framing);
-            assert(process_objects_kept(pre, post, actor)) by {
-                process_perms_wf_implies_map_perms_wf(pre.prc_mp);
-                process_perms_wf_implies_map_perms_wf(post.prc_mp);
-                container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
-                container_perms_wf_implies_map_perms_wf(post.ctn_mp);
-                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
-                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
-                pcid_allocator_perms_wf_implies_map_perms_wf(pre.pcid_allc_mp);
-                pcid_allocator_perms_wf_implies_map_perms_wf(post.pcid_allc_mp);
-            };
-            assert(table_roots_kept(pre, post, actor)) by {
-                pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
-                pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
-            };
-            assert(cpu_and_page_slots_kept(pre, post, actor)) by {
-                kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
-                reveal(other_threads_holdings_kept);
-            };
-            assert(table_owners_and_windows_kept(pre, post, actor)) by {
-                pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr);
-            };
-        };
+        old(krnl).prc_mp.typed_lock_map_aligned_write_at(old(lctx).process_lock_map(), old(lctx).thread_id(), parent_ptr);
+        old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), staging_thrd_ptr);
+        create_process_from_staged_pages_eof_inv(*old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr,
+            pcid, old(lctx).thread_id());
     }
     (process_pg_ptr, pagetable_pg_ptr, Tracked(process_lock_perm), Tracked(pagetable_lock_perm))
 }

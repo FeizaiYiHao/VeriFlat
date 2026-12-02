@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 
 verus! {
 /// In a released view, returns the write-held `Allocated4k` pages `pages`, whose kernel objects were removed with their
@@ -10,6 +12,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
     owner_ptr: RwLockContainerPtr, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(page_lock_perms): Tracked<&Map<PageIndex, LockPerm>>, Tracked(pool_lock_perm): Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         page_array_wf(old(krnl).pg_arr),
@@ -38,6 +41,8 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& !old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
             pages.view().contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
         pages.view().len() > 0 ==> old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
@@ -113,6 +118,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             forall|p: PageIndex| #![trigger old(krnl).pg_arr.spec_index(p).view().locking_thread()]
                 pages.view().subrange(0, k as int).contains(p) ==> old(krnl).pg_arr.spec_index(p).view().wlocked_by_thread(old(lctx).thread_id()),
             k > 0 ==> old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
+            k == 0 ==> krnl.allc_4k_mp == old(krnl).allc_4k_mp,
             pages.wf(),
             pages.view().no_duplicates(),
             0 <= k <= pages.view().len(),
@@ -228,6 +234,13 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
         }
         k = k + 1;
     }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+        };
+    }
 }
 
 /// In a released view, returns the write-held `Allocated2m` head `head`, whose object was removed with `page_perm`, to the global pool of `owner_ptr`'s 2M allocator `allc_ptr`; the quota is left to the caller.
@@ -236,6 +249,7 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(pool_lock_perm): Tracked<&LockPerm>,
 )
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         page_array_wf(old(krnl).pg_arr),
@@ -257,6 +271,8 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
         page_perm.addr() == page_index2page_ptr(head),
         !old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(head)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).pg_arr.spec_index(head).view().wlocked_by_thread(old(lctx).thread_id()),
         old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -306,5 +322,11 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
     proof { lctx.update_lock_id(KernelObjId::Page(head), old_page_lock_id, krnl.pg_arr.lock_id_by_index(head)); }
     krnl.allc_2m_mp.push_global_pool_page_typed(allc_ptr, node_addr, node_perm, Ghost(lctx.allocator_quota_2m_lock_map()), Ghost(lctx.allocator_cache_2m_lock_map()),
         Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), Tracked(pool_lock_perm));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
 }
 } // verus!

@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use vstd::simple_pptr::PointsTo;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use crate::kernel::step_boundary_holdings::{allocator_1g_kept, allocator_2m_kept, allocator_4k_kept};
 
 verus! {
@@ -11,6 +13,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, sched_ptr: RwLockSchedulerPtr, Tracked(shard_perms): Tracked<Map<CpuId, LockPerm>>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).sched_mp.perms_wf(),
@@ -24,6 +27,8 @@ pub(crate) fn kill_container_retire_scheduler_object(
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         crate::kernel::step_boundary_holdings::scheduler_and_offline_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -57,6 +62,12 @@ pub(crate) fn kill_container_retire_scheduler_object(
     proof { reveal(UnLockedMap::typed_shard_lock_map_aligned); }
     let Tracked(scheduler_perm) = krnl.sched_mp.remove_with_perm(sched_ptr, Tracked(&*lctx));
     let ret = retype_scheduler_to_4k_page_perm(sched_ptr, Tracked(scheduler_perm), Tracked(shard_perms), Tracked(&mut *lctx));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -64,6 +75,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
 /// its lock leaves `lctx`.
 pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_set_ptr: RwLockCpuSetPtr, Tracked(lock_perm): Tracked<LockPerm>) -> (ret: Tracked<PagePerm4k>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).cpu_set_mp.perms_wf(),
@@ -75,6 +87,8 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
         lock_perm.thread_id() == old(lctx).thread_id(),
         lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         crate::kernel::step_boundary_holdings::table_roots_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -93,6 +107,12 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
     let Tracked(cpu_set_perm) = krnl.cpu_set_mp.remove_with_perm(cpu_set_ptr, Tracked(&*lctx));
     let ret = retype_cpu_set_rwlock_to_4k_page_perm(cpu_set_ptr, Tracked(cpu_set_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -102,6 +122,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, allc_ptr: RwLockPcidAllocatorPtr, Tracked(lock_perm): Tracked<LockPerm>,
 ) -> (ret: Tracked<PagePerm2m>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).pcid_allc_mp.perms_wf(),
@@ -112,6 +133,8 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         lock_perm.thread_id() == old(lctx).thread_id(),
         lock_perm.lock_id() == old(krnl).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).pcid_allc_mp.spec_index(allc_ptr).wlocked_by_thread(old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -133,6 +156,12 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
     let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(lock_perm), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -143,6 +172,7 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
     Tracked(pool_perm): Tracked<LockPerm>, Tracked(quota_perm): Tracked<LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).allc_4k_mp.perms_wf(),
@@ -165,6 +195,8 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         allocator_4k_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.wlocked_by_thread(old(lctx).thread_id()),
         old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
@@ -206,6 +238,12 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
     let Tracked(allocator_perm) = krnl.allc_4k_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_4K>(PageSize::SZ4k, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -216,6 +254,7 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
     Tracked(pool_perm): Tracked<LockPerm>, Tracked(quota_perm): Tracked<LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).allc_2m_mp.perms_wf(),
@@ -238,6 +277,8 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_2m_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         allocator_2m_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).allc_2m_mp.spec_index(allc_ptr).quota.wlocked_by_thread(old(lctx).thread_id()),
         old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
@@ -279,6 +320,12 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
     let Tracked(allocator_perm) = krnl.allc_2m_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_2M>(PageSize::SZ2m, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -289,6 +336,7 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
     Tracked(pool_perm): Tracked<LockPerm>, Tracked(quota_perm): Tracked<LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         old(krnl).allc_1g_mp.perms_wf(),
@@ -311,6 +359,8 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
         quota_perm.thread_id() == old(lctx).thread_id(),
         quota_perm.lock_id() == old(krnl).allc_1g_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         allocator_1g_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(krnl).allc_1g_mp.spec_index(allc_ptr).quota.wlocked_by_thread(old(lctx).thread_id()),
         old(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.wlocked_by_thread(old(lctx).thread_id()),
@@ -352,6 +402,12 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
     let Tracked(allocator_perm) = krnl.allc_1g_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
     let ret = retype_allocator_to_4k_page_perm::<ALLOCATOR_SIZE_1G>(PageSize::SZ1g, allc_ptr, Tracked(allocator_perm), Tracked(cache_perms), Tracked(pool_perm), Tracked(quota_perm),
         Tracked(&mut *lctx));
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+        };
+    }
     ret
 }
 
@@ -381,6 +437,8 @@ pub(crate) fn kill_container_retire_container_object(
     Tracked(lock_perm): Tracked<LockPerm>, Tracked(flag_perms): Tracked<Map<CpuId, LockPerm>>,
 ) -> (ret: Tracked<PagePerm2m>)
     requires
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()),
+        kill_container_raw_remove_guard(*old(krnl), ctn_ptr, old(lctx).thread_id()),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
         ctn_ptr + 4096 <= usize::MAX,
@@ -411,6 +469,8 @@ pub(crate) fn kill_container_retire_container_object(
             &&& typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (cpu_offline_flags_ptr(ctn_ptr), i), TypedLockMode::Write)
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
         kill_container_raw_remove_guard(*old(krnl), ctn_ptr, old(lctx).thread_id())
             ==> crate::kernel::other_threads_holdings_kept(*old(krnl),
             KernelK { ctn_mp: final(krnl).ctn_mp, ..*old(krnl) }, old(lctx).thread_id()),
@@ -474,6 +534,13 @@ pub(crate) fn kill_container_retire_container_object(
     let ret = retype_container_rwlock_to_2m_page_perm(ctn_ptr, Tracked(container_perm), Tracked(flags_perm), Tracked(parent_node_perm), Tracked(lock_perm), Tracked(flag_perms),
         Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())
+            && other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by {
+            reveal(other_threads_holdings_kept);
+            reveal(kill_container_raw_remove_guard);
+        };
+    }
     ret
 }
 } // verus!

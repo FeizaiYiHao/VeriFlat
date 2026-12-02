@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
 use super::take_over_dangling_caller::take_over_dangling_caller;
 use super::wake_waiting_reply_caller::wake_waiting_reply_caller;
@@ -35,6 +37,7 @@ pub(super) fn release_killed_thread_descriptors(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + MAX_NUM_ENDPOINT_DESCRIPTORS,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
@@ -143,6 +146,7 @@ pub(super) fn release_killed_thread_descriptors(
         }
         index = index + 1;
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
 }
 
 /// Release the caller of the write-held killed thread `thrd_ptr`, if any, in one step: wake a caller waiting for the
@@ -174,6 +178,7 @@ pub fn release_killed_thread_caller(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
@@ -221,6 +226,7 @@ pub fn release_killed_thread_caller(
     }
     let caller = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm)).caller;
     if caller.is_none() {
+        proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
         return (None, Tracked(None));
     }
     let caller_ptr = caller.unwrap();
@@ -250,6 +256,9 @@ pub fn release_killed_thread_caller(
         proof {
             kernel_killed_caller_taken_over_implies_u_step(&section_pre, &*krnl, thrd_ptr, caller_ptr, cpu_id);
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().insert(caller_ptr, TypedHeldLock { lock_id: krnl.thrd_mp.lock_id_by_key(caller_ptr), mode: TypedLockMode::Write }));
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)) by {
                 thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
@@ -265,6 +274,9 @@ pub fn release_killed_thread_caller(
         proof {
             kernel_killed_caller_woken_implies_u_step(&section_pre, &*krnl, cpu_id, thrd_ptr, caller_ptr);
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map());
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+                broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+            };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)) by {
                 thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
@@ -313,6 +325,7 @@ pub fn reclaim_killed_thread_chain(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + 34 * (old(krnl).thrd_mp.spec_index(thrd_ptr).view().call_depth.view() + 1),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
@@ -440,5 +453,6 @@ pub fn reclaim_killed_thread_chain(
             break;
         }
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
 }
 } // verus!

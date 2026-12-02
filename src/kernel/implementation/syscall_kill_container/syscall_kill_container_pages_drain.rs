@@ -11,6 +11,9 @@ use crate::kernel::implementation::allocate_free_2m_page::move_cache_page_to_poo
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_pages_spec::*;
 
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+
 verus! {
 /// Move every page of the 4K allocator cache on cpu `c` of the marked container's allocator `a4` to that allocator's
 /// global pool, one page per stuttering step.
@@ -28,7 +31,9 @@ fn kill_container_pages_drain_4k_cache(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
-        old(steps).snapshot_k() == *old(krnl),
+        *old(krnl) == (KernelK { allc_4k_mp: old(krnl).allc_4k_mp, allc_2m_mp: old(krnl).allc_2m_mp, allc_1g_mp: old(krnl).allc_1g_mp, ..old(steps).snapshot_k() }),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
@@ -42,7 +47,9 @@ fn kill_container_pages_drain_4k_cache(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        final(steps).snapshot_k() == *final(krnl),
+        *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..final(steps).snapshot_k() }),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
         kill_container_pages_allocator_locks(*final(krnl), *final(lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -118,7 +125,9 @@ fn kill_container_pages_drain_4k_cache(
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
-            steps.snapshot_k() == *krnl,
+            *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..steps.snapshot_k() }),
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id()),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
                 *owner_perm),
             kill_container_pages_allocator_locks(*krnl, *lctx, ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -143,6 +152,16 @@ fn kill_container_pages_drain_4k_cache(
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
             allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, a4, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
         };
+        proof {
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+                broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            };
+            assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by {
+                broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal;
+            };
+            kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
+        }
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
         move_cache_page_to_pool(krnl, a4, c, pg_ptr, Tracked(&mut *lctx), Tracked(cache_perm), Tracked(pool_perm), Tracked(&page_perm));
@@ -155,7 +174,12 @@ fn kill_container_pages_drain_4k_cache(
             assert(kernel_endpoint_nonlock_fields_unchanged(before.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&before, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&before, &*krnl);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+                broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
+            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
             assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
                 && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
                 && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by { container_root_removed_implies_no_owned_processes(*krnl, ctn_ptr); container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr); };
@@ -180,7 +204,9 @@ fn kill_container_pages_drain_2m_cache(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
-        old(steps).snapshot_k() == *old(krnl),
+        *old(krnl) == (KernelK { allc_4k_mp: old(krnl).allc_4k_mp, allc_2m_mp: old(krnl).allc_2m_mp, allc_1g_mp: old(krnl).allc_1g_mp, ..old(steps).snapshot_k() }),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
@@ -194,7 +220,9 @@ fn kill_container_pages_drain_2m_cache(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        final(steps).snapshot_k() == *final(krnl),
+        *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..final(steps).snapshot_k() }),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
         kill_container_pages_allocator_locks(*final(krnl), *final(lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -270,7 +298,9 @@ fn kill_container_pages_drain_2m_cache(
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
-            steps.snapshot_k() == *krnl,
+            *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..steps.snapshot_k() }),
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id()),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
                 *owner_perm),
             kill_container_pages_allocator_locks(*krnl, *lctx, ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -295,6 +325,16 @@ fn kill_container_pages_drain_2m_cache(
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
             allocator_free_2m_pages_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, a2, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
         };
+        proof {
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+                broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            };
+            assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by {
+                broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal;
+            };
+            kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
+        }
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
         move_cache_page_to_pool_2m(krnl, a2, c, pg_ptr, Tracked(&mut *lctx), Tracked(cache_perm), Tracked(pool_perm), Tracked(&page_perm));
@@ -307,7 +347,12 @@ fn kill_container_pages_drain_2m_cache(
             assert(kernel_endpoint_nonlock_fields_unchanged(before.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&before, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&before, &*krnl);
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+                broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+            };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
+            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
             assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
                 && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
                 && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by { container_root_removed_implies_no_owned_processes(*krnl, ctn_ptr); container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr); };
@@ -332,7 +377,9 @@ pub(crate) fn kill_container_pages_drain(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
-        old(steps).snapshot_k() == *old(krnl),
+        *old(krnl) == (KernelK { allc_4k_mp: old(krnl).allc_4k_mp, allc_2m_mp: old(krnl).allc_2m_mp, allc_1g_mp: old(krnl).allc_1g_mp, ..old(steps).snapshot_k() }),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
@@ -345,7 +392,9 @@ pub(crate) fn kill_container_pages_drain(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        final(steps).snapshot_k() == *final(krnl),
+        *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..final(steps).snapshot_k() }),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
         kill_container_pages_allocator_locks(*final(krnl), *final(lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -419,7 +468,9 @@ pub(crate) fn kill_container_pages_drain(
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
-            steps.snapshot_k() == *krnl,
+            *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..steps.snapshot_k() }),
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id()),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
                 *owner_perm),
             kill_container_pages_allocator_locks(*krnl, *lctx, ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,
@@ -471,7 +522,9 @@ pub(crate) fn kill_container_pages_drain(
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
-            steps.snapshot_k() == *krnl,
+            *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..steps.snapshot_k() }),
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id()),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
                 *owner_perm),
             kill_container_pages_allocator_locks(*krnl, *lctx, ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, *caches_4k, *caches_2m, *pools_4k, *pools_2m, *quotas_4k, *quotas_2m,

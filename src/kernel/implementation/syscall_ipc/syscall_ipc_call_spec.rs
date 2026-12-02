@@ -407,6 +407,7 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& endpoint_after.view().queue.length as int == endpoint_before.view().queue.length as int - 1
     &&& endpoint_after.view().queue.map() == endpoint_before.view().queue.map().remove(callee_node)
     &&& endpoint_after.view().queue.dom() == endpoint_before.view().queue.dom().remove(callee_node)
+    &&& same ==> post.pcid_needflush == pre.pcid_needflush
     &&& needflush_after.view().index() == needflush_before.view().index()
     &&& needflush_after.is_init() == needflush_before.is_init()
     &&& needflush_after.view_rodata() == needflush_before.view_rodata()

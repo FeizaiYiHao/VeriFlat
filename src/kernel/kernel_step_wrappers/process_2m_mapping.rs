@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 
 verus! {
 /// `default_pagetable_wf`, `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 4K mapping `v` of page table `pt`: an IO 4K
@@ -67,6 +69,7 @@ impl KernelK {
         stable_thrd_ptr: RwLockThreadPtr, stable_owner_thrd_ptr: RwLockThreadPtr,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             kernel_process_2m_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
@@ -83,6 +86,7 @@ impl KernelK {
             !thread_is_dangling(old(self).thrd_mp.spec_index(stable_owner_thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -122,6 +126,7 @@ impl KernelK {
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) {

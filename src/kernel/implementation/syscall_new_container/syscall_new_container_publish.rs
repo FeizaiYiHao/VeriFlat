@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::*;
 use super::syscall_new_container_publish_release::release_new_container_publish_staging;
 
@@ -134,6 +136,7 @@ pub(super) fn publish_new_container_staged_root(
         forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         ret.6.view().0 == (KernelK { pg_arr: ret.6.view().0.pg_arr, cpu_arr: ret.6.view().0.cpu_arr, ..*old(krnl) }),
         kernel_cpu_nonlock_fields_unchanged(old(krnl).cpu_arr, ret.6.view().0.cpu_arr),
         ret.6.view().0.cpu_arr.spec_index(transfer_cpu_id).value.view().view().state is Off,
@@ -401,6 +404,9 @@ pub(super) fn publish_new_container_staged_root(
             Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(child_pcid_allocator_lock_perm), Tracked(current_thread_lock_perm),
         );
     proof { assert(krnl.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_processes.view().contains(parent_prc_ptr)) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr); }; }
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    }; }
     (Tracked(child_container_lock_perm), Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(transfer_cpu_lock_perm), Tracked(child_cpu_set_lock_perm),
         Ghost((staged_k, published_k, progressed_k)))
 }

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use crate::kernel::step_boundary_holdings::*;
 use super::mmap_4k_create_entry_install::install_staged_4k_page_table_page;
 use super::mmap_4k_build_structure::MissingPageTableLevel;
@@ -174,6 +176,7 @@ verus! {
                 &&& write_held && (!(progress->Some_0->Share4k_origin is IpcPages || progress->Some_0->Share4k_origin is ShareCaller4k) ==> old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k > 1)
             },
         ensures
+            crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == old(steps).view().push(final(steps).view().last()),
             mmap_guard ==> mmap_4k_directory_step_pre(final(steps).view().last().old_u, cpu_id) && mmap_4k_directory_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
@@ -435,6 +438,7 @@ verus! {
                 }
             }
         }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         install_one_mmap_4k_directory_page_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), level, cpu_id, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, write_held,
             transfer_source, pg_ptr, indices, lo, hi, progress_thread, Ghost(share_lctx), Ghost(mmap_guard), Ghost(share_guard), Ghost(pci_guard), Tracked(progress_thread_lock_perm));
         proof {
@@ -552,6 +556,7 @@ verus! {
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(indices.0, indices.1), indices.2),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -710,6 +715,7 @@ verus! {
             };
             assert(kernel_thread_quota_4k_changed(old(krnl), krnl, quota_thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
         }
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         windows
     }
 
@@ -723,6 +729,7 @@ verus! {
         Tracked(progress_thread_lock_perm): Tracked<&LockPerm>,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(krnl).thrd_mp.dom().contains(progress_thread),
@@ -871,6 +878,7 @@ verus! {
                 }
             },
         ensures
+            crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == old(steps).view().push(final(steps).view().last()),
             mmap_guard ==> mmap_4k_directory_step_pre(final(steps).view().last().old_u, cpu_id) && mmap_4k_directory_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
@@ -979,6 +987,7 @@ verus! {
             let before_lctx = *lctx;
             assert(kernel_thread_quota_4k_changed(&pre, &before, quota_thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
             mid.thrd_mp.typed_lock_map_aligned_held_in_dom(before_lctx.thread_lock_map(), before_lctx.thread_id());
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, quota_thrd_ptr, -1);
             if mmap_guard {
                 mmap_4k_directory_step_from_k(&pre, &before, &before_lctx, cpu_id, quota_thrd_ptr, prc_ptr, pagetable_ptr, level, write_held, indices.0, indices.1, lo, hi);
@@ -1085,6 +1094,7 @@ verus! {
         Tracked(thread_lock_perm): Tracked<&LockPerm>,
     )
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -1147,6 +1157,7 @@ verus! {
                     && lo == spec_v2l2index(progress->Some_0->MapPciBar2m_va) && hi == lo
             },
         ensures
+            crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == old(steps).view().push(final(steps).view().last()),
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap2m ==> mmap_2m_directory_step_pre(final(steps).view().last().old_u, cpu_id)
@@ -1244,6 +1255,7 @@ verus! {
             let before_lctx = *lctx;
             assert(kernel_thread_quota_4k_changed(&pre, &before, thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
             mid.thrd_mp.typed_lock_map_aligned_held_in_dom(before_lctx.thread_lock_map(), before_lctx.thread_id());
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, -1);
             if pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap2m {
                 mmap_2m_directory_step_from_k(&pre, &before, &before_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, level, indices.0, indices.1, lo, hi);

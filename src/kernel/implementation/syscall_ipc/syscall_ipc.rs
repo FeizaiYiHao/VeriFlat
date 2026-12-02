@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::syscall_ipc_dispatch::syscall_ipc_ordinary;
 pub use super::syscall_ipc_call::{syscall_call, syscall_receive_call, syscall_reply_and_receive};
 pub use super::syscall_ipc_reply::syscall_reply;
@@ -28,6 +30,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -63,6 +66,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -112,6 +116,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -147,6 +152,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -197,6 +203,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -236,6 +243,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -274,6 +282,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -312,6 +321,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_ordinary_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
@@ -354,6 +364,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, ThreadState::SENDING)
@@ -391,6 +402,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, ThreadState::RECEIVING)
@@ -428,6 +440,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, ThreadState::SENDING)
@@ -464,6 +477,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, ThreadState::RECEIVING)
@@ -501,6 +515,7 @@ verus! {
             final(lctx).kernel_view_locking_state() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state)
@@ -518,6 +533,7 @@ verus! {
         if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
             proof {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
                 ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
                     VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) },
@@ -529,6 +545,7 @@ verus! {
         if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
             proof {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+                kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
                 ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
                     VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) },

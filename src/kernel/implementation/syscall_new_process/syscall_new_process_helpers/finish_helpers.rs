@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::finish_release::{release_new_process_child_locks, release_new_process_thread_locks_and_attach_endpoint};
 
 verus! {
@@ -19,6 +21,7 @@ pub(super) fn wunlock_new_process_iommu_table(krnl: &mut KernelK, iommu_table: O
             &&& lock_perm->Some_0.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         iommu_table is None ==> *final(krnl) == *old(krnl) && *final(lctx) == *old(lctx),
@@ -34,6 +37,7 @@ pub(super) fn wunlock_new_process_iommu_table(krnl: &mut KernelK, iommu_table: O
             &&& unlock_ensures(old(lctx), final(lctx), KernelObjId::IommuTable(iommu_table_ptr), old(krnl).it_mp.lock_id_by_key(iommu_table_ptr))
         },
 {
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     if let Some(iommu_table_ptr) = iommu_table {
         let tracked lock_perm = lock_perm.tracked_unwrap();
         krnl.wunlock_iommu_table(iommu_table_ptr, Tracked(&mut *lctx), Tracked(lock_perm));
@@ -209,6 +213,7 @@ pub(super) fn release_new_process_locks_and_attach_endpoint(
             &&& endpoint_lock_perm->Some_0.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -287,5 +292,6 @@ pub(super) fn release_new_process_locks_and_attach_endpoint(
         krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, current_thrd_ptr, new_thrd_ptr, endpoint, Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm),
         Tracked(new_thread_lock_perm), Tracked(endpoint_lock_perm),
     );
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
 }
 }

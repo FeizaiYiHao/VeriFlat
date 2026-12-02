@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::super::syscall_kill_process::syscall_kill_process_spec::*;
 use super::syscall_kill_container_cpus::kill_container_cpus;
 use super::syscall_kill_container_pages::kill_container_pages;
@@ -38,6 +40,7 @@ pub(crate) fn kill_container_walk_and_finish(
             chain_perms),
         !old(krnl).ctn_mp.spec_index(child_ptr).view().root_process_removed.view(),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -141,6 +144,9 @@ pub(crate) fn kill_container_walk_and_finish(
     assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         kill_container_finish_pre_from_k(&walk_k, &walk_lctx, cpu_id, owner_ptr, prc_ptr, thrd_ptr);
         kernel_thread_syscall_progress_changed_implies_u_step(&walk_k, &cleared_k, thrd_ptr);
@@ -177,6 +183,7 @@ pub(crate) fn kill_container_mark_child(
         0 < old(krnl).ctn_mp.spec_index(target).view().children.view().len(),
         !old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -230,6 +237,9 @@ pub(crate) fn kill_container_mark_child(
     let ghost entered_k = *krnl;
     proof {
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         let before_u = kernel_k_to_kernel_u(before);
         kill_container_cpus_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, ContainerKillStage::Walk);
@@ -266,6 +276,7 @@ pub(crate) fn kill_container_retire_target(
         old(krnl).ctn_mp.spec_index(target).view().children.view().len() == 0,
         old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).ctn_mp.spec_index(parent).view().children.view() == old(krnl).ctn_mp.spec_index(parent).view().children.view().remove_value(target),
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)]
             old(lctx).container_lock_map().dom().contains(c) && c != target && c != parent ==> final(krnl).ctn_mp.dom().contains(c)

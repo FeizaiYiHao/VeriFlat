@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use vstd::{assert_sets_equal, assert_sets_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_2m_map_owned::map_owned_2m_page;
 use super::syscall_mmap_2m_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -66,6 +70,7 @@ pub(super) fn mmap_2m_page(
             &&& !table.mapping_2m().dom().contains(va)
         }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -135,6 +140,7 @@ pub(super) fn mmap_2m_page(
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
         thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); spec_va_2m_valid_index_roundtrip(va);
     }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_2m_page(krnl, thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
@@ -156,6 +162,7 @@ pub(super) fn mmap_2m_page(
         };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         assert(kernel_process_2m_mapping_changed(&steps.snapshot_k(), &*krnl, prc_ptr, pagetable_ptr, va)) by { reveal(kernel_process_2m_mapping_changed); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_2m_mapping_changed_windowed(&mut *lctx, &mut *steps, prc_ptr, pagetable_ptr, va, prc_ptr, pagetable_ptr, thrd_ptr, thrd_ptr);
         assert(mmap_2m_leaf_step_pre(steps.view().last().old_u, cpu_id) && mmap_2m_leaf_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id)) by {
             kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rlocked_implies_u_step(&section_start, &unlocked_k, &unlocked_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, va);

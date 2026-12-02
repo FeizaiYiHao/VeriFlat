@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::share_mapping_4k_trace::*;
 use super::share_mapping_4k_precheck_helpers::*;
 use super::share_mapping_4k_leaf_copy::share_one_mapping_4k_copy_leaf;
@@ -258,6 +262,7 @@ fn share_one_mapping_4k(
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(target_va), spec_v2l3index(target_va)), spec_v2l2index(target_va))
             == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.lock_id() }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         share_4k_leaf_step_pre(final(steps).view().last().old_u, cpu_id),
@@ -397,6 +402,7 @@ fn share_one_mapping_4k(
             &&& krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable
         }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); };
         let ghost leaf_k = *krnl;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_4k_mapping_changed_windowed(&mut *lctx, &mut *steps, target_process, target_pagetable, target_va, source_process, source_pagetable, target_thread,
             source_thread);
         assert(share_4k_leaf_step_pre(steps.view().last().old_u, cpu_id) && share_4k_leaf_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id)) by {
@@ -434,6 +440,7 @@ pub fn share_mapping_4k_source_owner_precheck(
     Tracked(target_pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: bool)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         old(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -508,6 +515,7 @@ pub fn share_mapping_4k_source_owner_precheck(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         source_range.len > 0 ==> final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == if source_range.len == 0 { old(steps).view() }
@@ -577,7 +585,10 @@ pub fn share_mapping_4k_source_owner_precheck(
         ret == share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, target_container, source_range),
 {
     hide(share_mapping_4k_leaf_owner_compatible);
-    proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
+    proof { use_type_invariant(&*steps); }
+    proof {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
+    }
     proof {
         assert({
             &&& held_containers_unchanged(old(krnl).ctn_mp, krnl.ctn_mp, old(lctx))
@@ -605,8 +616,10 @@ pub fn share_mapping_4k_source_owner_precheck(
     let ghost mut incompatible: int = 0;
     while i < source_range.len
         invariant
+            old(steps).snapshots_consistent(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             i == 0 ==> *krnl == *old(krnl) && steps.view() == old(steps).view() && steps.snapshot_u() == old(steps).snapshot_u(),
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id()),
             i > 0 ==> steps.snapshot_k() == *krnl && steps.view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Acquire,
@@ -727,6 +740,7 @@ pub fn share_mapping_4k_source_owner_precheck(
         }
         let page_compatible = share_mapping_4k_source_owner_check_at(krnl, source_range, i, target_thread, target_process, target_container, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps),
             Tracked(source_pagetable_lock_perm));
+        proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
         proof {
             held_pagetable_windows_unchanged_chain_implies_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), krnl_i.pt_mp, krnl_i.pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), old(lctx), &lctx_i);
             let va = source_range.view().spec_index(i as int);
@@ -925,6 +939,7 @@ pub fn share_mapping_4k_build_and_share(
             ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_4k().dom().contains(target_range.view().spec_index(j)),
         target_write_held ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).leaves_present(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view().len() == old(steps).view().len() + source_range.len,
@@ -1276,5 +1291,6 @@ pub fn share_mapping_4k_build_and_share(
         i = i + 1;
     }
     proof { reveal(share_mapping_4k_build_and_share_eol_loop_framing); kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); };
 }
 } // verus!

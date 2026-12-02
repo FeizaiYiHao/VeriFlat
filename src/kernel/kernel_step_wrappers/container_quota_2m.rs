@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 
 verus! {
 /// Changing only the 2M allocator quota of `container`, by `delta`, changes only that container's `quota_2m` in the projection.
@@ -87,6 +89,7 @@ impl KernelK {
     /// Records the step that returns `delta` 2M quota to `ctn_ptr`, an ancestor of `origin` or `origin` itself.
     pub proof fn kernel_step_boundary_container_quota_2m_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, ctn_ptr: RwLockContainerPtr, delta: int, origin: RwLockContainerPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             delta > 0,
             kernel_container_quota_2m_changed(&old(steps).snapshot_k(), old(self), ctn_ptr, delta),
@@ -95,6 +98,7 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             kernel_u_container_quota_2m_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
             old(steps).snapshot_u().container_map.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)).container_map[ctn_ptr].quota_2m as int == old(steps).snapshot_u().container_map[ctn_ptr].quota_2m as int + delta,
@@ -145,6 +149,7 @@ impl KernelK {
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }

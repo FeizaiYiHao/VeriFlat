@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_iommu_map_4k_spec::*;
 use super::syscall_iommu_map_4k_range::iommu_map_4k_map_range_and_exit;
 use super::syscall_iommu_map_4k_check::iommu_map_4k_lock_and_check;
@@ -25,6 +29,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         old(steps).view().len() == 0,
         old(steps).snapshot_k() == *old(krnl),
     ensures
+        !(ret is Success) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -56,6 +61,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
     proof {
         iommu_map_4k_enter_step_from_k(&*old(krnl), &entered_k, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr, va, iova, range);
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         iommu_map_4k_trace_enter(steps.view(), old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(entered_k), cpu_id, va_range, iova_range);
     }

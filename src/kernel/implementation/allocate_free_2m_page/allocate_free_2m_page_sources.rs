@@ -1,6 +1,10 @@
 use super::super::allocator_cache_spec::*;
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::allocate_free_2m_page_pop_impl::pop_stage_2m_page;
 use super::allocate_free_2m_impl_base::alloc_2m_scan_all_caches_and_pool;
 use super::allocate_free_2m_page_pool_branch::allocate_free_2m_page_pool_branch;
@@ -13,6 +17,7 @@ verus! {
         Tracked(thread_lock_perm): Tracked<&LockPerm>, Ghost(entry_krnl): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             index_valid(NUM_CPUS, cpu_id),
             entry_krnl.thrd_mp.dom().contains(thrd_ptr),
             entry_krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
@@ -51,6 +56,7 @@ verus! {
             old(krnl).allc_2m_mp.dom().contains(alloc_ptr_2m),
             old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().view().len() > 0,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(entry_krnl)),
             old(steps).snapshot_k() == entry_krnl ==> final(steps).view() == old(steps).view(),
@@ -122,6 +128,7 @@ verus! {
                 broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
                 kernel_thread_write_held_section_implies_u_eq(&entry_krnl, &*krnl, &entry_lctx, &*lctx, thrd_ptr);
             };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             assert(typed_lock_maps_inserted(&entry_lctx, lctx, KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write })
                 && entry_lctx.page_lock_map().dom().subset_of(lctx.page_lock_map().dom())) by {
@@ -138,6 +145,7 @@ verus! {
         Tracked(thread_lock_perm): Tracked<&LockPerm>, Ghost(entry_krnl): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             index_valid(NUM_CPUS, cpu_id),
             entry_krnl.thrd_mp.dom().contains(thrd_ptr),
             entry_krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
@@ -177,6 +185,7 @@ verus! {
             old(krnl).allc_2m_mp.dom().contains(alloc_ptr_2m),
             old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().view().len() == 0,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(entry_krnl)),
             old(steps).snapshot_k() == entry_krnl ==> final(steps).view() == old(steps).view(),
@@ -246,6 +255,7 @@ verus! {
         let pool_len = pool_ref.len();
 
         if pool_len > 0 {
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             return allocate_free_2m_page_pool_branch(krnl, alloc_ptr_2m, cpu_id, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cache_lock_perm),
                 Tracked(gp_lock_perm), Tracked(thread_lock_perm), Ghost(entry_krnl), Ghost(entry_lctx), Ghost(cache_krnl), Ghost(cache_lctx));
         }
@@ -259,6 +269,7 @@ verus! {
                 broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
                 kernel_thread_write_held_section_implies_u_eq(&entry_krnl, &*krnl, &entry_lctx, &*lctx, thrd_ptr);
             };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             assert(typed_lock_maps_unchanged(&entry_lctx, lctx)) by {
                 absent_key_implies_map_insert_remove_eq_map(entry_lctx.allocator_cache_2m_lock_map(), (alloc_ptr_2m, cpu_id), TypedHeldLock { lock_id: allocator_cache_lock_id(ALLOCATOR_SIZE_2M, cpu_id), mode: TypedLockMode::Write });
@@ -266,6 +277,7 @@ verus! {
                     TypedHeldLock { lock_id: entry_krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.lock_id(), mode: TypedLockMode::Write });
             };
         }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         let ret = alloc_2m_scan_all_caches_and_pool(krnl, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm));
         ret
     }

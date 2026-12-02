@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_2m_spec::*;
 use super::syscall_mmap_2m_trace::*;
 
@@ -120,6 +124,7 @@ pub(super) fn mmap_2m_hide_linked_l1_range(
                 &&& t4k.mapping_4k().dom().contains(u) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(u) == t4k.mapping_4k().spec_index(u)
             },
     ensures
+        !hidden ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -256,7 +261,10 @@ pub(super) fn mmap_2m_hide_linked_l1_range(
         if links {
             hide_empty_l1_in_window(krnl, pagetable_ptr, va, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(pagetable_lock_perm), Tracked(window_perms.tracked_borrow(window_of(va))));
             proof {
-                kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
+                assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by {
+                    broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive;
+                };
+                kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
                 krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             }
             hidden = true;
@@ -273,6 +281,7 @@ pub(super) fn mmap_2m_hide_linked_l1_range(
         }
         i = i + 1;
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     hidden
 }
 
@@ -350,8 +359,9 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
                 pei_valid(l1i) ==> !t4k.mapping_4k().dom().contains(spec_index2va((spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v), l1i)))
         },
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + NUM_CPUS + 1 + va_range.len,
+        old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + NUM_CPUS + 1 + va_range.len,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),
@@ -393,6 +403,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
             &&& !post.mapping_2m().dom().contains(v)
         },
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost t0 = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let ghost start = old(steps).view().len() as int;
     assert(krnl.prc_mp.dom().contains(prc_ptr) && krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by {
@@ -423,6 +434,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     let ghost flushed_post = *krnl;
     proof {
         process_thread_wf_thread_at(flushed_pre.prc_mp, flushed_pre.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(flushed_pre.prc_mp, flushed_pre.pt_mp, prc_ptr);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         mmap_2m_flushed_range_steps_from_k(&*steps, flushed_before, start, &flushed_snap, &flushed_pre, &flushed_post, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr,
             *va_range, phase);

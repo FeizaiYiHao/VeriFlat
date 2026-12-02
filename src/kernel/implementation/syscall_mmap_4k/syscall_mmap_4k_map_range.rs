@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_4k_map_one_leaf::map_one_mmap_4k_page;
 use super::syscall_mmap_4k_spec::*;
 use super::syscall_mmap_4k_trace::*;
@@ -77,6 +81,7 @@ pub(super) fn mmap_4k_map_leaf_range(
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().dom().contains(range.view()[j])
             },
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -124,6 +129,7 @@ pub(super) fn mmap_4k_map_leaf_range(
             &&& !post.mapping_4k().spec_index(range.view()[j]).execute_disable
         },
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost entry = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let range_len = range.len;
     let mut i: usize = 0;
@@ -357,6 +363,7 @@ pub(super) fn mmap_4k_map_leaves_and_finish(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -386,6 +393,9 @@ pub(super) fn mmap_4k_map_leaves_and_finish(
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     let ghost exit_k = *krnl;
     proof {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         assert(mmap_4k_syscall_trace(steps.view(), cpu_id, va, range, enter_phase)) by {
             exit_start.pt_mp.typed_lock_map_aligned_read_at(exit_lctx.pagetable_lock_map(), exit_lctx.thread_id(), pagetable_ptr);

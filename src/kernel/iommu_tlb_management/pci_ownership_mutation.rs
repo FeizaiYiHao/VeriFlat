@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use vstd::{assert_sets_equal, assert_sets_equal_internal};
 #[cfg(verus_keep_ghost)]
 use super::pci_ownership_mutation_eof::*;
@@ -198,6 +200,7 @@ impl KernelK {
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_2m().dom() == Set::<VAddr>::empty(),
             old(self).pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         ensures
+            other_threads_holdings_kept(*old(self), *final(self), lctx.thread_id()),
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             *final(self) == (KernelK { irt: final(self).irt, pt_mp: final(self).pt_mp, ..*old(self) }),
@@ -243,9 +246,11 @@ impl KernelK {
         proof { pagetable_perms_wf_implies_map_perms_wf(self.pt_mp); pagetable_perms_wf_at(self.pt_mp, pagetable_ptr); }
         let ghost pci = old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci;
         let mut i: usize = 0;
+        proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(self), lctx.thread_id()); }
         proof { assert_sets_equal!(pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < 0), Set::<PciBdf>::empty()); }
         while i < PCI_FUNCTIONS_PER_PROCESS
             invariant
+                other_threads_holdings_kept(*old(self), *self, lctx.thread_id()),
                 self.inv(),
                 old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.wf(),
                 pci == old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci,
@@ -293,6 +298,7 @@ impl KernelK {
             if used {
                 let ghost cur = self.irt.view().owners();
                 self.update_pci_entry(pagetable_ptr, i, PciEntryUpdate::Release, Tracked(lctx), Tracked(pagetable_perm), Tracked(irt_perm));
+                assert(other_threads_holdings_kept(*old(self), *self, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 proof { release_pci_functions_eol_owners(old(self).irt.view().owners(), cur, self.irt.view().owners(), pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i), pci.spec_entry(i as int).bdf); }
             }
             let ghost done = pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i);

@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::unmap_2m_present_eof::*;
 use super::unmap_2m_present_in_window::clear_2m_mapping_l2_ptr;
 
@@ -36,6 +40,7 @@ pub fn clear_2m_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
             ==> old(krnl).thrd_mp.spec_index(held_thread).being_killed() || !(old(krnl).thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
         forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(krnl).pg_arr.spec_index(held_page).view().view().orders_below_table_locks(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -84,10 +89,11 @@ pub fn clear_2m_mapping_present(krnl: &mut KernelK, pagetable: RwLockPageTableRo
     pagetable_map_clear_2m_present(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (indices.0, indices.1, indices.2), l2_ptr, Tracked(&window_perm), Tracked(&mut *lctx), pagetable_perm);
     proof {
         assert(clear_2m_mapping_present_eof_transition_framing(locked, *krnl, pagetable, va, l2_ptr)) by { reveal(clear_2m_mapping_present_eof_transition_framing); };
-        clear_2m_mapping_present_eof(locked, *krnl, pagetable, va, l2_ptr);
+        clear_2m_mapping_present_eof(locked, *krnl, pagetable, va, l2_ptr, old(lctx).thread_id());
     }
     krnl.unlock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, pagetable_perm, Tracked(&mut *lctx), Tracked(window_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
         assert(krnl.pt_lower.view() =~= old(krnl).pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         let old_c = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);

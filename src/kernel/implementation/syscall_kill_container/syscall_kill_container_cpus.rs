@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::super::syscall_kill_process::syscall_kill_process_spec::KillTraceCtx;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_spec::*;
@@ -60,6 +62,7 @@ pub(crate) fn kill_container_cpus(
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -252,6 +255,7 @@ fn kill_container_cpus_enter(
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -322,6 +326,9 @@ fn kill_container_cpus_enter(
         kernel_cpu_set_locked_and_marked_implies_u_step(&before, &marked_k, ctn_ptr, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&marked_k, &entered_k, thrd_ptr);
         kill_container_cpus_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(marked_k), kernel_k_to_kernel_u(entered_k), cpu_id, thrd_ptr, ctn_ptr);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(entered_k), cpu_id, ctx);
     }
@@ -378,6 +385,7 @@ fn kill_container_pages_enter(
         old(krnl).cpu_set_mp.spec_index(set_ptr).view().owned_cpus.view().is_empty(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -434,6 +442,9 @@ fn kill_container_pages_enter(
         kernel_container_without_cpus_implies_u(&before, ctn_ptr);
         kernel_thread_syscall_progress_changed_implies_u_step(&before, &entered_k, thrd_ptr);
         kill_container_pages_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(entered_k), cpu_id, thrd_ptr, ctn_ptr);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(entered_k), cpu_id, ctx);
     }
@@ -492,6 +503,7 @@ fn kill_container_move_cpu(
         closed == old(krnl).cpu_set_mp.spec_index(set_ptr).view().owned_cpus.closed_view().contains(cpu_i),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -569,6 +581,7 @@ fn kill_container_move_cpu(
         kill_container_move_cpu_pre_from_k(&base, cpu_i, ctn_ptr);
         kernel_cpu_moved_to_container_implies_u_step(&base, &moved_k, cpu_i, ctn_ptr, owner_ptr);
         kill_container_move_cpu_step_from_u(kernel_k_to_kernel_u(base), kernel_k_to_kernel_u(moved_k), cpu_id, ctn_ptr, owner_ptr, cpu_i);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         kill_container_trace_push(&*steps, base_steps, start, pre, kernel_k_to_kernel_u(base), kernel_k_to_kernel_u(moved_k), cpu_id, ctx);
     }
@@ -604,6 +617,7 @@ fn kill_container_move_cpu_lock(
         old(krnl).cpu_arr.spec_index(cpu_i).view().view().view().container_depth == old(krnl).cpu_offline_mp.spec_index(flags_ptr).container_depth.view(),
         old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view().container_depth < old(krnl).cpu_offline_mp.spec_index(flags_ptr).container_depth.view(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -660,6 +674,7 @@ fn kill_container_move_cpu_lock(
             assert(lctx.cpu_set_lock_map().remove(owner_set) =~= old(lctx).cpu_set_lock_map());
             assert(lctx.cpu_offline_flag_lock_map().remove((flags_ptr, cpu_i)) =~= old(lctx).cpu_offline_flag_lock_map());
         }
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         (Tracked(cpu_perm), Tracked(flag_perm), Tracked(set_perm))
     } else {
         let Tracked(cpu_perm) = krnl.wlock_cpu(cpu_i, Tracked(&mut *lctx)).unwrap();
@@ -670,6 +685,7 @@ fn kill_container_move_cpu_lock(
             assert(lctx.cpu_set_lock_map().remove(owner_set) =~= old(lctx).cpu_set_lock_map());
             assert(lctx.cpu_offline_flag_lock_map().remove((flags_ptr, cpu_i)) =~= old(lctx).cpu_offline_flag_lock_map());
         }
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         (Tracked(cpu_perm), Tracked(flag_perm), Tracked(set_perm))
     }
 }
@@ -728,6 +744,7 @@ fn kill_container_move_cpu_commit(
         old(krnl).cpu_offline_mp.unchanged_except(&base.cpu_offline_mp, flags_ptr),
         cpu_offline_requests_of(old(krnl).cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(base.cpu_offline_mp.spec_index(flags_ptr)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Release,
@@ -799,9 +816,20 @@ fn kill_container_move_cpu_commit(
             reveal(kill_container_cpus_eof_transition_framing);
         };
         kill_container_cpus_eof(locked, *krnl, ctn_ptr, owner_ptr, set_ptr, owner_set, flags_ptr, cpu_i, depth, closed);
+        assert(other_threads_holdings_kept(locked, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(locked, old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(kill_container_cpus_eof_transition_framing);
+            cpu_set_perms_wf_implies_map_perms_wf(locked.cpu_set_mp);
+            cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp);
+            locked.cpu_set_mp.typed_lock_map_aligned_write_at(locked_lctx.cpu_set_lock_map(), old(lctx).thread_id(), set_ptr);
+            locked.cpu_set_mp.typed_lock_map_aligned_write_at(locked_lctx.cpu_set_lock_map(), old(lctx).thread_id(), owner_set);
+            lock_id_fields_eq_implies_eq();
+        };
     }
     krnl.wunlock_cpu_set(owner_set, Tracked(&mut *lctx), Tracked(owner_set_perm));
     krnl.wunlock_cpu_offline_flag(flags_ptr, cpu_i, Tracked(&mut *lctx), Tracked(flag_perm));
     krnl.wunlock_cpu(cpu_i, Tracked(&mut *lctx), Tracked(moved_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
 }
 }

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::unmap_iommu_4k_reclaim_eof::reclaim_last_iommu_4k_mapping_to_cpu_cache_eof;
 #[cfg(verus_keep_ghost)]
 use super::unmap_iommu_4k_reclaim_spec::reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transition_framing;
@@ -60,6 +62,7 @@ pub fn remove_last_iommu_4k_mapping_to_allocator(
         iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
         !was_present ==> iommu_table_tlb_entries_present(old(krnl).iommu_tlb, old(krnl).irt.view(), old(krnl).it_mp, iommu_table),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -141,6 +144,22 @@ pub fn remove_last_iommu_4k_mapping_to_allocator(
         };
         reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(*old(krnl), *krnl, iommu_table, indices, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, *old(counter), *counter, node_addr, was_present);
         held_threads_unchanged_except_for_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), thrd_ptr);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+            assert(process_objects_kept(pre, post, actor)) by {
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+            };
+            assert(table_roots_kept(pre, post, actor)) by {
+                reveal(iommu_table_tlb_entries_present);
+                iommu_table_perms_wf_implies_map_perms_wf(pre.it_mp);
+            };
+        };
     }
 }
 }

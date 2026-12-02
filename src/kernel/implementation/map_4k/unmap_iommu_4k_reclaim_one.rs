@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::unmap_iommu_4k_remove::remove_iommu_4k_mapping_without_free;
 use super::unmap_4k_reclaim_last::reclaim_last_iommu_4k_mapping;
 use super::unmap_4k_mapped_page_ptr::unmap_iommu_4k_mapped_page_ptr;
@@ -46,6 +50,7 @@ pub fn reclaim_unmapped_iommu_4k_page(
         iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
         iommu_table_tlb_entries_present(old(krnl).iommu_tlb, old(krnl).irt.view(), old(krnl).it_mp, iommu_table),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
@@ -91,6 +96,7 @@ pub fn reclaim_unmapped_iommu_4k_page(
     if page.ref_count > 1 {
         remove_iommu_4k_mapping_without_free(krnl, iommu_table, indices, pg_ptr, l1_ptr, Ghost(false), Tracked(&mut *lctx), iommu_table_perm, Tracked(&page_perm));
     } else {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         reclaim_last_iommu_4k_mapping(krnl, iommu_table, indices, pg_ptr, l1_ptr, page.owning_container, thrd_ptr, cpu_id, indirect, direct, Ghost(false), Tracked(&mut *lctx), Tracked(&mut *steps),
             iommu_table_perm, Tracked(&page_perm), thread_perm);
     }
@@ -104,6 +110,7 @@ pub fn reclaim_unmapped_iommu_4k_page(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
     }
 }
@@ -151,6 +158,7 @@ pub fn reclaim_detached_iommu_4k_page(
         iommu_table_perm.view().thread_id() == old(lctx).thread_id(),
         iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         *final(krnl) == (KernelK { it_mp: final(krnl).it_mp, pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_4k_mp: final(krnl).allc_4k_mp, ..final(steps).snapshot_k() }),
         final(krnl).it_mp.unchanged_except(&final(steps).snapshot_k().it_mp, iommu_table),
@@ -209,10 +217,12 @@ pub fn reclaim_detached_iommu_4k_page(
         remove_iommu_4k_mapping_without_free(krnl, iommu_table, indices, pg_ptr, l1_ptr, Ghost(true), Tracked(&mut *lctx), iommu_table_perm, Tracked(&page_perm));
         proof { held_kernel_objects_unchanged_reflexive(old(krnl), old(lctx)); }
     } else {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         reclaim_last_iommu_4k_mapping(krnl, iommu_table, indices, pg_ptr, l1_ptr, page.owning_container, thrd_ptr, cpu_id, indirect, direct, Ghost(true), Tracked(&mut *lctx), Tracked(&mut *steps),
             iommu_table_perm, Tracked(&page_perm), thread_perm);
     }
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_perm));
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by {
             broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;

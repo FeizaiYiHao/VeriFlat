@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::unmap_4k_flush_one_cpu::drop_stale_cpu;
 use super::unmap_caller_4k_flush_one_cpu::flush_caller_pagetable_tlb_on_cpu;
 #[cfg(verus_keep_ghost)]
@@ -64,6 +68,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
         old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view_rodata().view().pcid == pcid,
         old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         // Since the last recorded step, only page-table ghost state and this thread's released read hold on the cpu set of
         // its container changed.
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, cpu_set_mp: final(krnl).cpu_set_mp, ..final(steps).snapshot_k() }),
@@ -220,6 +225,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
     let mut cpu_id = 0usize;
     while cpu_id < NUM_CPUS
         invariant
+            other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id()),
             *krnl == (KernelK { pt_mp: krnl.pt_mp, pt_lower: krnl.pt_lower, cpu_set_mp: krnl.cpu_set_mp, ..steps.snapshot_k() }),
             krnl.pci_bars == old(krnl).pci_bars,
             krnl.pt_mp.dom() == steps.snapshot_k().pt_mp.dom(),
@@ -335,6 +341,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
                 Ghost(*old(krnl)), Ghost(held), Ghost(ctn_ptr));
             proof {
                 kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
                 flush_pagetable_tlbs_eol_flush_step(*old(krnl), krnl_i, *krnl, &held, &lctx_i, old(steps), &steps_i, steps, snaps, rec, cpu_id, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, WRITE, true);
                 snaps = snaps + rec;
             }
@@ -346,6 +353,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
             let ghost krnl_i = *krnl;
             drop_stale_cpu::<WRITE>(krnl, pagetable, Ghost(pcid), cpu_id, Tracked(&*lctx), Tracked(table_perm));
             proof {
+                assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 flush_pagetable_tlbs_eol_drop_step(*old(krnl), krnl_i, *krnl, &held, lctx, old(steps), steps, snaps, cpu_id, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, WRITE, true);
             }
@@ -354,6 +362,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
     }
     let ghost krnl_flushed = *krnl;
     krnl.runlock_cpu_set(local_cpu, cpu_set_ptr, Tracked(&mut *lctx), Tracked(cpu_set_perm));
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     proof {
         flush_pagetable_tlbs_eol_exit(*old(krnl), krnl_flushed, *krnl, old(lctx), &held, old(steps), steps, snaps, cpu_id, pagetable, pcid, local_cpu, thrd_ptr, cpu_set_ptr, cpu_set_entry, WRITE, true);
         flush_pagetable_tlbs_eol_exit_nonempty_entries(*old(krnl), *krnl, pagetable);

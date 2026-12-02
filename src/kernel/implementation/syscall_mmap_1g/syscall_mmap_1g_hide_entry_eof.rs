@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 /// Hiding the resolving L3 entry `(l4i, l3i)` of the write-held `pagetable` changes only that table: the entry becomes a placeholder that keeps its L2 address, every window under it leaves the table, and its mappings, its non-empty chain below the entry, its stale-CPU records, its table pages
@@ -105,7 +107,7 @@ proof fn mmap_1g_hide_l3_entry_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetabl
 }
 
 /// The invariant survives hiding the resolving L3 entry `(l4i, l3i)` of the write-held `pagetable` while every CPU is listed stale for the whole table: a directory entry cached under the entry is covered by the table record, no mapping changes, and every other entry resolves as before.
-pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
+pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, actor: LockThreadId)
     requires
         pre.inv(),
         mmap_1g_hide_l3_entry_eof_transition_framing(pre, post, pagetable, l4i, l3i),
@@ -113,6 +115,14 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l3(l4i, l3i) is Some,
         pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
+        forall|i: L2Index|
+            #![trigger pre.pt_lower.view().spec_index(pagetable).l2_owner(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l3(l4i, l3i)->0.addr, i)]
+            pei_valid(i) ==> {
+                let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+                let owner = table.lower.l2_owner(table.spec_resolve_mapping_l3(l4i, l3i)->0.addr, i);
+                !table.window_locked_by_thread(l4i, l3i, i, owner->Write_thread_id) && !(owner is Read)
+            },
+        pre.pt_mp.spec_index(pagetable).locking_thread()->Write_thread_id == actor,
         pre.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
         pagetable_perms_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
@@ -122,10 +132,24 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
 {
     reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
     pre.default_pagetable_wf_at(pagetable);
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(table_owners_and_windows_kept(pre, post, actor)) by {
+            pre.default_pagetable_wf_at(pagetable);
+            broadcast use spec_index2va_2m_valid;
+        };
+        assert(table_roots_kept(pre, post, actor)) by {
+            pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp);
+            pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+        };
+    };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {

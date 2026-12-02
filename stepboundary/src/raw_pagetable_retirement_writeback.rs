@@ -29,19 +29,7 @@ pub fn remove_pagetable_and_reclaim_4k_page_perms_carries_holdings(
     ensures
         other_threads_holdings_kept(section_start, *final(krnl), old(lctx).thread_id()),
 {
-    let ret = krnl.remove_pagetable_and_reclaim_4k_page_perms(pagetable_ptr, Tracked(lock_perm), Tracked(lctx));
-    proof {
-        assert(other_threads_holdings_kept(section_start, *krnl, old(lctx).thread_id())) by {
-            reveal(other_threads_holdings_kept);
-            assert(table_roots_kept(section_start, *krnl, old(lctx).thread_id())) by {
-                broadcast use vstd::map::axiom_map_remove_different;
-            };
-            assert(table_owners_and_windows_kept(section_start, *krnl, old(lctx).thread_id())) by {
-                broadcast use vstd::map::axiom_map_remove_different;
-            };
-        };
-    }
-    ret
+    krnl.remove_pagetable_and_reclaim_4k_page_perms(Ghost(section_start), pagetable_ptr, Tracked(lock_perm), Tracked(lctx))
 }
 
 }

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::projection_ipc::{
     kernel_ipc_accept_call_fields_implies_u_step, kernel_ipc_block_fields_implies_u_step, kernel_ipc_call_handoff_fields_implies_u_step,
     kernel_ipc_rendezvous_fields_implies_u_step, kernel_ipc_reply_handoff_fields_implies_u_step,
@@ -13,6 +15,7 @@ impl KernelSteps {
         ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_ipc_block_fields(&old(self).snapshot_k(), krnl, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid),
@@ -26,6 +29,7 @@ impl KernelSteps {
             kernel_u_ipc_block_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, ep_ptr,
                 ep_idx, waiting_state, payload, flushed_default_pcid),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -81,6 +85,7 @@ impl KernelSteps {
         ep_idx: EndpointIdx, callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_ipc_call_handoff_fields(&old(self).snapshot_k(), krnl, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
@@ -93,6 +98,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             kernel_u_ipc_call_handoff_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -157,6 +163,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_ipc_accept_call(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_ipc_accept_call_fields(&old(self).snapshot_k(), krnl, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr),
@@ -168,6 +175,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             kernel_u_ipc_accept_call_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -234,6 +242,7 @@ impl KernelSteps {
         ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_ipc_reply_handoff_fields(&old(self).snapshot_k(), krnl, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid),
@@ -246,6 +255,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             kernel_u_ipc_reply_handoff_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -312,6 +322,7 @@ impl KernelSteps {
         cpu_sets_locked: bool, pagetables_locked: bool,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_ipc_rendezvous_fields(&old(self).snapshot_k(), krnl, cpu_id, caller_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
@@ -364,6 +375,7 @@ impl KernelSteps {
             kernel_u_ipc_rendezvous_changed(old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, caller_thrd_ptr,
                 ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];

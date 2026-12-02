@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -222,6 +224,7 @@ fn ipc_pages_check_source_owners(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == final(lctx).cpu_id(),
@@ -355,6 +358,7 @@ fn ipc_pages_check_source_owners(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
         },
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, peer_thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
@@ -363,6 +367,7 @@ fn ipc_pages_check_source_owners(
         va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
         va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
         assert(lctx.thread_lock_map().dom() =~= set![source_thread, target_thread]);
     }
     let owners = share_mapping_4k_source_owner_precheck(
@@ -536,6 +541,7 @@ pub(super) fn ipc_pages_check_tables(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view(),
         ret is Success || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser,
         ret == ipc_pages_check_result(kernel_k_to_kernel_u(*final(krnl)), cpu_id),
@@ -678,6 +684,7 @@ pub(super) fn ipc_pages_check_tables(
             },
 {
     hide(WholePageTable::spec_mapping_4k_va_range_ram);
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost mut found: Option<(L4Index, L3Index, L2Index, L1Index)> = None;
     proof {
         assert(krnl.ctn_mp.dom().contains(source_container) && krnl.ctn_mp.dom().contains(target_container)) by {

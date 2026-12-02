@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::share_mapping_4k_child_structure_eol::*;
 #[cfg(verus_keep_ghost)]
 use super::share_mapping_4k_trace::share_4k_range_steps_from_directory;
@@ -149,6 +153,7 @@ fn build_new_child_page_structure(
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_perms.dom().contains(p) && pei_valid(i)
                 ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_entry_hides_l1(p, i),
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -312,6 +317,7 @@ fn build_new_child_page_structure(
         if c.window_exists(cur.0, cur.1) { c.higher.wf_l4_at(cur.0); c.l3_links_l2_wf_at(c.spec_resolve_mapping_l4(cur.0)->0.addr, cur.1); }
     }
     let ghost before = steps.view();
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     let Tracked(minted) = mmap_4k_build_one_structure(
         krnl, cur_va, lo, hi, allc_ptr, thrd_ptr, child_ptr, ctn_ptr, cpu_id, pagetable_ptr, transfer_source, thrd_ptr, Tracked(&mut *lctx),
         Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(transfer_source_lock_perm),
@@ -421,6 +427,7 @@ pub fn build_new_child_structure(
             va_range_2m_windows(*range).contains(w) && whole_pagetable(entry_k.pt_mp, entry_k.pt_lower.view(), source_pagetable_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 ==> entry_lctx.pagetable_window_lock_map().dom().contains((source_pagetable_ptr, w)),
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -548,8 +555,10 @@ pub fn build_new_child_structure(
             reveal(build_new_child_structure_eol_loop_framing);
         };
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     while i < range_len
         invariant
+            steps.view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(krnl, lctx),
@@ -730,6 +739,11 @@ pub fn build_new_child_structure(
             Ghost(old(steps).view().len() as int), Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm),
             Tracked(transfer_source_lock_perm), Tracked(transfer_target_lock_perm), Tracked(&mut window_perms),
         );
+        proof {
+            if steps.view().len() == old(steps).view().len() {
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            }
+        }
         proof { build_new_child_structure_eol_step(*old(krnl), krnl_i, *krnl, old(lctx), &lctx_i, lctx, *range, source_pagetable_ptr, pagetable_ptr, entry_lctx, i); }
         i = i + 1;
     }

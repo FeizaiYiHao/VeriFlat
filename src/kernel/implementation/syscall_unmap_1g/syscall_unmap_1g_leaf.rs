@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::syscall_unmap_1g_leaf_eof::*;
 
 verus! {
@@ -33,6 +37,7 @@ pub(super) fn unmap_1g_hide_leaf(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap1g { range, unmapped, flushed: false }),
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(ret.0.view()) }),
         final(steps).snapshot_k() == *final(krnl),
         ret.0.view().inv(),
@@ -93,13 +98,14 @@ pub(super) fn unmap_1g_hide_leaf(
     pagetable_map_hide_1g_leaf(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, (l4i, l3i), Tracked(&mut *lctx), pagetable_perm);
     proof {
         assert(unmap_1g_hide_leaf_eof_transition_framing(locked, *krnl, pagetable, va)) by { reveal(unmap_1g_hide_leaf_eof_transition_framing); };
-        unmap_1g_hide_leaf_eof(locked, *krnl, pagetable, va);
+        unmap_1g_hide_leaf_eof(locked, *krnl, pagetable, va, old(lctx).thread_id());
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Unmap1g { range, unmapped: (unmapped + 1) as usize, flushed: false })), Tracked(&*lctx), thread_perm);
     let ghost leaf_k = *krnl;
     let ghost leaf_lctx = *lctx;
     proof {
         assert(kernel_process_1g_mapping_changed(&steps.snapshot_k(), &*krnl, prc_ptr, pagetable, va)) by { reveal(kernel_process_1g_mapping_changed); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_1g_mapping_changed(&mut *lctx, &mut *steps, prc_ptr, pagetable, va);
     }
     (Ghost(leaf_k), Ghost(leaf_lctx))

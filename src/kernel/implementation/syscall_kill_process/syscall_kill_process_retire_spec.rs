@@ -42,6 +42,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] post.prc_mp.dom().contains(p) ==> {
         let old_p = pre.prc_mp.spec_index(p);
         let new_p = post.prc_mp.spec_index(p);
+        &&& parent is None ==> new_p == old_p
         &&& new_p.view() == if parent == Some(p) { Process { children: new_p.view().children, ..old_p.view() } } else { old_p.view() }
         &&& new_p.view_ghost() == if parent is Some && uppers.contains(p) { ProcessGhost { subtree_set: Ghost(old_p.view_ghost().subtree_set.view().remove(target)), ..old_p.view_ghost() } } else { old_p.view_ghost() }
         &&& new_p.view_rodata() == old_p.view_rodata()

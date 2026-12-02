@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_clear_trace::*;
@@ -67,6 +69,7 @@ pub(super) fn mmap_1g_reclaim_range(
             &&& forall|i: L2Index, i1: L1Index| #![trigger hc.spec_nonempty_4k_l1(l4i, l3i, i, i1)] pei_valid(i) && pei_valid(i1) ==> hc.spec_nonempty_4k_l1(l4i, l3i, i, i1) is None
         },
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513 * range.len,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -119,6 +122,7 @@ pub(super) fn mmap_1g_reclaim_range(
     let mut j = 0usize;
     while j < range.len
         invariant
+            steps.view().len() == old(steps).view().len() ==> *krnl == *old(krnl),
             oc == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable),
             0 <= start <= old(steps).view().len(),
             forall|k: int| #![trigger old(steps).view()[k]] start <= k < old(steps).view().len() ==> mmap_1g_range_step(old(steps).view()[k], cpu_id),
@@ -242,6 +246,7 @@ pub(super) fn mmap_1g_reclaim_range(
         j = j + 1;
     }
     proof {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
         broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq;
         spec_index2va_injective();
     }
@@ -295,8 +300,9 @@ fn mmap_1g_reclaim_slot(
             &&& forall|i: L2Index, i1: L1Index| #![trigger c.spec_nonempty_4k_l1(l4i, l3i, i, i1)] pei_valid(i) && pei_valid(i1) ==> c.spec_nonempty_4k_l1(l4i, l3i, i, i1) is None
         }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513,
+        old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + 513,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),

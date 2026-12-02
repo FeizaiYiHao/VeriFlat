@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 
 verus! {
 #[verifier::opaque]
@@ -67,15 +69,17 @@ proof fn refund_unmap_4k_quota_to_thread_eof_memory(pre: KernelK, post: KernelK,
 
 /// EOF closure: the kernel invariant after the thread's direct pending 4K quota `amount` moves into its own 4K quota, and the
 /// move is a thread quota change by `amount`.
-pub(super) proof fn refund_unmap_4k_quota_to_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, amount: usize)
+pub(super) proof fn refund_unmap_4k_quota_to_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, amount: usize, actor: LockThreadId)
     requires
         pre.inv(),
         refund_unmap_4k_quota_to_thread_eof_transition_framing(pre, post, thrd_ptr, amount),
         pre.thrd_mp.dom().contains(thrd_ptr),
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
         thread_perms_wf(post.thrd_mp),
+        pre.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(actor),
     ensures
         post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
         kernel_thread_quota_4k_changed(&pre, &post, thrd_ptr, amount as int),
 {
     reveal(refund_unmap_4k_quota_to_thread_eof_transition_framing);
@@ -93,6 +97,14 @@ pub(super) proof fn refund_unmap_4k_quota_to_thread_eof(pre: KernelK, post: Kern
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+    };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(process_objects_kept(pre, post, actor)) by {
+            thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        };
     };
     assert(kernel_thread_quota_4k_changed(&pre, &post, thrd_ptr, amount as int)) by { reveal(kernel_thread_quota_4k_changed); };
 }

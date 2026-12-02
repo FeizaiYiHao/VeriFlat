@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 verus! {
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use vstd::simple_pptr::*;
 
 /// TCB: retire a write-locked endpoint object and reclaim its 4k page as raw memory.
@@ -53,6 +55,8 @@ impl KernelK {
             old(lctx).kernel_view_locking_state() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *final(self), old(lctx).thread_id()),
             old(self).ep_mp.spec_index(ep_ptr).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lock_perm.lock_id() }),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -73,6 +77,10 @@ impl KernelK {
         let Tracked(endpoint_perm) = self.ep_mp.remove_with_perm(ep_ptr, Tracked(&*lctx));
         let ret = retype_endpoint_rwlock_to_4k_page_perm(ep_ptr, Tracked(endpoint_perm), Tracked(lock_perm), Tracked(&mut *lctx));
         proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+        proof {
+            assert(forall|section_start: KernelK| other_threads_holdings_kept(section_start, *old(self), old(lctx).thread_id())
+                ==> #[trigger] other_threads_holdings_kept(section_start, *self, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); };
+        }
         ret
     }
 }

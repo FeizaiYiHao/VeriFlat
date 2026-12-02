@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_sets_equal_internal};
 use super::syscall_mmap_1g_map_owned::map_owned_1g_page;
 #[cfg(verus_keep_ghost)]
@@ -63,6 +67,7 @@ pub(super) fn mmap_1g_map_one_leaf(
             &&& table.spec_nonempty_l3(spec_v2l4index(va), spec_v2l3index(va)) is None
         }),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -131,6 +136,7 @@ pub(super) fn mmap_1g_map_one_leaf(
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
         pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
     let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_1g_page(krnl, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost staged_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
@@ -152,6 +158,7 @@ pub(super) fn mmap_1g_map_one_leaf(
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         assert_maps_equal!(krnl.pt_lower.view(), section_start.pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
         assert(kernel_process_1g_mapping_changed(&steps.snapshot_k(), &*krnl, prc_ptr, pagetable, va)) by { reveal(kernel_process_1g_mapping_changed); };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_process_1g_mapping_changed(&mut *lctx, &mut *steps, prc_ptr, pagetable, va);
         mmap_1g_leaf_step_from_k(&section_start, &unlocked_k, &unlocked_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable, va, range, mapped, directory, hidden, flushed);
         assert_sets_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g.view(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g.view());

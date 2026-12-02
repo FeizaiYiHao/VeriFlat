@@ -2,6 +2,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::rebalance_pull::RebalanceResult;
 #[cfg(verus_keep_ghost)]
 use super::rebalance_pull_spec::*;
@@ -11,6 +13,9 @@ use super::rebalance_pull_orphan_trace::*;
 use super::rebalance_pull_orphan_eof::rebalance_orphan_pull_eof;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_schedule::syscall_schedule::schedule_current_cpu_references_wf;
+
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{process_objects_kept, scheduler_and_offline_kept};
 
 verus! {
 /// The first index at or after `cursor`, then from 0, other than `cpu_id`, whose cpu is not an open cpu of the cpu set
@@ -93,6 +98,7 @@ fn rebalance_orphan_pull_lock_cpu_set(krnl: &mut KernelK, Tracked(lctx): Tracked
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -173,6 +179,7 @@ fn rebalance_orphan_pull_unlock_cpu_set(
         old(krnl).cpu_set_mp.spec_index(set_ptr).locking_thread()
             == (RwLockState::Read { reader_map: (if base is Read { base->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), set_perm.lock_id()) }),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -220,6 +227,7 @@ fn rebalance_orphan_pull_lock_shards(krnl: &mut KernelK, Tracked(lctx): Tracked<
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -262,6 +270,7 @@ fn rebalance_orphan_pull_lock_shards(krnl: &mut KernelK, Tracked(lctx): Tracked<
     let (lo, hi) = if victim < cpu_id { (victim, cpu_id) } else { (cpu_id, victim) };
     let Tracked(lo_perm) = krnl.wlock_scheduler_shard(sched_ptr, lo, Tracked(&mut *lctx));
     let Tracked(hi_perm) = krnl.wlock_scheduler_shard(sched_ptr, hi, Tracked(&mut *lctx));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by {
@@ -278,6 +287,7 @@ fn rebalance_orphan_pull_release_unpulled(
     Tracked(set_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Ghost(cs_locked): Ghost<KernelK>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, sched_mp: old(krnl).sched_mp, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         cs_locked == (KernelK { cpu_arr: cs_locked.cpu_arr, cpu_op: cs_locked.cpu_op, cpu_set_mp: cs_locked.cpu_set_mp, ..old(steps).snapshot_k() }),
@@ -336,6 +346,7 @@ fn rebalance_orphan_pull_release_unpulled(
         cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -355,7 +366,9 @@ fn rebalance_orphan_pull_release_unpulled(
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     release_cpu_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof {
         assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(snap)) by {
             assert(krnl.cpu_op.view().view() =~= snap.cpu_op.view().view());
@@ -373,6 +386,7 @@ fn rebalance_orphan_pull_move_head(
     Tracked(victim_perm): Tracked<LockPerm>, Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, sched_mp: old(krnl).sched_mp, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
@@ -470,6 +484,7 @@ fn rebalance_orphan_pull_move_head(
             &&& !thread.view().exited.view()
         },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -512,6 +527,23 @@ fn rebalance_orphan_pull_move_head(
         lctx.update_lock_id(KernelObjId::Thread(thrd_ptr), old_thread_lock_id, krnl.thrd_mp.lock_id_by_key(thrd_ptr));
         assert(rebalance_orphan_pull_eof_transition_framing(before_move, *krnl, cpu_id, sched_ptr, victim, thrd_ptr)) by { reveal(rebalance_orphan_pull_eof_transition_framing); };
         rebalance_orphan_pull_eof(before_move, *krnl, cpu_id, sched_ptr, victim, thrd_ptr);
+        let actor = old(lctx).thread_id();
+        assert(other_threads_holdings_kept(before_move, *krnl, actor)) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(before_move, actor);
+            reveal(other_threads_holdings_kept);
+            assert(process_objects_kept(before_move, *krnl, actor)) by {
+                before_move.thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), actor, thrd_ptr);
+            };
+            assert(scheduler_and_offline_kept(before_move, *krnl, actor)) by {
+                scheduler_perms_wf_implies_map_perms_wf(before_move.sched_mp);
+                scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp);
+                assert(before_move.sched_mp.spec_index(sched_ptr).shards.spec_index(victim).view().wlocked_by_thread(actor)
+                    && before_move.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(actor)) by {
+                    kernel_scheduler_shards_projection_at(before_move.sched_mp.spec_index(sched_ptr), victim);
+                    kernel_scheduler_shards_projection_at(before_move.sched_mp.spec_index(sched_ptr), cpu_id);
+                };
+            };
+        };
     }
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
     krnl.wunlock_scheduler_shard(sched_ptr, victim, Tracked(&mut *lctx), Tracked(victim_perm));
@@ -524,6 +556,8 @@ fn rebalance_orphan_pull_move_head(
         assert(kernel_orphan_pull_fields(&snap, &*krnl, cpu_id, victim, thrd_ptr)) by {
             reveal(kernel_orphan_pull_fields); reveal(rebalance_orphan_pull_eof_transition_framing); assert(krnl.cpu_op.view().view() =~= snap.cpu_op.view().view());
         };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_orphan_pull(&*krnl, &*lctx, cpu_id, victim, thrd_ptr);
         no_locks_held_implies_all_objects_unlocked(krnl, lctx);
         assert(orphan_pull_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, cursor, true)) by {
@@ -541,6 +575,7 @@ fn rebalance_orphan_pull_locked(
     set_ptr: RwLockCpuSetPtr, victim: CpuId, Tracked(set_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
 ) -> (ret: RebalanceResult)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
@@ -613,6 +648,7 @@ fn rebalance_orphan_pull_locked(
             old(krnl).ctn_mp.dom().contains(c) && old(krnl).ctn_mp.spec_index(c).view_rodata().view().cpu_set != set_ptr
                 ==> old(krnl).cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(c).view_rodata().view().cpu_set) == old(steps).snapshot_k().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(c).view_rodata().view().cpu_set),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -648,7 +684,9 @@ fn rebalance_orphan_pull_locked(
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         rebalance_orphan_pull_release_unpulled(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), set_ptr, Tracked(set_perm), Tracked(cpu_lock_perm), Ghost(*old(krnl)));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         return RebalanceResult::Nothing;
     }
     let (_, thrd_ptr) = krnl.sched_mp.borrow_shard_typed(sched_ptr, victim, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&victim_perm)).queue.peek_head();
@@ -661,14 +699,18 @@ fn rebalance_orphan_pull_locked(
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         rebalance_orphan_pull_release_unpulled(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), set_ptr, Tracked(set_perm), Tracked(cpu_lock_perm), Ghost(*old(krnl)));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         return RebalanceResult::Nothing;
     }
     let Tracked(thread_lock_perm) = res.unwrap();
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     rebalance_orphan_pull_move_head(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), sched_ptr, set_ptr, victim, thrd_ptr, Tracked(set_perm), Tracked(own_perm),
         Tracked(victim_perm), Tracked(thread_lock_perm), Tracked(cpu_lock_perm),
     );
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     RebalanceResult::Pulled { thread_ptr: thrd_ptr }
 }
 
@@ -689,6 +731,7 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -704,7 +747,6 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
         ret == orphan_pull_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, cursor),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-    proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
     proof { schedule_current_cpu_references_wf(&*krnl, cpu_id); }
     let cpu_lock_res = krnl.wlock_own_cpu(cpu_id, Tracked(&mut *lctx));
     if cpu_lock_res.is_none() {
@@ -732,7 +774,9 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         release_cpu_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof {
             assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {
                 assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
@@ -752,12 +796,16 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
     let victim = rebalance_orphan_pull_find_victim(cpu_set, Ghost(ctn_ptr), cpu_id, cursor, Ghost(*old(krnl)));
     if victim.is_none() {
         proof { assert(kernel_container_nonlock_fields_and_quotas_unchanged(&*krnl, &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         rebalance_orphan_pull_release_unpulled(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), set_ptr, Tracked(set_perm), Tracked(cpu_lock_perm), Ghost(*krnl));
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         proof { rebalance_orphan_pull_result_from_k(old(krnl), cpu_id, cursor, victim, RebalanceResult::Nothing); }
         return RebalanceResult::Nothing;
     }
     let victim = victim.unwrap();
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     let ret = rebalance_orphan_pull_locked(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), sched_ptr, set_ptr, victim, Tracked(set_perm), Tracked(cpu_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     proof { rebalance_orphan_pull_result_from_k(old(krnl), cpu_id, cursor, Some(victim), ret); }
     ret
 }

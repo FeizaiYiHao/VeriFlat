@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
 use super::reclaim_killed_thread_chain::{release_killed_thread_descriptors, release_killed_thread_caller};
 #[cfg(verus_keep_ghost)]
@@ -42,6 +44,7 @@ pub(super) fn reclaim_killed_thread_link(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + 34,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),

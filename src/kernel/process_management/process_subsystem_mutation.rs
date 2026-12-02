@@ -623,6 +623,8 @@ pub fn scheduler_map_move_shard_head(sched_mp: &mut SchedulerUnLockedMap, sched_
         !old(sched_mp).spec_index(sched_ptr).shard(to).queue.view().contains(old(sched_mp).spec_index(sched_ptr).shard(from).queue.view()[0]),
         old(sched_mp).spec_index(sched_ptr).shard(to).queue.length != usize::MAX,
     ensures
+        old(sched_mp).spec_index(sched_ptr).shards.spec_index(from).view().wlocked_by(lctx),
+        old(sched_mp).spec_index(sched_ptr).shards.spec_index(to).view().wlocked_by(lctx),
         scheduler_perms_wf(*final(sched_mp)),
         final(sched_mp).unchanged_except(old(sched_mp), sched_ptr),
         final(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),

@@ -1,6 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::syscall_mmap_4k_spec::mmap_4k_range_step;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_4k_trace::mmap_4k_range_steps_from_directory;
@@ -83,6 +87,7 @@ fn mmap_4k_fill_page_directories(
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -175,6 +180,7 @@ fn mmap_4k_fill_page_directories(
         spec_index2va_le_implies_4k_indices_lex_le(cur, end_indices);
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     let (l4_present, l3_present) = {
         let pagetable = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
         match pagetable.higher.get_entry_l4(cur.0) {
@@ -185,6 +191,7 @@ fn mmap_4k_fill_page_directories(
     if !l4_present {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         let ghost before = steps.view();
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         let _ = install_one_mmap_4k_directory_page(
             krnl, MissingPageTableLevel::L4, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, (cur.0, cur.1, cur.2), cur.2, cur.2, true, None, thrd_ptr,
             Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(None), Tracked(None), Tracked(None),
@@ -198,6 +205,7 @@ fn mmap_4k_fill_page_directories(
             pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr); whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).higher.wf_mapping_1g_at(cur.0, cur.1);
         }
         let ghost before = steps.view();
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); };
         let Tracked(minted) = install_one_mmap_4k_directory_page(
             krnl, MissingPageTableLevel::L3, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, (cur.0, cur.1, cur.2), lo, hi, true, None, thrd_ptr,
             Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(None), Tracked(None), Tracked(None),
@@ -285,6 +293,7 @@ pub(super) fn mmap_4k_fill_range_structure(
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
+        final(steps).view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -354,8 +363,10 @@ pub(super) fn mmap_4k_fill_range_structure(
     let start_indices = va2index(range.start);
     let end_indices = va2index(range.index(range_len - 1));
     let mut i: usize = 0;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id()); }
     while i < range_len
         invariant
+            steps.view().len() == old(steps).view().len() ==> other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Acquire,
             typed_lock_maps_aligned(krnl, lctx),
@@ -481,7 +492,14 @@ pub(super) fn mmap_4k_fill_range_structure(
         }
         let Tracked(next) = mmap_4k_fill_page_directories(krnl, range, i, start_indices, end_indices, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr,
             Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(window_perms));
-        proof { window_perms = next; }
+        proof {
+            window_perms = next;
+            if steps.view().len() == old(steps).view().len() {
+                assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                    broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+                };
+            }
+        }
         i = i + 1;
     }
     proof { broadcast use spec_va_2m_valid_index_roundtrip; }

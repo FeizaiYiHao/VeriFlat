@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_endpoint_spec::{ipc_finish_transit_eof_transition_framing, ipc_finish_endpoint_transit_release_eof_transition_framing};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_endpoint_eof::ipc_finish_endpoint_transit_release_eof_implies_other_threads_holdings_kept;
@@ -19,6 +21,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
     Tracked(peer_scheduler_lock_perm): Tracked<LockPerm>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_ep_idx),
@@ -193,6 +196,9 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
             receiver_thrd_ptr, source_ep_idx, target_ep_idx, result, descriptor, wake_cpu);
         let ghost old_state = steps.snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state;
         let ghost new_state = krnl.thrd_mp.spec_index(peer_thrd_ptr).view().state;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, peer_thrd_ptr, old_state, new_state,);
     }
 }

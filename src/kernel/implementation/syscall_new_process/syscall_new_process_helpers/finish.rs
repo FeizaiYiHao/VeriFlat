@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::super::syscall_new_process_spec::{new_process_finish_step, new_process_finish_step_pre};
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_new_process_trace::{new_process_finish_step_from_u, new_process_finish_step_pre_from_k};
@@ -26,6 +28,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
     Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         *old(krnl) == (KernelK { sched_mp: old(krnl).sched_mp, ..old(steps).snapshot_k() }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
         old(krnl).prc_mp.spec_index(child_ptr).view().pagetable == target_pagetable_ptr,
@@ -183,6 +186,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
             &&& iommu_table_lock_perm.view()->Some_0.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id
         },
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
@@ -204,8 +208,10 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         iommu_table is Some ==> final(krnl).it_mp.dom().contains(iommu_table->Some_0) && final(krnl).it_mp.spec_index(iommu_table->Some_0).view().is_empty(),
 {
     hide(Seq::contains);
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof {
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl); steps.rebase_snapshot_k_if_unchanged(&*krnl);
+        use_type_invariant(&*steps);
+        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
     }
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked child_lock_perm = child_lock_perm.get();
@@ -215,6 +221,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
     let tracked source_pagetable_lock_perm = source_pagetable_lock_perm.get();
     let tracked target_pagetable_lock_perm = target_pagetable_lock_perm.get();
     let tracked iommu_table_lock_perm = iommu_table_lock_perm.get();
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     let (thread_pg_ptr, Tracked(thread_page_lock_perm)) = allocate_free_4k_page(krnl, current_thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&current_thread_lock_perm));
     let ghost parent_ptr = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc;
     let ghost finish_k = *krnl;
@@ -253,6 +260,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         };
         create_initial_thread_and_finish_new_process_eof(finish_k, mid_k, *krnl, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, endpoint);
     }
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     end_new_process_finish_step(
         &*krnl, Tracked(&*lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, child_ptr, current_thrd_ptr, new_thrd_ptr, endpoint, ep_idx, iommu_table,
         initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range),
@@ -268,6 +276,7 @@ fn end_new_process_finish_step(
     Ghost(finish_k): Ghost<KernelK>, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4K>,
 )
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *krnl, lctx.thread_id()),
         old(steps).snapshot_k() == finish_k,
         finish_k.cpu_op.view().view()[cpu_id as int] is InStep,
         ({

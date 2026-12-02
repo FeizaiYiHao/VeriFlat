@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
 use super::*;
 
 verus! {
@@ -108,6 +110,8 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
             &&& pre.prc_mp.dom().contains(p_ptr)
             &&& post.prc_mp.spec_index(p_ptr).is_init() == pre.prc_mp.spec_index(p_ptr).is_init()
             &&& post.prc_mp.spec_index(p_ptr).locking_thread() == pre.prc_mp.spec_index(p_ptr).locking_thread()
+            &&& post.prc_mp.spec_index(p_ptr).control() == pre.prc_mp.spec_index(p_ptr).control()
+            &&& p_ptr != parent_ptr ==> post.prc_mp.spec_index(p_ptr).view_lock() == pre.prc_mp.spec_index(p_ptr).view_lock()
             &&& post.prc_mp.spec_index(p_ptr).being_killed() == pre.prc_mp.spec_index(p_ptr).being_killed()
             &&& post.prc_mp.spec_index(p_ptr).killer_info() == pre.prc_mp.spec_index(p_ptr).killer_info()
             &&& post.prc_mp.spec_index(p_ptr).view_rodata() == pre.prc_mp.spec_index(p_ptr).view_rodata()
@@ -261,7 +265,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
 }
 
 /// The new table is empty: no user root entry is non-empty, so no L3 entry is non-empty and no window is locked.
-proof fn create_process_from_staged_pages_eof_new_table_empty(post: KernelK, pagetable_pg_ptr: PagePtr)
+pub(crate) proof fn create_process_from_staged_pages_eof_new_table_empty(post: KernelK, pagetable_pg_ptr: PagePtr)
     requires
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).wf(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).is_empty(),
@@ -914,7 +918,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
 
 pub(super) proof fn create_process_from_staged_pages_eof_inv(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
-    staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
+    staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid, actor: LockThreadId,
 )
     requires
         pre.inv(),
@@ -959,7 +963,20 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
         thread_perms_wf(post.thrd_mp),
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
+        index_valid(NUM_PAGES, page_ptr2page_index(process_pg_ptr)),
+        index_valid(NUM_PAGES, page_ptr2page_index(pagetable_pg_ptr)),
+        index_valid(NUM_PAGES, page_ptr2page_index(l4_pg_ptr)),
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().wlocked_by_thread(actor),
+        post.ctn_mp.spec_index(ctn_ptr).view_lock() == pre.ctn_mp.spec_index(ctn_ptr).view_lock(),
+        pre.prc_mp.spec_index(parent_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).wlocked_by_thread(actor),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).wlocked_by_thread(actor),
+        post.prc_mp.spec_index(process_pg_ptr).wlocked_by_thread(actor),
+        post.pt_mp.spec_index(pagetable_pg_ptr).wlocked_by_thread(actor),
     ensures
+        other_threads_holdings_kept(pre, post, actor),
         post == (KernelK { pg_arr: post.pg_arr, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pcid_allc_mp: post.pcid_allc_mp, ..pre }),
         post.prc_mp.dom() == pre.prc_mp.dom().insert(process_pg_ptr),
         post.prc_mp.spec_index(parent_ptr).view().owned_threads == pre.prc_mp.spec_index(parent_ptr).view().owned_threads,
@@ -1001,6 +1018,57 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    create_process_from_staged_pages_eof_holdings(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid, actor);
 }
+
+/// Publication changes the staged pages and the process objects already held by the actor.
+proof fn create_process_from_staged_pages_eof_holdings(
+    pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
+    staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid, actor: LockThreadId,
+)
+    requires
+        pre.inv(),
+        post.inv(),
+        !pre.prc_mp.dom().contains(process_pg_ptr),
+        !pre.pt_mp.dom().contains(pagetable_pg_ptr),
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.prc_mp.dom().contains(parent_ptr),
+        pre.thrd_mp.dom().contains(staging_thrd_ptr),
+        pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        post.prc_mp.dom().contains(process_pg_ptr),
+        post.pt_mp.dom().contains(pagetable_pg_ptr),
+        index_valid(NUM_PAGES, page_ptr2page_index(process_pg_ptr)),
+        index_valid(NUM_PAGES, page_ptr2page_index(pagetable_pg_ptr)),
+        index_valid(NUM_PAGES, page_ptr2page_index(l4_pg_ptr)),
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().wlocked_by_thread(actor),
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().wlocked_by_thread(actor),
+        post.ctn_mp.spec_index(ctn_ptr).view_lock() == pre.ctn_mp.spec_index(ctn_ptr).view_lock(),
+        pre.prc_mp.spec_index(parent_ptr).wlocked_by_thread(actor),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).wlocked_by_thread(actor),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).wlocked_by_thread(actor),
+        post.prc_mp.spec_index(process_pg_ptr).wlocked_by_thread(actor),
+        post.pt_mp.spec_index(pagetable_pg_ptr).wlocked_by_thread(actor),
+        create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0,
+            parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
+    ensures other_threads_holdings_kept(pre, post, actor),
+{
+    kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+    reveal(other_threads_holdings_kept);
+    reveal(create_process_from_staged_pages_eof_transition_framing);
+    assert(process_objects_kept(pre, post, actor)) by {
+        process_perms_wf_implies_map_perms_wf(pre.prc_mp); process_perms_wf_implies_map_perms_wf(post.prc_mp);
+        container_perms_wf_at(pre.ctn_mp, ctn_ptr); container_perms_wf_at(post.ctn_mp, ctn_ptr);
+        container_perms_wf_implies_map_perms_wf(pre.ctn_mp); container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+        thread_perms_wf_implies_map_perms_wf(pre.thrd_mp); thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+        pcid_allocator_perms_wf_implies_map_perms_wf(pre.pcid_allc_mp); pcid_allocator_perms_wf_implies_map_perms_wf(post.pcid_allc_mp);
+    };
+    assert(table_roots_kept(pre, post, actor)) by {
+        pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_implies_map_perms_wf(post.pt_mp);
+    };
+    create_process_from_staged_pages_eof_new_table_empty(post, pagetable_pg_ptr);
+    assert(table_owners_and_windows_kept(pre, post, actor)) by { pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr); };
+}
+
 
 }

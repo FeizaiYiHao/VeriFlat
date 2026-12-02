@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
 use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -17,6 +19,7 @@ pub(super) fn thread_exit_running_to_zombie(
     Ghost(prc_ptr): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, root: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>, Ghost(bound): Ghost<nat>,
 ) -> (ret: RetValueType)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
@@ -79,6 +82,7 @@ pub(super) fn thread_exit_running_to_zombie(
         old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().process_depth,
         if root { old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() } else { old(krnl).prc_mp.spec_index(prc_ptr).being_killed() },
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -100,6 +104,8 @@ pub(super) fn thread_exit_running_to_zombie(
     if thread_res.is_none() {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, if root { Some(ctn_ptr) } else { None }, if root { None } else { Some(prc_ptr) }, Some(thrd_ptr), None, None, None);
             thread_exit_syscall_result_from_k(&snap, cpu_id, RetValueType::ErrorThreadKilled);
             thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), &snap, cpu_id, bound);
@@ -133,6 +139,10 @@ pub(super) fn thread_exit_running_to_zombie(
         lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));
         assert(thread_exit_running_to_zombie_eof_transition_framing(locked_k, *krnl, cpu_id, thrd_ptr)) by { reveal(thread_exit_running_to_zombie_eof_transition_framing); };
         thread_exit_running_to_zombie_eof(locked_k, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        assert(other_threads_holdings_kept(locked_k, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(locked_k, old(lctx).thread_id());
+            reveal(thread_exit_running_to_zombie_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
     let ghost mid = *krnl;
     krnl.wunlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx), Tracked(needflush_perm));
@@ -141,6 +151,8 @@ pub(super) fn thread_exit_running_to_zombie(
     proof {
         thread_exit_running_to_zombie_eof_fields(snap, entry, locked_k, mid, *krnl, cpu_id, thrd_ptr);
         assert(kernel_thread_state_changed(&snap, &*krnl, thrd_ptr)) by { reveal(kernel_thread_state_changed); };
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, thrd_ptr, ThreadState::RUNNING { cpu_id }, ThreadState::ZOMBIE);
         thread_exit_zombie_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
         kernel_running_thread_to_zombie_implies_u_step(&snap, &*krnl, cpu_id, thrd_ptr, flushed);

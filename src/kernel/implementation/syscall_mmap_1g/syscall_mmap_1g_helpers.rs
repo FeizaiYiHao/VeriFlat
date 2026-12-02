@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_trace::*;
@@ -23,6 +27,7 @@ pub(super) fn mmap_1g_map_and_finish(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
         old(steps).snapshot_k().inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         !(len == 0 || len > usize::MAX / 0x40000000 || !spec_va_1g_valid(va) || va >= usize::MAX - len * 0x40000000 || !spec_va_1g_range_valid(va, len)),
         *va_range == spec_va_range_1g(va, len),
@@ -124,6 +129,7 @@ pub(super) fn mmap_1g_map_and_finish(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -136,6 +142,7 @@ pub(super) fn mmap_1g_map_and_finish(
         RetValueType::Success == mmap_1g_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, len),
         mmap_1g_syscall_success_mapped(final(krnl), cpu_id, va, len),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     proof {
         broadcast use spec_va_1g_valid_index_roundtrip;
         pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
@@ -147,6 +154,7 @@ pub(super) fn mmap_1g_map_and_finish(
     proof {
         let ghost entered_k = *krnl;
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(mmap_1g_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
             mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success, 0, None, None);

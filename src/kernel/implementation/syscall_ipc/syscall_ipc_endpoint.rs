@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_queue::{ipc_dequeue_endpoint_waiter, ipc_move_endpoint_waiter_to_transit, ipc_schedule_transit_peer};
 use super::syscall_ipc_transition::ipc_schedule_waiting_peer_and_finish;
 use super::syscall_ipc_endpoint_helpers::ipc_endpoint_copy_and_finish_transit;
@@ -134,6 +136,7 @@ pub(super) fn ipc_begin_endpoint_transfer(
 )
     requires
         old(krnl).inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
             old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
                 old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() is None
@@ -262,6 +265,7 @@ pub(super) fn ipc_begin_endpoint_transfer(
         final(lctx).kernel_view_locking_state() is Acquire,
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).is_init(),
         final(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
@@ -347,6 +351,22 @@ pub(super) fn ipc_begin_endpoint_transfer(
         lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
         assert(ipc_begin_transit_eof_transition_framing(recorded_k, *krnl, current_thrd_ptr, peer_thrd_ptr, channel_ep_ptr)) by { reveal(ipc_begin_transit_eof_transition_framing); };
         ipc_begin_transit_eof(recorded_k, *krnl, current_thrd_ptr, peer_thrd_ptr, channel_ep_ptr);
+        assert(other_threads_holdings_kept(recorded_k, *krnl, old(lctx).thread_id())) by {
+            reveal(ipc_begin_transit_eof_transition_framing);
+            reveal(other_threads_holdings_kept);
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(recorded_k, old(lctx).thread_id());
+            old(krnl).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), peer_thrd_ptr);
+            old(krnl).ep_mp.typed_lock_map_aligned_write_at(old(lctx).endpoint_lock_map(), old(lctx).thread_id(), channel_ep_ptr);
+            thread_perms_wf_implies_map_perms_wf(recorded_k.thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+            lock_id_fields_eq_implies_eq();
+            endpoint_perms_wf_implies_map_perms_wf(recorded_k.ep_mp);
+            endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp);
+            lock_id_fields_eq_implies_eq();
+        };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
     }
 
     krnl.wunlock_endpoint(channel_ep_ptr, Tracked(&mut *lctx), Tracked(channel_endpoint_lock_perm));
@@ -400,6 +420,9 @@ pub(super) fn ipc_begin_endpoint_transfer(
         let ghost old_state = steps.snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state;
         let ghost new_state = krnl.thrd_mp.spec_index(peer_thrd_ptr).view().state;
         let ghost transit_k = *krnl;
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        };
         krnl.kernel_step_boundary_thread_state_changed(&mut *lctx, &mut *steps, peer_thrd_ptr, old_state, new_state,);
         ipc_endpoint_trace_transit_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(transit_k), cpu_id, channel_index, waiting_state, payload_index);
         assert({
@@ -421,6 +444,7 @@ pub(super) fn ipc_finish_endpoint_transit(
     peer_scheduler_lock_perm: Tracked<LockPerm>,
 ) -> (ret: RetValueType)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_ep_idx),
@@ -560,6 +584,7 @@ pub(super) fn ipc_finish_endpoint_transit(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
         ipc_endpoint_finish_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
@@ -591,13 +616,26 @@ pub(super) fn ipc_finish_endpoint_transit(
         lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
         assert(ipc_finish_transit_eof_transition_framing(*old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu, result)) by { reveal(ipc_finish_transit_eof_transition_framing); };
         ipc_finish_transit_eof(*old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu, result);
+        assert(other_threads_holdings_kept((*old(krnl)), *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive((*old(krnl)), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(ipc_finish_transit_eof_transition_framing);
+            (*old(krnl)).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), peer_thrd_ptr);
+            thread_perms_wf_implies_map_perms_wf((*old(krnl)).thrd_mp);
+            thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+            lock_id_fields_eq_implies_eq();
+        };
     }
 
+    proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+            broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+        }; }
     ipc_finish_endpoint_transit_release_and_end_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, payload_ep_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu, result,
         Ghost(*old(krnl)), Ghost(receiver_thrd_ptr), Ghost(target_ep_idx), Ghost(source_ep_idx), Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm),
         Tracked(payload_endpoint_lock_perm), Tracked(peer_thread_lock_perm), Tracked(peer_scheduler_lock_perm),
     );
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
     result
 }
 
@@ -618,6 +656,7 @@ fn ipc_endpoint_check_slots(
     peer_thread_lock_perm: Tracked<LockPerm>,
 ) -> (ret: Result<IpcEndpointSlotsChecked, RetValueType>)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         edp_idx_valid(channel_index),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(channel_ep_ptr),
@@ -743,6 +782,7 @@ fn ipc_endpoint_check_slots(
         old(krnl).ep_mp.spec_index(channel_ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -806,6 +846,7 @@ fn ipc_endpoint_check_slots(
         proof { ipc_rendezvous_trace_error_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, channel_index, waiting_state, payload, ret); }
         return Err(ret);
     }
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id()); }
     Ok(IpcEndpointSlotsChecked {
         payload_endpoint_ptr: source_endpoint_option.unwrap(), cpu_lock_perm: Tracked(cpu_lock_perm), current_thread_lock_perm: Tracked(current_thread_lock_perm),
         channel_endpoint_lock_perm: Tracked(channel_endpoint_lock_perm), peer_thread_lock_perm: Tracked(peer_thread_lock_perm),
@@ -821,6 +862,7 @@ pub(super) fn ipc_rendezvous_endpoint(
     peer_thread_lock_perm: Tracked<LockPerm>,
 ) -> (ret: RetValueType)
     requires
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         old(krnl).inv(),
         edp_idx_valid(channel_index),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(channel_ep_ptr),
@@ -955,10 +997,12 @@ pub(super) fn ipc_rendezvous_endpoint(
         final(krnl).inv(),
         final(lctx).kernel_view_locking_state() is Release,
         final(steps).snapshot_k() == *final(krnl),
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let checked = match ipc_endpoint_check_slots(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, channel_ep_ptr, peer_thrd_ptr, source_thrd_ptr,
         receiver_thrd_ptr, source_ep_idx, target_ep_idx, cpu_lock_perm, current_thread_lock_perm, channel_endpoint_lock_perm, Ghost(channel_index),

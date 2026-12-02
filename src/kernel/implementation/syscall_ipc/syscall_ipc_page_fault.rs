@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept};
 use super::syscall_ipc_dispatch::{ipc_lock_entry_endpoint, IpcEntryLocked};
 use super::syscall_ipc_transition::ipc_block_current;
 use super::syscall_ipc_call::ipc_call_rendezvous_from_queue;
@@ -28,6 +30,7 @@ verus! {
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
+            other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
             final(lctx).kernel_view_locking_state() is Release,
@@ -56,6 +59,7 @@ verus! {
                 page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
                     flushed_pcid, RetValueType::CpuIdle);
             }
+            proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             return RetValueType::CpuIdle;
         }
         let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
@@ -73,6 +77,7 @@ verus! {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             }
+            proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             release_cpu_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
             proof {
                 assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
@@ -81,6 +86,7 @@ verus! {
                 page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
                     flushed_pcid, RetValueType::ErrorThreadKilled);
             }
+            proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             return RetValueType::ErrorThreadKilled;
         }
         let Tracked(thread_lock_perm) = thread_res.unwrap();
@@ -93,6 +99,7 @@ verus! {
         let ep_idx = match thread_ref.pager_endpoint_index {
             Some(ep_idx) => ep_idx,
             None => {
+                proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
                     assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
@@ -101,12 +108,14 @@ verus! {
                     page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
                         flushed_pcid, RetValueType::ErrorNoPager);
                 }
+                proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
                 return RetValueType::ErrorNoPager;
             },
         };
         let ep_ptr = match *thread_ref.endpoint_descriptors.get(ep_idx) {
             Some(ep_ptr) => ep_ptr,
             None => {
+                proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
                     assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
@@ -116,17 +125,23 @@ verus! {
                     page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
                         flushed_pcid, RetValueType::ErrorInvalidEndpoint);
                 }
+                proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
                 return RetValueType::ErrorInvalidEndpoint;
             },
         };
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         let entry = match ipc_lock_entry_endpoint(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::CALLING { in_interrupt: true }, payload, true, false, prc_ptr,
             thrd_ptr, ep_ptr, Tracked(cpu_lock_perm), Tracked(thread_lock_perm)) {
             Ok(entry) => entry,
             // Unreachable: `ipc_lock_entry_endpoint` rejects only a non-blocking entry.
-            Err(ret) => return ret,
+            Err(ret) => {
+                proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
+                return ret;
+            },
         };
         let IpcEntryLocked { process_ptr: prc_ptr, current_thread_ptr: current_thrd_ptr, endpoint_ptr: ep_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm } = entry;
         if queue_len == 0 || queue_is_send {
+            proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             let ret = ipc_block_current(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, ThreadState::CALLING { in_interrupt: true }, payload,
                 cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
             proof {
@@ -135,8 +150,10 @@ verus! {
                 ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
                     error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret);
             }
+            proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
             return ret;
         }
+        proof { assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         let ret = ipc_call_rendezvous_from_queue(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, ThreadState::CALLING { in_interrupt: true },
             payload, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
         proof {
@@ -144,6 +161,7 @@ verus! {
             ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
                 error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret);
         }
+        proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; }; }
         ret
     }
 } // verus!

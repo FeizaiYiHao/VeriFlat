@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::create_endpoint_from_staged_page_eof::{create_endpoint_from_staged_page_eof_transition_framing, create_endpoint_from_staged_page_eof_inv};
 verus! {
 /// Consume a staged page to create an empty receive endpoint of `ctn_ptr` held at descriptor
@@ -43,6 +45,7 @@ pub fn create_endpoint_from_staged_page(
         old(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().exited,
@@ -123,6 +126,28 @@ pub fn create_endpoint_from_staged_page(
             reveal(create_endpoint_from_staged_page_eof_transition_framing);
         };
         create_endpoint_from_staged_page_eof_inv(*old(krnl), *krnl, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            let pre = *old(krnl);
+            let post = *krnl;
+            let actor = old(lctx).thread_id();
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+            reveal(other_threads_holdings_kept);
+            reveal(create_endpoint_from_staged_page_eof_transition_framing);
+            assert(pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(actor)) by {
+                pre.ctn_mp.typed_lock_map_aligned_write_at(old(lctx).container_lock_map(), actor, ctn_ptr);
+            };
+            assert(pre.thrd_mp.spec_index(staging_thrd_ptr).wlocked_by_thread(actor)) by {
+                pre.thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), actor, staging_thrd_ptr);
+            };
+            assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, actor)) by {
+                container_perms_wf_implies_map_perms_wf(pre.ctn_mp);
+                container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+                thread_perms_wf_implies_map_perms_wf(pre.thrd_mp);
+                thread_perms_wf_implies_map_perms_wf(post.thrd_mp);
+                endpoint_perms_wf_implies_map_perms_wf(pre.ep_mp);
+                endpoint_perms_wf_implies_map_perms_wf(post.ep_mp);
+            };
+        };
         assert(kernel_new_endpoint_fields(old(krnl), krnl, ctn_ptr, staging_thrd_ptr, ep_idx, pg_ptr,
             old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view())) by {
             reveal(kernel_new_endpoint_fields); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);

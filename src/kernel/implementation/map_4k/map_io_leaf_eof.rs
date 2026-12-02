@@ -1,3 +1,4 @@
+#[cfg(verus_keep_ghost)]
 use crate::kernel::step_boundary_holdings::*;
 use vstd::prelude::*;
 use crate::*;

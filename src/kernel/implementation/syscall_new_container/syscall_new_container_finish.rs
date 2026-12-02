@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
+#[cfg(verus_keep_ghost)]
 use super::syscall_new_container_finish_eof::{finish_staged_container_publish_eof, finish_staged_container_publish_eof_transition_framing};
 use super::*;
 use super::syscall_new_container_finish_release::{release_backing_page_lock_group, staged_container_backing_page_indices};
@@ -111,6 +113,7 @@ pub(super) fn finish_staged_container_publish(
         thread_page_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pages_4k.view().spec_index(7))).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_allocator_page),
         final(krnl).pcid_allc_mp.spec_index(pcid_allocator_page).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allocator_page).view(),
         final(krnl).pcid_allc_mp.spec_index(pcid_allocator_page).locking_thread() is None,
@@ -165,8 +168,16 @@ pub(super) fn finish_staged_container_publish(
     proof {
         assert(finish_staged_container_publish_eof_transition_framing(*old(krnl), *krnl)) by { reveal(finish_staged_container_publish_eof_transition_framing); };
         finish_staged_container_publish_eof(*old(krnl), *krnl);
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+            crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id());
+            reveal(other_threads_holdings_kept);
+            reveal(finish_staged_container_publish_eof_transition_framing);
+        };
     }
     krnl.wunlock_pcid_allocator(pcid_allocator_page, Tracked(&mut *lctx), Tracked(child_pcid_allocator_lock_perm));
+    proof { assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+        broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
+    }; }
     (Tracked(child_container_lock_perm), Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm))
 }
 
@@ -237,6 +248,18 @@ fn release_container_backing_page_locks(
         page_array_wf(*final(pages)),
         page_invariant_fields_unchanged(*old(pages), *final(pages)),
         final(pages).typed_lock_map_aligned(final(lctx).page_lock_map(), final(lctx).thread_id()),
+        old(pages).spec_index(first.0).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(first.1).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(first.2).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(first.3).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(first.4).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(second.0).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(second.1).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(second.2).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(second.3).view().wlocked_by_thread(old(lctx).thread_id()),
+        old(pages).spec_index(second.4).view().wlocked_by_thread(old(lctx).thread_id()),
+        forall|index: PageIndex| #![trigger final(pages).spec_index(index)] (set![first.0, first.1, first.2, first.3, first.4].contains(index) || set![second.0, second.1, second.2, second.3, second.4].contains(index))
+            ==> final(pages).spec_index(index).view().locking_thread() is None,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,

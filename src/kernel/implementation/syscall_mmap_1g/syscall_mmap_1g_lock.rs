@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_mmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_trace::mmap_1g_result_from_k;
@@ -24,6 +28,9 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         *va_range == spec_va_range_1g(va, len),
         va_range.wf(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
+        (ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorNoQuota)
+            ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -37,6 +44,7 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         ret is Success ==> mmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret is Success ==> mmap_1g_syscall_success_mapped(final(krnl), cpu_id, va, len),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     let ghost entry_lctx = *lctx;
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
@@ -44,9 +52,11 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         return RetValueType::CpuIdle;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     let locked = mmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
     if locked.is_none() {
         proof { mmap_1g_result_from_k(&*old(krnl), cpu_id, va, len, RetValueType::ErrorThreadKilled, 0, None, None); }
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         return RetValueType::ErrorThreadKilled;
     }
     let (prc_ptr, thrd_ptr, ctn_ptr, _alloc_ptr_4k, pagetable, quota_4k, Tracked(thread_perm), Tracked(cpu_perm)) = locked.unwrap();
@@ -54,9 +64,12 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let quota_1g = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).quota_1g;
     if quota_1g < len || quota_4k < len {
         proof { mmap_1g_result_from_k(&*old(krnl), cpu_id, va, len, RetValueType::ErrorNoQuota, 0, None, None); }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         mmap_4k_unlock_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_perm), Tracked(cpu_perm));
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         return RetValueType::ErrorNoQuota;
     }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
     mmap_1g_lock_pagetable_and_map(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, prc_ptr, thrd_ptr, ctn_ptr, pagetable, Ghost(entry_lctx),
         Tracked(cpu_perm), Tracked(thread_perm))
 }
@@ -78,6 +91,7 @@ fn mmap_1g_lock_pagetable_and_map(
         *va_range == spec_va_range_1g(va, len),
         va_range.wf(),
         old(steps).snapshot_k().inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         !(len == 0 || len > usize::MAX / 0x40000000 || !spec_va_1g_valid(va) || va >= usize::MAX - len * 0x40000000 || !spec_va_1g_range_valid(va, len)),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -141,6 +155,8 @@ fn mmap_1g_lock_pagetable_and_map(
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, thrd_ptr),
     ensures
+        ret is Success || ret is ErrorVaInUse,
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -154,6 +170,7 @@ fn mmap_1g_lock_pagetable_and_map(
         ret is Success ==> mmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret is Success ==> mmap_1g_syscall_success_mapped(final(krnl), cpu_id, va, len),
 {
+    broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
     assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let cr3 = process.cr3;
@@ -179,11 +196,13 @@ fn mmap_1g_lock_pagetable_and_map(
     }
     let (free, Ghost(at), Ghost(found_2m), Ghost(found_4k)) = mmap_1g_precheck(krnl, va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm));
     if free {
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         mmap_1g_map_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, prc_ptr, thrd_ptr, ctn_ptr, pagetable, cr3, pcid, Ghost(entry_lctx),
             Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm));
         RetValueType::Success
     } else {
         proof { mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::ErrorVaInUse, at, found_2m, found_4k); }
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         mmap_1g_unlock_all_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable, Ghost(entry_lctx), Tracked(cpu_perm), Tracked(thread_perm),
             Tracked(pagetable_perm));
         RetValueType::ErrorVaInUse
@@ -201,6 +220,7 @@ fn mmap_1g_unlock_all_rejected(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k().inv(),
+        other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, pt_mp: old(krnl).pt_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
@@ -265,6 +285,7 @@ fn mmap_1g_unlock_all_rejected(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -279,6 +300,8 @@ fn mmap_1g_unlock_all_rejected(
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, Some(thrd_ptr), None, Some(pagetable), None);
     }
 }

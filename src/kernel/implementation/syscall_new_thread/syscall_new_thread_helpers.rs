@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
 use super::syscall_new_thread_spec::*;
 use super::syscall_new_thread_trace::*;
 use super::syscall_new_thread_enter::enter_new_thread_commit;
@@ -19,6 +21,7 @@ verus! {
             scheduler_lock_perm: Tracked<LockPerm>, initial_regs: &Registers,
         )
             requires
+                other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
                 index_valid(NUM_CPUS, cpu_id),
                 cpu_id == old(lctx).cpu_id(),
                 old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
@@ -90,6 +93,7 @@ verus! {
                 held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
                 typed_lock_maps_aligned(old(krnl), old(lctx)),
             ensures
+                crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
                 final(steps).view().len() == old(steps).view().len() + 2,
                 final(lctx).cpu_id() == old(lctx).cpu_id(),
                 typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -100,6 +104,7 @@ verus! {
                 new_thread_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, *initial_regs, None, true),
                 forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         {
+            broadcast use crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive;
             let tracked current_thread_lock_perm = current_thread_lock_perm.get();
             enter_new_thread_commit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, Tracked(&current_thread_lock_perm), initial_regs);
             proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }

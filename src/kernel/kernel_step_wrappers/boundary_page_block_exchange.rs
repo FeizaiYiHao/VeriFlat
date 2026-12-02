@@ -1,12 +1,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{kernel_invariant_implies_other_threads_holdings_kept_reflexive, other_threads_holdings_kept};
 
 verus! {
 impl KernelK {
     pub proof fn kernel_step_boundary_free_4k_block_merged(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps,
         thread: RwLockThreadPtr, allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             old(self).allc_4k_mp.dom().contains(allocator_4k),
             old(self).allc_2m_mp.dom().contains(allocator_2m),
@@ -20,6 +23,7 @@ impl KernelK {
             old(self).thrd_mp.dom().contains(thread),
             old(self).thrd_mp.spec_index(thread).view().quota_4k != old(steps).snapshot_k().thrd_mp.spec_index(thread).view().quota_4k,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
@@ -78,6 +82,7 @@ impl KernelK {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         reveal(allocator_free_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
@@ -99,6 +104,7 @@ impl KernelK {
     pub proof fn kernel_step_boundary_free_2m_block_split(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps,
         thread: RwLockThreadPtr, allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr)
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(self), old(lctx).thread_id()),
             old(self).inv(),
             old(self).allc_2m_mp.dom().contains(allocator_2m),
             old(self).allc_4k_mp.dom().contains(allocator_4k),
@@ -112,6 +118,7 @@ impl KernelK {
             old(self).thrd_mp.dom().contains(thread),
             old(self).thrd_mp.spec_index(thread).view().quota_4k != old(steps).snapshot_k().thrd_mp.spec_index(thread).view().quota_4k,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(self), old(lctx).thread_id()),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
@@ -170,6 +177,7 @@ impl KernelK {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
+        assert(other_threads_holdings_kept(steps.snapshot_k(), *self, old(lctx).thread_id())) by { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*self, old(lctx).thread_id()); };
         reveal(LockedMap::typed_lock_map_aligned);
         reveal(allocator_free_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
@@ -193,6 +201,7 @@ impl KernelSteps {
     /// Ends a section that changed the thread's 4K quota, recording the changed user view.
     pub proof fn end_kernel_step_thread_quota_4k_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thread: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             old(self).snapshot_k().thrd_mp.dom().contains(thread),
@@ -205,6 +214,7 @@ impl KernelSteps {
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         assert(self.snapshot_u().thread_map[thread].quota_4k != kernel_k_to_kernel_u(*krnl).thread_map[thread].quota_4k) by {

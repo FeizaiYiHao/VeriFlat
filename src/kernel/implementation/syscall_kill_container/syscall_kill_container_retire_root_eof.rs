@@ -66,6 +66,16 @@ pub(crate) proof fn kill_container_retire_root_eof(
 )
     requires
         pre.inv(),
+        typed_lock_maps_aligned(&pre, &lctx),
+        pre.prc_mp.spec_index(target).wlocked_by_thread(lctx.thread_id()),
+        pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(lctx.thread_id()),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).wlocked_by_thread(lctx.thread_id()),
+        pre.prc_mp.spec_index(target).view().iommu_table is Some
+            ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).wlocked_by_thread(lctx.thread_id()),
+        typed_lock_map_contains_mode(lctx.allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allc_ptr, cpu_id), TypedLockMode::Write),
+        forall|p: PageIndex| #![trigger kill_retire_pages(pre, target).contains(p)]
+            kill_retire_pages(pre, target).contains(p) ==> typed_lock_map_contains_mode(lctx.page_lock_map(), p, TypedLockMode::Write),
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         pre.prc_mp.dom().contains(target),
@@ -110,6 +120,7 @@ pub(crate) proof fn kill_container_retire_root_eof(
         forall|u: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(u).locking_thread()]
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(lctx.thread_id()) ==> !pre.thrd_mp.spec_index(u).being_killed(),
     ensures
+        crate::kernel::other_threads_holdings_kept(pre, post, lctx.thread_id()),
         post.inv(),
         post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
 {
@@ -122,24 +133,35 @@ pub(crate) proof fn kill_container_retire_root_eof(
     kill_retire_eof_process_relations(pre, post, lctx, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_iommu(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_tlb(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
+    kill_container_retire_root_eof_holdings(pre, post, lctx, cpu_id, target, ctn_ptr, allc_ptr);
 }
-/// The root and its tables leave their maps before the outer allocator and page unlocks.
-pub(crate) proof fn kill_container_retire_root_eof_implies_table_holdings(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
-    actor: LockThreadId,
+/// The retirement keeps non-actor holdings through the root, table, page, and allocator updates before unlock.
+proof fn kill_container_retire_root_eof_holdings(
+    pre: KernelK, post: KernelK, lctx: LocalContext, cpu_id: CpuId, target: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )
     requires
         pre.inv(),
         post.inv(),
+        typed_lock_maps_aligned(&pre, &lctx),
         pre.prc_mp.dom().contains(target),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).wlocked_by_thread(actor),
+        pre.prc_mp.spec_index(target).view().zombie,
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
+        pre.prc_mp.spec_index(target).wlocked_by_thread(lctx.thread_id()),
+        pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(lctx.thread_id()),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).wlocked_by_thread(lctx.thread_id()),
         pre.prc_mp.spec_index(target).view().iommu_table is Some
-            ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).wlocked_by_thread(actor),
+            ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).wlocked_by_thread(lctx.thread_id()),
+        typed_lock_map_contains_mode(lctx.allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allc_ptr, cpu_id), TypedLockMode::Write),
+        forall|p: PageIndex| #![trigger kill_retire_pages(pre, target).contains(p)]
+            kill_retire_pages(pre, target).contains(p) ==> typed_lock_map_contains_mode(lctx.page_lock_map(), p, TypedLockMode::Write),
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr),
     ensures
-        crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor),
-        crate::kernel::step_boundary_holdings::table_roots_kept(pre, post, actor),
+        crate::kernel::other_threads_holdings_kept(pre, post, lctx.thread_id()),
 {
+    let actor = lctx.thread_id();
+    crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
     assert(crate::kernel::step_boundary_holdings::table_owners_and_windows_kept(pre, post, actor)) by {
         broadcast use pagetable_window_holders_hold_pagetable_at;
         process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, target);
@@ -149,6 +171,22 @@ pub(crate) proof fn kill_container_retire_root_eof_implies_table_holdings(
         reveal(iommu_table_tlb_entries_present);
         reveal(kill_retire_eof_transition_framing);
     };
+    assert(crate::kernel::step_boundary_holdings::process_objects_kept(pre, post, actor)) by {
+        container_perms_wf_implies_map_perms_wf(pre.ctn_mp); container_perms_wf_implies_map_perms_wf(post.ctn_mp);
+        reveal(crate::kernel::other_threads_holdings_kept); reveal(process_thread_wf);
+        reveal(kill_retire_eof_transition_framing);
+    };
+    assert(crate::kernel::step_boundary_holdings::allocator_4k_kept(pre, post, actor)) by {
+        reveal(typed_lock_maps_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned);
+        reveal(kill_retire_eof_transition_framing);
+    };
+    assert(crate::kernel::step_boundary_holdings::cpu_and_page_slots_kept(pre, post, actor)) by {
+        reveal(typed_lock_maps_aligned); reveal(LockedArray::typed_lock_map_aligned);
+        reveal(kill_retire_eof_transition_framing);
+        broadcast use cpu_op_wf_at;
+        broadcast use container_owned_pages_wf_backward_at;
+    };
+    reveal(kill_retire_eof_transition_framing); reveal(crate::kernel::other_threads_holdings_kept);
 }
 
 } // verus!

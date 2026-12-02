@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::{allocator_1g_kept, allocator_2m_kept, allocator_4k_kept, cpu_and_page_slots_kept};
 use super::*;
 
 verus! {
@@ -45,6 +49,11 @@ pub(super) fn publish_new_container_process_and_pagetable(
         l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
         l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_page),).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id())
+            ==> other_threads_holdings_kept(*final(krnl), *final(krnl), old(lctx).thread_id()),
+        forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && final(krnl).pg_arr.spec_index(i) != old(krnl).pg_arr.spec_index(i)
+            ==> old(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()) && final(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()),
         final(krnl).prc_mp.spec_index(child_prc_ptr).inv(),
         final(krnl).pt_mp.spec_index(child_pagetable_ptr).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -172,6 +181,7 @@ pub(super) fn publish_new_container_process_and_pagetable(
         ret.1.view().thread_id() == final(lctx).thread_id(),
         ret.1.view().lock_id() == final(krnl).pt_mp.spec_index(child_pagetable_ptr).locking_thread()->Write_lock_id,
 {
+    hide(whole_pagetable);
     let process_index = page_ptr2page_index(child_prc_ptr);
     let pagetable_index = page_ptr2page_index(child_pagetable_ptr);
     let l4_index = page_ptr2page_index(l4_page);
@@ -189,7 +199,21 @@ pub(super) fn publish_new_container_process_and_pagetable(
     let tracked pagetable_lower = PageTableLower::tracked_empty(pagetable_higher);
     let Tracked(pagetable_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, child_pagetable_ptr, Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE }, Ghost(l4_page_locks), Tracked(&*lctx), Tracked(pagetable_page_lock_perm));
     let ghost pagetable_page_locks = l4_page_locks.insert(pagetable_index, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pagetable_index), mode: TypedLockMode::Write });
-    let Tracked(child_pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(child_pagetable_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_perm), Tracked(&mut *lctx));
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(other_threads_holdings_kept);
+            };
+        }
+    }
+    let Tracked(child_pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(Ghost(*old(krnl)), child_pagetable_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_perm), Tracked(&mut *lctx));
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), child_pagetable_ptr);
+            };
+        }
+    }
     let process_rodata = ReadOnlyNode::new(ProcessRO {
         owning_container: child_ctn_ptr, container_depth: child_depth, parent: None, depth: 0, pagetable: child_pagetable_ptr,
         cr3: l4_ptr, iommu_cr3: None, iommu_table_ptr: None, pcid: root_pcid,
@@ -200,8 +224,20 @@ pub(super) fn publish_new_container_process_and_pagetable(
     let (Tracked(process_region_perm), parent_node) = split_process_page_node_slot(child_prc_ptr, Tracked(process_perm));
     let mut process_value = Process::new_fresh(parent_node, root_pcid, child_pagetable_ptr, child_depth, 0);
     process_value.quota_4k = process_quota_4k;
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(other_threads_holdings_kept);
+            };
+        }
+    }
     let Tracked(child_process_lock_perm) =
         krnl.retype_page_to_process_and_insert(child_prc_ptr, process_value, process_rodata, process_ghost, Tracked(process_region_perm), Tracked(&mut *lctx),);
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) {
+            assert(other_threads_holdings_kept(*krnl, *krnl, old(lctx).thread_id())) by { reveal(other_threads_holdings_kept); };
+        }
+    }
     (Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Ghost(process_page_locks))
 }
 
@@ -239,6 +275,8 @@ pub(super) fn publish_new_container_allocator<const SIZE: usize>(
         allocator_page_lock_perm.thread_id() == lctx.thread_id(),
         allocator_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(allocator_page),).view().locking_thread()->Write_lock_id,
     ensures
+        old(pages).spec_index(page_ptr2page_index(allocator_page)).view().wlocked_by_thread(lctx.thread_id()),
+        final(pages).spec_index(page_ptr2page_index(allocator_page)).view().wlocked_by_thread(lctx.thread_id()),
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(allocator_map).perms_wf(),
@@ -261,6 +299,11 @@ pub(super) fn publish_new_container_allocator<const SIZE: usize>(
         allocator_page_lock_perm.lock_id() == final(pages).spec_index(page_ptr2page_index(allocator_page),).view().locking_thread()->Write_lock_id,
         final(allocator_map).dom() =~= old(allocator_map).dom().insert(allocator_page),
         final(allocator_map).spec_index(allocator_page) == allocator_value,
+        final(allocator_map).spec_index(allocator_page).quota.locking_thread() is None,
+        final(allocator_map).spec_index(allocator_page).global_pool.locking_thread() is None,
+        forall|cpu_id: CpuId|
+            #![trigger final(allocator_map).spec_index(allocator_page).cpu_caches.spec_index(cpu_id).view().locking_thread()]
+            index_valid(NUM_CPUS, cpu_id) ==> final(allocator_map).spec_index(allocator_page).cpu_caches.spec_index(cpu_id).view().locking_thread() is None,
         forall|ptr: RwLockPageAllocatorPtr| #![trigger final(allocator_map).spec_index(ptr)] old(allocator_map).dom().contains(ptr) ==> final(allocator_map).spec_index(ptr) == old(allocator_map).spec_index(ptr),
 {
     let Tracked(allocator_perm) =
@@ -328,6 +371,11 @@ pub(super) fn publish_new_container_allocators(
         allocator_2m_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().locking_thread()->Write_lock_id,
         allocator_1g_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id())
+            ==> other_threads_holdings_kept(*final(krnl), *final(krnl), lctx.thread_id()),
+        other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id()) ==> other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
+        forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && final(krnl).pg_arr.spec_index(i) != old(krnl).pg_arr.spec_index(i)
+            ==> old(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && final(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
         final(krnl).pg_arr.typed_lock_map_aligned(ret.view(), lctx.thread_id()),
         ret.view().dom() == page_locks.dom(),
         forall|index: PageIndex|
@@ -388,6 +436,8 @@ pub(super) fn publish_new_container_allocators(
         forall|ptr: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_2m_mp.spec_index(ptr)] old(krnl).allc_2m_mp.dom().contains(ptr) ==> final(krnl).allc_2m_mp.spec_index(ptr) == old(krnl).allc_2m_mp.spec_index(ptr),
         forall|ptr: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_1g_mp.spec_index(ptr)] old(krnl).allc_1g_mp.dom().contains(ptr) ==> final(krnl).allc_1g_mp.spec_index(ptr) == old(krnl).allc_1g_mp.spec_index(ptr),
 {
+    hide(whole_pagetable);
+    hide(PageAllocator::cpu_caches_wf);
     let allocator_4k_index = page_ptr2page_index(allocator_4k_page);
     let allocator_2m_index = page_ptr2page_index(allocator_2m_page);
     let allocator_1g_index = page_ptr2page_index(allocator_1g_page);
@@ -424,6 +474,18 @@ pub(super) fn publish_new_container_allocators(
         Ghost(allocator_1g_quota_lock_map), Ghost(allocator_1g_cache_lock_map), Ghost(allocator_1g_global_pool_lock_map),
         Ghost(allocator_2m_page_locks), Tracked(lctx), Tracked(allocator_1g_page_lock_perm),
     );
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+                assert(cpu_and_page_slots_kept(*old(krnl), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
+                assert(allocator_4k_kept(*old(krnl), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
+                assert(allocator_2m_kept(*old(krnl), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
+                assert(allocator_1g_kept(*old(krnl), *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
+                reveal(other_threads_holdings_kept);
+            };
+            assert(other_threads_holdings_kept(*krnl, *krnl, lctx.thread_id())) by { reveal(other_threads_holdings_kept); };
+        }
+    }
     Ghost(allocator_2m_page_locks.insert(allocator_1g_index, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(allocator_1g_index), mode: TypedLockMode::Write }))
 }
 
@@ -449,6 +511,12 @@ pub(super) fn publish_new_container_scheduler(
         scheduler_page_lock_perm.thread_id() == lctx.thread_id(),
         scheduler_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(scheduler_page),).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id())
+            ==> other_threads_holdings_kept(*final(krnl), *final(krnl), lctx.thread_id()),
+        other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id())
+            ==> other_threads_holdings_kept(*old(krnl), *final(krnl), lctx.thread_id()),
+        forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && final(krnl).pg_arr.spec_index(i) != old(krnl).pg_arr.spec_index(i)
+            ==> old(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(lctx.thread_id()) && final(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(lctx.thread_id()),
         final(krnl).sched_mp.spec_index(child_sched_ptr).inv(),
         final(krnl).pg_arr.typed_lock_map_aligned(ret.view(), lctx.thread_id()),
         ret.view().dom() == page_locks.dom(),
@@ -480,6 +548,16 @@ pub(super) fn publish_new_container_scheduler(
     let Tracked(scheduler_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, scheduler_page, Allocated4KPageState::AsScheduler, Ghost(page_locks), Tracked(lctx), Tracked(scheduler_page_lock_perm));
     let ghost scheduler_page_locks = page_locks.insert(page_ptr2page_index(scheduler_page), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(scheduler_page)), mode: TypedLockMode::Write });
     scheduler_map_insert_new_4k(&mut krnl.sched_mp, child_sched_ptr, scheduler_value, Tracked(scheduler_perm), Tracked(lctx));
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), lctx.thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, lctx.thread_id())) by {
+                reveal(other_threads_holdings_kept);
+            };
+            assert(other_threads_holdings_kept(*krnl, *krnl, lctx.thread_id())) by {
+                reveal(other_threads_holdings_kept);
+            };
+        }
+    }
     Ghost(scheduler_page_locks)
 }
 
@@ -505,6 +583,10 @@ pub(super) fn publish_new_container_cpu_set(
         cpu_set_page_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_set_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(cpu_set_page),).view().locking_thread()->Write_lock_id,
     ensures
+        other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id())
+            ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
+        forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && final(krnl).pg_arr.spec_index(i) != old(krnl).pg_arr.spec_index(i)
+            ==> old(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()) && final(krnl).pg_arr.spec_index(i).view().wlocked_by_thread(old(lctx).thread_id()),
         final(krnl).cpu_set_mp.spec_index(child_cpu_set_ptr).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -563,11 +645,18 @@ pub(super) fn publish_new_container_cpu_set(
     let Tracked(cpu_set_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, cpu_set_page, Allocated4KPageState::AsCpuSet, Ghost(page_locks), Tracked(&*lctx), Tracked(cpu_set_page_lock_perm));
     let ghost cpu_set_page_locks = page_locks.insert(page_ptr2page_index(cpu_set_page), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(cpu_set_page)), mode: TypedLockMode::Write });
     let cpu_set_lock_perm = cpu_set_map_insert_new_4k(&mut krnl.cpu_set_mp, child_cpu_set_ptr, cpu_set_value, Tracked(cpu_set_perm), Tracked(&mut *lctx));
+    proof {
+        if other_threads_holdings_kept(*old(krnl), *old(krnl), old(lctx).thread_id()) {
+            assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by {
+                reveal(other_threads_holdings_kept);
+            };
+        }
+    }
     (cpu_set_lock_perm, Ghost(cpu_set_page_locks))
 }
 
 pub(super) fn publish_new_container_pcid_allocator_and_container(
-    krnl: &mut KernelK, child_pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid_allocator_value: PcidAllocator,
+    krnl: &mut KernelK, Ghost(section_start): Ghost<KernelK>, child_pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid_allocator_value: PcidAllocator,
     child_ctn_ptr: RwLockContainerPtr, container_value: Container, container_rodata: ReadOnlyNode<ContainerRO>, container_ghost: ContainerGhost,
     Ghost(allocator_4k_page): Ghost<PagePtr>, Ghost(allocator_2m_page): Ghost<PagePtr>, Ghost(allocator_1g_page): Ghost<PagePtr>, Ghost(scheduler_page): Ghost<PagePtr>,
     Ghost(cpu_set_page): Ghost<PagePtr>, Ghost(child_prc_ptr): Ghost<PagePtr>, Ghost(child_pagetable_ptr): Ghost<PagePtr>, Ghost(l4_page): Ghost<PagePtr>,
@@ -647,6 +736,8 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         typed_lock_map_contains_mode(cpu_set_page_locks, page_ptr2page_index(child_pagetable_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(cpu_set_page_locks, page_ptr2page_index(l4_page), TypedLockMode::Write),
     ensures
+        other_threads_holdings_kept(section_start, *old(krnl), old(lctx).thread_id())
+            ==> other_threads_holdings_kept(section_start, *final(krnl), old(lctx).thread_id()),
         final(krnl).pcid_allc_mp.spec_index(child_pcid_allc_ptr).inv(),
         final(krnl).ctn_mp.spec_index(child_ctn_ptr).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -728,6 +819,10 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         &mut krnl.ctn_mp, child_ctn_ptr, container_value, container_rodata, container_ghost, Tracked(container_perm), Tracked(&mut *lctx));
     let flags_value = CpuOfflineFlags::new_empty(Ghost(child_ctn_ptr), Ghost(container_rodata.view().depth), Ghost(cpu_offline_flags_ptr(child_ctn_ptr)));
     krnl.cpu_offline_mp.retype_container_page_tail_and_insert(&krnl.ctn_mp, child_ctn_ptr, flags_value, Tracked(container_tail_perm), Tracked(&*lctx));
+    assert(other_threads_holdings_kept(section_start, *old(krnl), old(lctx).thread_id())
+        ==> other_threads_holdings_kept(section_start, *krnl, old(lctx).thread_id())) by {
+        reveal(other_threads_holdings_kept);
+    };
     proof {
         assert(krnl.cpu_offline_mp.typed_flag_lock_map_aligned(lctx.cpu_offline_flag_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
         let container_head = page_ptr2page_index(child_ctn_ptr);

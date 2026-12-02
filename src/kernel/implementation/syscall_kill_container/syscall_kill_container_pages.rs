@@ -45,6 +45,7 @@ pub(crate) fn kill_container_pages(
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
     ensures
+        crate::kernel::other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -98,10 +99,6 @@ pub(crate) fn kill_container_pages(
     let (a4, o4, a2, o2, a1, o1) = kill_container_pages_lock(krnl, Tracked(&mut *lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, Tracked(cpu_perm), Tracked(process_perm),
         Tracked(thread_perm), Tracked(container_perm), Tracked(owner_perm), Tracked(&mut caches_4k), Tracked(&mut caches_2m), Tracked(&mut pools_4k), Tracked(&mut pools_2m),
         Tracked(&mut quotas_4k), Tracked(&mut quotas_2m), Tracked(&mut pools_1g), Tracked(&mut quotas_1g));
-    proof {
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(old(krnl), &*krnl);
-        steps.rebase_snapshot_k_if_unchanged(&*krnl);
-    }
     kill_container_pages_drain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, a4, o4, a2, o2, a1, o1, Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Tracked(owner_perm), Tracked(&caches_4k), Tracked(&caches_2m), Tracked(&pools_4k), Tracked(&pools_2m),
         Tracked(&quotas_4k), Tracked(&quotas_2m), Tracked(&pools_1g), Tracked(&quotas_1g));

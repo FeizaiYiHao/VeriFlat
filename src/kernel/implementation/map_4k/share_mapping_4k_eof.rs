@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_holdings::*;
+#[cfg(verus_keep_ghost)]
 use super::share_mapping_4k::{share_mapping_4k_leaf_owner_compatible, share_mapping_4k_target_map_with_shared_prefix, share_mapping_4k_target_range_empty_from, target_slot_shared_implies_target_map_matches_next_shared_prefix};
 #[cfg(verus_keep_ghost)]
 use super::share_mapping_4k_spec::{share_4k_range_step, share_4k_leaf_step_pre, share_4k_leaf_step};
@@ -83,13 +85,20 @@ proof fn share_one_mapping_4k_eof_pci_mappings(pre: KernelK, post: KernelK, pg_i
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).spec_nonempty_4k_l1(spec_v2l4index(target_va), spec_v2l3index(target_va), spec_v2l2index(target_va), spec_v2l1index(target_va)) is None,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(target_va), spec_v2l3index(target_va), spec_v2l2index(target_va)) is Some,
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
-{ reveal(share_one_mapping_4k_eof_transition_framing); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; }
+{
+    reveal(share_one_mapping_4k_eof_transition_framing);
+    reveal(pagetable_pci_mappings_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at, spec_va_2m_valid_index_roundtrip;
+}
 
 pub(super) proof fn share_one_mapping_4k_eof(
     pre: KernelK, post: KernelK, pg_idx: PageIndex, source_pagetable: RwLockPageTableRoot, source_va: VAddr, target_pagetable: RwLockPageTableRoot, target_va: VAddr,
-    target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, target_thread: RwLockThreadPtr,
+    target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, target_thread: RwLockThreadPtr, actor: LockThreadId,
 )
     requires
+        pre.pg_arr.spec_index(pg_idx).view().wlocked_by_thread(actor),
+        table_roots_kept(pre, post, actor),
+        table_owners_and_windows_kept(pre, post, actor),
         pre.inv(),
         share_one_mapping_4k_eof_transition_framing(pre, post, pg_idx, source_pagetable, source_va, target_pagetable, target_va),
         pre.pt_mp.dom().contains(source_pagetable),
@@ -125,7 +134,9 @@ pub(super) proof fn share_one_mapping_4k_eof(
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
-    ensures post.inv(),
+    ensures
+        post.inv(),
+        other_threads_holdings_kept(pre, post, actor),
 {
     reveal(share_one_mapping_4k_eof_transition_framing);
     let pg_ptr = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_va).addr;
@@ -192,6 +203,14 @@ pub(super) proof fn share_one_mapping_4k_eof(
     };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(other_threads_holdings_kept(pre, post, actor)) by {
+        kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, actor);
+        reveal(other_threads_holdings_kept);
+        assert(cpu_and_page_slots_kept(pre, post, actor)) by {
+            page_array_wf_implies_page_array_inv(pre.pg_arr);
+        };
+
+    };
 }
 
 /// Loop state of `share_mapping_4k_build_and_share` after its first `i` leaves: the trace grew by `i` share range steps, the last one

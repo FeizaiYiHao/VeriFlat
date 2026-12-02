@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept};
 use super::syscall_ipc_pages_lock::ipc_pages_unlock_pair_windows;
 
 verus! {
@@ -84,6 +86,7 @@ pub(super) fn share_caller_4k_release_tables(
             },
         !user ==> old(lctx).pagetable_window_lock_map().dom().is_empty(),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -156,6 +159,7 @@ pub(super) fn share_caller_4k_release_tables(
         krnl.runlock_pagetable(cpu_id, target_pagetable, Tracked(&mut *lctx), Tracked(target_pagetable_lock_perm));
     }
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         assert(krnl.pt_lower.view() =~= old(krnl).pt_lower.view().insert(source_pagetable, krnl.pt_lower.view().spec_index(source_pagetable))
             .insert(target_pagetable, krnl.pt_lower.view().spec_index(target_pagetable)));
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::{step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept, other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
 use super::wake_waiting_reply_caller_spec::wake_waiting_reply_caller_eof_transition_framing;
 #[cfg(verus_keep_ghost)]
 use super::wake_waiting_reply_caller_eof::wake_waiting_reply_caller_eof;
@@ -50,6 +52,7 @@ pub fn wake_waiting_reply_caller(
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)]
             old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
     ensures
+        other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
@@ -104,10 +107,15 @@ pub fn wake_waiting_reply_caller(
         lctx.update_lock_id(KernelObjId::Thread(caller_ptr), old_caller_lock_id, krnl.thrd_mp.lock_id_by_key(caller_ptr));
         assert(wake_waiting_reply_caller_eof_transition_framing(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); };
         wake_waiting_reply_caller_eof(pre, *krnl, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
+        assert(other_threads_holdings_kept(pre, *krnl, old(lctx).thread_id())) by {
+            kernel_invariant_implies_other_threads_holdings_kept_reflexive(pre, old(lctx).thread_id());
+            reveal(wake_waiting_reply_caller_eof_transition_framing); reveal(other_threads_holdings_kept);
+        };
     }
     krnl.wunlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx), Tracked(scheduler_lock_perm));
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
     proof {
+        assert(other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
         assert(lctx.scheduler_lock_map() =~= old(lctx).scheduler_lock_map());
         assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(caller_ptr));
     }

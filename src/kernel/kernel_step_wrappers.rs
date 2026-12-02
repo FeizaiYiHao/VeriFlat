@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
 use super::kernel_step_spec::kernel_u_new_thread_changed;
 
 /// K->U projection lemmas for lock-state, scheduling, process-table, container-publication, and peer-wakeup steps.
@@ -134,8 +136,7 @@ pub use current_translation_frame::*;
 pub use thread_pagetable_lock_modes::*;
 
 verus! {
-/// Each boundary refreshes both stored snapshots after recording its own section.
-/// Rebasing K preserves the stored U projection and records no step.
+/// The snapshots start at trace entry and advance when a checked section is recorded.
 pub tracked struct KernelSteps {
     ghost steps: Seq<KernelStep>,
     ghost snapshot_k: KernelK,
@@ -161,42 +162,6 @@ impl KernelSteps {
         KernelSteps { steps: Seq::empty(), snapshot_k: *krnl, snapshot_u: kernel_k_to_kernel_u(*krnl) }
     }
 
-    /// Refresh K only if the complete projection still matches; otherwise retain
-    /// the pending lock-mode transition for the next recording boundary.
-    pub proof fn rebase_snapshot_k_if_unchanged(tracked &mut self, krnl: &KernelK)
-        requires
-            krnl.inv(),
-            kernel_cpu_process_thread_nonlock_fields_unchanged(&old(self).snapshot_k(), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().ep_mp, krnl.ep_mp),
-            krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
-            krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
-            krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
-            krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
-            kernel_container_nonlock_fields_and_quotas_unchanged(&old(self).snapshot_k(), krnl),
-        ensures
-            final(self).view() == old(self).view(),
-            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
-            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
-            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
-            final(self).snapshot_u() == old(self).snapshot_u(),
-            final(self).snapshot_u() == kernel_k_to_kernel_u(final(self).snapshot_k()),
-            krnl.irt.view().owners() == final(self).snapshot_k().irt.view().owners(),
-            krnl.irt.view().iommu_roots() == final(self).snapshot_k().irt.view().iommu_roots(),
-            krnl.cpu_tlb.view() == final(self).snapshot_k().cpu_tlb.view(),
-            krnl.iommu_tlb.view() == final(self).snapshot_k().iommu_tlb.view(),
-            final(self).snapshot_k() == if old(self).snapshot_u() == kernel_k_to_kernel_u(*krnl) { *krnl } else { old(self).snapshot_k() },
-            kernel_cpu_process_thread_nonlock_fields_unchanged(&final(self).snapshot_k(), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(final(self).snapshot_k().ep_mp, krnl.ep_mp),
-            kernel_container_nonlock_fields_and_quotas_unchanged(&final(self).snapshot_k(), krnl),
-    {
-        use_type_invariant(&*self);
-        if self.snapshot_u() == kernel_k_to_kernel_u(*krnl) {
-            *self = KernelSteps { steps: self.steps, snapshot_k: *krnl, snapshot_u: self.snapshot_u };
-            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*self, krnl);
-        }
-        assert(kernel_steps_prefix_unchanged(old(self).view(), self.view())) by { reveal(kernel_steps_prefix_unchanged); };
-    }
-
     /// Strict stuttering boundary: the premises mention only K fields and lock modes.
     pub proof fn end_kernel_step_restored_locks(
         tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu: CpuId,
@@ -204,6 +169,7 @@ impl KernelSteps {
         endpoint: Option<RwLockEndpointPtr>, table: Option<RwLockPageTableRoot>, allocator: Option<RwLockPcidAllocatorPtr>,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
@@ -300,6 +266,7 @@ impl KernelSteps {
             final(self).snapshot_u() == old(self).snapshot_u(),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_endpoint_nonlock_fields_unchanged(final(self).snapshot_k().ep_mp, krnl.ep_mp),
     {
         self.end_kernel_step_restored_locks_with_iommu_table(krnl, lctx, cpu, container, process, thread, endpoint, table, allocator, None);
@@ -313,6 +280,7 @@ impl KernelSteps {
         iommu_table: Option<RwLockPageTableRoot>,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
@@ -416,6 +384,7 @@ impl KernelSteps {
             final(self).snapshot_u() == old(self).snapshot_u(),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_endpoint_nonlock_fields_unchanged(final(self).snapshot_k().ep_mp, krnl.ep_mp),
     {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&self.snapshot_k(), krnl)) by {
@@ -430,6 +399,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_unchanged(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(self).snapshot_k(), krnl),
@@ -468,6 +438,7 @@ impl KernelSteps {
             final(self).snapshot_u() == old(self).snapshot_u(),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(self).snapshot_k(), krnl),
             kernel_endpoint_nonlock_fields_unchanged(final(self).snapshot_k().ep_mp, krnl.ep_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(self).snapshot_k(), krnl),
@@ -477,11 +448,13 @@ impl KernelSteps {
         *self = KernelSteps { steps: self.steps, snapshot_k: *krnl, snapshot_u: self.snapshot_u };
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*self, krnl);
         assert(kernel_steps_prefix_unchanged(old(self).view(), self.view())) by { reveal(kernel_steps_prefix_unchanged); };
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
     }
 
     /// Finish without interleaving; append exactly the non-stuttering transition.
     proof fn end_kernel_step_raw(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
         ensures
@@ -490,6 +463,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         *self = KernelSteps {
@@ -497,10 +471,12 @@ impl KernelSteps {
             snapshot_k: *krnl, snapshot_u: kernel_k_to_kernel_u(*krnl),
         };
         reveal(kernel_steps_prefix_unchanged);
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, lctx.thread_id());
     }
 
     pub proof fn end_kernel_step_nonlock_fields_unchanged(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(self).snapshot_k(), krnl),
@@ -519,6 +495,7 @@ impl KernelSteps {
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         self.end_kernel_step_raw(krnl, lctx);
@@ -529,6 +506,7 @@ impl KernelSteps {
         cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, initial_endpoint, staging_progress),
@@ -539,6 +517,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         assert(self.snapshot_u() != kernel_k_to_kernel_u(*krnl)) by {
@@ -554,6 +533,7 @@ impl KernelSteps {
         ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
     )
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_new_endpoint_fields(&old(self).snapshot_k(), krnl, ctn_ptr, staging_thrd_ptr, ep_idx, new_ep_ptr, None),
@@ -564,6 +544,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         assert(self.snapshot_u() != kernel_k_to_kernel_u(*krnl)) by {
@@ -575,6 +556,7 @@ impl KernelSteps {
     /// Finish a thread exit: `thrd_ptr` leaves the kernel and `cpu_id` goes idle.
     pub proof fn end_kernel_step_thread_exit(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_thread_exit_fields(&old(self).snapshot_k(), krnl, cpu_id, thrd_ptr, flushed_default_pcid),
@@ -585,6 +567,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         assert(self.snapshot_u() != kernel_k_to_kernel_u(*krnl)) by {
@@ -595,6 +578,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_thread_state_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, old_state: ThreadState, new_state: ThreadState)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_thread_state_changed(&old(self).snapshot_k(), krnl, thrd_ptr),
@@ -609,6 +593,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         self.end_kernel_step_raw(krnl, lctx);
@@ -616,6 +601,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_thread_syscall_progress_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
@@ -628,6 +614,7 @@ impl KernelSteps {
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         assert(self.snapshot_u().thread_map.spec_index(thrd_ptr).syscall_progress != kernel_k_to_kernel_u(*krnl).thread_map.spec_index(thrd_ptr).syscall_progress) by {
@@ -640,6 +627,7 @@ impl KernelSteps {
     /// changes the user view unless it named it already.
     pub proof fn thread_pager_endpoint_written_implies_user_view_change_recorded(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, pager_endpoint: Option<EndpointIdx>)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
@@ -652,6 +640,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
     {
         use_type_invariant(&*self);
         self.end_kernel_step_raw(krnl, lctx);
@@ -659,6 +648,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_context_switch(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, next_thread: RwLockThreadPtr, flushed_pcid: Option<Pcid>)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_context_switch_fields(&old(self).snapshot_k(), krnl, cpu_id, next_thread, flushed_pcid),
@@ -670,6 +660,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_context_switch_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, next_thread, flushed_pcid),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -727,6 +718,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_rebalance_pull(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_rebalance_pull_fields(&old(self).snapshot_k(), krnl, cpu_id, victim, thread),
@@ -737,6 +729,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_rebalance_pull_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, victim, thread),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
@@ -779,6 +772,7 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_orphan_pull(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr)
         requires
+            other_threads_holdings_kept(old(self).snapshot_k(), *krnl, lctx.thread_id()),
             krnl.inv(),
             lctx.kernel_view_locking_state() is Release,
             kernel_orphan_pull_fields(&old(self).snapshot_k(), krnl, cpu_id, victim, thread),
@@ -789,6 +783,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
+            other_threads_holdings_kept(final(self).snapshot_k(), *krnl, lctx.thread_id()),
             kernel_u_orphan_pull_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, victim, thread),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());

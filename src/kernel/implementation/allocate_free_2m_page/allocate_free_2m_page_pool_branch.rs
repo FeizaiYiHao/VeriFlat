@@ -1,6 +1,10 @@
 use super::super::allocator_cache_spec::*;
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::other_threads_holdings_kept;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::allocate_free_2m_page_pop_impl::pop_stage_2m_page;
 
 verus! {
@@ -13,6 +17,7 @@ verus! {
         Ghost(cache_lctx): Ghost<LocalContext>,
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
+            other_threads_holdings_kept(old(steps).snapshot_k(), *old(krnl), old(lctx).thread_id()),
             index_valid(NUM_CPUS, cpu_id),
             entry_krnl.thrd_mp.dom().contains(thrd_ptr),
             entry_krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
@@ -68,6 +73,7 @@ verus! {
             typed_lock_maps_inserted(&cache_lctx, old(lctx), KernelObjId::AllocatorGlobalPool(PageSize::SZ2m, alloc_ptr_2m), TypedHeldLock { lock_id: old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.lock_id(), mode: TypedLockMode::Write }),
             old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().len() > 0,
         ensures
+            other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == entry_lctx.cpu_id(),
             final(krnl).inv(),
@@ -140,6 +146,7 @@ verus! {
                 broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
                 kernel_thread_write_held_section_implies_u_eq(&entry_krnl, &*krnl, &entry_lctx, &*lctx, thrd_ptr);
             };
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             assert(typed_lock_maps_inserted(&entry_lctx, lctx, KernelObjId::Page(page_ptr2page_index(pg_ptr)), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write })
                 && entry_lctx.page_lock_map().dom().subset_of(lctx.page_lock_map().dom())) by {

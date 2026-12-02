@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use crate::kernel::{other_threads_holdings_kept, kernel_invariant_implies_other_threads_holdings_kept_reflexive};
+#[cfg(verus_keep_ghost)]
+use crate::kernel::step_boundary_transitivity::consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept;
 use super::syscall_iommu_unmap_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_iommu_unmap_4k_trace::*;
@@ -54,6 +58,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
         iommu_unmap_4k_partial_trace(old(steps).view(), cpu_id, *iova_range),
         1 <= old(steps).view().len(),
     ensures
+        other_threads_holdings_kept(final(steps).snapshot_k(), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -181,12 +186,16 @@ pub(super) fn iommu_unmap_4k_hide_range(
         proof {
             let leaf_post = *krnl;
             let before = steps.view();
+            assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, lctx.thread_id())) by { broadcast use consecutive_other_threads_holdings_kept_implies_other_threads_holdings_kept; };
             krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
             iommu_unmap_4k_leaf_step_from_k(&leaf_pre, &leaf_mid, &leaf_post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, r, k);
             iommu_unmap_4k_trace_range_steps(before, steps.view(), cpu_id, r);
         }
         k = k + 1;
     }
+    assert(other_threads_holdings_kept(steps.snapshot_k(), *krnl, old(lctx).thread_id())) by {
+        crate::kernel::kernel_invariant_implies_other_threads_holdings_kept_reflexive(*krnl, old(lctx).thread_id());
+    };
 }
 
 /// Unmaps every hidden iova of `iova_range` from the write-held IOMMU table of the running thread's process, freeing each
@@ -237,6 +246,7 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
         forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < iova_range.len
             ==> old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova_range.view()[j]) && !old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k()[iova_range.view()[j]].present,
     ensures
+        iova_range.len == 0 ==> other_threads_holdings_kept(*old(krnl), *final(krnl), old(lctx).thread_id()),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).kernel_view_locking_state() is Acquire,
@@ -279,8 +289,10 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
 {
     let ghost r = *iova_range;
     let mut k = 0usize;
+    proof { kernel_invariant_implies_other_threads_holdings_kept_reflexive(*old(krnl), old(lctx).thread_id()); }
     while k < iova_range.len
         invariant
+            k == 0 ==> other_threads_holdings_kept(*old(krnl), *krnl, old(lctx).thread_id()),
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             lctx.kernel_view_locking_state() is Acquire,
