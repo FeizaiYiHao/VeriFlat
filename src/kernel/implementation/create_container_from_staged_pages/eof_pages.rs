@@ -253,7 +253,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_unmodified_objec
             &&& post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage == pre.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage
         },
 {
-    reveal(publish_staged_container_root_eof_preconditions);
+    hide(Seq::contains); reveal(publish_staged_container_root_eof_preconditions);
     let pg_ptr = page_index2page_ptr(pg_idx);
     assert(!funding_pages.to_set().contains(pg_ptr)) by { reveal(publish_staged_container_root_eof_transition_framing); reveal(thread_staged_4k_pages_wf); };
     assert(!new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).contains(pg_ptr)) by {
@@ -395,6 +395,7 @@ pub(super) proof fn publish_staged_container_root_eof_existing_container_page_st
     hide(Seq::contains);
     publish_staged_container_root_eof_not_in_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, ctn_ptr);
     let container_index = page_ptr2page_index(ctn_ptr);
+    assert(page_index2page_ptr(container_index) == ctn_ptr) by (nonlinear_arith) requires page_ptr_2m_valid(ctn_ptr), container_index == page_ptr2page_index(ctn_ptr);
     publish_staged_container_root_eof_page_fields_eq_outside_moved_pages(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
@@ -859,6 +860,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_head
         ]
         page_index_2m_valid(pg_idx),
 {
+    hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
     let container_head = page_ptr2page_index(container_page);
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
