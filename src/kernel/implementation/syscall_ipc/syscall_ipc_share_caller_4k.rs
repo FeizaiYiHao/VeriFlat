@@ -127,7 +127,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         let ghost entered = steps.view();
         share_caller_4k_share_and_exit(krnl, &source_range, &target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable,
             Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_perm),
-            Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Read), Ghost(false), Ghost(entered));
+            Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Read), Ghost(false), Ghost(entered), Ghost(*old(krnl)));
         return (RetValueType::Success, Ghost(kernel_k_to_kernel_u(*old(krnl))));
     }
     if user {

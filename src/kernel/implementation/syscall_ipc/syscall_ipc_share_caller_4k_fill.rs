@@ -1129,7 +1129,7 @@ pub(super) fn share_caller_4k_fill_attempt(
     }
     share_caller_4k_share_and_exit(krnl, source_range, target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable,
         Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_read_perm),
-        Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Fill), Ghost(missing), Ghost(entered));
+        Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Fill), Ghost(missing), Ghost(entered), Ghost(*old(krnl)));
     RetValueType::Success
 }
 } // verus!

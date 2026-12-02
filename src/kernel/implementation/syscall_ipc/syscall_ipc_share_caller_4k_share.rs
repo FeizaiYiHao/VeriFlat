@@ -105,7 +105,7 @@ pub(super) fn share_caller_4k_share_and_exit(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(thread_lock_perm): Tracked<LockPerm>,
     Tracked(caller_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<LockPerm>, Tracked(target_pagetable_lock_perm): Tracked<LockPerm>,
     Tracked(source_windows): Tracked<Map<WindowVa, LockPerm>>, Tracked(target_windows): Tracked<Map<WindowVa, LockPerm>>, Ghost(source_va): Ghost<VAddr>,
-    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, Ghost(phase): Ghost<Mmap4kPhase>, Ghost(filled): Ghost<bool>, Ghost(entered): Ghost<Seq<KernelStep>>,
+    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, Ghost(phase): Ghost<Mmap4kPhase>, Ghost(filled): Ghost<bool>, Ghost(entered): Ghost<Seq<KernelStep>>, Ghost(entered_k): Ghost<KernelK>,
 )
     requires
         old(krnl).inv(),
@@ -124,7 +124,10 @@ pub(super) fn share_caller_4k_share_and_exit(
         entered.len() <= old(steps).view().len() <= entered.len() + 3 * range + 1,
         forall|j: int| #![trigger old(steps).view()[j]] 0 <= j < entered.len() ==> old(steps).view()[j] == entered[j],
         forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_range_step(old(steps).view()[j], cpu_id),
-        phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * range,
+        entered.last().old_u == kernel_k_to_kernel_u(entered_k),
+        phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr)
+            && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
+            && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * range,
         phase is Fill && !filled ==> entered.len() < old(steps).view().len() && share_caller_4k_downgrade_step_pre(old(steps).view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(old(steps).view()[entered.len() as int].old_u, old(steps).view()[entered.len() as int].new_u, cpu_id),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -295,7 +298,7 @@ pub(super) fn share_caller_4k_share_and_exit(
     let ghost exit_before = steps.view();
     proof {
         share_caller_4k_range_steps_from_share(&*steps, share_before, entered.len() as int, cpu_id);
-        share_caller_4k_trace_range_steps(&*steps, entered, cpu_id, *source_range, *target_range, phase, filled);
+        share_caller_4k_trace_range_steps(&*steps, entered, cpu_id, *source_range, *target_range, phase, filled, entered_k, thrd_ptr, caller_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
         share_caller_4k_exit_step_pre_from_k(&*krnl, &*lctx, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable);
