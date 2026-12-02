@@ -78,10 +78,11 @@ pub proof fn refund_unmap_4k_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
 /// The refund steps `steps[start + k]` taken from the refund snapshots `refunds[k]`, each of which keeps what
 /// `refund_unmap_4k_step_pre_from_k` asks of `entry` and `held`, project the caller's held objects and the thread's process
 /// as each refund step requires, for the first `count` of them.
-pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, refunds: Seq<KernelK>, entry: &KernelK, held: &LocalContext, thrd_ptr: RwLockThreadPtr, count: int)
+pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, refunds: Seq<KernelK>, posts: Seq<KernelK>, entry: &KernelK, held: &LocalContext, thrd_ptr: RwLockThreadPtr, count: int)
     requires
         0 <= start,
         0 <= count <= refunds.len(),
+        posts.len() == refunds.len(),
         start + refunds.len() <= steps.len(),
         entry.inv(),
         typed_lock_maps_aligned(entry, held),
@@ -92,12 +93,12 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
         entry.thrd_mp.dom().contains(thrd_ptr),
         forall|k: int| #![trigger refunds[k]] 0 <= k < refunds.len() ==> {
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
+            let q_pre = refunds[k].allc_4k_mp.spec_index(refunds[k].ctn_mp.spec_index(thread.owning_container).view_rodata().view().allocator_ptr_4k).quota.view().view();
+            let q_post = posts[k].allc_4k_mp.spec_index(posts[k].ctn_mp.spec_index(thread.owning_container).view_rodata().view().allocator_ptr_4k).quota.view().view();
             &&& steps[start + k].old_u == kernel_k_to_kernel_u(refunds[k])
             &&& kernel_u_container_quota_4k_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_container)
-            &&& steps[start + k].new_u.container_map[thread.owning_container] != steps[start + k].old_u.container_map[thread.owning_container]
-                ==> 0 < thread.direct_free_quota_pending_4k.view()
-                    && steps[start + k].new_u.container_map[thread.owning_container].quota_4k
-                        == steps[start + k].old_u.container_map[thread.owning_container].quota_4k + thread.direct_free_quota_pending_4k.view()
+            &&& steps[start + k].new_u == kernel_k_to_kernel_u(posts[k])
+            &&& q_post != q_pre ==> 0 < thread.direct_free_quota_pending_4k.view() && q_post == q_pre + thread.direct_free_quota_pending_4k.view()
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)
             &&& refunds[k].thrd_mp.dom().contains(thrd_ptr)
@@ -149,8 +150,12 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
     decreases count,
 {
     if count > 0 {
-        refund_unmap_4k_steps_from_k(steps, start, refunds, entry, held, thrd_ptr, count - 1);
+        refund_unmap_4k_steps_from_k(steps, start, refunds, posts, entry, held, thrd_ptr, count - 1);
         refund_unmap_4k_step_pre_from_k(&refunds[count - 1], entry, held, held, thrd_ptr);
+        let own = entry.thrd_mp.spec_index(thrd_ptr).view().owning_container;
+        reveal(kernel_u_container_quota_4k_increased); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&refunds[count - 1]);
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&posts[count - 1]);
+        kernel_container_projection_at(&refunds[count - 1], own); kernel_container_projection_at(&posts[count - 1], own);
     }
 }
 } // verus!
