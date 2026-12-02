@@ -75,7 +75,7 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
         entered.len() + target.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
         forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
-        entered.last().old_u == kernel_k_to_kernel_u(entered_k),
+        phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k),
         phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr)
             && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
             && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target.len,
