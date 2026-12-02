@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_thread_exit_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -1128,7 +1128,7 @@ pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<Kern
     ensures thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
 {
     reveal(thread_exit_partial_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
 }
 
 /// Steps reclaiming killed threads of the running thread's container `ctn_ptr`, recorded after the partial trace
@@ -1271,7 +1271,7 @@ pub(super) proof fn thread_exit_trace_finish_step(steps: &KernelSteps, before: S
         thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id),
 {
     reveal(thread_exit_partial_trace); reveal(thread_exit_syscall_trace); reveal(thread_exit_enter_step_pre);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
 }
 
 /// A call rejected on a cpu of `krnl` no longer Running or marked, or for a refused thread its killer has marked, records no step.
