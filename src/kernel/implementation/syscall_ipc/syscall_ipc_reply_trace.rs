@@ -3,6 +3,9 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, ass
 use crate::*;
 use super::syscall_ipc_call_spec::*;
 use super::syscall_ipc_reply_spec::*;
+use super::syscall_ipc_call_trace::reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps;
+#[cfg(verus_keep_ghost)]
+use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 
 verus! {
 /// The reply-wake rejection on the user projection of `krnl` is `ret` when `ret` follows the same checks on `krnl`.
@@ -222,7 +225,10 @@ pub(super) proof fn ipc_reply_wake_trace_wake_step(steps: &KernelSteps, before: 
 
 /// The ensures of a reply to a dangling caller that holds no endpoint, recorded since `before`, are the ErrorIpcCallerKilled trace of a
 /// reply that wakes the caller.
-pub(super) proof fn ipc_reply_wake_trace_from_dangling(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IPCPayLoad)
+pub(super) proof fn ipc_reply_wake_trace_from_dangling(
+    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IPCPayLoad, entry_k: KernelK, processes: Set<RwLockProcessPtr>,
+    containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
+)
     requires
         ({
             let n = before.len() as int;
@@ -232,12 +238,21 @@ pub(super) proof fn ipc_reply_wake_trace_from_dangling(steps: &KernelSteps, befo
             &&& trace[n].old_u == pre
             &&& ipc_reply_wake_dangling_caller_step_pre(trace[n].old_u, cpu_id)
             &&& ipc_reply_dangling_caller_taken_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
-            &&& forall|j: int| #![trigger trace[j]] n < j < last ==> ipc_reply_dangling_caller_held_step_pre(trace[j].old_u, cpu_id)
-                && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thread_map[trace[j].old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container)
+            &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container)
+            &&& ipc_reply_dangling_caller_held_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id)
+            &&& index_valid(NUM_CPUS, cpu_id)
+            &&& entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr) && entry_k.thrd_mp.dom().contains(thrd_ptr)
+            &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_container == container
             &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
             &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, trace[last].new_u, cpu_id)
             &&& trace[last].new_u == post
         }),
     ensures ipc_reply_wake_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, payload, RetValueType::ErrorIpcCallerKilled),
-{ reveal(ipc_reply_wake_syscall_trace); }
+{
+    let d = steps.view().drop_last();
+    assert_seqs_equal!(steps.view(), d.push(steps.view().last()));
+    kernel_cpu_projection_at(&entry_k, cpu_id); kernel_thread_projection_at(&entry_k, thrd_ptr);
+    reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(d, before.len() + 1int, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container);
+    reveal(ipc_reply_wake_syscall_trace);
+}
 } // verus!

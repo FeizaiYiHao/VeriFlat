@@ -203,7 +203,7 @@ pub(super) proof fn ipc_reply_dangling_caller_released_step_from_u(pre_u: Kernel
 /// The ensures of a reply to a dangling caller recorded since `before` are the ErrorIpcCallerKilled reply_and_receive trace.
 pub(super) proof fn ipc_reply_and_receive_trace_from_dangling(
     steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad,
-    flushed_pcid: Option<Pcid>,
+    flushed_pcid: Option<Pcid>, entry_k: KernelK, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
 )
     requires
         ({
@@ -214,8 +214,11 @@ pub(super) proof fn ipc_reply_and_receive_trace_from_dangling(
             &&& trace[n].old_u == pre
             &&& ipc_reply_dangling_caller_step_pre(trace[n].old_u, cpu_id, ep_idx)
             &&& ipc_reply_dangling_caller_taken_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
-            &&& forall|j: int| #![trigger trace[j]] n < j < last ==> ipc_reply_dangling_caller_held_step_pre(trace[j].old_u, cpu_id)
-                && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thread_map[trace[j].old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container)
+            &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container)
+            &&& ipc_reply_dangling_caller_held_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id)
+            &&& index_valid(NUM_CPUS, cpu_id)
+            &&& entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr) && entry_k.thrd_mp.dom().contains(thrd_ptr)
+            &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_container == container
             &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
             &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, trace[last].new_u, cpu_id)
             &&& trace[last].new_u == post
@@ -223,7 +226,13 @@ pub(super) proof fn ipc_reply_and_receive_trace_from_dangling(
     ensures
         ipc_reply_and_receive_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, payload, flushed_pcid,
             RetValueType::ErrorIpcCallerKilled),
-{ reveal(ipc_reply_and_receive_syscall_trace); }
+{
+    let d = steps.view().drop_last();
+    vstd::assert_seqs_equal!(steps.view(), d.push(steps.view().last()));
+    kernel_cpu_projection_at(&entry_k, cpu_id); kernel_thread_projection_at(&entry_k, thrd_ptr);
+    reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(d, before.len() + 1int, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container);
+    reveal(ipc_reply_and_receive_syscall_trace);
+}
 
 /// The call-handoff wrapper's user-view facts are exactly the call handoff step on `pre`/`post`.
 pub(super) proof fn ipc_call_handoff_step_from_u(
