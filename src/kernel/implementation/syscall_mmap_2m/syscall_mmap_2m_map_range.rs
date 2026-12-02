@@ -381,7 +381,6 @@ fn mmap_2m_clear_range_windows(
             };
             assert(spec_va_2m_valid(s) ==> spec_va_4k_valid(s)) by (bit_vector);
             assert(spec_va_2m_valid(v) ==> spec_va_4k_valid(v)) by (bit_vector);
-            assert(s <= v) by (nonlinear_arith) requires v == spec_va_add_range_2m(s, j as usize), 0 <= j < range, s < usize::MAX - range * 0x200000;
             spec_v2l4index_monotonic(s, v);
         };
     }
@@ -534,9 +533,6 @@ pub(super) fn mmap_2m_map_leaves_and_finish(
             let a = w.va;
             let last = va_range.view()[range - 1];
             let l4k = cover.view()[cover.len - 1];
-            assert(last == s + (range - 1) * 0x200000 && l4k == last + 511 * 4096) by (nonlinear_arith)
-                requires last == spec_va_add_range_2m(s, (range - 1) as usize), l4k == spec_va_add_range(s, (range * 512 - 1) as usize), cover.len == range * 512, range > 0,
-                    range <= usize::MAX / 0x200000, s < usize::MAX - range * 0x200000;
             assert(spec_v2l4index(l4k) == spec_v2l4index(last) && spec_v2l3index(l4k) == spec_v2l3index(last) && spec_v2l2index(l4k) == spec_v2l2index(last)) by (bit_vector)
                 requires spec_va_2m_valid(last), l4k == last + 511 * 4096;
             assert(s <= a) by (bit_vector)
@@ -549,8 +545,6 @@ pub(super) fn mmap_2m_map_leaves_and_finish(
                         || (spec_v2l3index(a) == spec_v2l3index(last) && spec_v2l2index(a) <= spec_v2l2index(last))));
             assert((a - s) as usize % 0x200000 == 0) by (bit_vector) requires spec_va_2m_valid(s), spec_va_2m_valid(a), s <= a;
             let j = (a - s) / 0x200000;
-            assert(a == s + j * 0x200000 && 0 <= j < range) by (nonlinear_arith)
-                requires (a - s) % 0x200000 == 0, j == (a - s) / 0x200000, s <= a, a <= last, last == s + (range - 1) * 0x200000, range > 0;
         };
     }
     mmap_2m_clear_range_windows(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, Ghost(phase), Ghost(t4k),

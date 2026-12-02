@@ -124,7 +124,6 @@ use super::syscall_mmap_1g_map_owned_eof::{map_owned_1g_page_eof, map_owned_1g_p
         proof {
             spec_va_1g_valid_index_roundtrip(va);
             hugepage_1g_wf_head_at(krnl.pg_arr, pg_idx);
-            assert(page_ptr_1g_valid(pg_ptr)) by (nonlinear_arith) requires pg_ptr % 0x1000 == 0, (pg_ptr / 4096) % 262144 == 0, pg_ptr / 4096 < NUM_PAGES;
             assert(!pre_pt.page_closure().contains(pg_ptr)) by {
                 if pre_pt.page_closure().contains(pg_ptr) { pagetable_pages_wf_closure_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable_ptr, pg_ptr); }
             };
