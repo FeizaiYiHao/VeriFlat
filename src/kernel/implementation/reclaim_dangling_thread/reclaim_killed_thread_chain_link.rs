@@ -3,7 +3,9 @@ use crate::*;
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
 use super::reclaim_killed_thread_chain::{release_killed_thread_descriptors, release_killed_thread_caller};
 #[cfg(verus_keep_ghost)]
-use super::reclaim_killed_thread_chain_trace::{killed_thread_reclaim_partial_trace, killed_thread_reclaim_chain_trace, killed_thread_reclaim_step_pre_from_k};
+use super::reclaim_killed_thread_chain_trace::{
+    killed_thread_reclaim_partial_trace, killed_thread_reclaim_chain_trace, killed_thread_reclaim_step_pre_from_k, empty_steps_implies_killed_thread_reclaim_partial_trace,
+};
 
 verus! {
 /// Reclaim one link of a killed thread chain: release every descriptor of the write-held killed thread `thrd_ptr`,
@@ -128,6 +130,7 @@ pub(super) fn reclaim_killed_thread_link(
             killed_thread_reclaim_step_pre_from_k(&caller_k, old(krnl), cpu_id, processes, containers);
             container_thread_wf_thread_at(reclaimed_k.ctn_mp, reclaimed_k.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
             killed_thread_reclaim_step_pre_from_k(&reclaim_snap, old(krnl), cpu_id, processes, containers);
+            empty_steps_implies_killed_thread_reclaim_partial_trace(iter_steps, kernel_k_to_kernel_u(*old(krnl)), cpu_id, processes, containers, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
             killed_thread_reclaim_chain_trace(steps.view(), old(steps).view().len() as int, iter_steps, desc_steps, caller_steps, kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(caller_k), cpu_id, processes, containers, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
         };

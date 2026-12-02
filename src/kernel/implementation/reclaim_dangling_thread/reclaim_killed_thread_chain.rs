@@ -6,7 +6,10 @@ use super::wake_waiting_reply_caller::wake_waiting_reply_caller;
 use super::drop_endpoint_descriptor::drop_endpoint_descriptor;
 use super::reclaim_killed_thread_chain_link::reclaim_killed_thread_link;
 #[cfg(verus_keep_ghost)]
-use super::reclaim_killed_thread_chain_trace::{killed_thread_reclaim_partial_trace, killed_thread_reclaim_link_trace, killed_thread_reclaim_step_pre_from_k};
+use super::reclaim_killed_thread_chain_trace::{
+    killed_thread_reclaim_partial_trace, killed_thread_reclaim_link_trace, killed_thread_reclaim_step_pre_from_k, empty_steps_implies_killed_thread_reclaim_partial_trace,
+    reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace,
+};
 
 verus! {
 /// Release every descriptor of the write-held killed thread `thrd_ptr`, one step per descriptor holding an endpoint.
@@ -66,6 +69,8 @@ pub(super) fn release_killed_thread_descriptors(
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
+        empty_steps_implies_killed_thread_reclaim_partial_trace(steps.view(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+            old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
     }
     while index < MAX_NUM_ENDPOINT_DESCRIPTORS
         invariant
@@ -132,12 +137,15 @@ pub(super) fn release_killed_thread_descriptors(
                 } else {
                     kernel_killed_descriptor_dropped_implies_u_step(&drop_pre, &*krnl, cpu_id, thrd_ptr, ep_ptr, index);
                 }
+                let before = steps.view();
                 krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
                 assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(),
                     old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)) by {
                     held_kernel_objects_unchanged_reflexive(old(krnl), old(lctx)); cpu_trap_frame_wf_at(old(krnl).cpu_trap_frame.view().view(), old(krnl).cpu_arr, cpu_id);
                     container_thread_wf_thread_at(drop_pre.ctn_mp, drop_pre.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
                     killed_thread_reclaim_step_pre_from_k(&drop_pre, old(krnl), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom());
+                    reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace(steps.view(), before, old(steps).view().len() as int, steps.view().last(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+                        old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
                 };
             }
         }
@@ -215,6 +223,8 @@ pub fn release_killed_thread_caller(
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
+        empty_steps_implies_killed_thread_reclaim_partial_trace(steps.view(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+            old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
         thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
@@ -250,11 +260,14 @@ pub fn release_killed_thread_caller(
         proof {
             kernel_killed_caller_taken_over_implies_u_step(&section_pre, &*krnl, thrd_ptr, caller_ptr, cpu_id);
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().insert(caller_ptr, TypedHeldLock { lock_id: krnl.thrd_mp.lock_id_by_key(caller_ptr), mode: TypedLockMode::Write }));
+            let before = steps.view();
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)) by {
                 thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
                 container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
                 killed_thread_reclaim_step_pre_from_k(old(krnl), old(krnl), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom());
+                reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace(steps.view(), before, old(steps).view().len() as int, steps.view().last(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+                    old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
             };
         }
         (Some(caller_ptr), Tracked(Some(caller_lock_perm)))
@@ -265,11 +278,14 @@ pub fn release_killed_thread_caller(
         proof {
             kernel_killed_caller_woken_implies_u_step(&section_pre, &*krnl, cpu_id, thrd_ptr, caller_ptr);
             assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map());
+            let before = steps.view();
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)) by {
                 thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
                 container_thread_wf_thread_at(old(krnl).ctn_mp, old(krnl).thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
                 killed_thread_reclaim_step_pre_from_k(old(krnl), old(krnl), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom());
+                reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace(steps.view(), before, old(steps).view().len() as int, steps.view().last(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+                    old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
             };
         }
         (None, Tracked(None))
@@ -338,6 +354,8 @@ pub fn reclaim_killed_thread_chain(
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
+        empty_steps_implies_killed_thread_reclaim_partial_trace(steps.view(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,
+            old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container);
     }
     loop
         invariant_except_break

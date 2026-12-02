@@ -219,6 +219,7 @@ pub open spec fn cpu_offline_check_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 
 /// User-visible offline step: `cpu_id` goes Off, its running thread is requeued at the tail, its
 /// container's request bit is cleared, and its TLB entries are flushed.
+#[verifier::opaque]
 pub open spec fn cpu_offline_check_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_default_pcid: bool) -> bool {
     kernel_u_cpu_went_off_changed(old_u, new_u, cpu_id, flushed_default_pcid)
 }

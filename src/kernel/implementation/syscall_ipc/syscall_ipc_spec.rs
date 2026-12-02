@@ -113,6 +113,7 @@ pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: Endpo
 }
 
 /// User-visible blocking step: the caller waits on the endpoint with `payload` and its CPU goes idle.
+#[verifier::opaque]
 pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
@@ -159,6 +160,7 @@ pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: 
 /// User-visible rendezvous step: the queue head is scheduled with the peer's side of the rendezvous result,
 /// a successful CPU handover moves the Off CPU to the receiving thread's container, and a successful PCI
 /// handover moves the detached function to the receiving process.
+#[verifier::opaque]
 pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
