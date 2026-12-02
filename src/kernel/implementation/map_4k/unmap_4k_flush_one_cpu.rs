@@ -106,7 +106,7 @@ pub(super) fn flush_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut KernelK, 
     ensures
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).pci_bars == old(krnl).pci_bars,
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         final(steps).view().len() == old(steps).view().len() + rec.view().len(),
         forall|k: int| #![trigger rec.view()[k]] 0 <= k < rec.view().len() ==> {

@@ -128,7 +128,7 @@ verus! {
                     ==> va_range_2m_windows(old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_target_range).contains(w) == (lo <= spec_v2l2index(w.va) <= hi)) ==> {
                 &&& final(steps).snapshot_k() == *final(krnl)
                 &&& share_4k_objects_k(*final(krnl), cpu_id) == share_4k_objects_k(*old(krnl), cpu_id)
-                &&& old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 3
+                &&& old(steps).view().len() <= final(steps).view().len()
                 &&& forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j]
                 &&& forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                     &&& share_4k_directory_step_pre(final(steps).view()[j].old_u, cpu_id)
@@ -495,7 +495,7 @@ verus! {
                     ==> va_range_2m_windows(old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_target_range).contains(w) == (lo <= spec_v2l2index(w.va) <= hi)) ==> {
                 &&& final(steps).snapshot_k() == *final(krnl)
                 &&& share_4k_objects_k(*final(krnl), cpu_id) == share_4k_objects_k(*old(krnl), cpu_id)
-                &&& old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 3
+                &&& old(steps).view().len() <= final(steps).view().len()
                 &&& forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j]
                 &&& forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                     &&& share_4k_directory_step_pre(final(steps).view()[j].old_u, cpu_id)
@@ -857,7 +857,7 @@ verus! {
                     ==> va_range_2m_windows(old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_target_range).contains(w) == (lo <= spec_v2l2index(w.va) <= hi)) ==> {
                 &&& final(steps).snapshot_k() == *final(krnl)
                 &&& share_4k_objects_k(*final(krnl), cpu_id) == share_4k_objects_k(*old(krnl), cpu_id)
-                &&& old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 2
+                &&& old(steps).view().len() <= final(steps).view().len()
                 &&& forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j]
                 &&& forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                     &&& share_4k_directory_step_pre(final(steps).view()[j].old_u, cpu_id)

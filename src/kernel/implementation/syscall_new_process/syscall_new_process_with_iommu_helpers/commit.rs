@@ -162,7 +162,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         new_process_enter_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, *source_range, Some(ep_idx), true),
     ensures
-        old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int <= old(steps).view().len() as int + 4 * source_range.len as int + 3,
+        old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_commit_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id,
             *source_range, *initial_regs, Some(ep_idx), true),

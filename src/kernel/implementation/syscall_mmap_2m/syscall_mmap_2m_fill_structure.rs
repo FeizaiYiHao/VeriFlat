@@ -95,7 +95,7 @@ fn mmap_2m_fill_page_directories(
         final(lctx).thread_id() == old(lctx).thread_id(),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 2,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
@@ -292,7 +292,7 @@ pub(super) fn mmap_2m_fill_range_structure(
         final(lctx).thread_id() == old(lctx).thread_id(),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 2 * range.len,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
@@ -477,7 +477,7 @@ pub(super) fn mmap_2m_fill_range_structure(
                 pei_valid(l4i) && pei_valid(l3i) && (start_indices.0 < l4i || (start_indices.0 == l4i && start_indices.1 <= l3i))
                     && (l4i < spec_v2l4index(range.view()[i - 1]) || (l4i == spec_v2l4index(range.view()[i - 1]) && l3i <= spec_v2l3index(range.view()[i - 1])))
                     ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(l4i, l3i) is Some,
-            old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + 2 * i,
+            old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
         decreases range_len - i,

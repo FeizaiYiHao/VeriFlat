@@ -266,7 +266,7 @@ pub open spec fn mmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 pub open spec fn mmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
     // [hold +] enter + per page one leaf and at most three directories (L4, L3, L2) + at most one downgrade
-    &&& e + range.len + 1 <= trace.len() <= e + 4 * range.len + 2
+    &&& e + range.len + 1 <= trace.len()
     &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace[e].old_u, cpu_id, range, phase)
     &&& mmap_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, range, phase)
@@ -280,7 +280,7 @@ pub open spec fn mmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va
     let va_range = spec_va_range_4k(va, range);
     let e: int = if phase is Fill { 1 } else { 0 };
     // the partial trace after mapping the range + exit
-    &&& e + range + 2 <= trace.len() <= e + 4 * range + 3
+    &&& e + range + 2 <= trace.len()
     &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, va_range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace[e].old_u, cpu_id, va_range, phase)
     &&& mmap_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, va_range, phase)

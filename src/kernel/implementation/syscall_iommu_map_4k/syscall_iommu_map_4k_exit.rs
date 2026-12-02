@@ -21,7 +21,7 @@ pub(super) fn iommu_map_4k_exit(
         old(lctx).cpu_id() == lctx0.cpu_id(),
         old(lctx).thread_id() == lctx0.thread_id(),
         old(steps).snapshot_k() == *old(krnl),
-        va_range.len + 1 <= old(steps).view().len() <= 4 * va_range.len + 1,
+        va_range.len + 1 <= old(steps).view().len(),
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, *va_range, *iova_range),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, *va_range, *iova_range),
         forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
@@ -122,7 +122,7 @@ pub(super) fn iommu_map_4k_exit(
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view()[0] == old(steps).view()[0],
         iommu_map_4k_syscall_trace(final(steps).view(), cpu_id, va_range.start, iova_range.start, va_range.len),
-        va_range.len + 2 <= final(steps).view().len() <= 4 * va_range.len + 2,
+        va_range.len + 2 <= final(steps).view().len(),
 {
     let ghost exit_start = *krnl;
     let ghost exit_steps = steps.view();

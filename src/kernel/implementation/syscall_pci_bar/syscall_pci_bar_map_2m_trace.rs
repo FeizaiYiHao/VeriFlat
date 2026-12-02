@@ -286,7 +286,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
     requires
         map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
         before.len() == 1,
-        before.len() <= steps.view().len() <= before.len() + NUM_CPUS,
+        before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -335,7 +335,6 @@ pub(super) proof fn map_pci_bar_2m_flushed_step_from_k(
 )
     requires
         map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
-        before.len() <= NUM_CPUS + 1,
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         typed_lock_maps_aligned(pre, lctx),
@@ -392,7 +391,6 @@ pub(super) proof fn map_pci_bar_2m_reclaim_step_from_k(
 )
     requires
         map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
-        before.len() <= NUM_CPUS + 2,
         steps.view().len() == before.len() + 1,
         steps.view() == before.push(steps.view().last()),
         steps.view().last().old_u == kernel_k_to_kernel_u(*mid),

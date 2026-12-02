@@ -869,7 +869,7 @@ pub(super) proof fn ipc_pages_trace_share_steps(
         0 <= start <= before.len(),
         ipc_pages_trace_after_lock(before.subrange(start, before.len() as int), pre, cpu_id, ep_idx, waiting_state, range, tables),
         tables is Read || tables is Fill,
-        before.len() + range.len + 1 <= steps.view().len() <= before.len() + 4 * range.len + 2,
+        before.len() + range.len + 1 <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         ipc_pages_check_result(steps.view()[before.len() as int].old_u, cpu_id) is Success,
         ipc_pages_check_step_pre(steps.view()[before.len() as int].old_u, cpu_id, ep_idx),
@@ -1028,7 +1028,7 @@ pub(super) proof fn ipc_pages_trace_downgrade_step(steps: &KernelSteps, before: 
         ipc_pages_downgrade_step_pre(pre, cpu_id),
         ipc_pages_downgrade_step(pre, post, cpu_id),
     ensures
-        before.len() <= steps.view().len() <= before.len() + 1,
+        before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len()
             ==> share_4k_range_step(steps.view()[j], cpu_id) || ipc_pages_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),

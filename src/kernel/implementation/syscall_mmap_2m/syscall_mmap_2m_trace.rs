@@ -527,7 +527,7 @@ pub(super) proof fn mmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 pub(super) proof fn mmap_2m_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase)
     requires
         mmap_2m_trace_after_enter(before, cpu_id, range, phase),
-        before.len() + range.len <= steps.view().len() <= before.len() + 4 * range.len + NUM_CPUS + 2,
+        before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
     ensures

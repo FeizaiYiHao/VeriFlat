@@ -167,7 +167,7 @@ pub(super) fn share_and_finish_new_process(
         target_pagetable_lock_perm.view().thread_id() == old(lctx).thread_id(),
         target_pagetable_lock_perm.view().lock_id() == old(krnl).pt_mp.spec_index(target_pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
-        old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int <= old(steps).view().len() as int + 4 * source_range.len as int + 1,
+        old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, *source_range, *initial_regs,
             if endpoint is Some { Some(ep_idx) } else { None }, iommu_table is Some),

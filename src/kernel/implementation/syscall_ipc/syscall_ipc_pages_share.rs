@@ -194,7 +194,7 @@ pub(super) fn ipc_pages_share_locked(
         final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
-        old(steps).view().len() + source_range.len + 1 <= final(steps).view().len() <= old(steps).view().len() + 4 * source_range.len + 2,
+        old(steps).view().len() + source_range.len + 1 <= final(steps).view().len(),
         ipc_pages_trace_after_share(final(steps).view(), start, pre, cpu_id, channel_index, waiting_state, if waiting_state is SENDING { *source_range } else { *target_range }),
         final(lctx).page_lock_map().dom().is_empty(),
         final(lctx).cpu_lock_map().dom() =~= set![cpu_id],

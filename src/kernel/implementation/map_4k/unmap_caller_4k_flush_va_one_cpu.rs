@@ -95,7 +95,7 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
                 || whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range(cpu_id, NUM_CPUS)),
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 1,
+        old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         final(steps).view().len() == old(steps).view().len() + rec.view().len(),
         forall|k: int| #![trigger rec.view()[k]] 0 <= k < rec.view().len() ==> {

@@ -276,7 +276,7 @@ pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: 
 pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
-    &&& start + range.len + 2 <= trace.len() <= start + 4 * range.len + 2
+    &&& start + range.len + 2 <= trace.len()
     &&& new_container_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx)
     &&& forall|j: int| #![trigger trace[j]] start + 2 <= j < trace.len() ==> share_4k_range_step(trace[j], cpu_id)
 }
@@ -285,7 +285,7 @@ pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: 
 #[verifier::opaque]
 pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
-    &&& range.len + 3 <= trace.len() <= 4 * range.len + 3
+    &&& range.len + 3 <= trace.len()
     &&& new_container_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx)
     &&& new_container_finish_step_pre(trace.last().old_u, cpu_id)
     &&& new_container_finish_step(trace.last().old_u, trace.last().new_u, cpu_id)

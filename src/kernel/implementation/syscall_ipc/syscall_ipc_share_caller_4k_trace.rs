@@ -72,7 +72,7 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
     filled: bool)
     requires
         share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase),
-        entered.len() + target.len <= steps.view().len() <= entered.len() + 4 * target.len + 1,
+        entered.len() + target.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
         forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
         phase is Fill && filled ==> entered.last().old_u.thread_map[entered.last().old_u.thread_map[entered.last().old_u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * target.len,

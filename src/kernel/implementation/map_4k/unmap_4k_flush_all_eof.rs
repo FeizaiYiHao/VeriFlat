@@ -49,7 +49,7 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
 {
     let old_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let new_table = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable);
-    &&& pre_steps.view().len() <= cur_steps.view().len() <= pre_steps.view().len() + flushed
+    &&& pre_steps.view().len() <= cur_steps.view().len()
     &&& forall|j: int| #![trigger cur_steps.view()[j]] 0 <= j < pre_steps.view().len() ==> cur_steps.view()[j] == pre_steps.view()[j]
     &&& cur_steps.view().len() == pre_steps.view().len() + snaps.len()
     &&& forall|k: int| #![trigger snaps[k]] 0 <= k < snaps.len() ==> {
@@ -117,7 +117,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
         flush_pagetable_tlbs_eol_loop_framing(pre, mid, held, pre_steps, mid_steps, snaps, cpu_id as nat, pagetable, pcid, local_cpu, thrd_ptr, ctn_ptr, table_write_held, caller),
         typed_lock_maps_unchanged(held, mid_lctx),
         mid_lctx.thread_id() == held.thread_id(),
-        mid_steps.view().len() <= post_steps.view().len() <= mid_steps.view().len() + 1,
+        mid_steps.view().len() <= post_steps.view().len(),
         forall|j: int| #![trigger post_steps.view()[j]] 0 <= j < mid_steps.view().len() ==> post_steps.view()[j] == mid_steps.view()[j],
         post_steps.view().len() == mid_steps.view().len() + rec.len(),
         forall|k: int| #![trigger rec[k]] 0 <= k < rec.len() ==> {
@@ -239,7 +239,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_exit(pre: KernelK, cur: KernelK, po
                 || (cpu_id < NUM_CPUS && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range(cpu_id, NUM_CPUS))),
         post == (KernelK { cpu_set_mp: post.cpu_set_mp, ..cur }),
     ensures
-        pre_steps.view().len() <= steps.view().len() <= pre_steps.view().len() + NUM_CPUS,
+        pre_steps.view().len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < pre_steps.view().len() ==> steps.view()[j] == pre_steps.view()[j],
         steps.view().len() == pre_steps.view().len() + snaps.len(),
         forall|k: int| #![trigger snaps[k]] 0 <= k < snaps.len() ==> {

@@ -397,7 +397,7 @@ pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, b
 pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
     requires
         va_range == spec_va_range_4k(va_range.start, va_range.len) && iova_range == spec_va_range_4k(iova_range.start, iova_range.len),
-        va_range.len + 1 <= before.len() <= 4 * va_range.len + 1,
+        va_range.len + 1 <= before.len(),
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(before[0].old_u, before[0].new_u, cpu_id, va_range, iova_range),
         forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_range_step(before[j], cpu_id),

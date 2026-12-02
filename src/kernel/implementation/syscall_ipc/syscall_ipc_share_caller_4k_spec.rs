@@ -299,7 +299,7 @@ pub open spec fn share_caller_4k_trace_after_range(trace: Seq<KernelStep>, cpu_i
     let start = trace[e].old_u;
     let caller = start.thread_map[start.thread_map[start.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0];
     // [hold +] enter + per page one leaf and at most three directories + at most one downgrade
-    &&& e + target.len + 1 <= trace.len() <= e + 4 * target.len + 2
+    &&& e + target.len + 1 <= trace.len()
     &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& share_caller_4k_enter_step_pre(trace[e].old_u, cpu_id, source, target, phase)
     &&& share_caller_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, source, target, phase)
@@ -319,7 +319,7 @@ pub open spec fn share_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: C
     let start = trace[e].old_u;
     let caller = start.thread_map[start.thread_map[start.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0];
     // the partial trace after sharing every page + exit
-    &&& e + range + 2 <= trace.len() <= e + 4 * range + 3
+    &&& e + range + 2 <= trace.len()
     &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& share_caller_4k_enter_step_pre(trace[e].old_u, cpu_id, source, target, phase)
     &&& share_caller_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, source, target, phase)

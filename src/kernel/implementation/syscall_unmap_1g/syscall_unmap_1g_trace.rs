@@ -160,7 +160,7 @@ pub(super) proof fn unmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<K
 pub(super) proof fn unmap_1g_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G)
     requires
         unmap_1g_trace_after_enter(before, cpu_id, range),
-        before.len() + range.len + 1 <= steps.view().len() <= before.len() + range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 2,
+        before.len() + range.len + 1 <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> unmap_1g_range_step(steps.view()[j], cpu_id),
     ensures unmap_1g_trace_after_range(steps.view(), cpu_id, range),

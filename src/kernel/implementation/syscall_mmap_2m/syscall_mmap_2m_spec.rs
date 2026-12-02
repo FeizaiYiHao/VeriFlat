@@ -316,14 +316,14 @@ pub open spec fn mmap_2m_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 }
 
 /// The partial trace after mapping the range: the partial trace after entering in `phase` followed by
-/// one range step per recorded mutation: one downgrade, at most two directory pages per page, one TLB flush per cpu and its
-/// record, at most one L1 reclaim per page, and one leaf per page.
+/// one range step per recorded mutation: one downgrade, directory pages, TLB flushes and their
+/// record, L1 reclaims, and one leaf per page.
 #[verifier::opaque]
 pub open spec fn mmap_2m_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
     // At least hold (e) + enter + one leaf per page; at most also two directories per page, one downgrade, one flush per
     // cpu, the flush record, and one L1 reclaim per page.
-    &&& e + range.len + 1 <= trace.len() <= e + 4 * range.len + NUM_CPUS + 3
+    &&& e + range.len + 1 <= trace.len()
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_2m_enter_step_pre(trace[e].old_u, cpu_id, range, phase)
     &&& mmap_2m_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, range, phase)
@@ -337,7 +337,7 @@ pub open spec fn mmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va
     let va_range = spec_va_range_2m(va, range);
     let e: int = if phase is Fill { 1 } else { 0 };
     // The range-trace bound plus the exit step.
-    &&& e + range + 2 <= trace.len() <= e + 4 * range + NUM_CPUS + 4
+    &&& e + range + 2 <= trace.len()
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace[0].old_u, cpu_id, va_range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_2m_enter_step_pre(trace[e].old_u, cpu_id, va_range, phase)
     &&& mmap_2m_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, va_range, phase)

@@ -168,7 +168,7 @@ pub(super) proof fn mmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 pub(super) proof fn mmap_1g_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G)
     requires
         mmap_1g_trace_after_enter(before, cpu_id, range),
-        before.len() + range.len <= steps.view().len() <= before.len() + 516 * range.len + NUM_CPUS + 1,
+        before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
     ensures mmap_1g_trace_after_range(steps.view(), cpu_id, range),

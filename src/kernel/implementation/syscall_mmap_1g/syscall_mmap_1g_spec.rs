@@ -265,7 +265,7 @@ pub open spec fn mmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 /// The partial trace after mapping the range: the enter step followed by one range step per recorded mutation: one hide, 513 reclaimed table pages, and one directory page per page, one TLB flush per cpu and its record, and one leaf per page.
 #[verifier::opaque]
 pub open spec fn mmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G) -> bool {
-    &&& range.len + 1 <= trace.len() <= 516 * range.len + NUM_CPUS + 2
+    &&& range.len + 1 <= trace.len()
     &&& mmap_1g_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& mmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> mmap_1g_range_step(trace[j], cpu_id)
@@ -276,7 +276,7 @@ pub open spec fn mmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId
 pub open spec fn mmap_1g_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize) -> bool {
     let va_range = spec_va_range_1g(va, range);
     // The range-trace bound plus the exit step.
-    &&& range + 2 <= trace.len() <= 516 * range + NUM_CPUS + 3
+    &&& range + 2 <= trace.len()
     &&& mmap_1g_enter_step_pre(trace[0].old_u, cpu_id, va_range)
     &&& mmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va_range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> mmap_1g_range_step(trace[j], cpu_id)

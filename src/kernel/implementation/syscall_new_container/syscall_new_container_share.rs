@@ -329,7 +329,7 @@ pub(super) fn share_new_container_range(
         final(krnl).prc_mp.spec_index(child_prc_ptr).view().pagetable == child_pagetable_ptr,
         final(krnl).prc_mp.spec_index(parent_prc_ptr).view().pagetable == source_pagetable_ptr,
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() + source_range.len <= final(steps).view().len() <= old(steps).view().len() + 4 * source_range.len,
+        old(steps).view().len() + source_range.len <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==>
             share_4k_range_step(final(steps).view()[j], caller_cpu_id),

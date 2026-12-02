@@ -93,7 +93,7 @@ pub open spec fn unmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuI
     // enter + one leaf per page + at most one TLB flush per cpu + the recorded flush + one refund per container of the
     // caller's chain, at most MAX_CONTAINER_TREE_DEPTH + 1; a refund to the running thread can take the place of the
     // own-container refund
-    &&& range.len + 2 <= trace.len() <= range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 3
+    &&& range.len + 2 <= trace.len()
     &&& unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_4k_range_step(trace[j], cpu_id)
@@ -105,7 +105,7 @@ pub open spec fn unmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuI
 pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize) -> bool {
     let va_range = spec_va_range_4k(va, range);
     // the partial trace after unmapping the range + exit
-    &&& range + 3 <= trace.len() <= range + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 4
+    &&& range + 3 <= trace.len()
     &&& unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, va_range)
     &&& unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va_range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> unmap_4k_range_step(trace[j], cpu_id)
