@@ -203,9 +203,7 @@ pub(crate) fn kill_container_mark_child(
             container_children_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, target, child_ptr); container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
             container_perms_wf_at(krnl.ctn_mp, child_ptr); container_uppertree_seq_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
             container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, target, owner_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr, target);
-            assert(child_uppers[owner_depth as int] == owner_ptr);
         };
-        assert(!lctx.container_lock_map().dom().contains(child_ptr));
         assert(!krnl.ctn_mp.spec_index(child_ptr).being_killed()) by {
             container_kill_mark_wf_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), target);
             krnl.ctn_mp.typed_lock_map_aligned_locked_at(lctx.container_lock_map(), lctx.thread_id(), child_ptr);
@@ -286,7 +284,9 @@ pub(crate) fn kill_container_retire_target(
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
         krnl.ctn_mp.typed_lock_map_aligned_held_in_dom(lctx.container_lock_map(), lctx.thread_id());
         assert(krnl.ctn_mp.spec_index(target).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by { container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target); };
+            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by {
+                container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
+            };
     }
     kill_container_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, owner_ptr, Tracked(cpu_perm), Tracked(process_perm),
         Tracked(thread_perm), Tracked(&container_perm), Tracked(owner_perm), Ghost(start), Ghost(pre), Ghost(ctx));

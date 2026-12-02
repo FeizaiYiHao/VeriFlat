@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_spec::*;
@@ -186,7 +186,7 @@ pub(crate) proof fn kill_container_enter_step_from_u(
         kill_container_enter_step(pre, post, cpu_id, child_index),
 {
     reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step);
-    assert(post.thread_map =~= pre.thread_map.insert(thrd_ptr, ThreadU {
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_container_progress(child_ptr, ContainerKillStage::Walk), ..pre.thread_map[thrd_ptr]
     }));
 }
@@ -355,7 +355,7 @@ pub(crate) proof fn kill_container_finish_step_from_u(
         kill_container_finish_step(pre, post, cpu_id),
 {
     reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step);
-    assert(post.thread_map =~= pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
 }
 
 /// The finish step pushed after the partial trace of the container kill that starts at `start` completes its trace.
