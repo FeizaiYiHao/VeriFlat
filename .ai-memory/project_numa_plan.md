@@ -40,7 +40,7 @@
 
 ## CPU 入口锁（已被取代）
 
-本节原先的"独立 CpuEntry 入口锁 + SyscallPerm/IpiPerm"方案已放弃，以 `HANDOFF-cpu-entry-lock.md` 为准。要点：
+本节原先的"独立 CpuEntry 入口锁 + SyscallPerm/IpiPerm"方案已放弃。要点：
 - `SyscallPerm` 放在 `Cpu` 对象里（`Cpu.syscall_perm`，受既有 CPU 锁保护），由 TCB `u_sys_enter` / `u_sys_exit` 在 `Cpu` 与 lctx 槽之间移动；
   Off CPU 没有 SyscallPerm，不能进内核步骤。
 - 不新增入口锁对象 / 锁族，不设 `IpiPerm`；删 offline kick、保留 online wake、删 CPU kill 状态。
