@@ -36,6 +36,25 @@ proof fn take_over_dangling_caller_eof_memory_management_inv(pre: KernelK, post:
     };
 }
 
+proof fn take_over_dangling_caller_eof_call_chain_wf(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, dangling_ptr: RwLockThreadPtr)
+    requires
+        pre.inv(),
+        thrd_ptr != dangling_ptr,
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.thrd_mp.dom().contains(dangling_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(dangling_ptr),
+        pre.thrd_mp.spec_index(dangling_ptr).view().state is DANGLING,
+        pre.thrd_mp.spec_index(dangling_ptr).locking_thread() is Write,
+        !pre.thrd_mp.spec_index(dangling_ptr).being_killed(),
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
+        pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED
+            || pre.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thread_id,
+        take_over_dangling_caller_eof_transition_framing(pre, post, thrd_ptr, dangling_ptr),
+        post.subsystems_inv(),
+    ensures thread_caller_callee_wf(post.thrd_mp),
+{ reveal(take_over_dangling_caller_eof_transition_framing); reveal(thread_caller_callee_wf); }
+
 proof fn take_over_dangling_caller_eof_dangling_chain_end_wf(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, dangling_ptr: RwLockThreadPtr)
     requires
         pre.inv(),
@@ -127,7 +146,7 @@ pub(super) proof fn take_over_dangling_caller_eof(pre: KernelK, post: KernelK, t
         reveal(KernelK::default_pagetable_wf);
     };
     take_over_dangling_caller_eof_memory_management_inv(pre, post, thrd_ptr, dangling_ptr);
-    assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
+    take_over_dangling_caller_eof_call_chain_wf(pre, post, thrd_ptr, dangling_ptr);
     take_over_dangling_caller_eof_dangling_chain_end_wf(pre, post, thrd_ptr, dangling_ptr);
     take_over_dangling_caller_eof_process_management_inv(pre, post, thrd_ptr, dangling_ptr);
 }
