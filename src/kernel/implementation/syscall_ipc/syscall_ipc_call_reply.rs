@@ -10,6 +10,8 @@ use super::syscall_ipc_call_trace::*;
 use super::syscall_ipc_call_helpers::{ipc_handoff_switch_to_thread, ipc_reply_handoff_release_and_end_step};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_call_eof::ipc_reply_handoff_eof;
+#[cfg(verus_keep_ghost)]
+use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 
 verus! {
     /// Under cpu, callee, endpoint, and caller locks: switch the CPU to the recorded caller's process and
@@ -196,7 +198,7 @@ verus! {
         prc_ptr: RwLockProcessPtr, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
         caller_ptr: RwLockThreadPtr, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(callee_lock_perm): Tracked<LockPerm>,
         Tracked(endpoint_lock_perm): Tracked<LockPerm>, Tracked(caller_lock_perm): Tracked<LockPerm>,
-    )
+    ) -> (reclaim: Ghost<(KernelK, Set<RwLockProcessPtr>, Set<RwLockContainerPtr>)>)
         requires
             old(krnl).inv(),
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, ..old(steps).snapshot_k() }),
@@ -330,8 +332,12 @@ verus! {
                 &&& trace[n].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())
                 &&& ipc_reply_dangling_caller_step_pre(trace[n].old_u, cpu_id, ep_idx)
                 &&& ipc_reply_dangling_caller_taken_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
-                &&& forall|j: int| #![trigger trace[j]] n < j < last ==> ipc_reply_dangling_caller_held_step_pre(trace[j].old_u, cpu_id)
-                    && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thread_map[trace[j].old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container)
+                &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(reclaim@.0), cpu_id, reclaim@.1, reclaim@.2,
+                    reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container)
+                &&& ipc_reply_dangling_caller_held_step_pre(kernel_k_to_kernel_u(reclaim@.0), cpu_id)
+                &&& reclaim@.0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(callee_ptr) && reclaim@.0.thrd_mp.dom().contains(callee_ptr)
+                &&& reclaim@.0.thrd_mp.spec_index(callee_ptr).view().owning_container == reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container
+                &&& reclaim@.0.thrd_mp.spec_index(callee_ptr).view().syscall_progress.view() matches Some(SyscallProgress::ReplyDangling { .. })
                 &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
                 &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, trace[last].new_u, cpu_id)
                 &&& trace[last].new_u == kernel_k_to_kernel_u(*final(krnl))
@@ -377,8 +383,6 @@ verus! {
         proof {
             process_cpu_wf_at(release_k.prc_mp, release_k.cpu_arr, cpu_id);
             ipc_reply_dangling_caller_held_step_pre_from_k(&release_k, &release_lctx, cpu_id, prc_ptr, callee_ptr);
-            reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(release_before, reclaim_before.len() as int, kernel_k_to_kernel_u(reclaim_k), cpu_id,
-                reclaim_lctx.process_lock_map().dom(), reclaim_lctx.container_lock_map().dom(), reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_container);
         }
         krnl.set_thread_syscall_progress(callee_ptr, Ghost(None), Tracked(&*lctx), Tracked(&callee_lock_perm));
         let ghost cleared_k = *krnl;
@@ -392,7 +396,9 @@ verus! {
             ipc_reply_dangling_caller_released_step_from_u(kernel_k_to_kernel_u(release_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr,
                 krnl.cpu_op.view().view()[cpu_id as int]);
             assert(release_before[reclaim_before.len() - 1] == reclaim_before[reclaim_before.len() - 1]) by { kernel_steps_prefix_unchanged_index(reclaim_before, release_before, reclaim_before.len() - 1); };
+            vstd::assert_seqs_equal!(steps.view().drop_last(), release_before);
         }
+        Ghost((reclaim_k, reclaim_lctx.process_lock_map().dom(), reclaim_lctx.container_lock_map().dom()))
     }
 
     /// Under cpu, callee, endpoint, and caller locks with the callee's recorded reply-waiting caller: reclaim a dangling caller
@@ -545,11 +551,12 @@ verus! {
             _ => (false, false),
         };
         if caller_dangling {
-            ipc_reply_dangling_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, callee_ptr, ep_ptr, ep_idx, caller_ptr,
+            let Ghost(reclaim) = ipc_reply_dangling_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, callee_ptr, ep_ptr, ep_idx, caller_ptr,
                 Tracked(cpu_lock_perm), Tracked(callee_lock_perm), Tracked(endpoint_lock_perm), Tracked(caller_lock_perm));
             proof {
                 ipc_reply_and_receive_trace_from_dangling(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, payload,
-                    context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr));
+                    context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr), reclaim.0, reclaim.1, reclaim.2, reclaim.0.thrd_mp.spec_index(caller_ptr).view().owning_container,
+                    callee_ptr);
             }
             return RetValueType::ErrorIpcCallerKilled;
         }
