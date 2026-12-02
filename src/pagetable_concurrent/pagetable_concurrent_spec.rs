@@ -95,6 +95,9 @@ pub open spec fn window_obj_id(root: RwLockPageTableRoot, l4i: L4Index, l3i: L3I
 /// `window_lock_id` of window `w`.
 pub open spec fn window_lock_id_of(root: RwLockPageTableRoot, w: WindowVa) -> LockId { window_lock_id(root, spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va)) }
 
+/// `window_obj_id` of window `w`.
+pub open spec fn window_obj_id_of(root: RwLockPageTableRoot, w: WindowVa) -> KernelObjId { window_obj_id(root, spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va)) }
+
 /// Bases of the 2M windows that cover `range`: the 2M-aligned user addresses in path order between the windows of its
 /// first and last page.
 pub open spec fn va_range_2m_windows(range: VaRange4K) -> ISet<WindowVa> {
@@ -629,6 +632,12 @@ impl WholePageTable {
             l1_table: self.lower.l2_page(l2_page).entry_lock(l2i).l1(),
             stale_cpus: if self.lower.window_stale_cpus.dom().contains((l2_page, l2i)) { Some(self.lower.window_stale_cpus.spec_index((l2_page, l2i))) } else { None },
         }
+    }
+
+    /// No thread other than `thread_id` holds window `(l4i, l3i, l2i)`.
+    pub open spec fn window_free_for(&self, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId) -> bool {
+        self.window_exists(l4i, l3i) && self.lower.l2_owner(self.window_l2_page(l4i, l3i), l2i) is Write
+            ==> self.lower.l2_owner(self.window_l2_page(l4i, l3i), l2i)->Write_thread_id == thread_id
     }
 
     /// Every present or hidden non-huge L3 entry links an L2 page of the window half: the L3→L2 link half of
