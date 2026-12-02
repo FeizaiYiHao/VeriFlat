@@ -60,7 +60,10 @@ pub proof fn ipc_block_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep
         ipc_block_step_pre(old_u, cpu_id, ep_idx, waiting_state),
         ipc_block_step(old_u, new_u, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_ipc_block_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step);
+    reveal(kernel_u_ipc_block_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+}
 
 /// Equal views of `b` and the same blocking step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_block_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
@@ -75,6 +78,7 @@ pub proof fn ipc_block_steps_from_equal_views_implies_equal_views(u1: KernelU, n
         peer_objects_agree(StepLabel::IpcBlock { channel_index: ep_idx, waiting_state, payload, flushed_default_pcid }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step);
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
         let thrd_ptr = cpu.current_thread->Some_0;
@@ -113,6 +117,7 @@ pub proof fn ipc_block_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, e
         ipc_block_step(old_u, new_u, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step);
     reveal(kernel_u_ipc_block_changed);
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map[thrd_ptr].endpoint_descriptors[ep_idx as int]->Some_0;
@@ -155,7 +160,10 @@ pub proof fn ipc_rendezvous_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
         ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, payload),
         ipc_rendezvous_step(old_u, new_u, cpu_id, ep_idx, waiting_state, payload),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf);
+}
 
 /// The view of `b` after a rendezvous taken by a cpu of `b`, from its view `v` before the step and `inputs`
 /// (`ipc_rendezvous_post_view_inputs`): the peer, the handed-over cpu, the peer's process for a PCI handover, the new DID of a
@@ -232,6 +240,7 @@ pub proof fn ipc_rendezvous_step_implies_domain_view_is_post_view(u: KernelU, n:
         domain_view(n, b) == ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
             ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b)),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     assert(domain_view(n, b) =~~= ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
         ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b))) by {
         reveal(ipc_rendezvous_post_view); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_rendezvous_changed);
@@ -255,6 +264,7 @@ pub proof fn ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equa
         peer_objects_agree(StepLabel::IpcRendezvous { channel_index: ep_idx, waiting_state, payload }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     let caller_ptr = u1.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = u1.thread_map[caller_ptr].endpoint_descriptors[ep_idx as int]->Some_0;
     let bdf = (payload->Pci_bus as usize, payload->Pci_dev as usize, payload->Pci_fun as usize);
@@ -317,6 +327,7 @@ pub proof fn ipc_rendezvous_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         ipc_rendezvous_step(old_u, new_u, cpu_id, ep_idx, waiting_state, payload),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     reveal(kernel_u_ipc_rendezvous_changed);
     let caller_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map[caller_ptr].endpoint_descriptors[ep_idx as int]->Some_0;
@@ -364,7 +375,10 @@ pub proof fn ipc_call_handoff_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         ipc_call_handoff_step_pre(old_u, cpu_id, ep_idx),
         ipc_call_handoff_step(old_u, new_u, cpu_id, ep_idx, in_interrupt, flushed_pcid),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_ipc_call_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step);
+    reveal(kernel_u_ipc_call_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
 
 /// Equal views of `b` and the same call handoff, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_call_handoff_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, in_interrupt: bool, flushed_pcid: Option<Pcid>, b: RwLockContainerPtr)
@@ -378,6 +392,7 @@ pub proof fn ipc_call_handoff_steps_from_equal_views_implies_equal_views(u1: Ker
         peer_objects_agree(StepLabel::IpcCallHandoff { channel_index: ep_idx, in_interrupt, flushed_pcid }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step);
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
         let caller_ptr = cpu.current_thread->Some_0;
@@ -414,6 +429,7 @@ pub proof fn ipc_call_handoff_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: C
         ipc_call_handoff_step(old_u, new_u, cpu_id, ep_idx, in_interrupt, flushed_pcid),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step);
     reveal(kernel_u_ipc_call_handoff_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -429,7 +445,10 @@ pub proof fn ipc_accept_call_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         ipc_accept_call_step_pre(old_u, cpu_id, ep_idx),
         ipc_accept_call_step(old_u, new_u, cpu_id, ep_idx),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_ipc_accept_call_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(kernel_u_ipc_accept_call_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
 
 /// Equal views of `b` and the same call acceptance, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_accept_call_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
@@ -443,6 +462,7 @@ pub proof fn ipc_accept_call_steps_from_equal_views_implies_equal_views(u1: Kern
         peer_objects_agree(StepLabel::IpcAcceptCall { channel_index: ep_idx }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
     let post = |v: DomainView| {
         let callee_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
         let callee = v.threads[callee_ptr];
@@ -479,6 +499,7 @@ pub proof fn ipc_accept_call_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         ipc_accept_call_step(old_u, new_u, cpu_id, ep_idx),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
     reveal(kernel_u_ipc_accept_call_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -494,7 +515,10 @@ pub proof fn ipc_reply_handoff_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
         ipc_reply_handoff_step_pre(old_u, cpu_id, ep_idx),
         ipc_reply_handoff_step(old_u, new_u, cpu_id, ep_idx, flushed_pcid),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_ipc_reply_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
+    reveal(kernel_u_ipc_reply_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
 
 /// Equal views of `b` and the same reply handoff, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_reply_handoff_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, flushed_pcid: Option<Pcid>, b: RwLockContainerPtr)
@@ -508,6 +532,7 @@ pub proof fn ipc_reply_handoff_steps_from_equal_views_implies_equal_views(u1: Ke
         peer_objects_agree(StepLabel::IpcReplyHandoff { channel_index: ep_idx, flushed_pcid }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
         let callee_ptr = cpu.current_thread->Some_0;
@@ -544,6 +569,7 @@ pub proof fn ipc_reply_handoff_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
         ipc_reply_handoff_step(old_u, new_u, cpu_id, ep_idx, flushed_pcid),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_ipc_reply_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);

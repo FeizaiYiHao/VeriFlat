@@ -157,6 +157,9 @@ pub proof fn env_offline_ipc_step_implies_iommu_tables_kept(u: KernelU, u2: Kern
         kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre);
     match l {
         StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step_pre); reveal(kernel_u_trap_enter_step); },

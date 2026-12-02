@@ -343,7 +343,7 @@ pub proof fn table_invariants_implies_pci_bar_never_blocked(u: KernelU, c: CpuId
     reveal(kernel_u_cpu_ownership_wf);
     reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step_pre);
     reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step_pre);
-    assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c));
+    assert(table_op(u, c)); assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
 }
 } // verus!

@@ -57,6 +57,8 @@ pub proof fn call_reply_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
     requires kernel_u_ownership_wf(u), call_reply_label(l), labeled_step(l, u, u2, d),
     ensures single_step_frame(u, u2, d),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },

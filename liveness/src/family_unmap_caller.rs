@@ -118,7 +118,7 @@ pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
     assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
-    if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d) && table_op(u, d) && table_op_holds_locks(u, d)); }
+    if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); assert(table_op(u, d)); assert(table_op_holds_locks(u, d)); }
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },

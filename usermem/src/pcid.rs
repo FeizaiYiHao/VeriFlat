@@ -227,6 +227,7 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
     requires quota_cpu_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     match l {
         StepLabel::AllocQuota4k { .. } => { reveal(kernel_u_only_process_quota_4k_changed); },
         StepLabel::AllocThreadQuota4k { .. } => { reveal(kernel_u_only_process2thread_quota_4k_changed); },
@@ -326,6 +327,9 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
     requires ipc_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     match l {
         StepLabel::IpcBlock { .. } => { reveal(kernel_u_ipc_block_changed); },
         StepLabel::IpcRendezvous { .. } => { reveal(kernel_u_ipc_rendezvous_changed); },

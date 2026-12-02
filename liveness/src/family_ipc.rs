@@ -40,6 +40,7 @@ pub proof fn ipc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
     requires kernel_u_ownership_wf(u), threads_wf(u), ipc_label(l), labeled_step(l, u, u2, d),
     ensures single_step_frame(u, u2, d), kill_frame(u, u2, d),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre);
     match l {
         StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => { reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); },

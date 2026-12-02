@@ -169,7 +169,10 @@ pub proof fn cpu_offline_check_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
         cpu_offline_check_step_pre(old_u, cpu_id),
         cpu_offline_check_step(old_u, new_u, cpu_id, flushed_default_pcid),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf); }
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
+    reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf);
+}
 
 /// Equal views of `b` and the same offline step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn cpu_offline_check_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -185,6 +188,7 @@ pub proof fn cpu_offline_check_steps_from_equal_views_implies_equal_views(u1: Ke
         peer_objects_agree(StepLabel::CpuOfflineCheck { flushed_default_pcid }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
         let container = v.containers[cpu.owning_container];
@@ -216,6 +220,7 @@ pub proof fn cpu_offline_check_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
         cpu_offline_check_step(old_u, new_u, cpu_id, flushed_default_pcid),
     ensures isolated(new_u, a, b),
 {
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);

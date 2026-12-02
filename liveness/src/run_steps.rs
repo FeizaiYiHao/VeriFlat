@@ -321,6 +321,7 @@ proof fn offline_implies_run_step(u: KernelU, u2: KernelU, f: bool, d: CpuId, t:
         queue_inv(u2), cpu_frame(u, u2, StepLabel::CpuOfflineCheck { flushed_default_pcid: f }, d),
         waiting(u, t) ==> waiting_step(u, u2, StepLabel::CpuOfflineCheck { flushed_default_pcid: f }, d, t),
 {
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); reveal(kernel_u_cpu_ownership_wf); reveal(queue_inv);
     let cpu = u.cpu_array[d as int];
     if cpu.current_thread is Some {
@@ -337,6 +338,7 @@ proof fn rendezvous_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: C
     requires kernel_u_ownership_wf(u), queue_inv(u), l is IpcRendezvous, labeled_step(l, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(queue_inv);
     let ep_idx = l->IpcRendezvous_channel_index;
     let caller = u.cpu_array[d as int].current_thread->Some_0;
@@ -775,7 +777,10 @@ proof fn offline_hold_release_implies_sched_frame(u: KernelU, u2: KernelU, l: St
 proof fn ipc_block_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), l is IpcBlock, labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{ reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); }
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed);
+}
 
 /// A handoff touches no run queue and changes only the acting cpu's running thread and process; accepting a call and
 /// naming a pager touch no run queue and no cpu.
@@ -783,6 +788,8 @@ proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     requires kernel_u_ownership_wf(u), call_reply_label(l), !(l is IpcReplyWake), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::IpcCallHandoff { .. } => { reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
@@ -864,7 +871,8 @@ proof fn kc_retire_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLock
     };
     assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x) implies queued(u2, x) by {
         assert(x != k);
-        assert(waiting(u, x) && queued(u, x));
+        assert(waiting(u, x));
+        assert(queued(u, x));
     };
     assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies index_valid(NUM_CPUS, u2.thread_map[x].last_cpu) by {
         assert(index_valid(NUM_CPUS, u.thread_map[x].last_cpu));
@@ -945,6 +953,7 @@ proof fn cpu_queue_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel
         l is Schedule || l is RebalancePull || l is OrphanPull || l is CpuOfflineCheck || l is IpcRendezvous,
     ensures cpu_frame(u, u2, l, d),
 {
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::Schedule { .. } => { reveal(schedule_step_pre); reveal(kernel_u_context_switch_changed); assert(cpu_frame(u, u2, l, d)); },
