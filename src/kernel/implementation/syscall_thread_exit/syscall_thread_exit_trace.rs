@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_sets_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_thread_exit_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -513,8 +513,8 @@ pub(super) proof fn thread_exit_lock_table_step_from_k(
     kernel_cpu_projection_at(pre, cpu_id);
     reveal(thread_exit_lock_table_step);
     let a = kernel_k_to_kernel_u(*pre);
-    assert(a.cpu_array.update(cpu_id as int, CpuU { lock_state: post.thrd_mp.spec_index(thrd_ptr).lock_state_u(), op: post.cpu_op.view().view()[cpu_id as int], ..a.cpu_array[cpu_id as int] })
-        =~= a.cpu_array);
+    assert_seqs_equal!(a.cpu_array.update(cpu_id as int, CpuU { lock_state: post.thrd_mp.spec_index(thrd_ptr).lock_state_u(), op: post.cpu_op.view().view()[cpu_id as int], ..a.cpu_array[cpu_id as int] }),
+        a.cpu_array);
 }
 
 /// Releasing the PCI functions of the write-held page table `pagetable` of the running last thread's process `prc_ptr`
@@ -579,7 +579,7 @@ pub(super) proof fn thread_exit_unown_step_from_k(
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     kernel_process_projection_at(pre, prc_ptr);
     let table = kernel_k_to_kernel_u(*pre).process_map[prc_ptr].pagetable->Some_0;
-    assert(table.mapping_4k =~= Map::empty() && table.mapping_2m =~= Map::empty() && table.mapping_1g =~= Map::empty() && table.pagetable_window_locks =~= Map::empty());
+    assert_maps_equal!(table.mapping_4k, Map::empty()); assert_maps_equal!(table.mapping_2m, Map::empty()); assert_maps_equal!(table.mapping_1g, Map::empty()); assert_maps_equal!(table.pagetable_window_locks, Map::empty());
     kernel_pci_functions_released_implies_u_step(pre, post, post_lctx, cpu_id, prc_ptr, pagetable, iommu_table, detached);
     reveal(thread_exit_unown_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_step);
 }
@@ -657,10 +657,10 @@ pub(super) proof fn thread_exit_table_hidden_step_from_u(pre: KernelU, post: Ker
     reveal(process_table_hidden_step);
     let o = pre.process_map[prc_ptr].pagetable->Some_0;
     let n = post.process_map[prc_ptr].pagetable->Some_0;
-    assert(n.mapping_4k =~= o.mapping_4k.restrict(n.mapping_4k.dom()));
-    assert(n.mapping_2m =~= o.mapping_2m.restrict(n.mapping_2m.dom()));
-    assert(n.mapping_1g =~= o.mapping_1g.restrict(n.mapping_1g.dom()));
-    assert(n.pagetable_window_locks =~= o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()));
+    assert_maps_equal!(n.mapping_4k, o.mapping_4k.restrict(n.mapping_4k.dom()));
+    assert_maps_equal!(n.mapping_2m, o.mapping_2m.restrict(n.mapping_2m.dom()));
+    assert_maps_equal!(n.mapping_1g, o.mapping_1g.restrict(n.mapping_1g.dom()));
+    assert_maps_equal!(n.pagetable_window_locks, o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()));
 }
 
 /// The steps `steps[before_len + k]` for `k < count`, each recorded across hiding user root entry `hidden[k].0` of the page table
@@ -777,8 +777,8 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_u(pre: KernelU, post: Kerne
     reveal(thread_exit_iommu_leaf_step);
     let mapping = pre.process_map[prc_ptr].iommu_table->Some_0.mapping_4k;
     let kept = post.process_map[prc_ptr].iommu_table->Some_0.mapping_4k.dom();
-    assert(mapping.dom().difference(kept) =~= set![iova]);
-    assert(mapping.remove(iova) =~= mapping.restrict(kept));
+    assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
+    assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
 
 /// Removing the present 4K leaf `iova` of the write-held, detached IOMMU table `iommu_table` of `prc_ptr` from `pre` to
@@ -884,7 +884,7 @@ pub(super) proof fn thread_exit_flush_step_pre_from_k(
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     let table = kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0;
-    assert(table.mapping_4k =~= Map::empty() && table.mapping_2m =~= Map::empty() && table.mapping_1g =~= Map::empty() && table.pagetable_window_locks =~= Map::empty());
+    assert_maps_equal!(table.mapping_4k, Map::empty()); assert_maps_equal!(table.mapping_2m, Map::empty()); assert_maps_equal!(table.mapping_1g, Map::empty()); assert_maps_equal!(table.pagetable_window_locks, Map::empty());
     reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre);
 }
 
@@ -1001,7 +1001,7 @@ pub(super) proof fn thread_exit_quota_step_pre_from_k(
 {
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
-    assert(kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0.pci_functions =~= Map::empty());
+    assert_maps_equal!(kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0.pci_functions, Map::empty());
     if krnl.prc_mp.spec_index(prc_ptr).view().iommu_table is Some { kernel_iommu_table_4k_unmapped_projection_at(krnl, prc_ptr); }
     reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre);
 }
@@ -1083,8 +1083,8 @@ pub(super) proof fn thread_exit_unlock_table_step_pre_from_k(
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     let table = kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0;
-    assert(table.mapping_4k =~= Map::empty() && table.mapping_2m =~= Map::empty() && table.mapping_1g =~= Map::empty() && table.pagetable_window_locks =~= Map::empty());
-    assert(table.pci_functions =~= Map::empty());
+    assert_maps_equal!(table.mapping_4k, Map::empty()); assert_maps_equal!(table.mapping_2m, Map::empty()); assert_maps_equal!(table.mapping_1g, Map::empty()); assert_maps_equal!(table.pagetable_window_locks, Map::empty());
+    assert_maps_equal!(table.pci_functions, Map::empty());
     if iommu_table is Some { kernel_iommu_table_4k_unmapped_projection_at(krnl, prc_ptr); }
     reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_reclaim_step_pre);
 }
@@ -1171,7 +1171,7 @@ pub(super) proof fn thread_exit_trace_from_killed_thread_reclaim(
 {
     reveal(thread_exit_partial_trace); reveal(thread_exit_drop_step_pre); reveal(kernel_steps_prefix_unchanged); kernel_process_projection_at(entry_k, prc_ptr);
     reveal(killed_thread_reclaim_partial_trace);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_outside_reclaim_phase_implies_thread_exit_reclaim_count_unchanged(before, steps.view(), start, cpu_id);
 }
 

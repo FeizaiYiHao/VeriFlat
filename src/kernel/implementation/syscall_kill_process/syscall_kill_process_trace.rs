@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_seqs_equal, assert_seqs_equal_internal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_sets_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_kill_process_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -481,7 +481,7 @@ pub(crate) proof fn kill_enter_step_from_u(
         kill_process_enter_step(pre, post, cpu_id, child_index),
 {
     reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step);
-    assert(post.thread_map =~= pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_progress(child_ptr, KillStage::Walk), ..pre.thread_map[thrd_ptr] }));
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_progress(child_ptr, KillStage::Walk), ..pre.thread_map[thrd_ptr] }));
 }
 
 /// Marking and write-locking the first child `child_ptr` of the target and recording its walk is a middle step.
@@ -683,7 +683,7 @@ pub(crate) proof fn kill_finish_step_from_u(pre: KernelU, cleared: KernelU, post
         kill_process_finish_step(pre, post, cpu_id),
 {
     reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step);
-    assert(post.thread_map =~= pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
+    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
 }
 
 /// Write-locking the page table `pagetable` of the empty live target from `pre` to `post`, recording that nothing is flushed
@@ -772,10 +772,10 @@ pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, c
     reveal(kill_process_table_hidden_step); reveal(process_table_hidden_step);
     let o = pre.process_map[target].pagetable->Some_0;
     let n = post.process_map[target].pagetable->Some_0;
-    assert(n.mapping_4k =~= o.mapping_4k.restrict(n.mapping_4k.dom()));
-    assert(n.mapping_2m =~= o.mapping_2m.restrict(n.mapping_2m.dom()));
-    assert(n.mapping_1g =~= o.mapping_1g.restrict(n.mapping_1g.dom()));
-    assert(n.pagetable_window_locks =~= o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()));
+    assert_maps_equal!(n.mapping_4k, o.mapping_4k.restrict(n.mapping_4k.dom()));
+    assert_maps_equal!(n.mapping_2m, o.mapping_2m.restrict(n.mapping_2m.dom()));
+    assert_maps_equal!(n.mapping_1g, o.mapping_1g.restrict(n.mapping_1g.dom()));
+    assert_maps_equal!(n.pagetable_window_locks, o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()));
 }
 
 /// Recording the flush of the target's PCID is a middle step.
@@ -872,8 +872,8 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
     reveal(kill_process_iommu_leaf_step); reveal(kill_process_step_pre);
     let mapping = pre.process_map[target].iommu_table->Some_0.mapping_4k;
     let kept = post.process_map[target].iommu_table->Some_0.mapping_4k.dom();
-    assert(mapping.dom().difference(kept) =~= set![iova]);
-    assert(mapping.remove(iova) =~= mapping.restrict(kept));
+    assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
+    assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
 
 /// Returning the target's whole `size` quota to its container and recording the return is a middle step.
@@ -1126,7 +1126,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
     steps_extended_implies_kill_container_other_count_le_len_added(before, steps.view(), start, cpu_id);
     reclaim_steps_extended_implies_kill_container_reclaim_count_added(before, steps.view(), start, cpu_id);
     steps_extended_implies_kill_container_thread_count_monotone(before, steps.view(), start, cpu_id);
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     steps_extended_implies_kill_process_retire_count_monotone(before, steps.view(), start, cpu_id);
     if stage is Walk || stage is Thread {
         steps_extended_outside_table_phase_implies_kill_process_table_count_unchanged(before, steps.view(), start, cpu_id);
@@ -1171,7 +1171,6 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     if pre_u != post_u {
-        assert(flushed) by { if !flushed { assert(post_u == pre_u); } };
         reveal(kernel_u_cpu_tlb_cleared);
         let mid = KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post };
         kernel_cpu_tlb_updated_implies_u_step(pre, &mid); cpu_tlb_within_may_cache_implies_cpu_tlb_within_may_cache_u(&mid, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid)));
@@ -1207,7 +1206,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
         kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
-    if step_pre == step_post { assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int)); }
+    if step_pre == step_post { assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int)); }
     else {
         let step = KernelStep { old_u: step_pre, new_u: step_post };
         assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(step));
@@ -1274,7 +1273,7 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
         kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.subrange(start, before.len() + count), cpu_id),
     decreases count,
 {
-    if count == 0 { assert(steps.subrange(start, before.len() as int) =~= before.subrange(start, before.len() as int)); }
+    if count == 0 { assert_seqs_equal!(steps.subrange(start, before.len() as int), before.subrange(start, before.len() as int)); }
     else {
         hidden_root_steps_implies_kill_trace(steps, before, start, pre, cpu_id, ctx, entry, lctx, prc_ptr, thrd_ptr, target, scope, pagetable, iommu_table, hidden, count - 1);
         let h = hidden[count - 1];
@@ -1341,7 +1340,7 @@ pub(crate) proof fn kill_trace_from_refund(
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
     assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
         implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
-    assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
     assert(kernel_steps_prefix_unchanged(before, steps.view())) by { reveal(kernel_steps_prefix_unchanged); assert_seqs_equal!(steps.view().subrange(0, before.len() as int), before); };
     steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
     steps_extended_outside_own_stage_implies_kill_container_page_move_count_unchanged(before, steps.view(), start, cpu_id);
