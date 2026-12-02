@@ -378,7 +378,7 @@ verus! {
             process_cpu_wf_at(release_k.prc_mp, release_k.cpu_arr, cpu_id);
             ipc_reply_dangling_caller_held_step_pre_from_k(&release_k, &release_lctx, cpu_id, prc_ptr, callee_ptr);
             reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(release_before, reclaim_before.len() as int, kernel_k_to_kernel_u(reclaim_k), cpu_id,
-                reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_container);
+                reclaim_lctx.process_lock_map().dom(), reclaim_lctx.container_lock_map().dom(), reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_container);
         }
         krnl.set_thread_syscall_progress(callee_ptr, Ghost(None), Tracked(&*lctx), Tracked(&callee_lock_perm));
         let ghost cleared_k = *krnl;

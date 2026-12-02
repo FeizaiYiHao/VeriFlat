@@ -2,6 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_call_spec::*;
+#[cfg(verus_keep_ghost)]
+use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 
 verus! {
 /// The reply rejection on the user projection of `krnl` is `ret` when `ret` follows the same checks on `krnl`.
@@ -169,21 +171,17 @@ pub(super) proof fn ipc_reply_dangling_caller_held_step_pre_from_k(krnl: &Kernel
 
 /// Reclaim steps recorded from `start` within `container`, the container of the running thread of `entry`, that keep the cpu and that
 /// running thread are reclaim steps of a reply to a dangling caller within the container of each step's running thread.
-pub(super) proof fn reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(trace: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, container: RwLockContainerPtr)
+pub(super) proof fn reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(
+    trace: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr,
+)
     requires
-        forall|j: int| #![trigger trace[j]] start <= j < trace.len() ==> {
-            let cur = entry.cpu_array[cpu_id as int].current_thread->Some_0;
-            &&& killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, container)
-            &&& trace[j].old_u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
-            &&& trace[j].old_u.thread_map.dom().contains(cur)
-            &&& trace[j].old_u.thread_map[cur] == entry.thread_map[cur]
-        },
+        killed_thread_reclaim_partial_trace(trace, start, entry, cpu_id, processes, containers, container),
         ipc_reply_dangling_caller_held_step_pre(entry, cpu_id),
         entry.thread_map[entry.cpu_array[cpu_id as int].current_thread->Some_0].owning_container == container,
     ensures
         forall|j: int| #![trigger trace[j]] start <= j < trace.len() ==> ipc_reply_dangling_caller_held_step_pre(trace[j].old_u, cpu_id)
             && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thread_map[trace[j].old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-{ reveal(ipc_reply_dangling_caller_held_step_pre); }
+{ reveal(ipc_reply_dangling_caller_held_step_pre); reveal(killed_thread_reclaim_partial_trace); }
 
 /// Clearing the running thread's progress and then releasing the cpu and the running thread is the released step of a reply to a dangling
 /// caller.
@@ -276,7 +274,7 @@ pub(super) proof fn ipc_call_handoff_step_from_u(
     ensures
         ipc_call_handoff_step_pre(pre, cpu_id, ep_idx),
         ipc_call_handoff_step(pre, post, cpu_id, ep_idx, in_interrupt, flushed_pcid),
-{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); }
+{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); reveal(ipc_call_handoff_step); }
 
 /// The accept-call wrapper's user-view facts are exactly the accept step on `pre`/`post`.
 pub(super) proof fn ipc_accept_call_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr, pre_k: KernelK)
@@ -323,7 +321,7 @@ pub(super) proof fn ipc_accept_call_step_from_u(pre: KernelU, post: KernelU, cpu
     ensures
         ipc_accept_call_step_pre(pre, cpu_id, ep_idx),
         ipc_accept_call_step(pre, post, cpu_id, ep_idx),
-{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); }
+{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); reveal(ipc_accept_call_step); }
 
 /// The reply-handoff wrapper's user-view facts are exactly the reply handoff step on `pre`/`post`.
 pub(super) proof fn ipc_reply_handoff_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>, pre_k: KernelK)
@@ -368,7 +366,7 @@ pub(super) proof fn ipc_reply_handoff_step_from_u(pre: KernelU, post: KernelU, c
     ensures
         ipc_reply_handoff_step_pre(pre, cpu_id, ep_idx),
         ipc_reply_handoff_step(pre, post, cpu_id, ep_idx, flushed_pcid),
-{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_reply_handoff_step_pre); reveal(ipc_step_pre); }
+{ kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_reply_handoff_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_handoff_step); }
 
 /// A rejected ordinary call records no step and leaves the user view unchanged.
 pub(super) proof fn ipc_rejection_trace_stutters(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, ret: RetValueType)

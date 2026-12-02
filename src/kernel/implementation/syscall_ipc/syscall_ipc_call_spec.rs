@@ -80,6 +80,7 @@ pub open spec fn ipc_call_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx
 
 /// User-visible call handoff: the queue head records the caller and runs on the caller's CPU, and the caller
 /// parks the frame of the cpu's trap-frame slot and waits for the reply.
+#[verifier::opaque]
 pub open spec fn ipc_call_handoff_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, in_interrupt: bool, flushed_pcid: Option<Pcid>) -> bool {
     let caller_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(caller_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
@@ -111,6 +112,7 @@ pub open spec fn ipc_accept_call_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx:
 
 /// User-visible call acceptance: the queue head leaves the queue and waits for the reply, and the running
 /// thread records it as its caller.
+#[verifier::opaque]
 pub open spec fn ipc_accept_call_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> bool {
     let callee_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(callee_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
@@ -142,6 +144,7 @@ pub open spec fn ipc_reply_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, ep_id
 
 /// User-visible reply handoff: the recorded caller resumes on the CPU, and the running thread parks the frame of the cpu's
 /// trap-frame slot and waits for the next call on the endpoint at `ep_idx`.
+#[verifier::opaque]
 pub open spec fn ipc_reply_handoff_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, flushed_pcid: Option<Pcid>) -> bool {
     let callee_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let callee = old_u.thread_map.spec_index(callee_ptr);

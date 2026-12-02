@@ -118,7 +118,7 @@ pub(super) proof fn cpu_offline_check_step_from_u(snap: &KernelK, post: KernelU,
     ensures
         cpu_offline_check_step_pre(kernel_k_to_kernel_u(*snap), cpu_id),
         cpu_offline_check_step(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
-{ reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); }
+{ reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); reveal(cpu_offline_check_step); }
 
 /// The hold step recorded at the boundary after `before` is the one step pushed onto it and the partial trace after
 /// holding.

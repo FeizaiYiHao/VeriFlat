@@ -210,7 +210,8 @@ fn thread_exit_reclaim_dangling_caller(
     assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)
         && thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == thread_exit_reclaim_count(reclaim_before.subrange(start, reclaim_before.len() as int), cpu_id)) by {
         thread_exit_drop_step_pre_from_k(old(krnl), old(lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, 0);
-        thread_exit_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(*old(krnl)), cpu_id, ctn_ptr, prc_ptr, old(krnl), root);
+        thread_exit_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(*old(krnl)), cpu_id, ctn_ptr, prc_ptr, old(krnl), root,
+            old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom());
     };
 }
 } // verus!
