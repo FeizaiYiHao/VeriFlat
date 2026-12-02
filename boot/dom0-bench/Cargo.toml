@@ -29,6 +29,11 @@ ice-mock = ["ice-xproc", "mock-device"]
 ice-chan = []
 # `ice-chan` on the software device model.
 ice-chan-mock = ["ice-chan", "mock-device"]
+# The E810 `direct` benchmark: dpdk-bench's structure and per-packet work, worker k on queue pair k calling the driver
+# itself, modes tx, rx, fwd and maglev (see src/ice_direct.rs).
+ice-direct = []
+# `ice-direct` on the software device model.
+ice-direct-mock = ["ice-direct", "mock-device"]
 # The E810 front ends drive `ice::mock` instead of an E810.
 mock-device = ["ice/mock"]
 # The payload-path benchmark: `ice-chan`'s copy and map data paths, payload touch and jumbo frames

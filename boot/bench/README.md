@@ -536,6 +536,42 @@ Linux user space and from dom0 (bare-metal scripts and results: the artifact rep
   (the application reads or writes every payload byte); `VERIFLAT_ICE_FRAME` 64..9000 (above 1518 the port is set to
   9728-byte frames and buffers hold a whole frame). The line gains `path= touch= frame=`; path map adds
   `ice_map_counts` (runs and pages given per side). `ICE_CHAN_MOCK=1 boot/bench/run.sh` runs it on the device model.
+- `boot/dom0-bench/src/ice_direct.rs` with `boot/ice/src/direct.rs`: mode `direct`, the structure and per-packet work
+  of the DPDK baseline (`VeriFlat-artifact/baremetal/linux-baselines/dpdk-bench.c`) on this driver, feature
+  `ice-direct` (`ICE_DIRECT=1 boot/bench/run.sh`, `ICE_DIRECT_MOCK=1` on the device model; kernel without the timer).
+  Worker k is dom0's thread on CPU k, owns queue pair k, polls only Rx queue k and calls the queue functions itself
+  (`ice::direct::run_direct`): no channel, no IPC, no sequence numbers; the TSC is read once per 64 bursts. Per burst of
+  B, against dpdk-bench: `tx` takes B buffers from the worker's pool (a free stack of 2048-byte DMA buffers, Tx ring +
+  639 as dpdk-bench's mempool; `rte_pktmbuf_alloc_bulk`), copies the 60-byte frame of `build_frame` into each and
+  submits them with one `send_frames` (`rte_eth_tx_burst`); buffers the queue does not take go back and count as
+  dropped; sent buffers return once their 32-descriptor batch is done, reclaimed when fewer than 32 descriptors are free
+  (`tx_free_thresh`). `rx` takes up to B frames without touching them and re-arms them. `fwd` takes up to B frames,
+  writes source MAC = port MAC and destination MAC = `VERIFLAT_ICE_FWD_DST` and sends them from their Rx buffers; what
+  the Tx queue does not take counts as dropped. `maglev` adds `ice::maglev` per frame and rewrites only frames with a
+  backend. Not as DPDK: an Rx descriptor keeps its own buffer, so a forwarded or dropped frame's descriptor is re-armed
+  after the Tx completion of its burst, in take order (DPDK re-arms from the mempool at once); Rx and Tx are scalar
+  (DPDK's ice PMD picks AVX2/AVX-512 paths); modes rx, fwd and maglev keep the Rx hold-off of `run_queue_pair` and
+  `run_forwarder` (`ice::direct::RX_HOLDOFF_CYCLES`, 4000 cycles after a poll that took fewer than min(B, 32) frames;
+  `VERIFLAT_ICE_HOLDOFF=0` removes it, as in dpdk-bench), counted per worker. Settings: `VERIFLAT_ICE_MODE`
+  (`tx,rx,fwd,maglev`), `VERIFLAT_ICE_BATCH` (`1,32`, up to 64), `VERIFLAT_ICE_QUEUES` (worker counts; 1, 2, 4, .. and
+  every CPU), `VERIFLAT_ICE_DESC` (Tx and Rx ring size, 512 as the chan harness; the driver takes multiples of 32 up to
+  8160, so dpdk-bench's 2048 too), `VERIFLAT_ICE_WINDOW_MS` (1000), `VERIFLAT_ICE_WARMUP_MS` (a quarter window),
+  `VERIFLAT_ICE_DST` / `VERIFLAT_ICE_PEER` (mode tx's destination; the source is the port's MAC), `VERIFLAT_ICE_STEER`.
+  Lines per round: `ice_direct mode=m batch=B n=c total=<pps> min= max= overlap= pairs=<pps>,..` (frames taken by the
+  Tx queue, received, or forwarded, as the chan lines), `ice_direct worker k cpu k: tx .. pps, rx .. pps, dropped ..
+  pps, completed .. pps; frames tx .. rx .. dropped .. completed .. rx_errors .. holdoffs .. cycles ..`, `ice_direct
+  total: mode m cores c burst B: tx .. pps, rx .. pps, dropped .. pps, holdoffs ..` (dpdk-bench's `total:`) and `ice
+  port: ..`. Steering: Rx queue k gets the frames to steering MAC k (no RSS, see below). For one worker build with
+  `VERIFLAT_ICE_STEER=promisc`: every frame then lands in queue 0, the one queue of dpdk-bench's one-core run, whatever
+  steering MACs the generator uses. For n > 1 the generator must send to steering MACs 0..n-1 only (`ice-linux --mode
+  tx --gen-peer MAC --gen-peer-queues n`; `nic-gen.sh` fixes 28), so one boot's sweep against one generator setting
+  matches dpdk-bench at n = 28 only. One core against `nic-gen.sh`: `cd boot && VERIFLAT_ICE_STEER=promisc
+  VERIFLAT_ICE_QUEUES=1 VERIFLAT_ICE_DST=<generator MAC> VERIFLAT_ICE_FWD_DST=<generator MAC> VERIFLAT_ICE_DESC=2048
+  VERIFLAT_ICE_HOLDOFF=0 cargo +1.99.1 build --profile release -p aloader -p kernel -p dom0-bench --features
+  kernel/no-timer,dom0-bench/ice-direct`, booted as the other E810 images; `ice direct bench passed` ends the run.
+  `ice-linux <bdf> --queues n --direct tx|rx|fwd|maglev --burst B [--desc D] [--holdoff C] [--warmup S] [--fwd-dst MAC]`
+  runs the same loop from Linux user space, one mode per run as dpdk-bench (`worker k: ..`, `total: mode m cores n
+  burst B: ..`, `port: ..`).
 - `boot/dom0-bench/src/handoff.rs`, `VERIFLAT_PARALLEL=iommu,handoff` or `flushcpus` (no-timer build with feature
   `dom0-bench/payload-path`, run first and alone): `iommu_prim` lines (`iommu_map_4k` / `iommu_unmap_4k` of 1, 8, 32, 64 pages without and with a device
   attached to the table), `handoff` lines (payload hand-off of 4 KiB to 2 MiB between dom0 and a child process, same

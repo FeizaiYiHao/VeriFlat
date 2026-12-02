@@ -31,6 +31,7 @@ pub mod chan;
 pub mod chan;
 pub mod ctx;
 pub mod desc;
+pub mod direct;
 mod device;
 pub mod maglev;
 pub mod packet;

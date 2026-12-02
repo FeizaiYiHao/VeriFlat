@@ -12,6 +12,8 @@
 # variant on the driver's software device model instead (numbers of the IPC and the model, not of a NIC).
 # ICE_CHAN_MOCK=1 runs only the two-process ice::chan shapes (src/ice_chan.rs) on that model; VERIFLAT_ICE_SHAPE,
 # VERIFLAT_ICE_PATH (zero, copy, map), VERIFLAT_ICE_TOUCH, VERIFLAT_ICE_FRAME, VERIFLAT_ICE_MODE, .. pick what it runs.
+# ICE_DIRECT=1 runs only the E810 `direct` benchmark (dpdk-bench's loop, src/ice_direct.rs), skipped without an E810;
+# ICE_DIRECT_MOCK=1 runs it on the device model. VERIFLAT_ICE_MODE, VERIFLAT_ICE_BATCH, VERIFLAT_ICE_DESC, .. pick what it runs.
 # PAYLOAD_PATH=1 adds feature dom0-bench/payload-path, which path copy or map, a payload touch, frames above 1518 bytes
 # and VERIFLAT_PARALLEL=iommu,handoff / flushcpus need (without it such a build fails).
 # VERIFLAT_BOOT_2M_BLOCKS=n (default 4) sets the free 2M blocks of the kernel build, the root container's 2M quota;
@@ -42,6 +44,8 @@ if [ "${ICE_BENCH:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,d
 if [ "${ICE_XPROC:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,dom0-bench/ice-xproc); fi
 if [ "${ICE_MOCK:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,dom0-bench/ice-mock); fi
 if [ "${ICE_CHAN_MOCK:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,dom0-bench/ice-chan-mock); fi
+if [ "${ICE_DIRECT:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,dom0-bench/ice-direct); fi
+if [ "${ICE_DIRECT_MOCK:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-timer,dom0-bench/ice-direct-mock); fi
 if [ "${PAYLOAD_PATH:-0}" = 1 ]; then BUILD_FEATURES+=(--features dom0-bench/payload-path); fi
 cargo +1.99.1 build --profile "$PROFILE" -p aloader -p kernel -p dom0-bench "${BUILD_FEATURES[@]}"
 OUT=target/x86_64-unknown-none/$PROFILE

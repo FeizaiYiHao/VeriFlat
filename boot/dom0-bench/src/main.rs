@@ -11,6 +11,7 @@ mod courier;
 #[cfg(feature = "payload-path")]
 mod handoff;
 mod ice_bench;
+mod ice_direct;
 // The default `ice_chan` runs the zero-copy shapes only; feature `payload-path` swaps in the one with the copy and map
 // data paths, payload touch and jumbo frames (ice_chan_payload.rs), see `payload_gate` below.
 #[cfg(not(feature = "payload-path"))]
@@ -2778,6 +2779,11 @@ pub extern "C" fn _start() -> ! {
     if cfg!(feature = "ice-chan") {
         // The two-process shapes, two cores and a shared ring or IPC per batch (see src/ice_chan.rs).
         ice_chan::run();
+        unsafe { sys_debug_exit(0) };
+    }
+    if cfg!(feature = "ice-direct") {
+        // dpdk-bench's loop on this driver, worker k on queue pair k, no IPC (see src/ice_direct.rs).
+        ice_direct::run();
         unsafe { sys_debug_exit(0) };
     }
     if cfg!(feature = "ice-xproc") {

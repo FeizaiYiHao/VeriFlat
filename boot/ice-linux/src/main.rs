@@ -5,6 +5,7 @@
 //! `iommu=pt` on the kernel command line). Run as root with the PF unbound from `ice`; see `boot/bench/README.md`.
 
 use ice::bench::{line_rate_pps, rate, run_forwarder, run_queue_pair, run_sender, TxFrame, WorkerResult};
+use ice::direct::{run_direct, BufPool, DirectResult, Work, MAX_BURST, RX_HOLDOFF_CYCLES};
 use ice::maglev::{populate_lut, Maglev, CACHE_ENTRIES, ENTRY_BYTES, TABLE_SIZE};
 use ice::packet::{steering_mac, UdpFrame};
 use ice::{Config, Device, DmaRegion, Mac, Platform, RxSteering};
@@ -147,6 +148,11 @@ struct Args {
     fwd_workers: Option<usize>,
     gen_peer: Option<[u8; 6]>,
     gen_peer_queues: usize,
+    direct: Option<ice::direct::Mode>,
+    burst: usize,
+    rx_ring: usize,
+    holdoff: u64,
+    warmup: u64,
 }
 
 const USAGE: &str = "usage: ice-linux <pci address, e.g. 0000:17:00.0> [options]
@@ -169,7 +175,13 @@ const USAGE: &str = "usage: ice-linux <pci address, e.g. 0000:17:00.0> [options]
   --mode fwd         forward (Atmosphere's maglev benchmark, ice::bench::run_forwarder): --fwd-workers W threads
                      (default N), thread k forwarding what queues k, k+W, .. receive on Tx queue k to --fwd-dst MAC
   --gen-peer MAC     generator (with --mode tx): copy i of queue q goes to the peer's steering MAC of queue
-                     (q + i) % --gen-peer-queues (default 28), each copy a flow of its own (source IP and port)";
+                     (q + i) % --gen-peer-queues (default 28), each copy a flow of its own (source IP and port)
+  --direct tx|rx|fwd|maglev  dpdk-bench's loop (ice::direct): N workers, worker k on queue pair k polling only
+                     its own Rx queue; mode tx sends to --dst / --peer, fwd and maglev forward to --fwd-dst
+  --burst B          frames per burst of --direct (default 32, 1..64)
+  --desc D           Tx and Rx descriptors per ring (default 1024 Tx and Rx)
+  --holdoff C        --direct's Rx hold-off in TSC cycles (default 4000; 0: none, as dpdk-bench)
+  --warmup S         --direct's warm-up before the --secs window (default 1)";
 
 fn parse_cpus(s: &str) -> Option<Vec<usize>> {
     let mut v = Vec::new();
@@ -212,6 +224,11 @@ fn parse_args() -> Args {
         fwd_workers: None,
         gen_peer: None,
         gen_peer_queues: 28,
+        direct: None,
+        burst: 32,
+        rx_ring: 1024,
+        holdoff: RX_HOLDOFF_CYCLES,
+        warmup: 1,
     };
     while let Some(opt) = it.next() {
         let val = it.next().unwrap_or_else(|| fail(&format!("{} needs a value", opt)));
@@ -249,6 +266,11 @@ fn parse_args() -> Args {
                 _ => fail("--steer is mac or promisc"),
             },
             "--link-timeout" => a.link_timeout = num(),
+            "--direct" => a.direct = Some(ice::direct::Mode::parse(&val).unwrap_or_else(|| fail("--direct is tx, rx, fwd or maglev"))),
+            "--burst" => a.burst = (num() as usize).clamp(1, MAX_BURST),
+            "--desc" => (a.tx_ring, a.rx_ring) = (num() as usize, num() as usize),
+            "--holdoff" => a.holdoff = num(),
+            "--warmup" => a.warmup = num(),
             _ => fail(&format!("unknown option {}", opt)),
         }
     }
@@ -338,9 +360,8 @@ fn main() {
     let hz = tsc_hz();
     let jumbo = args.frame > 1518;
     let config = Config {
-        queues: args.queues + args.senders.len(), steering: args.steering, tx_ring: args.tx_ring, tx_batch: args.tx_batch,
+        queues: args.queues + args.senders.len(), steering: args.steering, tx_ring: args.tx_ring, rx_ring: args.rx_ring, tx_batch: args.tx_batch,
         rx_buf: if jumbo { args.frame.next_multiple_of(128) } else { 2048 }, max_frame: if jumbo { ice::packet::JUMBO_MAX_FRAME } else { 0 },
-        ..Default::default()
     };
     let mut dev = Device::new(&p, config).unwrap_or_else(|e| {
         log::error!("bring-up failed: {}", e);
@@ -394,6 +415,14 @@ fn main() {
     );
     let mut queues = dev.take_queues();
     let before = dev.port_stats();
+    if let Some(mode) = args.direct {
+        direct(&p, &dev, &mut queues, &args, mode, mac, hz, &before);
+        drop(queues);
+        if let Err(e) = dev.shutdown() {
+            log::warn!("PF reset at exit: {}", e);
+        }
+        return;
+    }
     if args.fwd {
         forward(&p, &dev, &mut queues, &args, mac, hz, link.speed_mbps as u64, &before);
         drop(queues);
@@ -525,6 +554,93 @@ fn forward(
     report(&results, hz, args.frame as u64, mbps);
     let tx: u64 = results.iter().map(|r| rate(r.tx_packets, r.cycles, hz)).sum();
     println!("fwd: {} workers, {} pps forwarded, {} TSC cycles per forwarded frame per worker", w, tx, if tx > 0 { hz * w as u64 / tx } else { 0 });
+    println!(
+        "port: rx {} unicast {} multicast {} broadcast {} bytes, tx {} unicast {} multicast {} broadcast {} bytes, {} CRC errors, flow control rx xoff {} xon {} pfc xoff {} tx xoff {}, rx drops no-desc {} buffer {}",
+        stats.rx_unicast, stats.rx_multicast, stats.rx_broadcast, stats.rx_bytes, stats.tx_unicast, stats.tx_multicast, stats.tx_broadcast,
+        stats.tx_bytes, stats.crc_errors, stats.rx_xoff, stats.rx_xon, stats.rx_pfc_xoff, stats.tx_xoff, stats.rx_no_desc, stats.rx_buf_drops
+    );
+}
+
+/// `--direct`: dpdk-bench's loop (`ice::direct::run_direct`), worker k on CPU `cpus[k]` and queue pair k, all over one
+/// TSC window after the warm-up. Lines: `worker k: tx .. pps, rx .. pps, dropped .. pps, ..` and dpdk-bench's
+/// `total: mode m cores n burst b: tx .. pps, rx .. pps, dropped .. pps`, then the port counters.
+#[allow(clippy::too_many_arguments)]
+fn direct(
+    p: &LinuxPlatform,
+    dev: &Device<'_, LinuxPlatform>,
+    queues: &mut [(ice::TxQueue<'_, LinuxPlatform>, ice::RxQueue<'_, LinuxPlatform>)],
+    args: &Args,
+    mode: ice::direct::Mode,
+    mac: [u8; 6],
+    hz: u64,
+    before: &ice::PortStats,
+) {
+    let n = args.queues;
+    let fwd_dst = match (mode, args.fwd_dst) {
+        (ice::direct::Mode::Fwd | ice::direct::Mode::Maglev, None) => {
+            eprintln!("--direct fwd and maglev need --fwd-dst");
+            exit(2)
+        }
+        (_, d) => d.unwrap_or([0xff; 6]),
+    };
+    let lut_mem = p.dma_alloc(TABLE_SIZE, 64).expect("lookup table");
+    let lut = unsafe { std::slice::from_raw_parts_mut(lut_mem.va as *mut i8, TABLE_SIZE) };
+    populate_lut(lut);
+    let lut: &[i8] = lut;
+    let pool_size = BufPool::dpdk_size(args.tx_ring);
+    // Per worker: its frame, its Tx buffers and its flow cache.
+    let work: Vec<_> = (0..n)
+        .map(|k| {
+            let dst = match (args.dst, args.peer) {
+                (Some(d), _) => d,
+                (None, Some(peer)) => steering_mac(peer, k % args.peer_queues.unwrap_or(n)),
+                (None, None) => [0xff; 6],
+            };
+            let f = UdpFrame {
+                dst_mac: dst, src_mac: mac, src_ip: [10, 10, 0, 1 + k as u8], dst_ip: [10, 10, 1, 1 + k as u8], src_port: 1024 + k as u16,
+                dst_port: 5000 + k as u16, len: args.frame - 4,
+            };
+            let mut frame = vec![0u8; f.len];
+            f.write(&mut frame);
+            let c = p.dma_alloc(CACHE_ENTRIES * ENTRY_BYTES, 4096).expect("flow cache");
+            let cache = unsafe { std::slice::from_raw_parts_mut(c.va as *mut [u64; 2], CACHE_ENTRIES) };
+            (frame, BufPool::new(p, pool_size).expect("Tx buffer pool"), cache)
+        })
+        .collect();
+    log::info!(
+        "direct: mode {} on {} workers (CPUs {:?}), burst {}, desc rx {} tx {}, {} Tx buffers per worker, Rx hold-off {} cycles, forwarded frames to {}",
+        mode.name(), n, &args.cpus[..n], args.burst, args.rx_ring, args.tx_ring, pool_size, args.holdoff, Mac(fwd_dst)
+    );
+    let start = rdtsc() + args.warmup * hz;
+    let end = start + args.secs * hz;
+    let results: Vec<DirectResult> = std::thread::scope(|s| {
+        let handles: Vec<_> = queues
+            .iter_mut()
+            .zip(work)
+            .zip(&args.cpus)
+            .map(|(((tx, rx), (frame, mut pool, cache)), &cpu)| {
+                s.spawn(move || {
+                    pin_to(cpu);
+                    let mut m = Maglev::new(lut, cache);
+                    let w = Work { mode, burst: args.burst, holdoff_cycles: args.holdoff, frame: &frame, src: mac, dst: fwd_dst };
+                    let mg = (mode == ice::direct::Mode::Maglev).then_some(&mut m);
+                    run_direct(p, tx, rx, &mut pool, mg, &w, start, end)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let stats = dev.port_stats().since(before);
+    let (mut tx, mut rx, mut dropped, mut holdoffs) = (0, 0, 0, 0);
+    for (k, r) in results.iter().enumerate() {
+        let (t, x, d, c) = (rate(r.tx, r.cycles, hz), rate(r.rx, r.cycles, hz), rate(r.dropped, r.cycles, hz), rate(r.completed, r.cycles, hz));
+        (tx, rx, dropped, holdoffs) = (tx + t, rx + x, dropped + d, holdoffs + r.holdoffs);
+        println!(
+            "worker {:2}: tx {:>11} pps, rx {:>11} pps, dropped {} pps, completed {} pps; frames tx {} rx {} dropped {} completed {} rx_errors {} holdoffs {} cycles {}",
+            k, t, x, d, c, r.tx, r.rx, r.dropped, r.completed, r.rx_errors, r.holdoffs, r.cycles
+        );
+    }
+    println!("total: mode {} cores {} burst {}: tx {} pps, rx {} pps, dropped {} pps, holdoffs {}", mode.name(), n, args.burst, tx, rx, dropped, holdoffs);
     println!(
         "port: rx {} unicast {} multicast {} broadcast {} bytes, tx {} unicast {} multicast {} broadcast {} bytes, {} CRC errors, flow control rx xoff {} xon {} pfc xoff {} tx xoff {}, rx drops no-desc {} buffer {}",
         stats.rx_unicast, stats.rx_multicast, stats.rx_broadcast, stats.rx_bytes, stats.tx_unicast, stats.tx_multicast, stats.tx_broadcast,
