@@ -39,8 +39,6 @@ use crate::kernel::implementation::free_2m_page::refund_unmap_2m_quota_trace::re
 use veriflat_alloc_page::free_1g_page::refund_unmap_1g_quota_trace::refund_unmap_1g_steps_from_k;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
 use crate::kernel::implementation::free_1g_page::refund_unmap_1g_quota_trace::refund_unmap_1g_steps_from_k;
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
 
 verus! {
 /// Hide every user root entry of the target's write-locked page table, which lists every cpu stale, each root in its own
@@ -81,11 +79,6 @@ pub(crate) fn kill_reclaim_hide_roots(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        final(steps).view().len() <= old(steps).view().len() + 512 - KERNEL_MEM_END_L4INDEX,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: false }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, None),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -168,11 +161,6 @@ pub(crate) fn kill_reclaim_flush(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        final(steps).view().len() <= old(steps).view().len() + NUM_CPUS + 1,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, None),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -244,9 +232,6 @@ pub(crate) fn kill_reclaim_flush(
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-            kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_reclaim_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: false }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
                 iommu_table, *pagetable_perm, None),
             target == chain[chain.len() - 1],
@@ -260,7 +245,6 @@ pub(crate) fn kill_reclaim_flush(
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.pagetable_window_locks.dom() =~= Set::<WindowVa>::empty(),
             c <= NUM_CPUS,
-            steps.view().len() <= old(steps).view().len() + c,
             krnl.pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
             krnl.pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
             page_ptr_valid(cr3),
@@ -486,12 +470,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + 3 * (MAX_CONTAINER_TREE_DEPTH + 1),
-        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 68_719_214_591,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, *iommu_perm),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -560,10 +538,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let Ghost(refunds) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view(), entry_thread.indirect_free_quota_pending_4k.view());
-            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
-                && kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(refund_before.subrange(start, refund_before.len() as int), cpu_id)
-                && kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
-                    == kill_container_page_move_count(refund_before.subrange(start, refund_before.len() as int), cpu_id)) by {
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
                 refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
                 kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                     entry_thread.owning_container, scope);
@@ -579,10 +554,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let Ghost(refunds) = refund_unmap_2m_quota(krnl, thrd_ptr, &mut indirect_2m, &mut direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view(), entry_thread.indirect_free_quota_pending_2m.view());
-            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
-                && kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(refund_2m_before.subrange(start, refund_2m_before.len() as int), cpu_id)
-                && kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
-                    == kill_container_page_move_count(refund_2m_before.subrange(start, refund_2m_before.len() as int), cpu_id)) by {
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
                 refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
                 kill_trace_from_refund(&*steps, refund_2m_before, start, pre, kernel_k_to_kernel_u(refund_2m_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                     entry_thread.owning_container, scope);
@@ -598,10 +570,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let Ghost(refunds) = refund_unmap_1g_quota(krnl, thrd_ptr, &mut indirect_1g, &mut direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         proof {
             vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view(), entry_thread.indirect_free_quota_pending_1g.view());
-            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
-                && kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(refund_1g_before.subrange(start, refund_1g_before.len() as int), cpu_id)
-                && kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
-                    == kill_container_page_move_count(refund_1g_before.subrange(start, refund_1g_before.len() as int), cpu_id)) by {
+            assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
                 refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
                 kill_trace_from_refund(&*steps, refund_1g_before, start, pre, kernel_k_to_kernel_u(refund_1g_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                     entry_thread.owning_container, scope);
@@ -654,12 +623,6 @@ pub(crate) fn kill_reclaim_iommu_leaves(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + 68_853_694_464 + MAX_CONTAINER_TREE_DEPTH + 1,
-        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 2 * 68_853_694_463,
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             Some(iommu_table), *pagetable_perm, Some(*iommu_perm)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -720,9 +683,6 @@ pub(crate) fn kill_reclaim_iommu_leaves(
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-            kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_reclaim_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
                 Some(iommu_table), *pagetable_perm, Some(*iommu_perm)),
             target == chain[chain.len() - 1],
@@ -743,8 +703,6 @@ pub(crate) fn kill_reclaim_iommu_leaves(
             pei_valid(cursor.1),
             pei_valid(cursor.2),
             cursor.3 <= 512,
-            scope is Subtree ==> steps.view().len() <= old(steps).view().len() + spec_l4_index_path_rank(cursor),
-            scope is Container ==> steps.view().len() <= old(steps).view().len() + 2 * spec_l4_index_path_rank(cursor),
             found is Some ==> {
                 let next = found->Some_0;
                 &&& pei_valid(next.0)

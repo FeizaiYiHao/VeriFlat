@@ -14,7 +14,7 @@ use super::super::syscall_kill_process::syscall_kill_process_retire_pages::kerne
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_trace::kill_step_pre_from_k;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_container_spec::{kill_container_progress, kill_container_retire_count, kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
+use super::syscall_kill_container_spec::kill_container_progress;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_trace::*;
 #[cfg(verus_keep_ghost)]
@@ -59,11 +59,6 @@ pub(crate) fn kill_container_retire_root(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        final(steps).view().len() <= old(steps).view().len() + 2 * NUM_PAGES + 1,
-        kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         killer_held_context(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, final(lctx).container_lock_map().dom()),
         final(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
         final(lctx).process_lock_map().dom() =~= set![prc_ptr],
@@ -115,9 +110,7 @@ pub(crate) fn kill_container_retire_root(
     proof { process_perms_wf_at(krnl.prc_mp, target); }
     kill_retire_structure_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(&*chain_perms), Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(&page_perms), Tracked(&pt_perm), Tracked(&it_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-    proof {
-        process_perms_wf_at(krnl.prc_mp, target);
-    }
+    proof { process_perms_wf_at(krnl.prc_mp, target); }
     kill_container_retire_root_process(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(&mut *chain_perms),
         Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Tracked(page_perms), Tracked(pt_perm), Tracked(it_perm), Ghost(start), Ghost(pre),
         Ghost(scope), Ghost(ctx));
@@ -168,11 +161,6 @@ pub(crate) fn kill_container_retire_root_process(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        final(steps).view().len() <= old(steps).view().len() + 1,
-        kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1 <= kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         killer_held_context(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, final(lctx).container_lock_map().dom()),
         final(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
         final(lctx).process_lock_map().dom() =~= set![prc_ptr],

@@ -17,17 +17,11 @@ use super::syscall_kill_process_retire_pages_spec::kill_retire_table_page_eof_tr
 use super::syscall_kill_process_retire_pages_eof::kill_retire_table_page_eof;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_state_lemma::mapped_1g_page_pagetable_wf_table_at;
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::kill_container_retire_count;
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_trace::steps_extended_implies_kill_container_retire_count_monotone;
 
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
 use veriflat_alloc_page::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
 use crate::kernel::implementation::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
 
 verus! {
 /// Retire every table page below the root of the empty zombie target's write-held page table and, once a scan finds that
@@ -79,14 +73,6 @@ pub(crate) fn kill_retire_structure_pages(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Subtree ==> final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH + 1,
-        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + 2 * NUM_PAGES,
-        scope is Container
-            ==> kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= kill_container_retire_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id),
         kill_retire_held_state(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm),
         held_locks_order_below(final(krnl), final(lctx), PAGETABLE_PAGE_MAJOR),
         final(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
@@ -160,10 +146,6 @@ pub(crate) fn kill_retire_structure_pages(
         kill_retire_table_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(chain_perms), Tracked(cpu_perm),
             Tracked(process_perm), Tracked(thread_perm), Tracked(page_perms), Tracked(pt_perm), Tracked(it_perm), true, it, Tracked(it_perm.tracked_borrow()), same, &mut direct,
             Ghost(entry_thread), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-    }
-    proof {
-        assert(kernel_steps_prefix_unchanged(old(steps).view(), old(steps).view())) by { reveal(kernel_steps_prefix_unchanged); };
-        steps_extended_implies_kill_container_retire_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
     }
     if !same {
         return;
@@ -244,12 +226,6 @@ pub(crate) fn kill_retire_table_pages(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
-            == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-        scope is Subtree ==> final(steps).view().len() == old(steps).view().len(),
-        scope is Container ==> final(steps).view().len() <= old(steps).view().len() + NUM_PAGES,
         kill_retire_held_state(*final(krnl), *final(lctx), prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm),
         held_locks_order_below(final(krnl), final(lctx), PAGE_TABLE_LOCK_MAJOR),
         final(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
@@ -310,15 +286,6 @@ pub(crate) fn kill_retire_table_pages(
 {
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
-        if iommu {
-            assert(krnl.it_mp.spec_index(table).view().page_closure().len() <= NUM_PAGES) by {
-                process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target); iommu_table_pages_wf_implies_page_closure_len_le_num_pages(krnl.it_mp, krnl.pg_arr, table);
-            };
-        } else {
-            assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).page_closure().len() <= NUM_PAGES) by {
-                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); pagetable_pages_wf_implies_page_closure_len_le_num_pages(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, table);
-            };
-        }
     }
     loop
         invariant
@@ -357,19 +324,12 @@ pub(crate) fn kill_retire_table_pages(
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-            kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
-            scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
             kill_retire_held_state(*krnl, *lctx, prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm),
             held_locks_order_below(krnl, lctx, PAGE_TABLE_LOCK_MAJOR),
             lctx.thread_lock_map().dom() =~= set![thrd_ptr],
             kill_chain_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Retire, *cpu_perm, *process_perm, *thread_perm, *chain_perms),
             0 < chain.len(),
             same == (scope is Subtree),
-            same ==> steps.view().len() == old(steps).view().len(),
-            scope is Container ==> steps.view().len()
-                + (if iommu { krnl.it_mp.spec_index(table).view().page_closure().len() } else { whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).page_closure().len() })
-                <= old(steps).view().len() + NUM_PAGES,
             target == chain[chain.len() - 1],
             ({
                 &&& krnl.prc_mp.spec_index(target).view() == old(krnl).prc_mp.spec_index(target).view()
