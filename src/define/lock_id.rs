@@ -142,14 +142,6 @@ impl LockOwnerId {
     }
 }
 
-pub proof fn lock_owner_id_gt_transitive(a: LockOwnerId, b: LockOwnerId, c: LockOwnerId)
-    requires
-        a > b,
-        b > c,
-    ensures
-        a > c,
-{}
-
 /// Exec mirror of `spec_lt`, used by the dynamic container acquire to decide a depth conflict.
 pub fn lock_owner_lt(lhs: LockOwnerId, rhs: LockOwnerId) -> (ret: bool)
     ensures
@@ -223,24 +215,6 @@ impl LockId {
     pub open spec fn spec_le(self, other: Self) -> bool {
         ||| self == other
         ||| self < other
-    }
-}
-
-// The minor case inducts on the common prefix of the three minors.
-pub proof fn lock_id_gt_transitive(a: LockId, b: LockId, c: LockId)
-    requires
-        a > b,
-        b > c,
-    ensures
-        a > c,
-    decreases c.minor.len(),
-{
-    reveal_with_fuel(lock_minor_lt, 2);
-    if a.container != b.container && b.container != c.container { lock_owner_id_gt_transitive(a.container, b.container, c.container); }
-    else if a.container == b.container && b.container == c.container && a.process != b.process && b.process != c.process { lock_owner_id_gt_transitive(a.process, b.process, c.process); }
-    else if a.container == b.container && b.container == c.container && a.process == b.process && b.process == c.process && a.major == b.major && b.major == c.major
-        && c.minor.len() > 1 && b.minor.len() > 1 && c.minor[0] == b.minor[0] && b.minor[0] == a.minor[0] {
-        lock_id_gt_transitive(LockId { minor: a.minor.skip(1), ..a }, LockId { minor: b.minor.skip(1), ..b }, LockId { minor: c.minor.skip(1), ..c });
     }
 }
 
