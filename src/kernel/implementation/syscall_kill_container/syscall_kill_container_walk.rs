@@ -338,7 +338,7 @@ pub proof fn kill_container_chain_held_unchanged_implies_walk_remaining_push_sma
 {
     reveal(kill_container_walk_remaining);
     seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_container_walk_digits(k.ctn_mp, chain), kill_container_walk_digits(after, chain.push(next)),
-        MAX_CONTAINER_TREE_DEPTH as nat + 1, usize::MAX as nat + 2, chain.len());
+        MAX_CONTAINER_TREE_DEPTH as nat + 1, (NUM_PAGES / 512) as nat + 2, chain.len());
 }
 
 /// Retiring the target `target` from the children of its parent `parent`, while the children of every other held container stay unchanged, lowers the remaining container walk; the walk stops once the chain is empty.
@@ -363,13 +363,33 @@ pub proof fn kill_container_chain_parent_child_removed_implies_walk_remaining_po
     reveal(kill_container_walk_remaining);
     if chain.len() > 1 {
         let parent_children = k.ctn_mp.spec_index(parent).view().children.view();
-        assert(parent_children.len() <= usize::MAX && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
+        assert(parent_children.len() <= NUM_PAGES / 512 && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
             container_perms_wf_at(k.ctn_mp, parent); k.ctn_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
             container_root_wf_at(k.rt_ctn, k.ctn_mp, target); container_linkedlist_wf_at(k.rt_ctn, k.ctn_mp, target);
+            reveal(container_children_parent_wf); container_pages_wf_distinct_ptrs_implies_seq_len_le_num_pages_div_512(k.ctn_mp, k.pg_arr, parent_children);
             parent_children.index_of_first_ensures(target);
         };
         seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_container_walk_digits(k.ctn_mp, chain), kill_container_walk_digits(after, chain.drop_last()),
-            MAX_CONTAINER_TREE_DEPTH as nat + 1, usize::MAX as nat + 2, (chain.len() - 2) as nat);
+            MAX_CONTAINER_TREE_DEPTH as nat + 1, (NUM_PAGES / 512) as nat + 2, (chain.len() - 2) as nat);
     }
+}
+
+/// Containers sit on distinct 2M-aligned pages, so a duplicate-free sequence of containers holds at most `NUM_PAGES / 512`.
+pub proof fn container_pages_wf_distinct_ptrs_implies_seq_len_le_num_pages_div_512(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, ptrs: Seq<RwLockContainerPtr>)
+    requires
+        container_pages_wf(ctn_mp, pg_arr),
+        ptrs.no_duplicates(),
+        forall|c: RwLockContainerPtr| #[trigger] ptrs.contains(c) ==> ctn_mp.dom().contains(c),
+    ensures
+        ptrs.len() <= NUM_PAGES / 512,
+{
+    broadcast use Set::lemma_map_contains;
+    reveal(container_pages_wf);
+    let g = |c: RwLockContainerPtr| (c / 0x200000) as int;
+    assert(forall|c1: usize, c2: usize| #![trigger c1 / 0x200000, c2 / 0x200000] c1 % 0x200000 == 0 && c2 % 0x200000 == 0 && c1 / 0x200000 == c2 / 0x200000 ==> c1 == c2) by (bit_vector);
+    ptrs.unique_seq_to_set();
+    vstd::set_lib::lemma_map_size(ptrs.to_set(), ptrs.to_set().map(g), g);
+    vstd::set_lib::lemma_int_range(0, (NUM_PAGES / 512) as int);
+    vstd::set_lib::lemma_len_subset(ptrs.to_set().map(g), vstd::set_lib::set_int_range(0, (NUM_PAGES / 512) as int));
 }
 } // verus!

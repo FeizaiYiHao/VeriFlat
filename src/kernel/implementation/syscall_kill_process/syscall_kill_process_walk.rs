@@ -818,7 +818,7 @@ pub proof fn kill_chain_children_unchanged_implies_walk_remaining_push_smaller(
 )
     requires
         kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms),
-        chain.len() < usize::MAX as nat + 1,
+        chain.len() < NUM_PAGES as nat,
         forall|p: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(p)]
             lctx.process_lock_map().dom().contains(p) ==> after.dom().contains(p) && after.spec_index(p).view().children == k.prc_mp.spec_index(p).view().children,
     ensures
@@ -826,7 +826,7 @@ pub proof fn kill_chain_children_unchanged_implies_walk_remaining_push_smaller(
 {
     reveal(kill_process_walk_remaining);
     seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_process_walk_digits(k.prc_mp, chain), kill_process_walk_digits(after, chain.push(next)),
-        usize::MAX as nat + 1, usize::MAX as nat + 2, chain.len());
+        NUM_PAGES as nat, NUM_PAGES as nat + 2, chain.len());
 }
 
 /// Retiring the target `target` from the children of its parent `parent`, while the children of every other held process stay unchanged, lowers the remaining walk; the walk stops once the chain is empty.
@@ -837,7 +837,7 @@ pub proof fn kill_chain_parent_child_removed_implies_walk_remaining_pop_smaller(
 )
     requires
         kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms),
-        0 < chain.len() <= usize::MAX as nat + 1,
+        0 < chain.len() <= NUM_PAGES as nat,
         target == chain[chain.len() - 1],
         chain.len() > 1 ==> parent == chain[chain.len() - 2],
         k.inv(),
@@ -852,14 +852,29 @@ pub proof fn kill_chain_parent_child_removed_implies_walk_remaining_pop_smaller(
     if chain.len() > 1 {
         let parent_children = k.prc_mp.spec_index(parent).view().children.view();
         let ctn = k.prc_mp.spec_index(target).view_rodata().view().owning_container;
-        assert(parent_children.len() <= usize::MAX && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
+        assert(parent_children.len() <= NUM_PAGES && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
+            let root = k.ctn_mp.spec_index(ctn).view().root_process;
+            let tree = k.ctn_mp.spec_index(ctn).view_ghost().owned_processes.view();
             process_perms_wf_at(k.prc_mp, parent); k.prc_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
-            container_process_wf_process_at(k.ctn_mp, k.prc_mp, target); per_container_process_tree_wf_at(k.ctn_mp, k.prc_mp, ctn);
-            process_children_parent_wf_parent_at(k.ctn_mp.spec_index(ctn).view().root_process, k.ctn_mp.spec_index(ctn).view_ghost().owned_processes.view(), k.prc_mp, target);
+            container_process_wf_process_at(k.ctn_mp, k.prc_mp, target); container_process_wf_container_at(k.ctn_mp, k.prc_mp, ctn, target); per_container_process_tree_wf_at(k.ctn_mp, k.prc_mp, ctn);
+            process_children_parent_wf_parent_at(root, tree, k.prc_mp, target); process_children_parent_wf_implies_children_in_tree(root, tree, k.prc_mp, parent);
+            distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&k, parent_children);
             parent_children.index_of_first_ensures(target);
         };
         seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_process_walk_digits(k.prc_mp, chain), kill_process_walk_digits(after, chain.drop_last()),
-            usize::MAX as nat + 1, usize::MAX as nat + 2, (chain.len() - 2) as nat);
+            NUM_PAGES as nat, NUM_PAGES as nat + 2, (chain.len() - 2) as nat);
     }
 }
+
+/// The processes of a kill chain sit at distinct depths, so a well-formed kernel holds at most `NUM_PAGES` of them.
+pub proof fn kill_chain_state_implies_chain_len_le_num_pages(
+    k: KernelK, lctx: LocalContext, cpu_id: CpuId, scope: KillScope, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, chain: Seq<RwLockProcessPtr>, stage: KillStage,
+    cpu_perm: LockPerm, process_perm: LockPerm, thread_perm: LockPerm, chain_perms: Map<RwLockProcessPtr, LockPerm>,
+)
+    requires
+        k.inv(),
+        kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms),
+    ensures
+        chain.len() <= NUM_PAGES,
+{ distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&k, chain); }
 } // verus!
