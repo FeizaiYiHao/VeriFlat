@@ -541,45 +541,45 @@ fn time_mmap_only() {
     }
 }
 
-/// Client/server pairs of the parallel call timing: at most one per CPU, and at most `MAX_ENDPOINT_PAIRS` = 24,
-/// since pair k uses descriptor `PAIR_ENDPOINT + k`, which must stay below `MAX_NUM_ENDPOINT_DESCRIPTORS` (32); 28 in a
-/// build whose only parallel timing is `calldelay` (`CALLDELAY_ONLY`), whose pairs start at descriptor 4.
-/// A build whose only parallel timings are `nvme` and `nvme_xproc` uses the clients only as workers on their CPUs and
-/// makes no call over the pair endpoints: it places up to `MAX_PAIRS` (one per CPU of `NUM_CPUS` = 28), creates no
-/// pair server at all, and client k >= 24 shares the endpoint of pair k - 24, over which it only receives the
-/// `nvme_xproc` handoff endpoint (`nvme_workers_only`).
+/// Client/server pairs of the parallel call timing: at most one per CPU. Each pair's client holds the pair's endpoint in
+/// its own descriptor `PAIR_ENDPOINT` (`own_pair_endpoints`), so a build places up to `MAX_PAIRS` (one per CPU of
+/// `NUM_CPUS` = 28). A build that runs `nvme_xproc`, whose clients take the benchmark's handoff endpoint from dom0 over
+/// the pair's endpoint, keeps the earlier layout: dom0 holds pair k's endpoint in its descriptor `PAIR_ENDPOINT + k`,
+/// which must stay below `MAX_NUM_ENDPOINT_DESCRIPTORS` (32), so at most `MAX_ENDPOINT_PAIRS` = 24 pairs. A build whose
+/// only parallel timings are `nvme` and `nvme_xproc` uses the clients only as workers on their CPUs and makes no call
+/// over the pair endpoints: it places up to `MAX_PAIRS`, creates no pair server at all, and client k >= 24 shares the
+/// endpoint of pair k - 24, over which it only receives the `nvme_xproc` handoff endpoint (`nvme_workers_only`).
 const MAX_PAIRS: usize = 28;
-const MAX_ENDPOINT_PAIRS: usize = if CALLDELAY_ONLY { 28 } else { 24 };
-
-/// Whether `VERIFLAT_PARALLEL` is exactly `calldelay`. Such a build runs only `time_call_delays` after the timings that
-/// precede the parallel call timing, none of which keeps an endpoint in descriptors 4 to 7, so its pairs use
-/// descriptors 4 to 31, one pair per CPU of `NUM_CPUS` = 28, and dom0 exits after it.
-const CALLDELAY_ONLY: bool = {
-    let (a, b) = (PARALLEL.as_bytes(), b"calldelay");
-    let mut same = a.len() == b.len();
-    let mut i = 0;
-    while same && i < a.len() {
-        same = a[i] == b[i];
-        i += 1;
-    }
-    same
-};
+const MAX_ENDPOINT_PAIRS: usize = 24;
 
 /// Whether this build's only parallel timings are `nvme` and `nvme_xproc`, whose workers need no pair server.
 fn nvme_workers_only() -> bool {
     PARALLEL.split(',').all(|listed| matches!(listed.trim(), "nvme" | "nvme_xproc"))
 }
 
-/// The most pairs this build places: `MAX_PAIRS` when `nvme_workers_only`, else `MAX_ENDPOINT_PAIRS`, and at most
+/// Whether each pair's client creates the pair's endpoint itself, in its descriptor `PAIR_ENDPOINT`, and its server
+/// holds it in descriptor 0; dom0, the client of pair 0, holds pair 0's in its descriptor `PAIR_ENDPOINT` too. Otherwise
+/// (a build that runs `nvme_xproc`) dom0 creates every pair's endpoint and the client holds it in descriptor 0.
+fn own_pair_endpoints() -> bool {
+    !nvme_workers_only() && !runs_parallel("nvme_xproc")
+}
+
+/// The descriptor in which the client of a pair k >= 1 holds the pair's endpoint.
+fn client_pair_endpoint() -> usize {
+    if own_pair_endpoints() { PAIR_ENDPOINT } else { 0 }
+}
+
+/// The most pairs this build places: `MAX_PAIRS` when `nvme_workers_only` or `own_pair_endpoints`, else
+/// `MAX_ENDPOINT_PAIRS`, and at most
 /// `VERIFLAT_PARALLEL_PAIRS` when the build sets it (at least 1), so a run can place fewer workers than CPUs.
 fn pair_limit() -> usize {
-    let limit = if nvme_workers_only() { MAX_PAIRS } else { MAX_ENDPOINT_PAIRS };
+    let limit = if nvme_workers_only() || own_pair_endpoints() { MAX_PAIRS } else { MAX_ENDPOINT_PAIRS };
     let cap = ice_bench::env_num("VERIFLAT_PARALLEL_PAIRS", option_env!("VERIFLAT_PARALLEL_PAIRS"), limit as u64) as usize;
     limit.min(cap.max(1))
 }
-/// dom0's descriptor of pair k's endpoint is `PAIR_ENDPOINT + k`; the pair's other threads hold it in
-/// descriptor 0.
-const PAIR_ENDPOINT: usize = if CALLDELAY_ONLY { 4 } else { 8 };
+/// dom0's descriptor of pair 0's endpoint, and with `own_pair_endpoints` each client's of its pair's; otherwise dom0 holds
+/// pair k's in `PAIR_ENDPOINT + k` and the pair's other threads hold it in descriptor 0.
+const PAIR_ENDPOINT: usize = 8;
 /// Untimed call round trips of each pair before its timed window in each phase.
 const PAIR_WARMUP: usize = 2_000;
 /// TSC cycles from a pair's release to the deadline that ends its timed window, about 45 ms at the
@@ -904,7 +904,17 @@ extern "C" fn pair_client() -> ! {
         });
     }
     pair.client_cpu.store(current_cpu() + 1, Ordering::SeqCst);
-    if k < MAX_ENDPOINT_PAIRS && !nvme_workers_only() {
+    if own_pair_endpoints() {
+        // The pair's endpoint and the server holding it in descriptor 0.
+        fund("pair client funding", 2);
+        quiet("pair client new_endpoint (pair)", unsafe { sys_new_endpoint(PAIR_ENDPOINT) });
+        let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[k] });
+        quiet("pair client new_thread_with_endpoint (server)", unsafe {
+            sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp)
+        });
+        // The server, the only other thread of this CPU's shard, runs until it blocks.
+        unsafe { sys_schedule() };
+    } else if k < MAX_ENDPOINT_PAIRS && !nvme_workers_only() {
         fund("pair client funding", 1);
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[k] });
         quiet("pair client new_thread_with_endpoint (server)", unsafe { sys_new_thread_with_endpoint(0, entry(pair_server_entry()), sp) });
@@ -924,7 +934,7 @@ extern "C" fn pair_client() -> ! {
         };
         last = phase;
         match phase {
-            PHASE_ALONE | PHASE_CONCURRENT => time_pair(k, 0, phase),
+            PHASE_ALONE | PHASE_CONCURRENT => time_pair(k, client_pair_endpoint(), phase),
             PHASE_XPROC_SETUP => {
                 start_pair_child(k, XPROC_ENDPOINT, pair_server);
                 pair.ready.store(true, Ordering::SeqCst);
@@ -948,7 +958,7 @@ extern "C" fn pair_client() -> ! {
                 pair.ready.store(true, Ordering::SeqCst);
             }
             PHASE_NVME_XPROC_FIRST..PHASE_NVME_XPROC_END => nvme::parallel_xproc::worker(k, phase),
-            PHASE_DELAY_FIRST..PHASE_DELAY_END => time_delay_pair(k, 0, phase),
+            PHASE_DELAY_FIRST..PHASE_DELAY_END => time_delay_pair(k, client_pair_endpoint(), phase),
             PHASE_STOP => break,
             _ => {
                 log::error!("pair {}: released into unknown phase {}", k, phase);
@@ -1156,9 +1166,11 @@ fn time_parallel_call() {
     }
     // The cross-process NVMe benchmark's handoff endpoint, which each client takes from dom0 before its server exists.
     let handoff = runs_parallel("nvme_xproc") && nvme::parallel_xproc::prepare_handoff();
-    // The endpoints, the n - 1 clients, and server 0; each client funds its own server.
-    fund("parallel call funding", 2 * n);
-    for k in 0..n.min(MAX_ENDPOINT_PAIRS) {
+    // The endpoints (with `own_pair_endpoints` only pair 0's), the n - 1 clients, and server 0; each client funds its
+    // own server (and its endpoint).
+    let own = own_pair_endpoints();
+    fund("parallel call funding", if own { n + 1 } else { 2 * n });
+    for k in 0..if own { 1 } else { n.min(MAX_ENDPOINT_PAIRS) } {
         quiet("new_endpoint (pair)", unsafe { sys_new_endpoint(PAIR_ENDPOINT + k) });
     }
     NEXT_PAIR.store(0, Ordering::SeqCst);
@@ -1174,7 +1186,8 @@ fn time_parallel_call() {
         NEXT_PAIR.store(k, Ordering::SeqCst);
         let sp = stack_top(unsafe { &raw const PAIR_CLIENT_STACKS[k] });
         quiet("new_thread_with_endpoint (pair client)", unsafe {
-            sys_new_thread_with_endpoint(PAIR_ENDPOINT + k % MAX_ENDPOINT_PAIRS, entry(pair_client), sp)
+            // With `own_pair_endpoints` the client holds pair 0's endpoint in descriptor 0 and never uses it.
+            sys_new_thread_with_endpoint(if own { PAIR_ENDPOINT } else { PAIR_ENDPOINT + k % MAX_ENDPOINT_PAIRS }, entry(pair_client), sp)
         });
         if handoff {
             // The client runs until it blocks for the handoff endpoint; sending it queues the client on CPU 0 again,
@@ -3007,10 +3020,6 @@ pub extern "C" fn _start() -> ! {
     // no thread that a CPU coming online could pull instead.
     if cfg!(feature = "no-timer") {
         time_parallel_call();
-        if CALLDELAY_ONLY {
-            log::info!("dom0 timings passed without the timer");
-            unsafe { sys_debug_exit(0) };
-        }
         fund("timing helper threads funding", 2);
         time_ipc_round_trip();
         time_call_round_trip();
