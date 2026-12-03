@@ -542,13 +542,28 @@ fn time_mmap_only() {
 }
 
 /// Client/server pairs of the parallel call timing: at most one per CPU, and at most `MAX_ENDPOINT_PAIRS` = 24,
-/// since pair k uses descriptor `PAIR_ENDPOINT + k`, which must stay below `MAX_NUM_ENDPOINT_DESCRIPTORS` (32).
+/// since pair k uses descriptor `PAIR_ENDPOINT + k`, which must stay below `MAX_NUM_ENDPOINT_DESCRIPTORS` (32); 28 in a
+/// build whose only parallel timing is `calldelay` (`CALLDELAY_ONLY`), whose pairs start at descriptor 4.
 /// A build whose only parallel timings are `nvme` and `nvme_xproc` uses the clients only as workers on their CPUs and
 /// makes no call over the pair endpoints: it places up to `MAX_PAIRS` (one per CPU of `NUM_CPUS` = 28), creates no
 /// pair server at all, and client k >= 24 shares the endpoint of pair k - 24, over which it only receives the
 /// `nvme_xproc` handoff endpoint (`nvme_workers_only`).
 const MAX_PAIRS: usize = 28;
-const MAX_ENDPOINT_PAIRS: usize = 24;
+const MAX_ENDPOINT_PAIRS: usize = if CALLDELAY_ONLY { 28 } else { 24 };
+
+/// Whether `VERIFLAT_PARALLEL` is exactly `calldelay`. Such a build runs only `time_call_delays` after the timings that
+/// precede the parallel call timing, none of which keeps an endpoint in descriptors 4 to 7, so its pairs use
+/// descriptors 4 to 31, one pair per CPU of `NUM_CPUS` = 28, and dom0 exits after it.
+const CALLDELAY_ONLY: bool = {
+    let (a, b) = (PARALLEL.as_bytes(), b"calldelay");
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i] == b[i];
+        i += 1;
+    }
+    same
+};
 
 /// Whether this build's only parallel timings are `nvme` and `nvme_xproc`, whose workers need no pair server.
 fn nvme_workers_only() -> bool {
@@ -564,7 +579,7 @@ fn pair_limit() -> usize {
 }
 /// dom0's descriptor of pair k's endpoint is `PAIR_ENDPOINT + k`; the pair's other threads hold it in
 /// descriptor 0.
-const PAIR_ENDPOINT: usize = 8;
+const PAIR_ENDPOINT: usize = if CALLDELAY_ONLY { 4 } else { 8 };
 /// Untimed call round trips of each pair before its timed window in each phase.
 const PAIR_WARMUP: usize = 2_000;
 /// TSC cycles from a pair's release to the deadline that ends its timed window, about 45 ms at the
@@ -615,6 +630,17 @@ const PHASE_NVME_END: usize = PHASE_NVME_FIRST + nvme::parallel::PHASES;
 const PHASE_NVME_XPROC_SETUP: usize = PHASE_NVME_END;
 const PHASE_NVME_XPROC_FIRST: usize = PHASE_NVME_XPROC_SETUP + 1;
 const PHASE_NVME_XPROC_END: usize = PHASE_NVME_XPROC_FIRST + nvme::parallel_xproc::PHASES;
+/// The parallel call timing with user work between kernel entries (`time_call_delays`): per delay of `CALL_DELAYS`, in
+/// its order, two phases from `PHASE_DELAY_FIRST`: alone and at once.
+const PHASE_DELAY_FIRST: usize = PHASE_NVME_XPROC_END;
+const MAX_CALL_DELAYS: usize = 16;
+const PHASE_DELAY_END: usize = PHASE_DELAY_FIRST + 2 * MAX_CALL_DELAYS;
+/// `VERIFLAT_CALL_DELAYS` of the dom0 build, the delays of `time_call_delays` in TSC cycles, comma-separated; by default
+/// the delays of sel4bench's `smp` benchmark (0, 500, 4000, 32000) filled in to powers of two from 500 on.
+const CALL_DELAYS: &str = match option_env!("VERIFLAT_CALL_DELAYS") {
+    Some(delays) => delays,
+    None => "0,500,1000,2000,4000,8000,16000,32000",
+};
 /// The descriptor where each client of the cross-process mode, dom0 as client 0 included, creates the
 /// endpoint of its child server, which holds it in descriptor 0. The pair's endpoint cannot serve: the
 /// same-process server stays blocked in receive_call on it.
@@ -625,7 +651,8 @@ const MMAP_XPROC_ENDPOINT: usize = 5;
 /// The same for the child of the parallel mmap_2m timing.
 const MAP2M_XPROC_ENDPOINT: usize = 6;
 /// The parallel timings this build runs, from the build environment: a comma-separated list of `call`,
-/// `mmap`, `mmap2m`, `unmapn`, `mmap1g`, `nvme`, and `nvme_xproc` (`VERIFLAT_PARALLEL=call,mmap`); `call` when unset.
+/// `mmap`, `mmap2m`, `unmapn`, `mmap1g`, `nvme`, `nvme_xproc`, and `calldelay` (`VERIFLAT_PARALLEL=call,mmap`); `call` when
+/// unset. `calldelay` (`time_call_delays`) gives the pairs its own servers, so a build runs it without `call`.
 /// `unmapcpus` instead runs only the timing of src/unmap_cpus.rs, first, and exits.
 const PARALLEL: &str = match option_env!("VERIFLAT_PARALLEL") {
     Some(modes) => modes,
@@ -880,7 +907,7 @@ extern "C" fn pair_client() -> ! {
     if k < MAX_ENDPOINT_PAIRS && !nvme_workers_only() {
         fund("pair client funding", 1);
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[k] });
-        quiet("pair client new_thread_with_endpoint (server)", unsafe { sys_new_thread_with_endpoint(0, entry(pair_server), sp) });
+        quiet("pair client new_thread_with_endpoint (server)", unsafe { sys_new_thread_with_endpoint(0, entry(pair_server_entry()), sp) });
         // The server, the only other thread of this CPU's shard, runs until it blocks.
         unsafe { sys_schedule() };
     }
@@ -921,6 +948,7 @@ extern "C" fn pair_client() -> ! {
                 pair.ready.store(true, Ordering::SeqCst);
             }
             PHASE_NVME_XPROC_FIRST..PHASE_NVME_XPROC_END => nvme::parallel_xproc::worker(k, phase),
+            PHASE_DELAY_FIRST..PHASE_DELAY_END => time_delay_pair(k, 0, phase),
             PHASE_STOP => break,
             _ => {
                 log::error!("pair {}: released into unknown phase {}", k, phase);
@@ -974,6 +1002,137 @@ fn time_pair(k: usize, endpoint: usize, phase: usize) {
     pair.done.store(phase, Ordering::SeqCst);
 }
 
+/// The user work, in TSC cycles, that client and server of every pair do before each of their kernel entries in the
+/// phases of `time_call_delays`; set by dom0 while no pair runs, read-only while they run, alone on its cache line.
+#[repr(C, align(64))]
+struct CallDelay(AtomicU64);
+static CALL_DELAY: CallDelay = CallDelay(AtomicU64::new(0));
+
+/// Spins on the TSC until `cycles` TSC cycles have passed: no syscall, no memory access. As sel4bench `smp`'s
+/// `ipc_normal_delay`, which reads the cycle counter until it advanced by the delay.
+#[inline(always)]
+fn spin_tsc(cycles: u64) {
+    if cycles != 0 {
+        let start = unsafe { core::arch::x86_64::_rdtsc() };
+        while unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start) < cycles {}
+    }
+}
+
+/// The server entry of the parallel call pairs: `pair_delay_server` in a build that runs `calldelay`.
+fn pair_server_entry() -> extern "C" fn() -> ! {
+    if runs_parallel("calldelay") { pair_delay_server } else { pair_server }
+}
+
+/// `pair_server` with `CALL_DELAY` cycles of user work between receiving a call and replying, as sel4bench `smp`'s pong
+/// spins between its `seL4_ReplyRecv`s.
+extern "C" fn pair_delay_server() -> ! {
+    let pair = &PAIRS[NEXT_PAIR.load(Ordering::SeqCst)];
+    let mut value = quiet_value("pair server receive_call", unsafe { sys_receive_call(0) });
+    pair.server_cpu.store(current_cpu() + 1, Ordering::SeqCst);
+    loop {
+        spin_tsc(CALL_DELAY.0.load(Ordering::Relaxed));
+        value = quiet_value("pair server reply_and_receive_usize", unsafe { sys_reply_and_receive_usize(0, value + 1) });
+    }
+}
+
+/// `time_pair` with `CALL_DELAY` cycles of user work before each call, as sel4bench `smp`'s ping spins before each
+/// `seL4_Call`; the cycles per round include the client's and the server's delay.
+fn time_delay_pair(k: usize, endpoint: usize, phase: usize) {
+    let pair = &PAIRS[k];
+    let deadline = pair.deadline.load(Ordering::SeqCst);
+    let delay = CALL_DELAY.0.load(Ordering::Relaxed);
+    let call = |i: usize| {
+        spin_tsc(delay);
+        let reply = quiet_value("pair call_usize", unsafe { sys_call_usize(endpoint, i) });
+        if reply != i + 1 {
+            log::error!("pair {}: call_usize({}) replied {}", k, i, reply);
+            unsafe { sys_debug_exit(1) };
+        }
+    };
+    // `PAIR_WARMUP` rounds, fewer with a long delay so that the warm-up stays below about 10M TSC cycles of the window.
+    for i in 0..PAIR_WARMUP.min(4_000_000 / delay.max(1) as usize + 16) {
+        call(i);
+    }
+    let begin = unsafe { core::arch::x86_64::_rdtsc() };
+    let mut rounds = 0;
+    let end = loop {
+        for i in 0..PAIR_BATCH as usize {
+            call(i);
+        }
+        rounds += PAIR_BATCH;
+        let now = unsafe { core::arch::x86_64::_rdtsc() };
+        if now >= deadline {
+            break now;
+        }
+    };
+    if current_cpu() != k {
+        log::error!("pair {} moved to CPU {}", k, current_cpu());
+        unsafe { sys_debug_exit(1) };
+    }
+    pair.begin.store(begin, Ordering::SeqCst);
+    pair.end.store(end, Ordering::SeqCst);
+    pair.rounds.store(rounds, Ordering::SeqCst);
+    pair.cycles.store((end - begin) / rounds, Ordering::SeqCst);
+    pair.done.store(phase, Ordering::SeqCst);
+}
+
+/// `v` in decimal, written at the end of `out`.
+fn decimal(mut v: u64, out: &mut [u8; 20]) -> &str {
+    let mut i = out.len();
+    loop {
+        i -= 1;
+        out[i] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    core::str::from_utf8(&out[i..]).unwrap()
+}
+
+/// `VERIFLAT_PARALLEL=calldelay`: the parallel call timing (`time_pairs`, same pairs, alone and at once) once per delay
+/// D of `CALL_DELAYS`, in its order, with D TSC cycles of user work before each call of the client and before each
+/// reply of the server (`time_delay_pair`, `pair_delay_server`), the shape of sel4bench's `smp` benchmark. Logs the
+/// lines of `time_pairs` with prefix `parallel_call_d<D>`, then `parallel_call_d<D> throughput delay=D n=.. round_trips=R
+/// span=S rate_sum_per_gcycle=X span_rate_per_gcycle=Y`: R round trips of all pairs at once, S the TSC cycles from the
+/// first pair's start to the last one's end, X the sum over the pairs of each pair's round trips per 10^9 TSC cycles of
+/// its own window, Y = R per 10^9 cycles of S; then the same two per second when the TSC rate is known.
+fn time_call_delays(n: usize) {
+    let (mut buf, mut digits) = (Prefix::new(), [0; 20]);
+    for (i, item) in CALL_DELAYS.split(',').enumerate() {
+        let Ok(delay) = item.trim().parse::<u64>() else {
+            log::error!("VERIFLAT_CALL_DELAYS: {:?} is not a decimal number", item);
+            unsafe { sys_debug_exit(1) }
+        };
+        if i >= MAX_CALL_DELAYS {
+            log::error!("VERIFLAT_CALL_DELAYS: more than {} delays", MAX_CALL_DELAYS);
+            unsafe { sys_debug_exit(1) };
+        }
+        CALL_DELAY.0.store(delay, Ordering::SeqCst);
+        let prefix = buf.with("parallel_call_d", decimal(delay, &mut digits));
+        let phases = [PHASE_DELAY_FIRST + 2 * i, PHASE_DELAY_FIRST + 2 * i + 1];
+        time_pairs(n, phases, prefix, true, &|phase| time_delay_pair(0, PAIR_ENDPOINT, phase));
+        let (mut total, mut min_begin, mut max_end, mut rate_sum) = (0u64, u64::MAX, 0u64, 0u128);
+        for pair in &PAIRS[..n] {
+            let (begin, end, rounds) = (pair.begin.load(Ordering::SeqCst), pair.end.load(Ordering::SeqCst), pair.rounds.load(Ordering::SeqCst));
+            (total, min_begin, max_end) = (total + rounds, min_begin.min(begin), max_end.max(end));
+            rate_sum += rounds as u128 * 1_000_000_000 / (end - begin).max(1) as u128;
+        }
+        let span = (max_end - min_begin).max(1);
+        let span_rate = total as u128 * 1_000_000_000 / span as u128;
+        log::info!(
+            "{} throughput delay={} n={} round_trips={} span={} rate_sum_per_gcycle={} span_rate_per_gcycle={}",
+            prefix, delay, n, total, span, rate_sum, span_rate
+        );
+        if let Some((hz, source)) = nvme::time::tsc_rate() {
+            log::info!(
+                "{} per second delay={} n={} rate_sum={} span_rate={} (TSC {} Hz from {})",
+                prefix, delay, n, rate_sum * hz as u128 / 1_000_000_000, span_rate * hz as u128 / 1_000_000_000, hz, source
+            );
+        }
+    }
+}
+
 /// Times call round trips of one client/server pair per CPU in two modes (`time_pairs`): first with each
 /// server a thread of dom0, then, in the cross-process mode, with each server the first thread of a child
 /// process that shares dom0's image, so every round trip also loads both cr3s. Pair 0 is dom0 itself with
@@ -1005,7 +1164,7 @@ fn time_parallel_call() {
     NEXT_PAIR.store(0, Ordering::SeqCst);
     if !nvme_workers_only() {
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[0] });
-        quiet("new_thread_with_endpoint (pair server 0)", unsafe { sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server), sp) });
+        quiet("new_thread_with_endpoint (pair server 0)", unsafe { sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp) });
         // Server 0 runs until it blocks, which empties CPU 0's shard: a CPU coming online pulls the head
         // of the lowest-numbered other nonempty shard, which must be the next client.
         unsafe { sys_schedule() };
@@ -1037,6 +1196,9 @@ fn time_parallel_call() {
         let m = start_pair_children(n, XPROC_ENDPOINT, pair_server, PHASE_XPROC_SETUP, "parallel_call_xproc");
         time_pairs(m, [PHASE_XPROC_ALONE, PHASE_XPROC_CONCURRENT], "parallel_call_xproc", true, &|phase| time_pair(0, XPROC_ENDPOINT, phase));
         kill_pair_children(m);
+    }
+    if runs_parallel("calldelay") {
+        time_call_delays(n);
     }
     if runs_parallel("mmap") {
         time_parallel_mmap(n);
@@ -2845,6 +3007,10 @@ pub extern "C" fn _start() -> ! {
     // no thread that a CPU coming online could pull instead.
     if cfg!(feature = "no-timer") {
         time_parallel_call();
+        if CALLDELAY_ONLY {
+            log::info!("dom0 timings passed without the timer");
+            unsafe { sys_debug_exit(0) };
+        }
         fund("timing helper threads funding", 2);
         time_ipc_round_trip();
         time_call_round_trip();
