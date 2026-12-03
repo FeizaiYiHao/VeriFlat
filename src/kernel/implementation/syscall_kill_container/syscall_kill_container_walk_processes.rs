@@ -88,7 +88,6 @@ pub(crate) fn kill_container_kill_processes(
             kill_walk_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, pchain, None, KillStage::Walk, *cpu_perm, *process_perm, *thread_perm, pchain_perms),
             0 < pchain.len(),
             ptarget == pchain[pchain.len() - 1],
-            pchain.len() <= NUM_PAGES as nat,
             pchain[0] == root_ptr,
             done ==> pchain.len() == 1,
             done ==> krnl.prc_mp.spec_index(ptarget).view().children.view().len() == 0 && krnl.prc_mp.spec_index(ptarget).view().owned_threads.view().len() == 0,
@@ -125,10 +124,6 @@ pub(crate) fn kill_container_kill_processes(
             let next = kill_mark_child(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ptarget, Ghost(killer_info), Ghost(pchain),
                 Tracked(&mut pchain_perms), Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
             proof {
-                assert(pchain.len() < NUM_PAGES) by {
-                    kill_chain_state_implies_chain_len_le_num_pages(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, pchain.push(next), KillStage::Walk, *cpu_perm, *process_perm,
-                        *thread_perm, pchain_perms);
-                };
                 kill_chain_children_unchanged_implies_walk_remaining_push_smaller(iter_k, iter_lctx, cpu_id, scope, prc_ptr, thrd_ptr, pchain, KillStage::Walk, *cpu_perm, *process_perm,
                     *thread_perm, iter_perms, krnl.prc_mp, next);
                 pchain = pchain.push(next);

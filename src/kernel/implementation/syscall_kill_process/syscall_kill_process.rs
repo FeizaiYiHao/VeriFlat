@@ -228,7 +228,6 @@ pub(crate) fn kill_walk_and_finish(
             killer_info.process == prc_ptr,
             walking == (0 < chain.len()),
             walking ==> target == chain[chain.len() - 1],
-            chain.len() <= NUM_PAGES as nat,
         decreases
             kill_process_walk_remaining(krnl.prc_mp, chain, walking),
             if walking { krnl.prc_mp.spec_index(target).view().owned_threads.view().len() } else { 0 },
@@ -250,10 +249,6 @@ pub(crate) fn kill_walk_and_finish(
             let next = kill_mark_child(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(killer_info), Ghost(chain), Tracked(&mut chain_perms),
                 Tracked(&cpu_perm), Tracked(&process_perm), Tracked(&thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
             proof {
-                assert(chain.len() < NUM_PAGES) by {
-                    kill_chain_state_implies_chain_len_le_num_pages(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain.push(next), KillStage::Walk, cpu_perm, process_perm, thread_perm,
-                        chain_perms);
-                };
                 kill_chain_children_unchanged_implies_walk_remaining_push_smaller(iter_k, iter_lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Walk, cpu_perm, process_perm,
                     thread_perm, iter_perms, krnl.prc_mp, next);
                 chain = chain.push(next);

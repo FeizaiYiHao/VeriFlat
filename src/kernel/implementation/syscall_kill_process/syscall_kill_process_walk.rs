@@ -818,15 +818,16 @@ pub proof fn kill_chain_children_unchanged_implies_walk_remaining_push_smaller(
 )
     requires
         kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms),
-        chain.len() < NUM_PAGES as nat,
+        k.inv(),
         forall|p: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(p)]
             lctx.process_lock_map().dom().contains(p) ==> after.dom().contains(p) && after.spec_index(p).view().children == k.prc_mp.spec_index(p).view().children,
     ensures
         kill_process_walk_remaining(after, chain.push(next), true) < kill_process_walk_remaining(k.prc_mp, chain, true),
 {
     reveal(kill_process_walk_remaining);
+    assert(chain.len() <= NUM_PAGES) by { kill_chain_state_implies_chain_len_le_num_pages(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms); };
     seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_process_walk_digits(k.prc_mp, chain), kill_process_walk_digits(after, chain.push(next)),
-        NUM_PAGES as nat, NUM_PAGES as nat + 2, chain.len());
+        NUM_PAGES as nat + 1, NUM_PAGES as nat + 2, chain.len());
 }
 
 /// Retiring the target `target` from the children of its parent `parent`, while the children of every other held process stay unchanged, lowers the remaining walk; the walk stops once the chain is empty.
@@ -837,7 +838,7 @@ pub proof fn kill_chain_parent_child_removed_implies_walk_remaining_pop_smaller(
 )
     requires
         kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms),
-        0 < chain.len() <= NUM_PAGES as nat,
+        0 < chain.len(),
         target == chain[chain.len() - 1],
         chain.len() > 1 ==> parent == chain[chain.len() - 2],
         k.inv(),
@@ -861,8 +862,9 @@ pub proof fn kill_chain_parent_child_removed_implies_walk_remaining_pop_smaller(
             distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&k, parent_children);
             parent_children.index_of_first_ensures(target);
         };
+        assert(chain.len() <= NUM_PAGES) by { kill_chain_state_implies_chain_len_le_num_pages(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms); };
         seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_process_walk_digits(k.prc_mp, chain), kill_process_walk_digits(after, chain.drop_last()),
-            NUM_PAGES as nat, NUM_PAGES as nat + 2, (chain.len() - 2) as nat);
+            NUM_PAGES as nat + 1, NUM_PAGES as nat + 2, (chain.len() - 2) as nat);
     }
 }
 

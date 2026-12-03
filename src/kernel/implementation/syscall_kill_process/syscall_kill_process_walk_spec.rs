@@ -15,7 +15,7 @@ pub open spec fn kill_process_walk_digits(prc_mp: ProcessLockedMap, chain: Seq<R
 #[verifier::opaque]
 pub open spec fn kill_process_walk_remaining(prc_mp: ProcessLockedMap, chain: Seq<RwLockProcessPtr>, active: bool) -> nat {
     if active { 1 + seq_to_nat(
-        kill_process_walk_digits(prc_mp, chain), NUM_PAGES as nat, NUM_PAGES as nat + 2) } else { 0 }
+        kill_process_walk_digits(prc_mp, chain), NUM_PAGES as nat + 1, NUM_PAGES as nat + 2) } else { 0 }
 }
 
 /// What a kill reaches: the subtree below the killer's process `process`, or every process of the victim container
