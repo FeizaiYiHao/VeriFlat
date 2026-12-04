@@ -28,6 +28,7 @@ proof fn thread_exit_destroy_eof_subsystems_inv(
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
         pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_free_stack_wf(post.pcid_allc_mp),
     ensures post.subsystems_inv(),
 {
     reveal(thread_exit_destroy_eof_transition_framing);
@@ -38,8 +39,8 @@ proof fn thread_exit_destroy_eof_subsystems_inv(
     assert(container_perms_wf(post.ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
     assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
     assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-        reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
     reveal(KernelK::default_pagetable_wf);
@@ -363,9 +364,8 @@ proof fn thread_exit_destroy_eof_process_relations(
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by {
         reveal(process_pcid_allocator_wf);
-        let pcid_allc_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
         if post.prc_mp.spec_index(prc_ptr).view().zombie {
-            pcid_allocator_perms_wf_at(pre.pcid_allc_mp, pcid_allc_ptr);
+            pcid_allocator_free_stack_wf_at(pre.pcid_allc_mp, pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator, pre.prc_mp.spec_index(prc_ptr).view().pcid);
         }
     };
 }
@@ -391,6 +391,7 @@ proof fn thread_exit_destroy_eof_thread_relations(
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id) ==> u == thrd_ptr,
         forall|j: int| #![trigger pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         pre.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr() == proc_node_addr,
         pre.prc_mp.dom().contains(prc_ptr),
@@ -419,6 +420,7 @@ proof fn thread_exit_destroy_eof_thread_relations(
         thread_caller_callee_wf(post.thrd_mp),
         thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
+        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         container_thread_wf(post.ctn_mp, post.thrd_mp),
@@ -438,6 +440,7 @@ proof fn thread_exit_destroy_eof_thread_relations(
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
         thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, thrd_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(thrd_ptr).view().call_depth.view());
         reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
@@ -536,6 +539,7 @@ pub(super) proof fn thread_exit_destroy_eof(
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id) ==> u == thrd_ptr,
         forall|j: int| #![trigger pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr() == proc_node_addr,
@@ -571,6 +575,7 @@ pub(super) proof fn thread_exit_destroy_eof(
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
         pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_free_stack_wf(post.pcid_allc_mp),
     ensures post.inv(),
 {
     assert(root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_process == prc_ptr)) by {
@@ -669,8 +674,6 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
         entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> post.pcid_allc_mp.unchanged_except(&mid.pcid_allc_mp, entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator),
         entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> post.pcid_allc_mp == mid.pcid_allc_mp,
         post.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view() == mid.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view(),
-        post.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).locking_thread()
-            == if entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { RwLockState::None } else { mid.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).locking_thread() },
     ensures kernel_thread_exit_fields(&start, &post, cpu_id, thrd_ptr, entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush),
 {
     assert(root == (entry.ctn_mp.spec_index(ctn_ptr).view().root_process == prc_ptr)) by {
@@ -691,21 +694,12 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
     let zombie = mid.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0;
     let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
     assert(entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid) by { reveal(process_pagetable_wf); };
-    assert forall|c: RwLockContainerPtr| #![trigger mid.pcid_allc_mp.spec_index(mid.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator)]
-        #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator)] entry.ctn_mp.dom().contains(c) implies {
-        let e = entry.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator);
-        let a = start.pcid_allc_mp.spec_index(start.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator);
-        let b = post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator);
-        &&& PcidAllocator::free_pcids(mid.pcid_allc_mp.spec_index(mid.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().ref_counters.view())
-            == if zombie && c == ctn_ptr { PcidAllocator::free_pcids(e.view().ref_counters.view()).insert(pcid) } else { PcidAllocator::free_pcids(e.view().ref_counters.view()) }
-        &&& PcidAllocator::free_pcids(b.view().ref_counters.view())
-            == if zombie && c == ctn_ptr { PcidAllocator::free_pcids(a.view().ref_counters.view()).insert(pcid) } else { PcidAllocator::free_pcids(a.view().ref_counters.view()) }
-        &&& b.lock_state_u() == if zombie && c == ctn_ptr { LockStateU::Unlocked } else { a.lock_state_u() }
+    assert forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator)] entry.ctn_mp.dom().contains(c) implies {
+        let a = start.pcid_allc_mp.spec_index(start.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view();
+        post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view() == if zombie && c == ctn_ptr { a.push(pcid) } else { a }
     } by {
         if c != ctn_ptr {
             assert(entry.pcid_allc_mp.dom().contains(entry.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator) && entry.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator != pcid_allc_ptr) by { reveal(container_pcid_allocator_wf); };
-        } else if zombie {
-            pcid_allocator_perms_wf_at(entry.pcid_allc_mp, pcid_allc_ptr);
         }
     };
 }

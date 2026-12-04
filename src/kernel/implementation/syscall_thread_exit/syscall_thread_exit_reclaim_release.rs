@@ -144,6 +144,7 @@ pub(super) fn thread_exit_reclaim_flush(
         forall|j: int| #![trigger entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH,
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
@@ -362,6 +363,7 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
         forall|j: int| #![trigger entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH,
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..entry_k.thrd_mp.spec_index(thrd_ptr).view() }),
@@ -621,6 +623,7 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
         forall|j: int| #![trigger entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH,
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).it_mp.dom().contains(iommu_table),
@@ -797,6 +800,7 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
             forall|j: int| #![trigger entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
                 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
             entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             entry_k.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH,
             krnl.pt_mp.dom().contains(pagetable),
             krnl.it_mp.dom().contains(iommu_table),
@@ -990,6 +994,7 @@ pub(super) fn thread_exit_reclaim_return_quota(
         forall|j: int| #![trigger entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry_k.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         entry_k.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH,
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..entry_k.thrd_mp.spec_index(thrd_ptr).view() }),

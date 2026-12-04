@@ -115,6 +115,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j)]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_container == owner,
         old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
@@ -224,7 +225,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
             &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == krnl.prc_mp.spec_index(prc_ptr).view().pcid
             &&& pcid_valid(krnl.prc_mp.spec_index(prc_ptr).view().pcid)
             &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
-            &&& pcid_allocator.view().id_to_proc.view().spec_index(krnl.prc_mp.spec_index(prc_ptr).view().pcid as int).contains(prc_ptr)
+            &&& pcid_allocator.view_ghost().holders[krnl.prc_mp.spec_index(prc_ptr).view().pcid as int].contains(prc_ptr)
         }) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); };
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;

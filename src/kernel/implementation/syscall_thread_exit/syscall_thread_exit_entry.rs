@@ -96,7 +96,7 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).prc_mp.spec_index(e.process_ptr).view().state.view() is Running
             &&& final(krnl).thrd_mp.dom().contains(e.thread_ptr) && !final(krnl).thrd_mp.spec_index(e.thread_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.owning_container == e.container_ptr
-            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_clean() && thread.free_quota_pending_clean()
+            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.free_quota_pending_clean()
             &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExit { next: 0 })
             &&& final(krnl).cpu_op.view().view()[cpu_id as int] is InStep
         }),
@@ -159,6 +159,7 @@ fn thread_exit_reclaim_dangling_caller(
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().callee is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().proc_linkedlist_node.is_init(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,

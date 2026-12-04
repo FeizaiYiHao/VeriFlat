@@ -140,9 +140,11 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& if zombie {
         &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
         &&& pcid_valid(pre_process.view().pcid)
-        &&& pre_process.view().pcid != KERNEL_DEFAULT_PCID
-        &&& pre_pcid_allocator.view().id_to_proc.view().spec_index(pre_process.view().pcid as int).contains(prc_ptr)
-        &&& post_pcid_allocator.view().release_ensures(&pre_pcid_allocator.view(), prc_ptr, pre_process.view().pcid)
+        &&& pre_pcid_allocator.view_ghost().holders[pre_process.view().pcid as int] == set![prc_ptr]
+        &&& post_pcid_allocator.view_ghost().release_ensures(&pre_pcid_allocator.view_ghost(), pre_process.view().pcid)
+        &&& post_pcid_allocator.view().owning_container == pre_pcid_allocator.view().owning_container
+        &&& post_pcid_allocator.view().container_depth == pre_pcid_allocator.view().container_depth
+        &&& post_pcid_allocator.view().free_stack.view() == pre_pcid_allocator.view().free_stack.view().push(pre_process.view().pcid)
         &&& post_pcid_allocator.locking_thread() == pre_pcid_allocator.locking_thread()
         &&& post_pcid_allocator.being_killed() == pre_pcid_allocator.being_killed()
     } else { post.pcid_allc_mp == pre.pcid_allc_mp }

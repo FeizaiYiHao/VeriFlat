@@ -27,6 +27,7 @@ proof fn thread_exit_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Marking the write-held, live exiting thread `thrd_ptr` as exited keeps the kernel invariant on the entry state with only the thread map replaced by its final one.
@@ -42,8 +43,8 @@ proof fn thread_exit_mark_exited_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
     reveal(thread_exit_tables_emptied_eof_transition_framing);
     let mid = KernelK { thrd_mp: post.thrd_mp, ..pre };
     assert(thread_perms_wf(mid.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-        reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, mid.thrd_mp)) by { reveal(thread_invariant_fields_unchanged); };
     assert(mid.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
