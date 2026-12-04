@@ -89,6 +89,7 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
 {
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { container_pcid_allocator_wf_preserved_for_container_fields(); };
     assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { container_invariant_fields_unchanged_implies_process_pcid_allocator_wf_preserved_forall(); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
     assert({
         &&& pre.ctn_mp.dom().contains(pre.rt_ctn)

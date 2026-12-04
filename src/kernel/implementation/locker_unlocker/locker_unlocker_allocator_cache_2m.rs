@@ -11,6 +11,7 @@ impl KernelK {
             old(self).allc_2m_mp.dom().contains(alloc_ptr_2m),
             index_valid(NUM_CPUS, cache_cpu),
             old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
             forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(self).pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),

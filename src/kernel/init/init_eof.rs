@@ -63,6 +63,10 @@ pub(super) proof fn boot_subsystems_inv_eof(
     assert(scheduler_perms_wf(krnl.sched_mp)) by { reveal(scheduler_perms_wf); };
     assert(cpu_set_perms_wf(krnl.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(krnl.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(krnl.pcid_allc_mp)) by {
+        assert(set![layout.root_process].len() == 1 && set![layout.root_process].contains(layout.root_process)) by { assert(set![layout.root_process] =~= Set::<RwLockProcessPtr>::empty().insert(layout.root_process)); };
+        reveal(pcid_allocator_free_stack_wf);
+    };
     assert(endpoint_perms_wf(krnl.ep_mp)) by { reveal(endpoint_perms_wf); };
     assert(allocator_perms_wf(krnl.allc_4k_mp)) by { reveal(allocator_perms_wf); };
     assert(allocator_perms_wf(krnl.allc_2m_mp)) by { reveal(allocator_perms_wf); };
@@ -524,6 +528,7 @@ pub(super) proof fn boot_process_management_inv_eof(
     assert(container_cpu_offline_flags_wf(krnl.ctn_mp, krnl.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
     assert(container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(process_pcid_allocator_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); };
+    assert(thread_pcid_reservation_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
     boot_layout_implies_container_thread_scheduler_wf(krnl, layout, scheduler_node_addr);
     assert(container_thread_wf(krnl.ctn_mp, krnl.thrd_mp)) by { reveal(container_thread_wf); };
     assert(process_cpu_wf(krnl.prc_mp, krnl.cpu_arr)) by { reveal(process_cpu_wf); };

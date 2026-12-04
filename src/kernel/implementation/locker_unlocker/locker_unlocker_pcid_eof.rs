@@ -19,9 +19,10 @@ pub(super) proof fn pcid_allocator_lock_op_eof(pre: KernelK, post: KernelK, allc
         post.inv(),
 {
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
-    assert(post.process_management_inv()) by { reveal(container_pcid_allocator_wf); reveal(process_pcid_allocator_wf); };
+    assert(post.process_management_inv()) by { reveal(container_pcid_allocator_wf); reveal(process_pcid_allocator_wf); reveal(thread_pcid_reservation_wf); };
 }
 
 /// Closes `inv()` after `wlock_pcid_needflush`: the entry is write-held and names its holder cpu; every view is unchanged.

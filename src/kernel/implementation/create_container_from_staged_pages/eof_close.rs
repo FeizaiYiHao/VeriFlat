@@ -81,6 +81,11 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
     assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by {
+        reveal(publish_staged_container_root_eof_transition_framing);
+        assert(set![process_page].len() == 1 && set![process_page].contains(process_page)) by { assert(set![process_page] =~= Set::<RwLockProcessPtr>::empty().insert(process_page)); };
+        reveal(pcid_allocator_free_stack_wf);
+    };
     assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
     assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(allocator_perms_wf); };
     assert(allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };

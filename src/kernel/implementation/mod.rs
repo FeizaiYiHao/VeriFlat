@@ -62,6 +62,8 @@ mod create_endpoint_from_staged_page_eof;
 pub mod create_process_from_staged_pages;
 pub mod create_process_with_iommu_from_staged_pages;
 pub mod create_container_from_staged_pages;
+pub mod claim_pcid;
+mod claim_pcid_eof;
 pub mod transfer_staged_4k_page;
 mod transfer_staged_4k_page_eof;
 pub mod page_2m_region;

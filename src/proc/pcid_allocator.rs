@@ -38,9 +38,27 @@ impl PcidAllocatorGhost {
     pub open spec fn wf(&self) -> bool {
         &&& self.holders.len() == PCID_MAX
         &&& self.holders[KERNEL_DEFAULT_PCID as int].is_empty()
-        &&& forall|pcid: Pcid| #![trigger self.holders[pcid as int]] pcid_valid(pcid) ==> self.holders[pcid as int].finite() && self.holders[pcid as int].len() <= 1
+        &&& forall|pcid: Pcid| #![trigger self.holders[pcid as int]] pcid_valid(pcid) ==> self.holders[pcid as int].len() <= 1
         &&& forall|pcid: Pcid| #![trigger self.reserved.dom().contains(pcid)]
             self.reserved.dom().contains(pcid) ==> pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && self.holders[pcid as int].is_empty()
+    }
+
+    /// `self` is `old` with `pcid` reserved by `thrd_ptr`.
+    pub open spec fn reserve_ensures(&self, old: &Self, pcid: Pcid, thrd_ptr: RwLockThreadPtr) -> bool {
+        &&& self.holders == old.holders
+        &&& self.reserved == old.reserved.insert(pcid, thrd_ptr)
+    }
+
+    /// `self` is `old` with the reservation of `pcid` ended and `prc_ptr` its only holder.
+    pub open spec fn take_reservation_ensures(&self, old: &Self, pcid: Pcid, prc_ptr: RwLockProcessPtr) -> bool {
+        &&& self.holders == old.holders.update(pcid as int, set![prc_ptr])
+        &&& self.reserved == old.reserved.remove(pcid)
+    }
+
+    /// `self` is `old` with `pcid` released by its holders.
+    pub open spec fn release_ensures(&self, old: &Self, pcid: Pcid) -> bool {
+        &&& self.holders == old.holders.update(pcid as int, Set::empty())
+        &&& self.reserved == old.reserved
     }
 
     pub open spec fn process_is_unallocated(&self, prc_ptr: RwLockProcessPtr) -> bool {
@@ -57,6 +75,7 @@ impl PcidAllocator {
             ret.owning_container.view() == owning_container,
             ret.container_depth.view() == container_depth,
             ret.free_stack.view() == pcid_initial_free_stack(),
+            forall|pcid: Pcid| #![trigger ret.free_stack.view().contains(pcid)] ret.free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX,
     {
         let mut free_stack = ArrayVec::<Pcid, PCID_MAX>::new_with_init_value(0);
         let mut pcid = PCID_MAX - 1;
@@ -66,8 +85,10 @@ impl PcidAllocator {
                 free_stack.wf(),
                 free_stack.len() == PCID_MAX - 1 - pcid,
                 free_stack.view() =~= pcid_initial_free_stack().subrange(0, (PCID_MAX - 1 - pcid) as int),
+                forall|p: Pcid| #![trigger free_stack.view().contains(p)] free_stack.view().contains(p) <==> pcid < p < PCID_MAX,
             decreases pcid,
         {
+            proof { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; }
             free_stack.push(pcid);
             pcid = pcid - 1;
         }
@@ -96,11 +117,15 @@ impl PcidAllocator {
             ret is None ==> final(self).free_stack.view() == old(self).free_stack.view(),
             ret is Some ==> ret->Some_0 == old(self).free_stack.view().last() && final(self).free_stack.view() == old(self).free_stack.view().drop_last(),
             ret is Some ==> pcid_valid(ret->Some_0) && ret->Some_0 != KERNEL_DEFAULT_PCID && !final(self).free_stack.view().contains(ret->Some_0),
+            ret is Some ==> forall|pcid: Pcid| #![trigger final(self).free_stack.view().contains(pcid)] #![trigger old(self).free_stack.view().contains(pcid)]
+                old(self).free_stack.view().contains(pcid) <==> pcid == ret->Some_0 || final(self).free_stack.view().contains(pcid),
     {
         if self.free_stack.len() == 0 {
             return None;
         }
+        let ghost pre = self.free_stack.view();
         let pcid = self.free_stack.pop();
+        proof { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; assert(pre =~= self.free_stack.view().push(pcid)); }
         Some(pcid)
     }
 
@@ -116,15 +141,18 @@ impl PcidAllocator {
             final(self).owning_container == old(self).owning_container,
             final(self).container_depth == old(self).container_depth,
             final(self).free_stack.view() == old(self).free_stack.view().push(pcid),
+            forall|q: Pcid| #![trigger final(self).free_stack.view().contains(q)] #![trigger old(self).free_stack.view().contains(q)]
+                final(self).free_stack.view().contains(q) <==> q == pcid || old(self).free_stack.view().contains(q),
     {
         proof {
             let s = self.free_stack.view();
             s.unique_seq_to_set();
-            assert(s.to_set().subset_of(Set::range(1usize, PCID_MAX).remove(pcid))) by { broadcast use vstd::set_lib::range_set_properties, vstd::seq_lib::group_to_set_axioms; };
+            assert(s.to_set().subset_of(Set::range(1usize, PCID_MAX).remove(pcid))) by { s.to_set_ensures(); broadcast use vstd::set_lib::range_set_properties; };
             vstd::set_lib::lemma_len_subset(s.to_set(), Set::range(1usize, PCID_MAX).remove(pcid));
             assert(Set::range(1usize, PCID_MAX).len() == PCID_MAX - 1 && Set::range(1usize, PCID_MAX).contains(pcid)) by { broadcast use vstd::set_lib::range_set_properties; };
         }
         self.free_stack.push(pcid);
+        proof { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; }
     }
 }
 

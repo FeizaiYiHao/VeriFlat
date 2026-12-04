@@ -229,7 +229,6 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
                 container_map: old_u.container_map.insert(ctn_ptr, ContainerU {
                     lock_state: if container_held { mode } else { old_u.container_map[ctn_ptr].lock_state },
                     lock_process_owner: if container_held { None } else { old_u.container_map[ctn_ptr].lock_process_owner },
-                    pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
                     ..old_u.container_map[ctn_ptr]
                 }),
                 process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
@@ -245,7 +244,6 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
         container_map: old_u.container_map.insert(ctn_ptr, ContainerU {
             lock_state: if container_held { mode } else { old_u.container_map[ctn_ptr].lock_state },
             lock_process_owner: if container_held { None } else { old_u.container_map[ctn_ptr].lock_process_owner },
-            pcid_allocator_lock: if old_u.process_map.spec_index(prc_ptr).owned_threads.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock },
             ..old_u.container_map[ctn_ptr]
         }),
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
@@ -313,7 +311,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
             let containers = old_u.container_map.insert(ctn_ptr, ContainerU {
                 lock_state: if container_held { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].lock_state },
                 lock_process_owner: if container_held { None } else { old_u.container_map[ctn_ptr].lock_process_owner },
-                pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr]
+                ..old_u.container_map[ctn_ptr]
             });
             let pcid = old_u.process_map.spec_index(prc_ptr).pcid;
             kernel_k_to_kernel_u(*post).container_map == Map::new(containers.dom(), |c: RwLockContainerPtr| {
@@ -322,7 +320,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
                 if c == ctn_ptr {
                     ContainerU {
                         zombie: container.zombie || (zombie && container.root_process == prc_ptr), owned_threads: container.owned_threads.remove(thrd_ptr), quota_4k,
-                        free_pcids: if zombie { container.free_pcids.insert(pcid) } else { container.free_pcids }, ..container
+                        free_pcids: if zombie { container.free_pcids.push(pcid) } else { container.free_pcids }, ..container
                     }
                 } else { ContainerU { quota_4k, ..container } }
             })
@@ -335,7 +333,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     let containers = old_u.container_map.insert(ctn_ptr, ContainerU {
         lock_state: if container_held { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].lock_state },
         lock_process_owner: if container_held { None } else { old_u.container_map[ctn_ptr].lock_process_owner },
-        pcid_allocator_lock: if zombie { LockStateU::Unlocked } else { old_u.container_map[ctn_ptr].pcid_allocator_lock }, ..old_u.container_map[ctn_ptr]
+        ..old_u.container_map[ctn_ptr]
     });
     let pcid = old_u.process_map.spec_index(prc_ptr).pcid;
     kernel_process_projection_at(pre, prc_ptr);
@@ -345,7 +343,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
         if c == ctn_ptr {
             ContainerU {
                 zombie: container.zombie || (zombie && container.root_process == prc_ptr), owned_threads: container.owned_threads.remove(thrd_ptr), quota_4k,
-                free_pcids: if zombie { container.free_pcids.insert(pcid) } else { container.free_pcids }, ..container
+                free_pcids: if zombie { container.free_pcids.push(pcid) } else { container.free_pcids }, ..container
             }
         } else { ContainerU { quota_4k, ..container } }
     }), c => { if pre.ctn_mp.dom().contains(c) { kernel_container_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_projection_at(post, c); } });

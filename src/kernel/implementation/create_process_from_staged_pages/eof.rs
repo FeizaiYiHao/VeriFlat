@@ -179,7 +179,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, staging_thrd_ptr)
     &&& post.thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
         quota_4k: post.thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k,
-        temp_alloc_cache_4k: post.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k, ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
+        temp_alloc_cache_4k: post.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k, reserved_pcid: Ghost(None), ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
     })
     &&& post.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view().is_empty()
     &&& post.thrd_mp.spec_index(staging_thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(staging_thrd_ptr).locking_thread()
@@ -193,7 +193,8 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
             &&& post.thrd_mp.view().spec_index(t_ptr).addr() == pre.thrd_mp.view().spec_index(t_ptr).addr()
         }
     &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
-    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().alloc_ensures(&pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view(), process_pg_ptr, pcid)
+    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view()
+    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().take_reservation_ensures(&pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost(), pcid, process_pg_ptr)
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).being_killed() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).being_killed()
     &&& forall|a_ptr: RwLockPcidAllocatorPtr|
@@ -295,6 +296,7 @@ proof fn create_process_from_staged_pages_eof_subsystems_inv(
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.pg_arr.inv(),
         post.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().inv(),
@@ -347,6 +349,10 @@ proof fn create_process_from_staged_pages_eof_subsystems_inv(
         reveal(container_perms_wf); reveal(container_tree_fields_wf);
     };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by {
+        reveal(pcid_allocator_free_stack_wf);
+        assert(set![process_pg_ptr].len() == 1) by { assert(set![process_pg_ptr] =~= Set::<RwLockProcessPtr>::empty().insert(process_pg_ptr)); };
+    };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
@@ -818,7 +824,7 @@ proof fn create_process_from_staged_pages_eof_process_tree_invariants(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.prc_mp.spec_index(process_pg_ptr).inv(),
         post.prc_mp.spec_index(parent_ptr).inv(),
@@ -862,7 +868,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.prc_mp.spec_index(process_pg_ptr).inv(),
         post.prc_mp.spec_index(parent_ptr).inv(),
@@ -895,7 +901,13 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
         assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
-        assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf); };
+        assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by {
+            thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr); pcid_allocator_free_stack_wf_at(pre.pcid_allc_mp, pcid_allc_ptr, pcid);
+            reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf);
+        };
+        assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by {
+            thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr); reveal(thread_pcid_reservation_wf);
+        };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
             reveal(container_thread_wf);
@@ -936,7 +948,7 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr],
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
         pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
@@ -983,13 +995,14 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
         post.thrd_mp.dom() == pre.thrd_mp.dom(),
         post.thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
             quota_4k: (pre.thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 3) as usize,
-            temp_alloc_cache_4k: Ghost(Set::empty()), ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
+            temp_alloc_cache_4k: Ghost(Set::empty()), reserved_pcid: Ghost(None), ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
         }),
         post.thrd_mp.spec_index(staging_thrd_ptr).being_killed() == pre.thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom(),
         post.inv(),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
+    thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr);
     create_process_from_staged_pages_eof_subsystems_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_memory_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_process_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);

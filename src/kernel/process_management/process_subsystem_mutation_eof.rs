@@ -19,6 +19,22 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_perms_wf(pre: Thread
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
+pub(super) proof fn thread_map_set_reserved_pcid_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+    requires
+        thread_perms_wf(pre),
+        post.perms_wf(),
+        post.unchanged_except(&pre, thrd_ptr),
+        post.spec_index(thrd_ptr).inv(),
+        post.spec_index(thrd_ptr).locking_thread() is Write,
+        post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
+        post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
+        post.spec_index(thrd_ptr).view() == (Thread { reserved_pcid: post.spec_index(thrd_ptr).view().reserved_pcid, ..pre.spec_index(thrd_ptr).view() }),
+    ensures thread_perms_wf(post),
+{
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+}
+
 pub(super) proof fn thread_map_add_free_quota_pending_4k_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
         thread_perms_wf(pre),
@@ -325,18 +341,15 @@ pub(super) proof fn pcid_allocator_map_claim_eof(pre: PcidAllocatorLockedMap, po
         pre.spec_index(allc_ptr).view().free_stack.view().len() > 0,
         post.spec_index(allc_ptr).view().free_stack.view() == pre.spec_index(allc_ptr).view().free_stack.view().drop_last(),
         !post.spec_index(allc_ptr).view().free_stack.view().contains(pcid),
-        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost { reserved: pre.spec_index(allc_ptr).view_ghost().reserved.insert(pcid, thrd_ptr), ..pre.spec_index(allc_ptr).view_ghost() }),
+        forall|q: Pcid| #![trigger post.spec_index(allc_ptr).view().free_stack.view().contains(q)] #![trigger pre.spec_index(allc_ptr).view().free_stack.view().contains(q)]
+            pre.spec_index(allc_ptr).view().free_stack.view().contains(q) <==> q == pcid || post.spec_index(allc_ptr).view().free_stack.view().contains(q),
+        post.spec_index(allc_ptr).view_ghost().reserve_ensures(&pre.spec_index(allc_ptr).view_ghost(), pcid, thrd_ptr),
     ensures
         pcid_allocator_perms_wf(post),
         pcid_allocator_free_stack_wf(post),
         pre.spec_index(allc_ptr).view_ghost().holders[pcid as int].is_empty(),
         !pre.spec_index(allc_ptr).view_ghost().reserved.dom().contains(pcid),
-{
-    reveal(pcid_allocator_perms_wf);
-    reveal(pcid_allocator_free_stack_wf);
-    let s = pre.spec_index(allc_ptr).view().free_stack.view();
-    assert(s.contains(pcid)) by { assert(s[s.len() - 1] == pcid); };
-}
+{ reveal(pcid_allocator_perms_wf); reveal(pcid_allocator_free_stack_wf); }
 
 /// Closes the allocator invariants after `pcid_allocator_map_take_reservation` made `prc_ptr` the holder of the reserved `pcid`.
 pub(super) proof fn pcid_allocator_map_take_reservation_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid)
@@ -349,10 +362,8 @@ pub(super) proof fn pcid_allocator_map_take_reservation_eof(pre: PcidAllocatorLo
         post.unchanged_except(&pre, allc_ptr),
         post.dom() == pre.dom(),
         post.spec_index(allc_ptr).view() == pre.spec_index(allc_ptr).view(),
-        post.spec_index(allc_ptr).inv() == pre.spec_index(allc_ptr).inv(),
-        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost {
-            holders: pre.spec_index(allc_ptr).view_ghost().holders.update(pcid as int, set![prc_ptr]), reserved: pre.spec_index(allc_ptr).view_ghost().reserved.remove(pcid),
-        }),
+        post.spec_index(allc_ptr).inv(),
+        post.spec_index(allc_ptr).view_ghost().take_reservation_ensures(&pre.spec_index(allc_ptr).view_ghost(), pcid, prc_ptr),
     ensures
         pcid_allocator_perms_wf(post),
         pcid_allocator_free_stack_wf(post),
@@ -375,9 +386,9 @@ pub(super) proof fn pcid_allocator_map_release_eof(pre: PcidAllocatorLockedMap, 
         post.dom() == pre.dom(),
         post.spec_index(allc_ptr).inv(),
         post.spec_index(allc_ptr).view().free_stack.view() == pre.spec_index(allc_ptr).view().free_stack.view().push(pcid),
-        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost {
-            holders: pre.spec_index(allc_ptr).view_ghost().holders.update(pcid as int, Set::empty()), ..pre.spec_index(allc_ptr).view_ghost()
-        }),
+        forall|q: Pcid| #![trigger post.spec_index(allc_ptr).view().free_stack.view().contains(q)] #![trigger pre.spec_index(allc_ptr).view().free_stack.view().contains(q)]
+            post.spec_index(allc_ptr).view().free_stack.view().contains(q) <==> q == pcid || pre.spec_index(allc_ptr).view().free_stack.view().contains(q),
+        post.spec_index(allc_ptr).view_ghost().release_ensures(&pre.spec_index(allc_ptr).view_ghost(), pcid),
     ensures
         pcid_allocator_perms_wf(post),
         pcid_allocator_free_stack_wf(post),

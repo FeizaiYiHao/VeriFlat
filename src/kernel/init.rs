@@ -786,20 +786,10 @@ pub open spec fn boot_kernel_state(
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().inv()
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().owning_container.view() == layout.root_container
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().container_depth.view() == 0
-    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().ref_counters.spec_index(1) == 1
-    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().id_to_proc.view().spec_index(1) =~= set![layout.root_process]
-    &&& forall|pcid: Pcid|
-        #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().ref_counters.spec_index(pcid)]
-        pcid_valid(pcid)
-            && pcid != 1
-            ==>
-            krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().ref_counters.spec_index(pcid) == 0
-    &&& forall|pcid: Pcid|
-        #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().id_to_proc.view().spec_index(pcid as int)]
-        pcid_valid(pcid)
-            && pcid != 1
-            ==>
-            krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().id_to_proc.view().spec_index(pcid as int).is_empty()
+    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view() == pcid_initial_free_stack()
+    &&& forall|pcid: Pcid| #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view().contains(pcid)]
+        krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
+    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view_ghost() == pcid_allocator_ghost_with_root(layout.root_process)
     // CPU set.
     &&& krnl.cpu_set_mp.perms_wf()
     &&& krnl.cpu_set_mp.dom() =~= set![layout.cpu_set]
@@ -874,6 +864,7 @@ pub open spec fn boot_kernel_state(
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().blocking_endpoint_index is None
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().free_quota_pending_clean()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().syscall_progress.view() is None
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().reserved_pcid.view() is None
     &&& !krnl.thrd_mp.spec_index(layout.root_thread).view().exited.view()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().temp_alloc_clean()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().quota_4k == 0
@@ -1114,7 +1105,7 @@ pub fn finish_init_from_boot(
     let scheduler = Scheduler::new_boot_root(layout.root_container, layout.root_thread, scheduler_node_addr, scheduler_node_perm);
     let endpoint = Endpoint::new_root(layout.root_endpoint, layout.root_container, layout.root_thread);
     let cpu_set = CpuSet::new_root(layout.root_container);
-    let pcid_allocator = PcidAllocator::new_boot_root(layout.root_container, layout.root_process);
+    let pcid_allocator = PcidAllocator::new_empty(layout.root_container, 0);
     let (Tracked(container_region_perm), container_parent_node) = split_container_page_node_slot(layout.root_container, Tracked(container_page_perm));
     let container = Container::new_boot_root(layout.root_container, layout.root_process, owned_pages, container_parent_node);
     let quota_4k = free_4k_pool.length;
@@ -1187,7 +1178,7 @@ pub fn finish_init_from_boot(
             broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock; assert(PAGE_SZ_2M == 0x200000) by (compute);
         };
     }
-    pcid_allc_mp.retype_2m_as_unlocked_singleton(layout.pcid_allocator, pcid_allocator, (), Ghost(()), Tracked(pcid_allocator_page_perm), 0, Ghost(KernelObjId::PcidAllocator(layout.pcid_allocator)));
+    pcid_allc_mp.retype_2m_as_unlocked_singleton(layout.pcid_allocator, pcid_allocator, (), Ghost(pcid_allocator_ghost_with_root(layout.root_process)), Tracked(pcid_allocator_page_perm), 0, Ghost(KernelObjId::PcidAllocator(layout.pcid_allocator)));
     proof { assert(vstd::layout::size_of::<CpuSetRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<CpuSetRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_CpuSetRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     cpu_set_mp.retype_4k_as_unlocked_singleton(layout.cpu_set, cpu_set, (), Ghost(()), Tracked(cpu_set_page_perm), 0, Ghost(KernelObjId::CpuSet(layout.cpu_set)));
     retype_process_region_as_unlocked_singleton(&mut prc_mp, layout.root_process, process, process_rodata, Ghost(process_ghost), Tracked(process_region_perm), 0);

@@ -12,6 +12,7 @@ impl KernelK {
             old(self).inv(),
             old(self).it_mp.dom().contains(iommu_table_ptr),
             old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).scheduler_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_window_lock_map().dom().is_empty(),

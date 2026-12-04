@@ -31,6 +31,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.pg_arr.inv(),
         post.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().inv(),
@@ -74,6 +75,10 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by {
+        reveal(pcid_allocator_free_stack_wf);
+        assert(set![process_pg_ptr].len() == 1) by { assert(set![process_pg_ptr] =~= Set::<RwLockProcessPtr>::empty().insert(process_pg_ptr)); };
+    };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
@@ -416,7 +421,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_pagetable(
     ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
     requires
-        pre.inv(),
+        process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         post.subsystems_inv(),
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
@@ -856,7 +861,7 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr],
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
         pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
@@ -911,7 +916,7 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         post.thrd_mp.dom() == pre.thrd_mp.dom(),
         post.thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
             quota_4k: (pre.thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 5) as usize,
-            temp_alloc_cache_4k: Ghost(Set::empty()), ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
+            temp_alloc_cache_4k: Ghost(Set::empty()), reserved_pcid: Ghost(None), ..pre.thrd_mp.spec_index(staging_thrd_ptr).view()
         }),
         post.thrd_mp.spec_index(staging_thrd_ptr).being_killed() == pre.thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom(),
@@ -920,6 +925,7 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         post.inv(),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
+    thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr);
     create_process_with_iommu_from_staged_pages_eof_subsystems_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_with_iommu_from_staged_pages_eof_memory_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_process_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);

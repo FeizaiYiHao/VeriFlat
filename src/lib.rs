@@ -98,6 +98,7 @@ pub use kernel::implementation::map_4k::share_mapping_4k_trace::share_4k_range_s
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::locker_unlocker::container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock;
 pub use kernel::implementation::transfer_staged_4k_page::*;
+pub use kernel::implementation::claim_pcid::*;
 
 verus! {
 global size_of usize == 8;

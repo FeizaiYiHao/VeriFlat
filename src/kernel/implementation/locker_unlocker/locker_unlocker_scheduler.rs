@@ -14,6 +14,7 @@ impl KernelK {
             old(self).sched_mp.dom().contains(sched_ptr),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
             old(lctx).holds_no_allocator_locks(PageSize::SZ2m),

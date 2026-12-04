@@ -58,6 +58,7 @@ pub use kernel::implementation::page_2m_region::*;
 pub use kernel::implementation::page_1g_region::*;
 pub use kernel::implementation::create_container_from_staged_pages::*;
 pub use kernel::implementation::transfer_staged_4k_page::*;
+pub use kernel::implementation::claim_pcid::*;
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::locker_unlocker::container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock;
 

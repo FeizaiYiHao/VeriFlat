@@ -23,6 +23,7 @@ impl KernelK {
             va_2m_valid(spec_index2va((l4i, l3i, l2i, 0))),
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_exists(l4i, l3i),
             old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).scheduler_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),

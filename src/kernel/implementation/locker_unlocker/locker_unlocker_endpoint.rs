@@ -59,31 +59,6 @@ impl KernelK {
                                 &&& cpu.current_process() is Some
                                 &&& old(lctx).page_lock_map().dom().is_empty()
                                 &&& old(lctx).cpu_lock_map().dom() =~= set![cpu_id]
-                                &&& old(lctx).container_lock_map().dom().is_empty()
-                                &&& old(lctx).process_lock_map().dom() =~= set![cpu.current_process()->Some_0]
-                                &&& old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr]
-                                &&& old(lctx).endpoint_lock_map().dom().is_empty()
-                                &&& old(lctx).scheduler_lock_map().dom().is_empty()
-                                &&& old(lctx).pcid_allocator_lock_map().dom() =~= set![old(self).ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().pcid_allocator]
-                                &&& old(lctx).cpu_set_lock_map().dom().is_empty()
-                                &&& old(lctx).pagetable_lock_map().dom().is_empty()
-                                &&& old(lctx).iommu_table_lock_map().dom().is_empty()
-                                &&& old(lctx).iommu_root_table_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_quota_4k_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_cache_4k_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_global_pool_4k_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_quota_2m_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_cache_2m_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_global_pool_2m_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_quota_1g_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_cache_1g_lock_map().dom().is_empty()
-                                &&& old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty()
-                                &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
-                            }
-                            ||| {
-                                &&& cpu.current_process() is Some
-                                &&& old(lctx).page_lock_map().dom().is_empty()
-                                &&& old(lctx).cpu_lock_map().dom() =~= set![cpu_id]
                                 &&& old(lctx).container_lock_map().dom() =~= set![cpu.owning_container()]
                                 &&& old(lctx).process_lock_map().dom() =~= set![cpu.current_process()->Some_0]
                                 &&& old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr]

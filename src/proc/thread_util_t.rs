@@ -458,6 +458,43 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
         self.wunlock(pg_ptr, Tracked(&mut lctx), Tracked(lock_perm), Ghost(obj_id));
     }
 
+    /// Retype a 2M page into a new unlocked lock object of a nonempty map. The object is published unlocked, so no caller lock
+    /// context changes.
+    pub fn retype_2m_and_insert_unlocked(&mut self, pg_ptr: PagePtr, value: T, rodata: ROT, Ghost(ghost): Ghost<GhostT>, Tracked(page_perm): Tracked<PagePerm2m>, Ghost(cpu_id): Ghost<CpuId>,
+        Ghost(obj_id): Ghost<KernelObjId>)
+        requires
+            !(rodata.container_source() is Dynamic),
+            !(rodata.process_source() is Dynamic),
+            old(self).perms_wf(),
+            !old(self).dom().contains(pg_ptr),
+            vstd::layout::size_of::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>() <= PAGE_SZ_2M,
+            vstd::layout::align_of::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>() <= PAGE_SZ_2M,
+            page_perm.is_init(),
+            page_perm.addr() == pg_ptr,
+            value.inv(),
+            index_valid(NUM_CPUS, cpu_id),
+        ensures
+            final(self).perms_wf(),
+            final(self).dom() =~= old(self).dom().insert(pg_ptr),
+            forall|ptr: usize| #![trigger old(self).dom().contains(ptr)] old(self).dom().contains(ptr) ==> final(self).spec_index(ptr) == old(self).spec_index(ptr),
+            final(self).spec_index(pg_ptr).view() == value,
+            final(self).spec_index(pg_ptr).view_rodata() == rodata,
+            final(self).spec_index(pg_ptr).view_ghost() == ghost,
+            final(self).spec_index(pg_ptr).is_init(),
+            final(self).spec_index(pg_ptr).inv(),
+            !final(self).spec_index(pg_ptr).being_killed(),
+            final(self).spec_index(pg_ptr).locking_thread() is None,
+            final(self).lock_id_by_key(pg_ptr) == (LockId {
+                container: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
+                process: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
+                major: value.current_lock_major(), minor: seq![pg_ptr],
+            }),
+    {
+        let tracked mut lctx = LocalContext::new_bootstrap(cpu_id);
+        let Tracked(lock_perm) = self.retype_2m_and_insert(pg_ptr, value, rodata, Ghost(ghost), Tracked(page_perm), Tracked(&mut lctx), Ghost(obj_id), LockControl::Clear);
+        self.wunlock(pg_ptr, Tracked(&mut lctx), Tracked(lock_perm), Ghost(obj_id));
+    }
+
     pub fn retype_2m_as_unlocked_singleton(&mut self, pg_ptr: PagePtr, value: T, rodata: ROT, Ghost(ghost): Ghost<GhostT>, Tracked(page_perm): Tracked<PagePerm2m>, cpu_id: CpuId, Ghost(obj_id): Ghost<KernelObjId>)
         requires
             !(rodata.container_source() is Dynamic),

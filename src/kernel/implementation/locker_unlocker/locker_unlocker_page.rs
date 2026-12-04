@@ -42,6 +42,7 @@ impl KernelK {
                     }
                 }
                 &&& major < ENDPOINT_PAGE_MAJOR ==> old(lctx).endpoint_lock_map().dom().is_empty()
+                &&& major < PCID_ALLOCATOR_LOCK_MAJOR ==> old(lctx).pcid_allocator_lock_map().dom().is_empty()
                 &&& major < PAGETABLE_PAGE_MAJOR ==> {
                     &&& old(lctx).pagetable_lock_map().dom().is_empty()
                     &&& old(lctx).iommu_table_lock_map().dom().is_empty()

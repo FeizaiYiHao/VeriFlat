@@ -290,11 +290,11 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& forall|ptr: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(ptr)] pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().owning_container.view() == container_page
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(root_pcid) == 1
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().id_to_proc.view().spec_index(root_pcid as int) =~= set![process_page]
-    &&& forall|pcid: Pcid|
-        #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid)]
-        pcid_valid(pcid) && pcid != root_pcid ==> post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid) == 0
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view() == pcid_initial_free_stack()
+    &&& forall|pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid)]
+        post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view_ghost() == pcid_allocator_ghost_with_root(process_page)
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).locking_thread() is None
     &&& post.allc_4k_mp.dom() =~= pre.allc_4k_mp.dom().insert(allocator_4k_page)
     &&& post.allc_2m_mp.dom() =~= pre.allc_2m_mp.dom().insert(allocator_2m_page)
     &&& post.allc_1g_mp.dom() =~= pre.allc_1g_mp.dom().insert(allocator_1g_page)
