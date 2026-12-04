@@ -139,6 +139,7 @@ pub(super) fn schedule_switch_commit(
         old(krnl).thrd_mp.spec_index(next_thread).view().state is SCHEDULED,
         old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), next_thread, TypedLockMode::Write),
@@ -155,6 +156,7 @@ pub(super) fn schedule_switch_commit(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& !old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr)
@@ -186,6 +188,7 @@ pub(super) fn schedule_switch_commit(
         final(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
         final(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_clean(),
         final(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         current_thread is Some ==> {
@@ -196,6 +199,7 @@ pub(super) fn schedule_switch_commit(
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
