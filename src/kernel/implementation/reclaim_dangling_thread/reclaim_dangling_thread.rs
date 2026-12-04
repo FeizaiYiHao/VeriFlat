@@ -29,6 +29,7 @@ pub fn reclaim_dangling_thread(
         forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j)]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,

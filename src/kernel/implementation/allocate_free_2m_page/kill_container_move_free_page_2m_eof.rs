@@ -51,6 +51,8 @@ pub(super) open spec fn kill_container_move_free_page_2m_eof_transition_framing(
         }
     &&& post.allc_2m_mp.dom() == pre.allc_2m_mp.dom()
     &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a)] pre.allc_2m_mp.dom().contains(a) && a != src_allocator && a != dst_allocator ==> post.allc_2m_mp.spec_index(a) == pre.allc_2m_mp.spec_index(a)
+    &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a).cpu_caches]
+        pre.allc_2m_mp.dom().contains(a) ==> post.allc_2m_mp.spec_index(a).cpu_caches == pre.allc_2m_mp.spec_index(a).cpu_caches
     &&& new_src == (PageAllocator { global_pool: new_src.global_pool, quota: new_src.quota, total_free_pages: new_src.total_free_pages, ..old_src })
     &&& old_src.global_pool.view().map().dom().contains(node)
     &&& old_src.global_pool.view().map().spec_index(node) == pg_ptr
@@ -130,6 +132,7 @@ proof fn kill_container_move_free_page_2m_eof_process_management(
     };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); };
 }
 
@@ -388,3 +391,4 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
     kill_container_move_free_page_2m_eof_process_management(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
 }
 } // verus!
+

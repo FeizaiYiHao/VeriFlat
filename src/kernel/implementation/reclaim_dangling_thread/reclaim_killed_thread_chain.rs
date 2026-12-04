@@ -210,6 +210,7 @@ pub fn release_killed_thread_caller(
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().call_depth.view() + 1 == old(krnl).thrd_mp.spec_index(thrd_ptr).view().call_depth.view()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().proc_linkedlist_node.is_init()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_clean()
+            &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_clean()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().quota_4k == 0
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().quota_2m == 0
@@ -316,6 +317,7 @@ pub fn reclaim_killed_thread_chain(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().callee is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.is_init(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == 0,
@@ -372,6 +374,7 @@ pub fn reclaim_killed_thread_chain(
             krnl.thrd_mp.spec_index(cur).view().callee is None,
             krnl.thrd_mp.spec_index(cur).view().proc_linkedlist_node.is_init(),
             krnl.thrd_mp.spec_index(cur).view().temp_alloc_clean(),
+            krnl.thrd_mp.spec_index(cur).view().reserved_pcid.view() is None,
             krnl.thrd_mp.spec_index(cur).view().free_quota_pending_clean(),
             krnl.thrd_mp.spec_index(cur).view().quota_4k == 0,
             krnl.thrd_mp.spec_index(cur).view().quota_2m == 0,

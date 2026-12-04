@@ -21,6 +21,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)] old(lctx).cpu_lock_map().dom().contains(cpu) ==> index_valid(NUM_CPUS, cpu) && !(old(krnl).cpu_arr.spec_index(cpu).view().view().view().state is Off),
         forall|thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(thread)] old(lctx).thread_lock_map().dom().contains(thread)
             ==> old(krnl).thrd_mp.dom().contains(thread) && !(old(krnl).thrd_mp.spec_index(thread).view().state is SCHEDULED),
@@ -88,6 +89,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
             krnl.allc_4k_mp.dom().contains(allocator_4k),
             lctx.page_lock_map().dom().is_empty(),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.allocator_quota_2m_lock_map().dom().is_empty(),
             forall|held_cpu: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(held_cpu)] lctx.cpu_lock_map().dom().contains(held_cpu)
                 ==> index_valid(NUM_CPUS, held_cpu) && !(krnl.cpu_arr.spec_index(held_cpu).view().view().view().state is Off),

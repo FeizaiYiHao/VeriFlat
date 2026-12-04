@@ -21,6 +21,7 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
         head <= NUM_PAGES - 512,
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)] old(lctx).cpu_lock_map().dom().contains(cpu) ==> index_valid(NUM_CPUS, cpu) && !(old(krnl).cpu_arr.spec_index(cpu).view().view().view().state is Off),
         (forall|i: PageIndex| #![trigger old(krnl).pg_arr.lock_id_by_index(i)] head <= i < head + 512 ==> old(krnl).pg_arr.lock_id_by_index(i).major == FREE_PAGE_LOCK_MAJOR)
@@ -72,6 +73,7 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
     while i < 512
         invariant
             lctx.pcid_needflush_lock_map().dom().is_empty(),
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.cpu_offline_flag_lock_map().dom().is_empty(),
             forall|cpu: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(cpu)] lctx.cpu_lock_map().dom().contains(cpu) ==> index_valid(NUM_CPUS, cpu) && !(krnl.cpu_arr.spec_index(cpu).view().view().view().state is Off),
             i <= 512,
@@ -254,6 +256,7 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)] old(lctx).cpu_lock_map().dom().contains(cpu) ==> index_valid(NUM_CPUS, cpu) && !(old(krnl).cpu_arr.spec_index(cpu).view().view().view().state is Off),
         forall|thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(thread)] old(lctx).thread_lock_map().dom().contains(thread)
             ==> old(krnl).thrd_mp.dom().contains(thread) && !(old(krnl).thrd_mp.spec_index(thread).view().state is SCHEDULED),
@@ -325,6 +328,7 @@ pub fn freeze_merge_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
             krnl.allc_2m_mp.dom().contains(allocator_2m),
             lctx.page_lock_map().dom().is_empty(),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.allocator_quota_4k_lock_map().dom().is_empty(),
             forall|held_cpu: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(held_cpu)] lctx.cpu_lock_map().dom().contains(held_cpu)
                 ==> index_valid(NUM_CPUS, held_cpu) && !(krnl.cpu_arr.spec_index(held_cpu).view().view().view().state is Off),

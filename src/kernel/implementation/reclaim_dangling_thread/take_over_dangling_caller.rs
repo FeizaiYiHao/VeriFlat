@@ -27,6 +27,7 @@ pub fn take_over_dangling_caller(
         old(krnl).thrd_mp.dom().contains(dangling_ptr),
         !old(krnl).thrd_mp.spec_index(dangling_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().state is DANGLING,
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), dangling_ptr, TypedLockMode::Write),
         dangling_lock_perm.state() is WriteLock,
         dangling_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -54,6 +55,7 @@ pub fn take_over_dangling_caller(
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().proc_linkedlist_node.is_init(),
 {
     proof {

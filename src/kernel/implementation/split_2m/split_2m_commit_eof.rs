@@ -173,6 +173,7 @@ pub proof fn split_2m_commit_eof_implies_process_management_inv(pre: KernelK, po
 {
     assert(post.process_management_inv()) by { reveal(split_2m_commit_eof_transition_framing);
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+        assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
         thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
         thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
@@ -408,7 +409,7 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
     split_2m_commit_eof_implies_allocator_and_quota_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     assert(thread_perms_wf(post.thrd_mp)) by { reveal(split_2m_commit_eof_transition_framing);
         reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
-        reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(post.subsystems_inv()) by { reveal(split_2m_commit_eof_transition_framing); reveal(KernelK::default_pagetable_wf); };

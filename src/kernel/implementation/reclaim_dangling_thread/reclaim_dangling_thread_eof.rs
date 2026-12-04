@@ -26,7 +26,8 @@ proof fn reclaim_dangling_thread_eof_subsystems_inv(
 {
     reveal(reclaim_dangling_thread_eof_transition_framing);
     assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
@@ -43,6 +44,7 @@ proof fn reclaim_dangling_thread_eof_page_relations(
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         pre.ctn_mp.dom().contains(owner),
         pre.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().owning_container == owner,
         pre.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }),
@@ -128,6 +130,7 @@ proof fn reclaim_dangling_thread_eof_thread_pages(
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         pre.ctn_mp.dom().contains(owner),
         pre.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().owning_container == owner,
         pre.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }),
@@ -189,6 +192,7 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
         pre.thrd_mp.spec_index(dangling_ptr).view().proc_linkedlist_node.is_init(),
         pre.thrd_mp.spec_index(dangling_ptr).view().caller is None,
         pre.thrd_mp.spec_index(dangling_ptr).view().callee is None,
+        pre.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         forall|j: int| #![trigger pre.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> pre.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(dangling_ptr).view().owning_container),
         post.subsystems_inv(),
@@ -206,6 +210,7 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
         container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp),
         container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp),
         process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp),
+        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp),
         thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
         thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
         thread_caller_callee_wf(post.thrd_mp),
@@ -238,6 +243,7 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(container_thread_scheduler_wf); };
@@ -264,6 +270,7 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         pre.thrd_mp.spec_index(dangling_ptr).view().callee is None,
         forall|j: int| #![trigger pre.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> pre.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         pre.thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
@@ -324,6 +331,7 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
         entry.thrd_mp.spec_index(dangling_ptr).view().callee is None,
         forall|j: int| #![trigger entry.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> entry.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
         entry.thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        entry.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         entry.thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         entry.thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         entry.thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
