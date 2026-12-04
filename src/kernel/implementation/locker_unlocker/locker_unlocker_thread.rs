@@ -36,6 +36,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -145,6 +146,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -232,6 +234,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -324,6 +327,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -417,6 +421,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -464,6 +469,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -517,6 +523,7 @@ impl KernelK {
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write })
@@ -607,6 +614,7 @@ impl KernelK {
             // releasing the write lock (see doc comment above).
             old(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
             old(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(self).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             typed_lock_maps_aligned(old(self), old(lctx)),

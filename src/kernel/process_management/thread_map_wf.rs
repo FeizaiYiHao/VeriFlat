@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// The thread map's permissions are well formed, every thread satisfies its own invariant and keeps its list nodes and trap frame in its page's tail slots, and the per-thread state that
-/// only a holder may set (pending free quota, temporary allocations, KILLED, syscall progress, exited, IPC transit) is
+/// only a holder may set (pending free quota, temporary allocations, PCID reservation, KILLED, syscall progress, exited, IPC transit) is
 /// present only on write-held threads.
 #[verifier::opaque]
 pub open spec fn thread_perms_wf(thrd_mp: ThreadLockedMap) -> bool {
@@ -19,6 +19,7 @@ pub open spec fn thread_perms_wf(thrd_mp: ThreadLockedMap) -> bool {
         }
     &&& thread_free_quota_pending_empty_unless_wlocked(thrd_mp)
     &&& thread_temp_alloc_empty_unless_wlocked(thrd_mp)
+    &&& thread_reserved_pcid_none_unless_wlocked(thrd_mp)
     &&& thread_killed_only_when_wlocked(thrd_mp)
     &&& thread_syscall_progress_only_when_wlocked(thrd_mp)
     &&& thread_exited_only_when_wlocked(thrd_mp)

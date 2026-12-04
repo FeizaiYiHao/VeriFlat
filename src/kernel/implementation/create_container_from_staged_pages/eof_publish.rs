@@ -294,7 +294,6 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& forall|pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid)]
         post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view_ghost() == pcid_allocator_ghost_with_root(process_page)
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).locking_thread() is None
     &&& post.allc_4k_mp.dom() =~= pre.allc_4k_mp.dom().insert(allocator_4k_page)
     &&& post.allc_2m_mp.dom() =~= pre.allc_2m_mp.dom().insert(allocator_2m_page)
     &&& post.allc_1g_mp.dom() =~= pre.allc_1g_mp.dom().insert(allocator_1g_page)

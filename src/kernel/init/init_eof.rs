@@ -56,6 +56,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
         reveal(thread_perms_wf);
         assert(thread_free_quota_pending_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_free_quota_pending_empty_unless_wlocked); };
         assert(thread_temp_alloc_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_temp_alloc_empty_unless_wlocked); };
+        assert(thread_reserved_pcid_none_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_reserved_pcid_none_unless_wlocked); };
         assert(thread_syscall_progress_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_syscall_progress_only_when_wlocked); };
         assert(thread_exited_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_exited_only_when_wlocked); };
         assert(thread_ipc_transit_wf(krnl.thrd_mp)) by { reveal(thread_ipc_transit_wf); };

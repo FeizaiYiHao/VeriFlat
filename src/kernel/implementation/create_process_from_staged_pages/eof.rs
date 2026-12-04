@@ -906,7 +906,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
             reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf);
         };
         assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by {
-            thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr); reveal(thread_pcid_reservation_wf);
+            thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr); reveal(thread_pcid_reservation_wf); reveal(container_pcid_allocator_wf);
         };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);

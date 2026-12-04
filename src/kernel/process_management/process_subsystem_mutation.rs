@@ -1313,14 +1313,15 @@ pub fn cpu_set_map_insert_new_4k(cpu_set_mp: &mut CpuSetLockedMap, cpu_set_ptr: 
     lock_perm
 }
 
-/// Publishes the new allocator `allocator_value` with ghost part `allocator_ghost`, unlocked, at `allc_ptr`, the address of the
-/// 2M page `page_perm`; no lock context changes.
+/// Publishes the new allocator `allocator_value` with ghost part `allocator_ghost` at `allc_ptr`, the address of the 2M
+/// page `page_perm`, write-held by `lctx`.
 pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, allocator_value: PcidAllocator,
-    Ghost(allocator_ghost): Ghost<PcidAllocatorGhost>, Tracked(page_perm): Tracked<PagePerm2m>, Tracked(lctx): Tracked<&LocalContext>)
+    Ghost(allocator_ghost): Ghost<PcidAllocatorGhost>, Tracked(page_perm): Tracked<PagePerm2m>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
     requires
         old(pcid_allc_mp).perms_wf(),
         !old(pcid_allc_mp).dom().contains(allc_ptr),
-        old(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
+        old(pcid_allc_mp).typed_lock_map_aligned(old(lctx).pcid_allocator_lock_map(), old(lctx).thread_id()),
+        old(lctx).kernel_view_locking_state() is Acquire,
         allocator_value.inv(),
         page_perm.is_init(),
         page_perm.addr() == allc_ptr,
@@ -1334,16 +1335,26 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
         final(pcid_allc_mp).spec_index(allc_ptr).is_init(),
         final(pcid_allc_mp).spec_index(allc_ptr).inv(),
         !final(pcid_allc_mp).spec_index(allc_ptr).being_killed(),
-        final(pcid_allc_mp).spec_index(allc_ptr).locking_thread() is None,
-        final(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
+        final(pcid_allc_mp).spec_index(allc_ptr).wlocked_by(final(lctx)),
+        final(pcid_allc_mp).spec_index(allc_ptr).write_lock_perm_match(&ret.view()),
+        final(pcid_allc_mp).typed_lock_map_aligned(final(lctx).pcid_allocator_lock_map(), final(lctx).thread_id()),
+        typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr), TypedHeldLock { lock_id: final(pcid_allc_mp).lock_id_by_key(allc_ptr), mode: TypedLockMode::Write }),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        ret.view().state() is WriteLock,
+        ret.view().thread_id() == final(lctx).thread_id(),
+        ret.view().ordering_lock_id() == final(pcid_allc_mp).lock_id_by_key(allc_ptr),
 {
-    proof { assert(!lctx.pcid_allocator_lock_map().dom().contains(allc_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof { assert(lctx.typed_lock_entry(KernelObjId::PcidAllocator(allc_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     proof { assert(vstd::layout::size_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M && vstd::layout::align_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M) by { broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock; assert(PAGE_SZ_2M == 0x200000) by (compute); }; }
-    pcid_allc_mp.retype_2m_and_insert_unlocked(allc_ptr, allocator_value, (), Ghost(allocator_ghost), Tracked(page_perm), Ghost(0usize), Ghost(KernelObjId::PcidAllocator(allc_ptr)));
+    let lock_perm = pcid_allc_mp.retype_2m_and_insert(allc_ptr, allocator_value, (), Ghost(allocator_ghost), Tracked(page_perm),
+        Tracked(&mut *lctx), Ghost(KernelObjId::PcidAllocator(allc_ptr)), LockControl::Clear);
     proof {
         pcid_allocator_map_insert_new_2m_eof_pcid_allocator_perms_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
+    lock_perm
 }
 
 pub fn thread_map_set_endpoint_descriptor(

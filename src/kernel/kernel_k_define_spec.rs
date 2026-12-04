@@ -429,6 +429,7 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
 /// allocator quota, cache, or pool locks.
 pub open spec fn held_locks_order_below(k: &KernelK, lctx: &LocalContext, page_bound: LockMajorId) -> bool {
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()
+    &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
     &&& forall|cpu_id: CpuId|
         #![trigger lctx.cpu_lock_map().dom().contains(cpu_id)]

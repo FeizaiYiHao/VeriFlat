@@ -61,10 +61,11 @@ pub proof fn process_pcid_allocator_wf_unallocated_at(
         pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().process_is_unallocated(prc_ptr),
 { reveal(process_pcid_allocator_wf); }
 
-/// A thread's PCID reservation is recorded, under that PCID and naming the thread, in its container's PCID allocator.
+/// A thread's PCID reservation is recorded, under that PCID and naming the thread, in its container's PCID allocator, and
+/// every reservation an allocator records names a thread of its container that holds that reservation.
 #[verifier::opaque]
 pub open spec fn thread_pcid_reservation_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, pcid_allc_mp: PcidAllocatorLockedMap) -> bool {
-    forall|t: RwLockThreadPtr|
+    &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().reserved_pcid]
         thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().reserved_pcid.view() is Some ==> {
             let pcid = thrd_mp.spec_index(t).view().reserved_pcid.view()->Some_0;
@@ -73,6 +74,14 @@ pub open spec fn thread_pcid_reservation_wf(ctn_mp: ContainerLockedMap, thrd_mp:
             &&& pcid_allc_mp.dom().contains(pcid_allc_ptr)
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid)
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved[pcid] == t
+        }
+    &&& forall|pa: RwLockPcidAllocatorPtr, pcid: Pcid|
+        #![trigger pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)]
+        pcid_allc_mp.dom().contains(pa) && pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid) ==> {
+            let t = pcid_allc_mp.spec_index(pa).view_ghost().reserved[pcid];
+            &&& thrd_mp.dom().contains(t)
+            &&& thrd_mp.spec_index(t).view().reserved_pcid.view() == Some(pcid)
+            &&& thrd_mp.spec_index(t).view().owning_container == pcid_allc_mp.spec_index(pa).view().owning_container.view()
         }
 }
 
@@ -89,6 +98,20 @@ pub proof fn thread_pcid_reservation_wf_thread_at(ctn_mp: ContainerLockedMap, th
             &&& pcid_allc_mp.dom().contains(pcid_allc_ptr)
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid)
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved[pcid] == thrd_ptr
+        }),
+{ reveal(thread_pcid_reservation_wf); }
+
+/// Allocator `pcid_allc_ptr`'s reservation of `pcid`, if any, names a thread of its container that holds that reservation.
+pub proof fn thread_pcid_reservation_wf_allocator_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, pcid_allc_mp: PcidAllocatorLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
+    requires
+        thread_pcid_reservation_wf(ctn_mp, thrd_mp, pcid_allc_mp),
+        pcid_allc_mp.dom().contains(pcid_allc_ptr),
+    ensures
+        pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid) ==> ({
+            let t = pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved[pcid];
+            &&& thrd_mp.dom().contains(t)
+            &&& thrd_mp.spec_index(t).view().reserved_pcid.view() == Some(pcid)
+            &&& thrd_mp.spec_index(t).view().owning_container == pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_container.view()
         }),
 { reveal(thread_pcid_reservation_wf); }
 }

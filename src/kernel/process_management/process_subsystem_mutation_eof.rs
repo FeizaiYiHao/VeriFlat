@@ -15,7 +15,7 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_perms_wf(pre: Thread
             temp_alloc_cache_4k: post.spec_index(thrd_ptr).view().temp_alloc_cache_4k, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -31,7 +31,7 @@ pub(super) proof fn thread_map_set_reserved_pcid_eof_thread_perms_wf(pre: Thread
         post.spec_index(thrd_ptr).view() == (Thread { reserved_pcid: post.spec_index(thrd_ptr).view().reserved_pcid, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -48,7 +48,7 @@ pub(super) proof fn thread_map_add_free_quota_pending_4k_eof_thread_perms_wf(pre
             indirect_free_quota_pending_4k: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -65,7 +65,7 @@ pub(super) proof fn thread_map_clear_free_quota_pending_4k_eof_thread_perms_wf(p
             indirect_free_quota_pending_4k: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -82,7 +82,7 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_4k_eof_thread_pe
             direct_free_quota_pending_4k: post.spec_index(thrd_ptr).view().direct_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -99,7 +99,7 @@ pub(super) proof fn thread_map_add_free_quota_pending_2m_eof_thread_perms_wf(pre
             indirect_free_quota_pending_2m: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -116,7 +116,7 @@ pub(super) proof fn thread_map_clear_free_quota_pending_2m_eof_thread_perms_wf(p
             indirect_free_quota_pending_2m: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -133,7 +133,7 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_2m_eof_thread_pe
             direct_free_quota_pending_2m: post.spec_index(thrd_ptr).view().direct_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -150,7 +150,7 @@ pub(super) proof fn thread_map_add_free_quota_pending_1g_eof_thread_perms_wf(pre
             indirect_free_quota_pending_1g: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -167,7 +167,7 @@ pub(super) proof fn thread_map_clear_free_quota_pending_1g_eof_thread_perms_wf(p
             indirect_free_quota_pending_1g: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -184,7 +184,7 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_1g_eof_thread_pe
             direct_free_quota_pending_1g: post.spec_index(thrd_ptr).view().direct_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -202,7 +202,7 @@ pub(super) proof fn thread_map_consume_new_container_staging_eof_thread_perms_wf
             quota_2m: post.spec_index(thrd_ptr).view().quota_2m, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -218,7 +218,7 @@ pub(super) proof fn thread_map_set_endpoint_descriptor_eof_thread_perms_wf(pre: 
         post.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: post.spec_index(thrd_ptr).view().endpoint_descriptors, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -548,7 +548,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_thread_perms_w
     ensures thread_perms_wf(post_thread),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 }
