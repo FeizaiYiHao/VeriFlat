@@ -66,8 +66,8 @@ pub ghost struct ContainerU {
     pub cpu_set: RwLockCpuSetPtr,
     pub cpu_set_lock: LockStateU,
     pub cpu_offline_requests: Seq<bool>,
-    pub free_pcids: Set<Pcid>,
-    pub pcid_allocator_lock: LockStateU,
+    /// The free PCIDs as a stack: a create takes the last one, a release appends.
+    pub free_pcids: Seq<Pcid>,
     pub quota_4k: usize,
     pub quota_2m: usize,
     pub quota_1g: usize,

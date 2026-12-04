@@ -20,9 +20,9 @@ pub ghost enum Mmap2mPhase { Read, Fill, Filled }
 pub ghost enum IpcPagesTables { Unlocked, Read, Fill, Filled }
 
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
-/// gets an IOMMU table, and the child once it is published.
+/// gets an IOMMU table, the PCID claimed for it at Enter, and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4K, pub regs: Registers, pub endpoint_index: Option<EndpointIdx>, pub with_iommu: bool,
+    pub range: VaRange4K, pub regs: Registers, pub endpoint_index: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,
 }
 
@@ -216,6 +216,9 @@ pub struct Thread {
 
     /// Some only while this thread is write-locked by its running syscall.
     pub syscall_progress: Ghost<Option<SyscallProgress>>,
+    /// The PCID this thread claimed for the process it is creating and has not yet given to it; Some only while this
+    /// thread is write-held.
+    pub reserved_pcid: Ghost<Option<Pcid>>,
 }
 
 /// Proof-only state of a thread lock; kernel-internal and not projected to the user view.
@@ -288,6 +291,7 @@ impl Thread {
             ret.blocking_endpoint_index is None,
             ret.free_quota_pending_clean(),
             ret.syscall_progress.view() is None,
+            ret.reserved_pcid.view() is None,
             ret.temp_alloc_clean(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
@@ -310,6 +314,7 @@ impl Thread {
         &&& self.owning_container == other.owning_container
         &&& self.call_depth == other.call_depth
         &&& self.syscall_progress == other.syscall_progress
+        &&& self.reserved_pcid == other.reserved_pcid
         &&& self.container_depth == other.container_depth
         &&& self.scheduler_linkedlist_node.addr() == other.scheduler_linkedlist_node.addr()
         &&& self.last_cpu == other.last_cpu
@@ -408,6 +413,7 @@ impl Thread {
             ret.trap_frame.addr() == trap_frame.addr(),
             ret.free_quota_pending_clean(),
             ret.syscall_progress.view() is None,
+            ret.reserved_pcid.view() is None,
             ret.temp_alloc_clean(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
@@ -425,7 +431,7 @@ impl Thread {
             trap_frame, upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
-            indirect_free_quota_pending_1g: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)), syscall_progress: Ghost(None),
+            indirect_free_quota_pending_1g: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)), syscall_progress: Ghost(None), reserved_pcid: Ghost(None),
         };
         ret
     }

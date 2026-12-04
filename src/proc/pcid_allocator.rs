@@ -2,147 +2,129 @@ use vstd::prelude::*;
 verus! {
 use crate::*;
 
-/// PCID allocator payload. Each of the 4096 PCIDs has one machine-word
-/// reference counter; ownership and lock-ordering metadata are ghost state.
+/// PCID allocator payload: the free PCIDs of one container as a stack. Ownership and lock-ordering metadata are ghost
+/// state; the holders and reservations of the PCIDs live in the lock cell's ghost part (`PcidAllocatorGhost`).
 /// The allocator and its generic `LockCell` header are backed by one 2MiB page.
 #[repr(C)]
 pub struct PcidAllocator {
     pub owning_container: Ghost<RwLockContainerPtr>,
     pub container_depth: Ghost<usize>,
-    pub ref_counters: Array<usize, PCID_MAX>,
-    /// The processes holding each PCID.
-    pub id_to_proc: Ghost<Seq<Set<RwLockProcessPtr>>>,
+    pub free_stack: ArrayVec<Pcid, PCID_MAX>,
+}
+
+/// The processes holding each PCID and the PCIDs a creating thread has reserved but not yet given to its child. Updated
+/// without the allocator's lock when a child takes over its creator's reservation.
+pub ghost struct PcidAllocatorGhost {
+    pub holders: Seq<Set<RwLockProcessPtr>>,
+    pub reserved: Map<Pcid, RwLockThreadPtr>,
+}
+
+/// The free stack of a new allocator: every PCID from `PCID_MAX - 1` down to 2, so that the first pops return 2, 3, 4, ...
+/// PCID 0 is the kernel's and PCID 1 belongs to the container's root process.
+pub open spec fn pcid_initial_free_stack() -> Seq<Pcid> {
+    Seq::new((PCID_MAX - 2) as nat, |i: int| (PCID_MAX - 1 - i) as usize)
+}
+
+/// The ghost part of a new allocator whose root process `root` holds PCID 1.
+pub open spec fn pcid_allocator_ghost_with_root(root: RwLockProcessPtr) -> PcidAllocatorGhost {
+    PcidAllocatorGhost {
+        holders: Seq::new(PCID_MAX as nat, |i: int| if i == 1 { set![root] } else { Set::<RwLockProcessPtr>::empty() }),
+        reserved: Map::empty(),
+    }
+}
+
+impl PcidAllocatorGhost {
+    /// Every PCID has at most one holder, PCID 0 none, and a reserved PCID is a valid nonzero PCID without a holder.
+    pub open spec fn wf(&self) -> bool {
+        &&& self.holders.len() == PCID_MAX
+        &&& self.holders[KERNEL_DEFAULT_PCID as int].is_empty()
+        &&& forall|pcid: Pcid| #![trigger self.holders[pcid as int]] pcid_valid(pcid) ==> self.holders[pcid as int].finite() && self.holders[pcid as int].len() <= 1
+        &&& forall|pcid: Pcid| #![trigger self.reserved.dom().contains(pcid)]
+            self.reserved.dom().contains(pcid) ==> pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && self.holders[pcid as int].is_empty()
+    }
+
+    pub open spec fn process_is_unallocated(&self, prc_ptr: RwLockProcessPtr) -> bool {
+        forall|pcid: Pcid| #![trigger self.holders[pcid as int].contains(prc_ptr)] pcid_valid(pcid) ==> !self.holders[pcid as int].contains(prc_ptr)
+    }
 }
 
 impl PcidAllocator {
-    pub fn new_boot_root(owning_container: RwLockContainerPtr, root_process: RwLockProcessPtr) -> (ret: Self)
-        ensures
-            ret.inv(),
-            ret.owning_container.view() == owning_container,
-            ret.container_depth.view() == 0,
-            ret.ref_counters.spec_index(1) == 1,
-            ret.id_to_proc.view().spec_index(1) =~= set![root_process],
-            forall|id: Pcid| #![trigger ret.ref_counters.spec_index(id)] pcid_valid(id) && id != 1 ==> ret.ref_counters.spec_index(id) == 0,
-            forall|id: Pcid| #![trigger ret.id_to_proc.view().spec_index(id as int)] pcid_valid(id) && id != 1 ==> ret.id_to_proc.view().spec_index(id as int).is_empty(),
-    {
-        let mut ret = Self::new_empty(owning_container, 0);
-        ret.alloc(1, root_process);
-        ret
-    }
-
+    /// A new allocator of container `owning_container` at depth `container_depth` whose free stack is
+    /// `pcid_initial_free_stack()`.
     pub fn new_empty(owning_container: RwLockContainerPtr, container_depth: usize) -> (ret: Self)
         ensures
             ret.inv(),
             ret.owning_container.view() == owning_container,
             ret.container_depth.view() == container_depth,
-            ret.id_to_proc.view() == Seq::new(PCID_MAX as nat, |_id: int| Set::<RwLockProcessPtr>::empty()),
-            forall|id: Pcid| #![auto] pcid_valid(id) ==> ret.ref_counters.spec_index(id) == 0,
+            ret.free_stack.view() == pcid_initial_free_stack(),
     {
-        Self { owning_container: Ghost(owning_container), container_depth: Ghost(container_depth), ref_counters: Array::new_with_init_value(0), id_to_proc: Ghost(Seq::new(PCID_MAX as nat, |_id: int| Set::<RwLockProcessPtr>::empty())) }
-    }
-
-    /// Every PCID's counter is the number of processes holding it, at most one.
-    pub open spec fn wf(&self) -> bool {
-        &&& self.ref_counters.wf()
-        &&& self.id_to_proc.view().len() == PCID_MAX
-        // PCID 0 is the kernel's and is never handed out.
-        &&& self.ref_counters.spec_index(KERNEL_DEFAULT_PCID) == 0
-        &&& self.id_to_proc.view().spec_index(KERNEL_DEFAULT_PCID as int).is_empty()
-        &&& forall|pcid: Pcid|
-            #![trigger self.ref_counters.spec_index(pcid)]
-            #![trigger self.id_to_proc.view().spec_index(pcid as int)]
-            pcid_valid(pcid) ==> {
-                &&& self.ref_counters.spec_index(pcid) == self.id_to_proc.view().spec_index(pcid as int).len()
-                // A PCID has at most one process.
-                &&& self.ref_counters.spec_index(pcid) <= 1
-            }
-    }
-
-    pub open spec fn process_is_unallocated(&self, prc_ptr: RwLockProcessPtr) -> bool {
-        forall|pcid: Pcid|
-            #![trigger self.id_to_proc.view().spec_index(pcid as int).contains(prc_ptr)]
-            pcid_valid(pcid) ==> !self.id_to_proc.view().spec_index(pcid as int).contains(prc_ptr)
-    }
-
-    pub open spec fn pcid_is_free(&self, id: Pcid) -> bool {
-        &&& pcid_valid(id)
-        &&& id != KERNEL_DEFAULT_PCID
-        &&& self.ref_counters.spec_index(id) == 0
-    }
-
-    pub open spec fn free_pcids(ref_counters: Seq<usize>) -> Set<Pcid> {
-        Set::range(1usize, PCID_MAX).filter(|id: Pcid| ref_counters.spec_index(id as int) == 0)
-    }
-
-    pub fn find_lowest_free_nonzero(&self) -> (ret: Option<Pcid>)
-        requires
-            self.wf(),
-        ensures
-            ret is Some ==> self.pcid_is_free(ret->Some_0),
-            ret is Some ==> forall|id: Pcid| #![trigger self.ref_counters.spec_index(id)] KERNEL_DEFAULT_PCID < id < ret->Some_0 ==> !self.pcid_is_free(id),
-            ret is None ==> forall|id: Pcid| #![trigger self.ref_counters.spec_index(id)] pcid_valid(id) ==> !self.pcid_is_free(id),
-            ret is Some ==> forall|id: Pcid| #![trigger Self::free_pcids(self.ref_counters.view()).contains(id)] Self::free_pcids(self.ref_counters.view()).contains(id) ==> ret->Some_0 <= id,
-    {
-        let mut id = KERNEL_DEFAULT_PCID + 1;
-        while id < PCID_MAX
+        let mut free_stack = ArrayVec::<Pcid, PCID_MAX>::new_with_init_value(0);
+        let mut pcid = PCID_MAX - 1;
+        while pcid >= 2
             invariant
-                self.wf(),
-                KERNEL_DEFAULT_PCID < id <= PCID_MAX,
-                forall|candidate: Pcid| #![trigger self.ref_counters.spec_index(candidate)] KERNEL_DEFAULT_PCID < candidate < id ==> !self.pcid_is_free(candidate),
-                forall|candidate: Pcid| #![trigger Self::free_pcids(self.ref_counters.view()).contains(candidate)] Self::free_pcids(self.ref_counters.view()).contains(candidate) ==> id <= candidate,
-            decreases PCID_MAX - id,
+                1 <= pcid < PCID_MAX,
+                free_stack.wf(),
+                free_stack.len() == PCID_MAX - 1 - pcid,
+                free_stack.view() =~= pcid_initial_free_stack().subrange(0, (PCID_MAX - 1 - pcid) as int),
+            decreases pcid,
         {
-            if *self.ref_counters.get(id) == 0 {
-                return Some(id);
-            }
-            id = id + 1;
+            free_stack.push(pcid);
+            pcid = pcid - 1;
         }
-        None
+        let ret = Self { owning_container: Ghost(owning_container), container_depth: Ghost(container_depth), free_stack };
+        proof { assert(ret.free_stack.view() =~= pcid_initial_free_stack()); }
+        ret
     }
 
-    pub open spec fn alloc_ensures(&self, old: &Self, prc_ptr: RwLockProcessPtr, id: usize) -> bool {
-        &&& self.owning_container.view() == old.owning_container.view()
-        &&& self.container_depth.view() == old.container_depth.view()
-        &&& self.ref_counters.view() =~= old.ref_counters.view().update(id as int, (old.ref_counters.spec_index(id) + 1) as usize)
-        &&& self.id_to_proc.view() =~= old.id_to_proc.view().update(id as int, old.id_to_proc.view().spec_index(id as int).insert(prc_ptr))
+    /// The free stack holds distinct valid nonzero PCIDs.
+    pub open spec fn wf(&self) -> bool {
+        &&& self.free_stack.wf()
+        &&& self.free_stack.view().no_duplicates()
+        &&& forall|i: int| #![trigger self.free_stack.view()[i]]
+            0 <= i < self.free_stack.view().len() ==> pcid_valid(self.free_stack.view()[i]) && self.free_stack.view()[i] != KERNEL_DEFAULT_PCID
     }
 
-    pub fn alloc(&mut self, id: usize, prc_ptr: RwLockProcessPtr)
+    /// Pops the top of the free stack, or returns None when no PCID is free.
+    pub fn pop_free(&mut self) -> (ret: Option<Pcid>)
         requires
             old(self).wf(),
-            pcid_valid(id),
-            id != KERNEL_DEFAULT_PCID,
-            old(self).process_is_unallocated(prc_ptr),
-            old(self).ref_counters.spec_index(id) == 0,
         ensures
             final(self).wf(),
-            final(self).alloc_ensures(old(self), prc_ptr, id),
+            final(self).owning_container == old(self).owning_container,
+            final(self).container_depth == old(self).container_depth,
+            ret is None <==> old(self).free_stack.view().len() == 0,
+            ret is None ==> final(self).free_stack.view() == old(self).free_stack.view(),
+            ret is Some ==> ret->Some_0 == old(self).free_stack.view().last() && final(self).free_stack.view() == old(self).free_stack.view().drop_last(),
+            ret is Some ==> pcid_valid(ret->Some_0) && ret->Some_0 != KERNEL_DEFAULT_PCID && !final(self).free_stack.view().contains(ret->Some_0),
     {
-        let old_counter = *self.ref_counters.get(id);
-        self.ref_counters.set(id, old_counter + 1);
-        self.id_to_proc = Ghost(self.id_to_proc.view().update(id as int, self.id_to_proc.view().spec_index(id as int).insert(prc_ptr)));
+        if self.free_stack.len() == 0 {
+            return None;
+        }
+        let pcid = self.free_stack.pop();
+        Some(pcid)
     }
 
-    pub open spec fn release_ensures(&self, old: &Self, prc_ptr: RwLockProcessPtr, id: usize) -> bool {
-        &&& self.owning_container.view() == old.owning_container.view()
-        &&& self.container_depth.view() == old.container_depth.view()
-        &&& self.ref_counters.view() =~= old.ref_counters.view().update(id as int, 0)
-        &&& self.id_to_proc.view() =~= old.id_to_proc.view().update(id as int, old.id_to_proc.view().spec_index(id as int).remove(prc_ptr))
-    }
-
-    /// Releases `id` from `prc_ptr`; `wf` bounds every counter by one, so the id becomes free.
-    pub fn release(&mut self, id: usize, prc_ptr: RwLockProcessPtr)
+    /// Pushes the PCID `pcid`, which the free stack does not hold, on the free stack.
+    pub fn push_free(&mut self, pcid: Pcid)
         requires
             old(self).wf(),
-            pcid_valid(id),
-            id != KERNEL_DEFAULT_PCID,
-            old(self).id_to_proc.view().spec_index(id as int).contains(prc_ptr),
+            pcid_valid(pcid),
+            pcid != KERNEL_DEFAULT_PCID,
+            !old(self).free_stack.view().contains(pcid),
         ensures
             final(self).wf(),
-            final(self).release_ensures(old(self), prc_ptr, id),
+            final(self).owning_container == old(self).owning_container,
+            final(self).container_depth == old(self).container_depth,
+            final(self).free_stack.view() == old(self).free_stack.view().push(pcid),
     {
-        self.ref_counters.set(id, 0);
-        self.id_to_proc = Ghost(self.id_to_proc.view().update(id as int, self.id_to_proc.view().spec_index(id as int).remove(prc_ptr)));
+        proof {
+            let s = self.free_stack.view();
+            s.unique_seq_to_set();
+            assert(s.to_set().subset_of(Set::range(1usize, PCID_MAX).remove(pcid))) by { broadcast use vstd::set_lib::range_set_properties, vstd::seq_lib::group_to_set_axioms; };
+            vstd::set_lib::lemma_len_subset(s.to_set(), Set::range(1usize, PCID_MAX).remove(pcid));
+            assert(Set::range(1usize, PCID_MAX).len() == PCID_MAX - 1 && Set::range(1usize, PCID_MAX).contains(pcid)) by { broadcast use vstd::set_lib::range_set_properties; };
+        }
+        self.free_stack.push(pcid);
     }
 }
 
@@ -163,10 +145,10 @@ impl LockMajorTrait for PcidAllocator {
 }
 
 impl LockOwnerIdTrait for PcidAllocator {
-    open spec fn container_depth(&self) -> LockOwnerId { LockOwnerId::Some(self.container_depth.view()) }
+    open spec fn container_depth(&self) -> LockOwnerId { LockOwnerId::None }
     open spec fn process_depth(&self) -> LockOwnerId { LockOwnerId::None }
 }
 } // verus!
 
-const ASSERT_PCID_ALLOCATOR_PAYLOAD_SIZE: [(); PCID_MAX * core::mem::size_of::<usize>()] = [(); core::mem::size_of::<PcidAllocator>()];
-const ASSERT_PCID_ALLOCATOR_LOCK_FITS_2M: [(); 1] = [(); (core::mem::size_of::<LockCell<PcidAllocator, (), (), PCID_ALLOCATOR_HAS_KILL_STATE, >>() <= PAGE_SZ_2M) as usize];
+const ASSERT_PCID_ALLOCATOR_PAYLOAD_SIZE: [(); (PCID_MAX + 1) * core::mem::size_of::<usize>()] = [(); core::mem::size_of::<PcidAllocator>()];
+const ASSERT_PCID_ALLOCATOR_LOCK_FITS_2M: [(); 1] = [(); (core::mem::size_of::<LockCell<PcidAllocator, (), PcidAllocatorGhost, PCID_ALLOCATOR_HAS_KILL_STATE, >>() <= PAGE_SZ_2M) as usize];

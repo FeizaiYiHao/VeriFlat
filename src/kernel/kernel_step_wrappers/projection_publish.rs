@@ -59,9 +59,9 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
         after.ctn_mp.spec_index(container).view_ghost().owned_processes.view() == before.ctn_mp.spec_index(container).view_ghost().owned_processes.view().insert(child),
         before.ctn_mp.spec_index(container).view_rodata().view().pcid_allocator == pcid_allocator,
         after.pcid_allc_mp.unchanged_except(&before.pcid_allc_mp, pcid_allocator),
-        PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id) ==> pcid <= id,
+        before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(pcid),
+        forall|id: Pcid| #![trigger before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(id)]
+            before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(id) ==> pcid <= id,
         after.pcid_allc_mp.spec_index(pcid_allocator).view().alloc_ensures(&before.pcid_allc_mp.spec_index(pcid_allocator).view(), child, pcid),
         after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
         after.pt_mp.dom() == before.pt_mp.dom().insert(table),
@@ -196,9 +196,9 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
         after.ctn_mp.spec_index(container).view_ghost().owned_processes.view() == before.ctn_mp.spec_index(container).view_ghost().owned_processes.view().insert(child),
         before.ctn_mp.spec_index(container).view_rodata().view().pcid_allocator == pcid_allocator,
         after.pcid_allc_mp.unchanged_except(&before.pcid_allc_mp, pcid_allocator),
-        PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id) ==> pcid <= id,
+        before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(pcid),
+        forall|id: Pcid| #![trigger before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(id)]
+            before.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view().contains(id) ==> pcid <= id,
         after.pcid_allc_mp.spec_index(pcid_allocator).view().alloc_ensures(&before.pcid_allc_mp.spec_index(pcid_allocator).view(), child, pcid),
         after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
     ensures

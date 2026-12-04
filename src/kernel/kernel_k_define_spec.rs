@@ -12,14 +12,14 @@ pub type PageLockedArray = LockedArray<Page, (), (), NUM_PAGES, NO_KILL_STATE, T
 pub type CpuLockedArray = LockedArray<Cpu, (), Option<CpuId>, NUM_CPUS, CPU_HAS_KILL_STATE, TokenCells<Cpu, (), Option<CpuId>, NUM_CPUS, CPU_HAS_KILL_STATE>>;
 pub type ContainerLockedMap = LockedMap<RwLockContainerPtr, Container, ReadOnlyNode<ContainerRO>, ContainerGhost, CONTAINER_HAS_KILL_STATE>;
 pub type CpuSetLockedMap = LockedMap<RwLockCpuSetPtr, CpuSet, (), (), CPU_SET_HAS_KILL_STATE, PerCpuReaderSlots>;
-pub type PcidAllocatorLockedMap = LockedMap<RwLockPcidAllocatorPtr, PcidAllocator, (), (), PCID_ALLOCATOR_HAS_KILL_STATE>;
+pub type PcidAllocatorLockedMap = LockedMap<RwLockPcidAllocatorPtr, PcidAllocator, (), PcidAllocatorGhost, PCID_ALLOCATOR_HAS_KILL_STATE>;
 pub type EndpointLockedMap = LockedMap<RwLockEndpointPtr, Endpoint, (), (), ENDPOINT_HAS_KILL_STATE>;
 pub type PageAllocatorUnLockedMap<const SIZE: usize> = UnLockedMap<RwLockPageAllocatorPtr, PageAllocator<SIZE>>;
 pub type ProcessLockedMap = LockedMap<RwLockProcessPtr, Process, ReadOnlyNode<ProcessRO>, ProcessGhost, PROCESS_HAS_KILL_STATE>;
 pub type PageTableRwLock = LockCell<PageTableBigLocked, (), (), PAGE_TABLE_HAS_KILL_STATE, PerCpuReaderSlots>;
 pub type IommuTableRwLock = LockCell<IommuTable, (), (), PAGE_TABLE_HAS_KILL_STATE>;
 pub type CpuSetRwLock = LockCell<CpuSet, (), (), CPU_SET_HAS_KILL_STATE, PerCpuReaderSlots>;
-pub type PcidAllocatorRwLock = LockCell<PcidAllocator, (), (), PCID_ALLOCATOR_HAS_KILL_STATE>;
+pub type PcidAllocatorRwLock = LockCell<PcidAllocator, (), PcidAllocatorGhost, PCID_ALLOCATOR_HAS_KILL_STATE>;
 pub type EndpointRwLock = LockCell<Endpoint, (), (), ENDPOINT_HAS_KILL_STATE>;
 /// The kernel state: the lock maps and lock arrays of every kernel object, the root container, the default page table,
 /// the PCI BAR table, and the ghost parts below.
@@ -104,6 +104,7 @@ impl KernelK{
         &&& scheduler_perms_wf(self.sched_mp)
         &&& cpu_set_perms_wf(self.cpu_set_mp)
         &&& pcid_allocator_perms_wf(self.pcid_allc_mp)
+        &&& pcid_allocator_free_stack_wf(self.pcid_allc_mp)
         &&& endpoint_perms_wf(self.ep_mp)
         &&& allocator_perms_wf(self.allc_4k_mp)
         &&& allocator_perms_wf(self.allc_2m_mp)
@@ -185,6 +186,7 @@ impl KernelK{
         &&& container_cpu_offline_flags_wf(self.ctn_mp, self.cpu_offline_mp)
         &&& container_pcid_allocator_wf(self.ctn_mp, self.pcid_allc_mp)
         &&& process_pcid_allocator_wf(self.ctn_mp, self.prc_mp, self.pcid_allc_mp)
+        &&& thread_pcid_reservation_wf(self.ctn_mp, self.thrd_mp, self.pcid_allc_mp)
         &&& container_thread_scheduler_wf(self.ctn_mp, self.thrd_mp, self.sched_mp)
         &&& container_thread_wf(self.ctn_mp, self.thrd_mp)
         &&& process_cpu_wf(self.prc_mp, self.cpu_arr)

@@ -294,23 +294,103 @@ pub(super) proof fn scheduler_map_insert_new_4k_eof_scheduler_perms_wf(pre: Sche
     ensures scheduler_perms_wf(pre) ==> scheduler_perms_wf(post),
 { reveal(scheduler_perms_wf); }
 
-pub(super) proof fn pcid_allocator_map_alloc_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+/// Closes the allocator invariants when `pcid_allocator_map_claim` found no free PCID and changed nothing.
+pub(super) proof fn pcid_allocator_map_claim_eof_none(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pcid_allocator_perms_wf(pre),
+        pcid_allocator_free_stack_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
+        post.dom() == pre.dom(),
+        post.spec_index(allc_ptr).view() == pre.spec_index(allc_ptr).view(),
+        post.spec_index(allc_ptr).view_ghost() == pre.spec_index(allc_ptr).view_ghost(),
         post.spec_index(allc_ptr).inv(),
-    ensures pcid_allocator_perms_wf(post),
-{ reveal(pcid_allocator_perms_wf); }
+    ensures
+        pcid_allocator_perms_wf(post),
+        pcid_allocator_free_stack_wf(post),
+{ reveal(pcid_allocator_perms_wf); reveal(pcid_allocator_free_stack_wf); }
 
-pub(super) proof fn pcid_allocator_map_release_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+/// Closes the allocator invariants after `pcid_allocator_map_claim` popped `pcid` and reserved it for `thrd_ptr`.
+pub(super) proof fn pcid_allocator_map_claim_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, pcid: Pcid)
     requires
         pcid_allocator_perms_wf(pre),
+        pcid_allocator_free_stack_wf(pre),
+        pre.dom().contains(allc_ptr),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
+        post.dom() == pre.dom(),
         post.spec_index(allc_ptr).inv(),
-    ensures pcid_allocator_perms_wf(post),
-{ reveal(pcid_allocator_perms_wf); }
+        pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID,
+        pcid == pre.spec_index(allc_ptr).view().free_stack.view().last(),
+        pre.spec_index(allc_ptr).view().free_stack.view().len() > 0,
+        post.spec_index(allc_ptr).view().free_stack.view() == pre.spec_index(allc_ptr).view().free_stack.view().drop_last(),
+        !post.spec_index(allc_ptr).view().free_stack.view().contains(pcid),
+        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost { reserved: pre.spec_index(allc_ptr).view_ghost().reserved.insert(pcid, thrd_ptr), ..pre.spec_index(allc_ptr).view_ghost() }),
+    ensures
+        pcid_allocator_perms_wf(post),
+        pcid_allocator_free_stack_wf(post),
+        pre.spec_index(allc_ptr).view_ghost().holders[pcid as int].is_empty(),
+        !pre.spec_index(allc_ptr).view_ghost().reserved.dom().contains(pcid),
+{
+    reveal(pcid_allocator_perms_wf);
+    reveal(pcid_allocator_free_stack_wf);
+    let s = pre.spec_index(allc_ptr).view().free_stack.view();
+    assert(s.contains(pcid)) by { assert(s[s.len() - 1] == pcid); };
+}
+
+/// Closes the allocator invariants after `pcid_allocator_map_take_reservation` made `prc_ptr` the holder of the reserved `pcid`.
+pub(super) proof fn pcid_allocator_map_take_reservation_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid)
+    requires
+        pcid_allocator_perms_wf(pre),
+        pcid_allocator_free_stack_wf(pre),
+        pre.dom().contains(allc_ptr),
+        pre.spec_index(allc_ptr).view_ghost().reserved.dom().contains(pcid),
+        post.perms_wf(),
+        post.unchanged_except(&pre, allc_ptr),
+        post.dom() == pre.dom(),
+        post.spec_index(allc_ptr).view() == pre.spec_index(allc_ptr).view(),
+        post.spec_index(allc_ptr).inv() == pre.spec_index(allc_ptr).inv(),
+        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost {
+            holders: pre.spec_index(allc_ptr).view_ghost().holders.update(pcid as int, set![prc_ptr]), reserved: pre.spec_index(allc_ptr).view_ghost().reserved.remove(pcid),
+        }),
+    ensures
+        pcid_allocator_perms_wf(post),
+        pcid_allocator_free_stack_wf(post),
+{
+    reveal(pcid_allocator_perms_wf);
+    reveal(pcid_allocator_free_stack_wf);
+    assert(set![prc_ptr].len() == 1) by { assert(set![prc_ptr] =~= Set::<RwLockProcessPtr>::empty().insert(prc_ptr)); };
+}
+
+/// Closes the allocator invariants after `pcid_allocator_map_release` pushed `pcid` and `prc_ptr`, its only holder, released it.
+pub(super) proof fn pcid_allocator_map_release_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid)
+    requires
+        pcid_allocator_perms_wf(pre),
+        pcid_allocator_free_stack_wf(pre),
+        pre.dom().contains(allc_ptr),
+        pcid_valid(pcid),
+        pre.spec_index(allc_ptr).view_ghost().holders[pcid as int].contains(prc_ptr),
+        post.perms_wf(),
+        post.unchanged_except(&pre, allc_ptr),
+        post.dom() == pre.dom(),
+        post.spec_index(allc_ptr).inv(),
+        post.spec_index(allc_ptr).view().free_stack.view() == pre.spec_index(allc_ptr).view().free_stack.view().push(pcid),
+        post.spec_index(allc_ptr).view_ghost() == (PcidAllocatorGhost {
+            holders: pre.spec_index(allc_ptr).view_ghost().holders.update(pcid as int, Set::empty()), ..pre.spec_index(allc_ptr).view_ghost()
+        }),
+    ensures
+        pcid_allocator_perms_wf(post),
+        pcid_allocator_free_stack_wf(post),
+        pre.spec_index(allc_ptr).view_ghost().holders[pcid as int] == set![prc_ptr],
+{
+    reveal(pcid_allocator_perms_wf);
+    reveal(pcid_allocator_free_stack_wf);
+    let h = pre.spec_index(allc_ptr).view_ghost().holders[pcid as int];
+    assert(h =~= set![prc_ptr]) by {
+        assert(h.remove(prc_ptr).len() == 0);
+        assert(h.remove(prc_ptr) =~= Set::empty()) by { h.remove(prc_ptr).lemma_len0_is_empty(); };
+    };
+}
 
 pub(super) proof fn pcid_allocator_map_insert_new_2m_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires

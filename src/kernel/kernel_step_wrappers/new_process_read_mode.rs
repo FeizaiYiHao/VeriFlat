@@ -144,7 +144,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
                 &&& old_u.container_map[c].killed == post.ctn_mp.spec_index(c).being_killed()
                 &&& old_u.container_map[c].zombie == post.ctn_mp.spec_index(c).view().zombie
                 &&& old_u.container_map[c].depth == post.ctn_mp.spec_index(c).view_rodata().view().depth
-                &&& old_u.container_map[c].free_pcids == PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().ref_counters.view())
+                &&& old_u.container_map[c].free_pcids == post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
             }
             &&& old_u.process_map.spec_index(prc_ptr).pagetable is Some
             &&& old_u.process_map.spec_index(prc_ptr).pagetable->Some_0.lock_state == pre.pt_mp.spec_index(table).lock_state_u()

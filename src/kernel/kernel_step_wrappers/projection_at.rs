@@ -58,7 +58,7 @@ pub proof fn kernel_container_projection_at(krnl: &KernelK, ptr: RwLockContainer
                 cpu_set_lock: krnl.cpu_set_mp.spec_index(c_ro.cpu_set).lock_state_u(),
                 cpu_offline_requests: cpu_offline_requests_of(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ptr))),
                 scheduler: scheduler_shards_of(krnl.sched_mp.spec_index(c_ro.scheduler)),
-                free_pcids: PcidAllocator::free_pcids(krnl.pcid_allc_mp.spec_index(c_ro.pcid_allocator).view().ref_counters.view()),
+                free_pcids: krnl.pcid_allc_mp.spec_index(c_ro.pcid_allocator).view().free_stack.view(),
                 pcid_allocator_lock: krnl.pcid_allc_mp.spec_index(c_ro.pcid_allocator).lock_state_u(),
                 quota_4k: krnl.allc_4k_mp.spec_index(c_ro.allocator_ptr_4k).quota.view().view(),
                 quota_2m: krnl.allc_2m_mp.spec_index(c_ro.allocator_ptr_2m).quota.view().view(),
@@ -264,7 +264,7 @@ pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_
         ({
             let c = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
             krnl.ctn_mp.dom().contains(c)
-                ==> kernel_k_to_kernel_u(*krnl).container_map[c].free_pcids == PcidAllocator::free_pcids(krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().ref_counters.view())
+                ==> kernel_k_to_kernel_u(*krnl).container_map[c].free_pcids == krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
         }),
 { reveal(kernel_k_to_kernel_u); }
 
