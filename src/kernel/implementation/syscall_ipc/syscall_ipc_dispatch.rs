@@ -90,6 +90,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
             waiting_state is RECEIVING_CALL ==> (old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().caller is Some) == expect_caller,
@@ -217,7 +218,7 @@ verus! {
                 &&& cpu.state is Running && cpu.current_process == Some(e.process_ptr) && cpu.current_thread == Some(e.current_thread_ptr)
                 &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.owning_container == cpu.owning_container
                 &&& thread.endpoint_descriptors.wf() && thread.endpoint_descriptors.spec_index(ep_idx) == Some(e.endpoint_ptr)
-                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.syscall_progress.view() is None
+                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
                 &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
                 &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
                 &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view()
@@ -465,7 +466,7 @@ verus! {
                 &&& cpu.state is Running && cpu.current_process == Some(e.process_ptr) && cpu.current_thread == Some(e.current_thread_ptr)
                 &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.owning_container == cpu.owning_container
                 &&& thread.endpoint_descriptors.wf() && thread.endpoint_descriptors.spec_index(ep_idx) == Some(e.endpoint_ptr)
-                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.syscall_progress.view() is None
+                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
                 &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
                 &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
                 &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
@@ -802,6 +803,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
             old(lctx).page_lock_map().dom().is_empty(),
@@ -843,6 +845,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_clean(),
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
             (old(krnl).ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != waiting_is_send,
@@ -1090,6 +1093,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
             old(lctx).page_lock_map().dom().is_empty(),

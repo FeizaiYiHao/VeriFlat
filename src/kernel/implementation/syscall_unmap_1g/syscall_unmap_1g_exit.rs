@@ -36,6 +36,7 @@ pub(super) fn unmap_1g_release_and_exit(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         thread_perm.state() is WriteLock,
         thread_perm.thread_id() == old(lctx).thread_id(),
         thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,

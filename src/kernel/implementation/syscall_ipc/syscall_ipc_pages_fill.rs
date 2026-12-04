@@ -89,6 +89,7 @@ pub(super) fn ipc_pages_fill_target_page(
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
         old(krnl).thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable,
         old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
         thread_effective_quota_4k(old(krnl).thrd_mp.spec_index(target_thread)) >= 3,
         target_thread_lock_perm.state() is WriteLock,
@@ -202,6 +203,7 @@ pub(super) fn ipc_pages_fill_target_page(
                 directory: final_progress->Some_0->Share4k_directory, origin: progress->Share4k_origin })
         }),
         final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(target_thread).view().quota_4k - 3 <= final(krnl).thrd_mp.spec_index(target_thread).view().quota_4k,
         target_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(target_thread).locking_thread()->Write_lock_id,

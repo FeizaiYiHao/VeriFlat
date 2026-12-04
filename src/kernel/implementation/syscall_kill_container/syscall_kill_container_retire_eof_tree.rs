@@ -45,6 +45,7 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         scheduler_perms_wf(post.sched_mp),
         cpu_set_perms_wf(post.cpu_set_mp),
         pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_free_stack_wf(post.pcid_allc_mp),
         cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
@@ -59,6 +60,7 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { reveal(container_scheduler_wf); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
@@ -83,6 +85,7 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
+        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr);
@@ -94,6 +97,7 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
     };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_scheduler_wf); reveal(container_thread_wf); reveal(container_scheduler_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); reveal(container_thread_wf); };
 }
 
 /// Retiring the container, which owns no process and holds no kill mark of a remaining container, process, or cpu set,

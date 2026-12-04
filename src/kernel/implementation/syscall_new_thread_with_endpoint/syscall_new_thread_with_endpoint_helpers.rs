@@ -76,6 +76,7 @@ verus! {
                 old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == prc_ptr,
                 old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == ctn_ptr,
                 old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+                old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
                 old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
                 !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
                 old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),

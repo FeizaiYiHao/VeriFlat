@@ -58,6 +58,7 @@ pub(super) fn mmap_1g_map_range(
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g >= range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden, flushed: hidden }),
@@ -113,6 +114,7 @@ pub(super) fn mmap_1g_map_range(
             ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g - range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - range.len <= final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: range.len, directory: false, hidden, flushed: hidden }),
@@ -186,6 +188,7 @@ pub(super) fn mmap_1g_map_range(
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             range.wf(),
             i <= range.len,
             0 <= dirs <= i,
@@ -215,6 +218,7 @@ pub(super) fn mmap_1g_map_range(
                 ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
             }),
             krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             krnl.thrd_mp.spec_index(thrd_ptr).view().quota_1g + i == q1g,
             krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + dirs == q4k,
             krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: i, directory: false, hidden, flushed: hidden }),

@@ -102,11 +102,11 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).thrd_mp.dom().contains(e.thread_ptr) && !final(krnl).thrd_mp.spec_index(e.thread_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.proc_pagetable_ptr == e.pagetable
             &&& thread.caller == Some(e.caller_ptr)
-            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_clean() && thread.temp_alloc_clean() && !thread.exited.view()
+            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && !thread.exited.view()
             &&& final(krnl).thrd_mp.dom().contains(e.caller_ptr) && e.caller_ptr != e.thread_ptr && !final(krnl).thrd_mp.spec_index(e.caller_ptr).being_killed()
             &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true }) && caller.callee == Some(e.thread_ptr)
             &&& caller.owning_container == thread.owning_container && caller.owning_proc == e.caller_process_ptr && caller.proc_pagetable_ptr == e.caller_pagetable
-            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_clean() && caller.temp_alloc_clean() && !caller.exited.view()
+            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_clean() && caller.temp_alloc_clean() && caller.reserved_pcid.view() is None && !caller.exited.view()
             &&& e.caller_process_ptr != e.process_ptr
             &&& final(krnl).prc_mp.dom().contains(e.process_ptr) && !final(krnl).prc_mp.spec_index(e.process_ptr).view().zombie
             &&& final(krnl).prc_mp.spec_index(e.process_ptr).view().pagetable == e.pagetable

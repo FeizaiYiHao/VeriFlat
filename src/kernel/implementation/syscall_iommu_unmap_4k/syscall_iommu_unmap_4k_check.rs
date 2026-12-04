@@ -113,6 +113,7 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
             &&& thread.view().free_quota_pending_clean()
             &&& thread.view().temp_alloc_clean()
+            &&& thread.view().reserved_pcid.view() is None
             &&& !thread.view().exited.view()
             &&& !final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
             &&& !final(krnl).ctn_mp.spec_index(e.container_ptr).being_killed() && !final(krnl).ctn_mp.spec_index(e.container_ptr).view().zombie

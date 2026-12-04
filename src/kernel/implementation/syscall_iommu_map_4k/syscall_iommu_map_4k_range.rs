@@ -41,6 +41,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * va_range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: 0, directory: Mmap4kDirectory::None }),
@@ -165,6 +166,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
             krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (range - i),
             krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
                 == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: i, directory: Mmap4kDirectory::None }),
             thread_lock_perm.lock_id() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,

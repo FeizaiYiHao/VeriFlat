@@ -214,6 +214,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProc
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Returning the target's whole `size` quota to its container's `size` allocator keeps the kernel invariant.
@@ -277,6 +278,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Marking the write-held reclaimed target `prc_ptr`, whose tables map nothing and which owns no thread, as having
@@ -344,7 +346,7 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().id_to_proc.view().spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid as int).contains(prc_ptr),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pre.prc_mp.spec_index(prc_ptr).view().pcid as int] == set![prc_ptr],
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -362,6 +364,7 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Making the reclaimed target `prc_ptr` a zombie while its container's PCID allocator releases its PCID keeps the
@@ -380,8 +383,9 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().id_to_proc.view().spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid as int).contains(prc_ptr),
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pre.prc_mp.spec_index(prc_ptr).view().pcid as int] == set![prc_ptr],
         pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_free_stack_wf(post.pcid_allc_mp),
     ensures post.inv(),
 {
     reveal(kill_zombify_eof_transition_framing);

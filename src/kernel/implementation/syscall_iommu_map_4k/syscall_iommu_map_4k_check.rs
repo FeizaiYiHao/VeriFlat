@@ -71,6 +71,7 @@ fn iommu_map_4k_unlock_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean() && old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).pt_mp.dom().contains(pagetable_ptr),
         old(krnl).it_mp.dom().contains(iommu_table_ptr) && old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -146,6 +147,7 @@ fn iommu_map_4k_unlock_thread_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean() && old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -251,7 +253,7 @@ pub(super) fn iommu_map_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tra
             &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
             &&& final(krnl).thrd_mp.dom().contains(e.thread_ptr) && !final(krnl).thrd_mp.spec_index(e.thread_ptr).being_killed()
             &&& thread.owning_proc == e.process_ptr && thread.owning_container == e.container_ptr && thread.state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.quota_4k >= 3 * range && thread.temp_alloc_clean() && thread.free_quota_pending_clean() && thread.syscall_progress.view() is None
+            &&& thread.quota_4k >= 3 * range && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.free_quota_pending_clean() && thread.syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.thread_ptr).view().exited.view()
             &&& old(krnl).ctn_mp.dom().contains(e.container_ptr)
             &&& process.pagetable == ptp && process.iommu_table == Some(e.iommu_table_ptr)

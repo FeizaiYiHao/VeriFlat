@@ -86,6 +86,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
@@ -208,6 +209,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             lctx.page_lock_map().dom() =~= old(lctx).page_lock_map().dom() + sorted.view().subrange(0, k as int).to_set(),
             perms.dom() == lctx.page_lock_map().dom(),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.endpoint_lock_map().dom().is_empty(),
             lctx.scheduler_lock_map().dom().is_empty(),
             forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]

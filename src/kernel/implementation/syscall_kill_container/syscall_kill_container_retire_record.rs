@@ -177,12 +177,12 @@ pub(crate) fn kill_container_retire_commit_and_record(
         let post_u = kernel_k_to_kernel_u(*krnl);
         let mid = KernelK { pcid_allc_mp: snap.pcid_allc_mp, ..base };
         base.pcid_allc_mp.typed_lock_map_aligned_write_at(base_lctx.pcid_allocator_lock_map(), base_lctx.thread_id(), base.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator);
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &mid); kernel_pcid_allocator_lock_mode_changed_implies_u_step(&mid, &base, ctn_ptr);
+        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &mid); kernel_pcid_allocator_lock_mode_changed_implies_u_eq(&mid, &base, ctn_ptr);
         let owner_ro = base.ctn_mp.spec_index(owner_ptr).view_rodata().view();
         kill_container_retire_pre_from_k(&base, &base_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr);
         kernel_container_retired_implies_u_step(&base, &retired_k, ctn_ptr, parent_ptr, owner_ptr);
         kernel_thread_syscall_progress_changed_implies_u_step(&retired_k, &*krnl, thrd_ptr);
-        kill_container_retire_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(base), kernel_k_to_kernel_u(retired_k), post_u, cpu_id, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr,
+        kill_container_retire_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(retired_k), post_u, cpu_id, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr,
             retired_k.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k).quota.view().view(), retired_k.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m).quota.view().view());
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, base_steps, start, pre, kernel_k_to_kernel_u(snap), post_u, cpu_id, ctx);

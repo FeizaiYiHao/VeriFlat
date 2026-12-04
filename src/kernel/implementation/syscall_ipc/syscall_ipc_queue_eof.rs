@@ -20,8 +20,8 @@ pub(super) proof fn ipc_block_thread_on_endpoint_eof(pre: ThreadLockedMap, post:
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-    reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+    reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
 /// Closes `endpoint_perms_wf` after `ipc_enqueue_endpoint_waiter`: only the write-held endpoint entry changed.
@@ -54,8 +54,8 @@ pub(super) proof fn ipc_schedule_endpoint_waiter_eof(pre: ThreadLockedMap, post:
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-    reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+    reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
 /// Closes `thread_perms_wf` after `ipc_move_endpoint_waiter_to_transit`: only the write-held waiter entry changed, into unmarked transit
@@ -82,8 +82,8 @@ pub(super) proof fn ipc_move_endpoint_waiter_to_transit_eof(pre: ThreadLockedMap
         !post.spec_index(thrd_ptr).being_killed(),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-    reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+    reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
 /// Closes `thread_perms_wf` after `ipc_schedule_transit_peer`: only the write-held transit entry changed, and a transit thread is no
@@ -104,8 +104,8 @@ pub(super) proof fn ipc_schedule_transit_peer_eof(pre: ThreadLockedMap, post: Th
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
     ensures thread_perms_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
-    reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+    reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
 /// Closes `endpoint_perms_wf` after `ipc_dequeue_endpoint_waiter`: only the write-held endpoint entry changed.

@@ -279,6 +279,7 @@ pub(crate) fn kill_finish_marked_victim(
         old(krnl).thrd_mp.spec_index(victim_ptr).view().syscall_progress.view() is None,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(victim_ptr).view().callee is None,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
@@ -626,6 +627,7 @@ pub(crate) fn kill_unlink_victim(
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().caller is None,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().reserved_pcid.view() is None,
     ensures
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
             old(lctx).process_lock_map().dom().contains(p) ==> final(krnl).prc_mp.dom().contains(p)
@@ -730,6 +732,7 @@ pub(crate) fn kill_reclaim_victim(
             &&& victim.callee is None
             &&& victim.proc_linkedlist_node.is_init()
             &&& victim.temp_alloc_clean()
+            &&& victim.reserved_pcid.view() is None
             &&& victim.free_quota_pending_clean()
             &&& victim.quota_4k == 0
             &&& victim.quota_2m == 0
