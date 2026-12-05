@@ -46,6 +46,8 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         cpu_set_perms_wf(post.cpu_set_mp),
         pcid_allocator_perms_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
+        pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp),
         cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
@@ -61,6 +63,8 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
     assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
+    assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
+    assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { reveal(container_scheduler_wf); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };

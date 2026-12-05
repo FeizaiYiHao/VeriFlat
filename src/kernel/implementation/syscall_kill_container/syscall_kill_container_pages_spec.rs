@@ -51,6 +51,7 @@ pub open spec fn kill_container_pages_killer_state(
     &&& lctx.endpoint_lock_map().dom().is_empty()
     &&& lctx.scheduler_lock_map().dom().is_empty()
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
     &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.lock_id() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id

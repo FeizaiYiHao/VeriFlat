@@ -20,7 +20,8 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
     let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
     let pages_4k = kill_container_retire_pages_4k(ro);
     let heads = kill_container_retire_heads(ctn_ptr, ro);
-    &&& post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp, cpu_offline_mp: post.cpu_offline_mp,
+    &&& post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp,
+        pcid_cnt_mp: post.pcid_cnt_mp, cpu_offline_mp: post.cpu_offline_mp,
         allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, pg_arr: post.pg_arr, ..pre })
     &&& post.ctn_mp.perms_wf()
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom().remove(ctn_ptr)
@@ -52,6 +53,9 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
     &&& post.pcid_allc_mp.perms_wf()
     &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allocator)
     &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a)
+    &&& post.pcid_cnt_mp.perms_wf()
+    &&& post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom().remove(pcid_counters_ptr(ro.pcid_allocator))
+    &&& forall|a: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(a)] post.pcid_cnt_mp.dom().contains(a) ==> post.pcid_cnt_mp.spec_index(a) == pre.pcid_cnt_mp.spec_index(a)
     &&& post.cpu_offline_mp.perms_wf()
     &&& post.cpu_offline_mp.dom() == pre.cpu_offline_mp.dom().remove(cpu_offline_flags_ptr(ctn_ptr))
     &&& forall|f: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(f)]

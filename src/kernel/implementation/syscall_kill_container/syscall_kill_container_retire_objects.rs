@@ -36,6 +36,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map().remove_keys(old(lctx).scheduler_lock_map().dom().filter(|k: (RwLockSchedulerPtr, CpuId)| k.0 == sched_ptr)),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -92,18 +93,29 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
     ret
 }
 
-/// In a released view, retire the PCID allocator `allc_ptr`, write-held through `lock_perm`: it leaves its map and
-/// its lock leaves `lctx`.
+/// In a released view, remove the write-held PCID allocator and every write-held counter cell before reclaiming their shared 2M page.
 pub(crate) fn kill_container_retire_pcid_allocator_object(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, allc_ptr: RwLockPcidAllocatorPtr, Tracked(lock_perm): Tracked<LockPerm>,
+    Tracked(counter_perms): Tracked<Map<Pcid, LockPerm>>,
 ) -> (ret: Tracked<PagePerm2m>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Release,
+        page_ptr_2m_valid(allc_ptr),
         old(krnl).pcid_allc_mp.perms_wf(),
         old(krnl).pcid_allc_mp.dom().contains(allc_ptr),
         old(krnl).pcid_allc_mp.spec_index(allc_ptr).is_init(),
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
+        old(krnl).pcid_cnt_mp.perms_wf(),
+        old(krnl).pcid_cnt_mp.dom().contains(pcid_counters_ptr(allc_ptr)),
+        forall|i: Pcid| #![trigger counter_perms.dom().contains(i)] #![trigger counter_perms[i]]
+            #![trigger old(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(i)] pcid_valid(i) ==> {
+            let ptr = pcid_counters_ptr(allc_ptr);
+            &&& counter_perms.dom().contains(i)
+            &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == old(lctx).thread_id()
+            &&& old(krnl).pcid_cnt_mp.spec_index(ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: counter_perms[i].lock_id() })
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (ptr, i), TypedLockMode::Write)
+        },
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
         lock_perm.lock_id() == old(krnl).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
@@ -112,19 +124,45 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr)),
-        *final(krnl) == (KernelK { pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map().remove(allc_ptr),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map().remove_keys(
+            old(lctx).pcid_counter_lock_map().dom().filter(|k: (RwLockPcidCountersPtr, Pcid)| k.0 == pcid_counters_ptr(allc_ptr))),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+        *final(krnl) == (KernelK { pcid_allc_mp: final(krnl).pcid_allc_mp, pcid_cnt_mp: final(krnl).pcid_cnt_mp, ..*old(krnl) }),
         final(krnl).pcid_allc_mp.perms_wf(),
         final(krnl).pcid_allc_mp.dom() =~= old(krnl).pcid_allc_mp.dom().remove(allc_ptr),
         forall|a: RwLockPcidAllocatorPtr| #![trigger final(krnl).pcid_allc_mp.spec_index(a)]
             final(krnl).pcid_allc_mp.dom().contains(a) ==> final(krnl).pcid_allc_mp.spec_index(a) == old(krnl).pcid_allc_mp.spec_index(a),
+        final(krnl).pcid_cnt_mp.perms_wf(),
+        final(krnl).pcid_cnt_mp.dom() == old(krnl).pcid_cnt_mp.dom().remove(pcid_counters_ptr(allc_ptr)),
+        forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_cnt_mp.spec_index(a)]
+            final(krnl).pcid_cnt_mp.dom().contains(a) ==> final(krnl).pcid_cnt_mp.spec_index(a) == old(krnl).pcid_cnt_mp.spec_index(a),
         ret.view().is_init(),
         ret.view().addr() == allc_ptr,
 {
     proof { krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), allc_ptr); }
     let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
-    let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(lock_perm), Tracked(&mut *lctx));
-    proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    let counter_ptr = pcid_counters_ptr_exec(allc_ptr);
+    let Tracked(counter_table) = krnl.pcid_cnt_mp.remove_with_perm(counter_ptr, Tracked(&*lctx));
+    let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(counter_table), Tracked(lock_perm),
+        Tracked(counter_perms), Tracked(&mut *lctx));
+    proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }
     ret
 }
 
@@ -171,6 +209,7 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -239,6 +278,7 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -307,6 +347,7 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -385,6 +426,7 @@ pub(crate) fn kill_container_retire_container_object(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
