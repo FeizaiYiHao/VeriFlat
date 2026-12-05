@@ -553,7 +553,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let ghost refund_lctx = *lctx;
         let ghost refund_before = steps.view();
         proof {
-            kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_container);
+            kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_container); kill_refund_pre_from_k(&refund_k, prc_ptr, entry_thread.owning_container);
             assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         }
         let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
@@ -591,7 +591,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let ghost refund_2m_before = steps.view();
         proof {
             kill_step_pre_from_k(&refund_2m_k, &refund_2m_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope);
-            kill_refund_pre_from_k(&refund_2m_k, target, entry_thread.owning_container);
+            kill_refund_pre_from_k(&refund_2m_k, target, entry_thread.owning_container); kill_refund_pre_from_k(&refund_2m_k, prc_ptr, entry_thread.owning_container);
         }
         let Ghost(refund_states) = refund_unmap_2m_quota(krnl, thrd_ptr, &mut indirect_2m, &mut direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         let ghost (refunds, posts) = refund_states;
@@ -628,7 +628,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
         let ghost refund_1g_before = steps.view();
         proof {
             kill_step_pre_from_k(&refund_1g_k, &refund_1g_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope);
-            kill_refund_pre_from_k(&refund_1g_k, target, entry_thread.owning_container);
+            kill_refund_pre_from_k(&refund_1g_k, target, entry_thread.owning_container); kill_refund_pre_from_k(&refund_1g_k, prc_ptr, entry_thread.owning_container);
         }
         let Ghost(refund_states) = refund_unmap_1g_quota(krnl, thrd_ptr, &mut indirect_1g, &mut direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
         let ghost (refunds, posts) = refund_states;
@@ -856,7 +856,7 @@ pub(crate) fn kill_reclaim_iommu_leaves(
         let ghost refund_lctx = *lctx;
         let ghost refund_before = steps.view();
         proof {
-            kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_container);
+            kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_container); kill_refund_pre_from_k(&refund_k, prc_ptr, entry_thread.owning_container);
             assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         }
         let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));

@@ -1377,13 +1377,26 @@ pub open spec fn kernel_u_killed_caller_taken_over(old_u: KernelU, new_u: Kernel
 /// taking over the dangling thread of a killed caller, reclaiming a killed dangling thread, or releasing an endpoint with
 /// its last descriptor.
 pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    ||| kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id)
-    ||| kernel_u_killed_caller_woken(old_u, new_u, cpu_id)
-    ||| kernel_u_killed_caller_taken_over(old_u, new_u, cpu_id)
-    ||| kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id)
-    ||| kernel_u_dangling_thread_reclaimed_to_process(old_u, new_u, cpu_id)
-    ||| kernel_u_killed_endpoint_released(old_u, new_u, cpu_id)
-    ||| kernel_u_killed_endpoint_released_to_process(old_u, new_u, cpu_id)
+    let current_thread = old_u.cpu_array[cpu_id as int].current_thread;
+    let caller = old_u.cpu_array[cpu_id as int].current_process->Some_0;
+    let process_kill = current_thread is Some
+        && old_u.thread_map.dom().contains(current_thread->Some_0)
+        && old_u.thread_map[current_thread->Some_0].syscall_progress is Some
+        && old_u.thread_map[current_thread->Some_0].syscall_progress->Some_0 is KillProcess
+        && old_u.cpu_array[cpu_id as int].current_process is Some
+        && old_u.process_map.dom().contains(caller)
+        && old_u.container_map.dom().contains(old_u.process_map[caller].owning_container);
+    &&& process_kill ==> new_u.container_map[old_u.process_map[caller].owning_container].quota_4k
+        == old_u.container_map[old_u.process_map[caller].owning_container].quota_4k
+    &&& {
+        ||| kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_caller_woken(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_caller_taken_over(old_u, new_u, cpu_id)
+        ||| kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id)
+        ||| kernel_u_dangling_thread_reclaimed_to_process(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_endpoint_released(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_endpoint_released_to_process(old_u, new_u, cpu_id)
+    }
 }
 
 /// A killed-thread reclaim step that removes or changes only threads owned by `container`.

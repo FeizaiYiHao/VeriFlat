@@ -32,6 +32,7 @@ pub proof fn kernel_killed_descriptor_dropped_implies_u_step(before: &KernelK, a
         after.ep_mp.spec_index(ep_ptr).locking_thread() == before.ep_mp.spec_index(ep_ptr).locking_thread(),
         after.ep_mp.spec_index(ep_ptr).being_killed() == before.ep_mp.spec_index(ep_ptr).being_killed(),
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -85,6 +86,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
                 scheduler_shards_of(before.sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(before.sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
             } else { scheduler_shards_of(before.sched_mp.spec_index(s)) },
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_caller_woken(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -128,6 +130,7 @@ pub proof fn kernel_killed_caller_taken_over_implies_u_step(before: &KernelK, af
         after.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
         after.thrd_mp.spec_index(caller_ptr).being_killed() == before.thrd_mp.spec_index(caller_ptr).being_killed(),
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -240,6 +243,14 @@ pub proof fn kernel_cpu_and_thread_unlocked_implies_u_step(before: &KernelK, aft
 pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>)
     requires
         index_valid(NUM_CPUS, cpu_id),
+        ({
+            let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+            current is Some && before.thrd_mp.dom().contains(current->Some_0)
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
+                    && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
+        }),
         refund_prc matches Some(caller) ==> {
             &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
             &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
@@ -255,6 +266,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         forall|j: int| #![trigger before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j] is None,
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_dangling_thread_reclaimed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_dangling_thread_reclaimed_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
@@ -315,6 +327,19 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     } else {
         assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     }
+    assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
+        kernel_cpu_projection_at(before, cpu_id);
+        let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+        if current is Some && before.thrd_mp.dom().contains(current->Some_0) {
+            kernel_thread_projection_at(before, current->Some_0);
+        }
+        if let Some(caller) = refund_prc {
+            kernel_process_projection_at(before, caller);
+            let owner = before.prc_mp.spec_index(caller).view_rodata().view().owning_container;
+            kernel_container_projection_at(before, owner);
+        }
+    };
+
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest
