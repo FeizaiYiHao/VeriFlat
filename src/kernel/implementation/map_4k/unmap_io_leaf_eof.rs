@@ -290,7 +290,10 @@ pub(super) open spec fn remove_io_4k_mapping_eof_transition_framing(pre: KernelK
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& new_c.higher == (PageTableHigher { pci: new_c.higher.pci, ..old_c.higher })
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
-        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+        pre.pt_mp.dom().contains(r) ==> {
+            &&& post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+            &&& post.pt_mp.spec_index(r).view().higher.pci.view().dom() == pre.pt_mp.spec_index(r).view().higher.pci.view().dom()
+        }
     &&& new_c.kernel_l4_end() == old_c.kernel_l4_end()
     &&& forall|l4i: L4Index| #![trigger new_c.higher.spec_nonempty_l4(l4i)] new_c.higher.spec_nonempty_l4(l4i) == old_c.higher.spec_nonempty_l4(l4i)
     &&& forall|l4i: L4Index| #![trigger new_c.higher.spec_resolve_mapping_l4(l4i)] new_c.higher.spec_resolve_mapping_l4(l4i) == old_c.higher.spec_resolve_mapping_l4(l4i)
@@ -436,7 +439,10 @@ pub(super) open spec fn remove_io_2m_mapping_eof_transition_framing(pre: KernelK
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& new_c.higher == (PageTableHigher { pci: new_c.higher.pci, ..old_c.higher })
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
-        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+        pre.pt_mp.dom().contains(r) ==> {
+            &&& post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+            &&& post.pt_mp.spec_index(r).view().higher.pci.view().dom() == pre.pt_mp.spec_index(r).view().higher.pci.view().dom()
+        }
     &&& new_c.kernel_l4_end() == old_c.kernel_l4_end()
     &&& forall|l4i: L4Index| #![trigger new_c.higher.spec_nonempty_l4(l4i)] new_c.higher.spec_nonempty_l4(l4i) == old_c.higher.spec_nonempty_l4(l4i)
     &&& forall|l4i: L4Index| #![trigger new_c.higher.spec_resolve_mapping_l4(l4i)] new_c.higher.spec_resolve_mapping_l4(l4i) == old_c.higher.spec_resolve_mapping_l4(l4i)
