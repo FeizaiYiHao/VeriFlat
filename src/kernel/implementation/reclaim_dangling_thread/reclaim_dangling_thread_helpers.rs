@@ -83,8 +83,8 @@ pub(super) fn reclaim_dangling_thread_commit(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_removed(old(lctx), &ret.1.view(), KernelObjId::Thread(dangling_ptr)),
         typed_lock_maps_inserted(&ret.1.view(), final(lctx), KernelObjId::Page(pg_idx), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(pg_idx), mode: TypedLockMode::Write }),
-        reclaim_dangling_thread_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, dangling_ptr, owner, allc_ptr, ret.0),
-        *final(krnl) == (KernelK { ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        reclaim_dangling_thread_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, dangling_ptr, owner, allc_ptr, ret.0, refund_prc),
+        *final(krnl) == (KernelK { prc_mp: final(krnl).prc_mp, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         final(krnl).pg_arr.spec_index(pg_idx).view().locking_thread() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread(),
         final(krnl).allc_4k_mp.dom().contains(allc_ptr),
         final(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread(),
@@ -109,6 +109,16 @@ pub(super) fn reclaim_dangling_thread_commit(
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
         allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(dangling_ptr)) by { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, cpu_id, dangling_ptr); };
+        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
+        if let Some(caller) = refund_prc {
+            process_perms_wf_at(krnl.prc_mp, caller);
+            assert(krnl.prc_mp.spec_index(caller).view().quota_4k + 1 <= usize::MAX) by {
+                let caller_owner = krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container;
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, caller);
+                container_process_quota_sums_bounded(&*krnl, caller_owner, caller);
+                kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, caller_owner);
+            };
+        }
         lctx.enter_kernel_view_release();
     }
     let Tracked(proc_node_perm) = {

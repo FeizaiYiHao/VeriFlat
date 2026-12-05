@@ -82,7 +82,7 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
     &&& post_allocator.owning_container == pre_allocator.owning_container
-    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_process { 0 } else { 1 }
+    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_process { 0int } else { 1int }
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
     &&& post_allocator.quota.view_rodata() == pre_allocator.quota.view_rodata()
