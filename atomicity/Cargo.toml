@@ -1,0 +1,22 @@
+# Section atomicity (reduction of interleaved lock sections to serial ones) over a generic section state refined from
+# the kernel's lock contracts. This is its own Cargo workspace and not a member of the kernel workspace, so neither
+# `verify-workspace.sh`, `verify-pipeline.sh`, nor the monolith verifies it.
+# Run `atomicity/verify-atomicity.sh`.
+[workspace]
+members = ["."]
+
+[package]
+name = "veriflat_atomicity"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vstd = { path = "../verus/source/vstd" }
+veriflat_kernel_core = { path = "../crates/veriflat_kernel_core" }
+
+[package.metadata.verus]
+verify = true
