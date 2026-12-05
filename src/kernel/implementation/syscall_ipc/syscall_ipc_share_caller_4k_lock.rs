@@ -131,12 +131,6 @@ pub(super) fn share_caller_4k_release_tables(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks == if user {
             pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range)
         } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks },
-        final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (if old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()).dom().is_empty() {
-            RwLockState::None
-        } else { RwLockState::Read { reader_map: old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()) } }),
-        final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (if target_write || old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()).dom().is_empty() {
-            RwLockState::None
-        } else { RwLockState::Read { reader_map: old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()) } }),
         !(final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is Write),
         final(krnl).pt_mp.spec_index(source_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().without_reader(cpu_id),
