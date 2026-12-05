@@ -53,6 +53,7 @@ pub use kernel::implementation::allocate_free_4k_page::allocate_free_4k_pages::{
 pub use kernel::implementation::allocate_free_2m_page::allocate_free_2m_impl_base::allocate_free_2m_page;
 pub use kernel::implementation::create_endpoint_from_staged_page::*;
 pub use kernel::implementation::create_process_from_staged_pages::*;
+pub use kernel::implementation::create_process_sharing_pcid_from_staged_pages::*;
 pub use kernel::implementation::create_process_with_iommu_from_staged_pages::*;
 pub use kernel::implementation::page_2m_region::*;
 pub use kernel::implementation::page_1g_region::*;

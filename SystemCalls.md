@@ -970,7 +970,7 @@ Noninterference: when the source process lies outside the observed domain
 requires that no process of the other domain maps the shared page in either
 its pagetable or its IOMMU table 4K entries (run #34648).
 
-## 9. new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
+## 9. new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint, new_process_share_pcid
 
 Status: conforms (workspace run #27748). Steps: enter, publish, share steps,
 finish.
@@ -978,34 +978,40 @@ finish.
 - Arguments: `va`, `range`, `regs`, optional `endpoint_index`; the entry point
   fixes `with_iommu`. `base = 6` with IOMMU, otherwise `4`; the publish cost is
   `base - 1`.
-- U locks: enter write-locks `cpu`, `P`, `PT(P)`, `T`, `PA(C)`, and the
-  endpoint; the container `C` is never locked. Publish releases `P` and
-  `PA(C)` and creates the child `D` and `PT(D)` (and its IOMMU table)
-  write-locked. Finish releases the rest. Non-U: the scheduler, the
-  allocator, and the staged pages. `C.owned_processes` is
+- U locks: enter write-locks `cpu`, `P`, `T`, and the endpoint when present,
+  read-locks `PT(P)`, and write-locks its source windows. The container `C` is never
+  locked. Publish releases `P` and creates the child `D` and `PT(D)` (and its
+  IOMMU table) write-locked. Finish releases the rest. Ordinary creation
+  briefly locks the PCID allocator during Enter and releases it before the
+  step boundary; Publish locks the PCID's counter cell without re-locking
+  the allocator. Other non-U locks cover the scheduler, page allocator,
+  and staged pages. `C.owned_processes` is
   lock-free ghost state, so publish adds `D` without `C`'s lock. A future
   container kill must not rely on a one-shot snapshot of `owned_processes`.
 - Progress: `NewProcess(NewProcessProgress { range, regs, endpoint_index,
-  with_iommu, child: None })`, then `Share4k` whose origin is the same record
+  with_iommu, pcid, child: None })`, then `Share4k` whose origin is the same record
   with `child: Some(D)`.
 
 **Enter**
 
 - Pre: `Caller`, `prog is None`; `!killed` for `P`, `T`; `Unlocked` for
-  `cpu`, `P`, `PT(P)`, `T`, `PA(C)`, and the endpoint; `R.wf()`, `R.len > 0`,
+  `cpu`, `P`, `PT(P)`, `T`, and the endpoint; `R.wf()`, `R.len > 0`,
   `R.len <= (usize::MAX - base) / 3`, `UserVa(u, R)`; `C.free_pcids` is
   nonempty; the endpoint descriptor is present when requested;
   `thr.quota_4k >= base + 3 * R.len`; every VA of `R` is mapped in `PT(P)` by a
   RAM leaf.
-- Effect: write-locks those objects; records `NewProcess`.
+- Effect: takes the locks above, pops `C.free_pcids.last()` and reserves that
+  PCID on the thread; records `NewProcess` with that PCID. The allocator is
+  unlocked before the Enter boundary.
 
 **Publish**
 
-- Pre: `prog is NewProcess`; `W` for `cpu`, `P`, `PT(P)`, `T`, `PA(C)`.
+- Pre: `prog is NewProcess`; `W` for `cpu`, `P`, `T`, and a read hold of `PT(P)`.
 - Effect: creates `D` as the last child of `P` with empty write-locked tables,
   depth `P.depth + 1`, and `P`'s ancestry; updates ancestor `subtree_set`s;
-  adds `D` to `C.owned_processes`; removes exactly one PCID from
-  `C.free_pcids`; `thr.quota_4k - (base - 1)`; unlocks `P` and `PA(C)`;
+  adds `D` to `C.owned_processes`; consumes the thread's PCID reservation and
+  initializes that counter's holder set to `{D}`; preserves `C.free_pcids`;
+  `thr.quota_4k - (base - 1)`; unlocks `P` and the counter cell;
   `prog = Share4k { R, R, 0, NewProcess(record with child: Some(D)) }`.
 
 **Share steps**: §8 with origin NewProcess.
@@ -1024,6 +1030,26 @@ Trace: `range + 3 <= len <= 4 * range + 3`.
 Stutters: argument errors, CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoPcid, a missing
 endpoint, NoQuota, and an unmapped or kernel-range source VA. new_process does
 not check whether `C` is killed.
+
+**Shared-PCID entry (ABI 74)**
+
+`syscall_new_process_share_pcid(va, range, regs)` has no endpoint or IOMMU
+variant. Its separate Enter and result specs select the entry parent's PCID.
+It never locks the PCID allocator, pops the free stack, or creates a thread
+PCID reservation. Therefore it has no `ErrorNoPcid` result, including when
+the free stack is empty. The remaining argument, caller, quota, and source
+mapping checks follow ordinary creation.
+
+Publish adds the child to the existing PCID counter's holder set and performs
+a real count increment while holding that cell. It reuses the normal Publish,
+`Share4kOrigin::NewProcess` sharing steps, and Finish U relations. Success
+returns the ordinary `SuccessPairUsize` containing the fresh child and initial
+thread identities. `new_process_share_pcid_syscall_spec` relates the returned
+child's PCID to its entry parent's PCID. Every recorded own step preserves the
+free stack of every container present in that step. This is not an equality
+between the global entry and final free stacks: other CPUs may change them
+between recorded steps. The public entry packages this behavior and its
+concrete scheduled-child-thread guarantee in `new_process_share_pcid_syscall_post`.
 
 ## 10. new_container, new_container_with_endpoint — enter, publish, share steps, finish
 
@@ -1785,6 +1811,7 @@ function that share a 4K page are mapped together.
 | `syscall_iommu_map_4k` | §7a |
 | `syscall_iommu_unmap_4k` | §7b |
 | `syscall_new_process`, `syscall_new_process_with_endpoint`, `syscall_new_process_with_iommu_and_endpoint` | §9 |
+| `syscall_new_process_share_pcid` (syscall 74, `NR_NEW_PROCESS_SHARE_PCID`) | §9 |
 | `syscall_new_container`, `syscall_new_container_with_endpoint` | §10 |
 | `syscall_send_empty`, `syscall_receive_empty`, `syscall_send_empty_no_block`, `syscall_receive_empty_no_block`, `syscall_send_cpu`, `syscall_receive_cpu` | §11 |
 | `syscall_send_endpoint`, `syscall_receive_endpoint` | §11, §12 |

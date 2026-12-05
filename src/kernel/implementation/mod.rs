@@ -23,6 +23,8 @@ pub mod syscall_kill_container;
 #[cfg(not(feature = "split-crates"))]
 pub mod syscall_new_process;
 #[cfg(not(feature = "split-crates"))]
+pub mod syscall_new_process_share_pcid;
+#[cfg(not(feature = "split-crates"))]
 pub mod syscall_new_container;
 #[cfg(not(feature = "split-crates"))]
 pub mod syscall_mmap_4k;
@@ -60,6 +62,7 @@ mod create_thread_from_staged_page_eof;
 pub mod create_endpoint_from_staged_page;
 mod create_endpoint_from_staged_page_eof;
 pub mod create_process_from_staged_pages;
+pub mod create_process_sharing_pcid_from_staged_pages;
 pub mod create_process_with_iommu_from_staged_pages;
 pub mod create_container_from_staged_pages;
 pub mod claim_pcid;

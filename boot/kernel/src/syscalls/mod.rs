@@ -83,6 +83,7 @@ use veriflat_monolith::kernel::implementation::syscall_split_2m::syscall_split_2
 use veriflat_monolith::kernel::implementation::syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m;
 use veriflat_monolith::kernel::implementation::syscall_new_container::{syscall_new_container, syscall_new_container_with_endpoint};
 use veriflat_monolith::kernel::implementation::syscall_new_endpoint::syscall_new_endpoint::syscall_new_endpoint;
+use veriflat_monolith::kernel::implementation::syscall_new_process_share_pcid::syscall_new_process_share_pcid::syscall_new_process_share_pcid;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process::syscall_new_process;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process_with_endpoint::syscall_new_process_with_endpoint;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process_with_iommu_and_endpoint::syscall_new_process_with_iommu_and_endpoint;
@@ -874,6 +875,11 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             require!(user_ip_ok(a3));
             let init = initial_frame(regs, a3, a4);
             syscall_new_process(k, t!(), t!(), cpu_id, a1, a2, &init)
+        }
+        vsys::NR_NEW_PROCESS_SHARE_PCID => {
+            require!(user_ip_ok(a3));
+            let init = initial_frame(regs, a3, a4);
+            syscall_new_process_share_pcid(k, t!(), t!(), cpu_id, a1, a2, &init)
         }
         vsys::NR_NEW_PROCESS_WITH_ENDPOINT => {
             require!(endpoint_ok(a3) && user_ip_ok(a4));

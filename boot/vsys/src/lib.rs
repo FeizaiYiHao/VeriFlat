@@ -53,6 +53,7 @@ pub const NR_NEW_THREAD: usize = 6;
 pub const NR_NEW_THREAD_WITH_ENDPOINT: usize = 7;
 pub const NR_MMAP_4K: usize = 8;
 pub const NR_UNMAP_4K: usize = 9;
+pub const NR_NEW_PROCESS_SHARE_PCID: usize = 74;
 pub const NR_NEW_PROCESS: usize = 10;
 pub const NR_NEW_PROCESS_WITH_ENDPOINT: usize = 11;
 pub const NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT: usize = 12;
@@ -356,6 +357,11 @@ pub unsafe fn sys_iommu_unmap_4k(iova: usize, range: usize) -> isize {
 
 pub unsafe fn sys_new_process(va: usize, range: usize, ip: usize, sp: usize) -> isize {
     syscall4(NR_NEW_PROCESS, va, range, ip, sp).rax
+}
+
+/// Creates a live child using the caller process's PCID and shares its image range.
+pub unsafe fn sys_new_process_share_pcid(va: usize, range: usize, ip: usize, sp: usize) -> isize {
+    syscall4(NR_NEW_PROCESS_SHARE_PCID, va, range, ip, sp).rax
 }
 
 pub unsafe fn sys_new_process_with_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize) -> isize {

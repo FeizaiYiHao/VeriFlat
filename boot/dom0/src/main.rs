@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 61] = [
+const SYSCALLS: [(usize, &str); 62] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -39,7 +39,7 @@ const SYSCALLS: [(usize, &str); 61] = [
     (NR_RECEIVE_EMPTY_NO_BLOCK, "receive_empty_no_block"), (NR_CALL, "call"), (NR_CALL_USIZE, "call_usize"),
     (NR_RECEIVE_CALL, "receive_call"), (NR_REPLY_AND_RECEIVE, "reply_and_receive"),
     (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_REPLY, "reply"), (NR_REPLY_USIZE, "reply_usize"), (NR_THREAD_EXIT, "thread_exit"),
-    (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
+    (NR_NEW_PROCESS_SHARE_PCID, "new_process_share_pcid"), (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
     (NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, "new_process_with_iommu_and_endpoint"),
     (NR_SEND_ENDPOINT, "send_endpoint"), (NR_RECEIVE_ENDPOINT, "receive_endpoint"), (NR_SEND_PAGES, "send_pages"),
     (NR_RECEIVE_PAGES, "receive_pages"), (NR_SEND_PCI, "send_pci"), (NR_RECEIVE_PCI, "receive_pci"),
@@ -139,6 +139,12 @@ static mut YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut IOMMU_CHILD_STACK: [u8; 16384] = [0; 16384];
 static mut PEER_STACK: [u8; 16384] = [0; 16384];
 static mut PLAIN_STACK: [u8; 16384] = [0; 16384];
+static mut SHARE_PCID_STACK: [u8; 16384] = [0; 16384];
+static SHARE_PCID_RAN: AtomicBool = AtomicBool::new(false);
+static SHARE_PCID_PHASE: AtomicUsize = AtomicUsize::new(0);
+const VA_SHARED_PCID_PRIVATE: usize = 0xcc_0000_0000;
+const SHARED_PCID_CHILD_WORD: u64 = 0x7400_cafe;
+const SHARED_PCID_PARENT_WORD: u64 = 0x7400_beef;
 static mut CONTAINER_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut TICK_PROBE_STACK: [u8; 16384] = [0; 16384];
@@ -347,8 +353,20 @@ fn expect_io_id(what: &str, page: usize) {
     }
 }
 
-/// Yields forever, recording where it runs: keeps a CPU busy, so a thread queued there runs and the CPU
-/// notices an offline request.
+/// Uses a private mapping at the same VA as its parent while sharing its PCID.
+extern "C" fn shared_pcid_child() -> ! {
+    fund(4);
+    ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_CHILD_WORD) };
+    SHARE_PCID_RAN.store(true, Ordering::SeqCst);
+    for round in 1..=8 {
+        wait_yield("the parent's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round - 1);
+        expect_word("the child's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_CHILD_WORD);
+        SHARE_PCID_PHASE.store(2 * round, Ordering::SeqCst);
+    }
+    yield_forever()
+}
+
 extern "C" fn yield_forever() -> ! {
     loop {
         SEEN_CPUS.fetch_or(1 << current_cpu(), Ordering::SeqCst);
@@ -1046,7 +1064,7 @@ fn test_zombie_stress() {
 fn test_processes() {
     let (image, pages) = image_range();
     let (bus, dev, fun) = dma_bdf();
-    fund(3 * (6 + 3 * pages) + 2);
+    fund(4 * (6 + 3 * pages) + 2);
     let ret = unsafe { sys_new_process_with_endpoint(image, pages, ROOT_ENDPOINT, entry(peer_child), stack_top(&raw const PEER_STACK)) };
     ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
     ok(NR_SEND_ENDPOINT, unsafe { sys_send_endpoint(ROOT_ENDPOINT, ROOT_ENDPOINT) });
@@ -1067,6 +1085,20 @@ fn test_processes() {
     wait_yield("the IOMMU child to attach the device", || IOMMU_CHILD_ATTACHED.load(Ordering::SeqCst));
 
     ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(yield_forever), stack_top(&raw const PLAIN_STACK)) });
+    fund(4);
+    ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_PARENT_WORD) };
+    ok(NR_NEW_PROCESS_SHARE_PCID, unsafe { sys_new_process_share_pcid(image, pages, entry(shared_pcid_child), stack_top(&raw const SHARE_PCID_STACK)) });
+    wait_yield("the child sharing dom0's PCID", || SHARE_PCID_RAN.load(Ordering::SeqCst));
+    for round in 1..=8 {
+        SHARE_PCID_PHASE.store(2 * round - 1, Ordering::SeqCst);
+        wait_yield("the child's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round);
+        expect_word("the parent's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
+    }
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(3) });
+    expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
+    ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    log::info!("self-test: new_process_share_pcid ok (8 switches, distinct mappings at the same VA, child killed)");
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK)) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
