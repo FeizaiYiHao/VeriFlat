@@ -116,7 +116,7 @@ pub fn retype_container_rwlock_to_2m_page_perm(
 /// lock disappears from `lctx` with the object.
 #[verifier::external_body]
 pub fn retype_pcid_allocator_rwlock_to_2m_page_perm(
-    allc_ptr: RwLockPcidAllocatorPtr, Tracked(allocator_perm): Tracked<LockObjPerm<PcidAllocator, (), (), PCID_ALLOCATOR_HAS_KILL_STATE>>,
+    allc_ptr: RwLockPcidAllocatorPtr, Tracked(allocator_perm): Tracked<LockObjPerm<PcidAllocator, (), PcidAllocatorGhost, PCID_ALLOCATOR_HAS_KILL_STATE>>,
     Tracked(lock_perm): Tracked<LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>,
 ) -> (ret: Tracked<PagePerm2m>)
     requires

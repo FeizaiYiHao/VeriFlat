@@ -1056,6 +1056,7 @@ pub fn share_mapping_4k_build_and_share(
         final(krnl).thrd_mp.spec_index(quota_thread).view().owning_proc == old(krnl).thrd_mp.spec_index(quota_thread).view().owning_proc,
         final(krnl).thrd_mp.spec_index(quota_thread).view().proc_pagetable_ptr == old(krnl).thrd_mp.spec_index(quota_thread).view().proc_pagetable_ptr,
         final(krnl).thrd_mp.spec_index(quota_thread).view().state == old(krnl).thrd_mp.spec_index(quota_thread).view().state,
+        final(krnl).thrd_mp.spec_index(quota_thread).view().reserved_pcid == old(krnl).thrd_mp.spec_index(quota_thread).view().reserved_pcid,
         final(krnl).thrd_mp.spec_index(quota_thread).view().exited == old(krnl).thrd_mp.spec_index(quota_thread).view().exited,
         quota_thread != progress_thread ==> final(krnl).thrd_mp.spec_index(quota_thread).view().syscall_progress.view() is None,
         final(krnl).thrd_mp.spec_index(quota_thread).view().blocking_endpoint_ptr == old(krnl).thrd_mp.spec_index(quota_thread).view().blocking_endpoint_ptr,
