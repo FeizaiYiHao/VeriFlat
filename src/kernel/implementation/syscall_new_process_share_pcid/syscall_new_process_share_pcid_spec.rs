@@ -13,11 +13,11 @@ pub use super::super::syscall_new_process::syscall_new_process_spec::{
 };
 
 verus! {
-/// The result of `syscall_new_process_share_pcid` and its endpoint and IOMMU variants from the state at entry, in
-/// the implementation's check order: malformed arguments, a cpu no longer Running or marked by a killer, a killed process or caller, an empty `ep_idx` descriptor, too little caller 4K quota, and a
-/// range below the first user L4 index or with a page that has no present 4K RAM leaf. `Success` stands for
-/// the variant's success value, whose fresh process, IOMMU table, and thread pointers the state does
-/// not determine.
+/// The entry result for independent syscall 74, whose public entry fixes `ep_idx` to None and
+/// `with_iommu` to false. Checks run in implementation order: malformed arguments, a cpu no
+/// longer Running or marked by a killer, a killed process or caller, too little caller 4K quota,
+/// and a source range without present user RAM leaves. `Success` stands for the returned pair;
+/// the fresh process and thread identities are not determined by the user-state result.
 pub open spec fn new_process_share_pcid_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let thread = pre.thread_map[cpu.current_thread->Some_0];

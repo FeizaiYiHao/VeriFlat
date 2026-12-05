@@ -1799,7 +1799,7 @@ function that share a 4K page are mapped together.
 
 ## 14. Syscall entry list
 
-There are 60 verified public syscall entry functions including the page-fault
+There are 60 public syscall entry functions including the page-fault
 trap adapter, each with one named behavior postcondition. The other 59
 functions serve 62 numbered ABI calls: `call`, `reply_and_receive`, and `reply`
 each share an implementation between their Empty and Usize ABI forms.
