@@ -23,7 +23,8 @@ pub ghost enum Refusal { Killed, DepthConflict { requested: LockOwnerId, observe
 pub ghost enum SectionStep<O, V> {
     /// wlock, rlock, window lock, successful *_unless_killed, dynamic_wlock Acquired (control = DynamicProcess(requested)).
     Acquire { obj: O, mode: TypedLockMode, token: LockToken, control: LockControl },
-    /// *_unless_killed returning None, dynamic_wlock returning Killed or DepthConflict: an observation, no change.
+    /// *_unless_killed returning None, dynamic_wlock returning Killed: an observation of the kill mark, no change.
+    /// dynamic_wlock returning DepthConflict: no change, and no observation of the cell (TCB item (d)).
     AcquireRefused { obj: O, refusal: Refusal },
     /// try_wlock_and_mark_kill, try_wlock_dynamic_and_mark_kill (success).
     AcquireAndMark { obj: O, token: LockToken, killer: KillerInfo },
@@ -57,8 +58,8 @@ pub open spec fn mover<O, V>(s: SectionStep<O, V>) -> Mover {
         SectionStep::Acquire { .. } => Mover::Right,
         // Marks are monotone except on cpus (Q2).
         SectionStep::AcquireRefused { refusal: Refusal::Killed, .. } => Mover::Right,
-        // Q1: the observed holder may release later.
-        SectionStep::AcquireRefused { refusal: Refusal::DepthConflict { .. }, .. } => Mover::NonMover,
+        // Q1: the refusal observes only that the object exists.
+        SectionStep::AcquireRefused { refusal: Refusal::DepthConflict { .. }, .. } => Mover::Both,
         // A right mover (the acquire) composed with a left mover (the mark).
         SectionStep::AcquireAndMark { .. } => Mover::NonMover,
         SectionStep::Release { .. } | SectionStep::Downgrade { .. } | SectionStep::MarkKill { .. } => Mover::Left,
@@ -122,7 +123,7 @@ pub open spec fn step_enabled<O: CoveredBy, V>(st: SectionState<O, V>, cpu: CpuI
             && (obj.parent() is Some ==> held_by(st, obj.parent()->Some_0, cpu)),
         SectionStep::AcquireRefused { obj, refusal: Refusal::Killed } => st.objs.dom().contains(obj) && st.objs[obj].control is Killed,
         SectionStep::AcquireRefused { obj, refusal: Refusal::DepthConflict { requested, observed_owner } } =>
-            st.objs.dom().contains(obj) && st.objs[obj].lock is Write && st.objs[obj].control == LockControl::DynamicProcess(observed_owner) && observed_owner < requested,
+            st.objs.dom().contains(obj) && observed_owner < requested && !(observed_owner is High),
         SectionStep::AcquireAndMark { obj, .. } =>
             st.objs.dom().contains(obj) && st.objs[obj].lock is None && !(st.objs[obj].control is Killed) && (obj.parent() is Some ==> held_by(st, obj.parent()->Some_0, cpu)),
         SectionStep::Release { obj, dynamic } => held_by(st, obj, cpu) && no_child_held_by(st, obj, cpu) && (dynamic ==> !(st.objs[obj].control is Killed)),
@@ -164,7 +165,8 @@ pub open spec fn step_apply<O, V>(st: SectionState<O, V>, cpu: CpuId, s: Section
 /// What a step returns to exec code from shared state.
 pub ghost enum Observation<V> { Unit, Value(V), Word(usize) }
 
-/// An `AcquireRefused` carries its observation in the label, which enabledness checks against the state.
+/// An `AcquireRefused` carries its observation in the label: enabledness checks a `Killed` mark against the state, and
+/// a `DepthConflict` pair of owners only against each other.
 pub open spec fn step_observes<O, V>(st: SectionState<O, V>, cpu: CpuId, s: SectionStep<O, V>) -> Observation<V> {
     match s {
         SectionStep::Read { obj } => Observation::Value(st.objs[obj].value),

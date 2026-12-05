@@ -266,9 +266,9 @@ pub proof fn window_wlock_ensures_implies_acquire_write_step(old: L2EntryLock, n
 }
 
 /// `dynamic_wlock` (`dynamic_wlock_ensures`): `Acquired` is `Acquire { Write, DynamicProcess(requested) }`, `Killed` is
-/// `AcquireRefused { Killed }`, `DepthConflict` is `AcquireRefused { DepthConflict }`. Extra premise:
-/// `!(obj is PageTableWindow)` (dynamic locks are processes). `cpu == old_lctx.thread_id()` reaches the `Acquired`
-/// arm's `new_lctx.thread_id()` through `lock_ensures`.
+/// `AcquireRefused { Killed }`, `DepthConflict` is the state-free `AcquireRefused { DepthConflict }` (TCB item (d)).
+/// Extra premise: `!(obj is PageTableWindow)` (dynamic locks are processes). `cpu == old_lctx.thread_id()` reaches the
+/// `Acquired` arm's `new_lctx.thread_id()` through `lock_ensures`.
 pub proof fn dynamic_wlock_ensures_implies_acquire_or_refused_step<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const K: bool, I>(old: LockCell<T, ROT, GhostT, K, I>,
     new: LockCell<T, ROT, GhostT, K, I>, old_lctx: LocalContext, new_lctx: LocalContext, lock_id: LockId, obj_id: KernelObjId, requested: LockOwnerId,
     ret: DynamicWLockResult, st: SectionState<KernelObjId, KernelObjValue>, obj: KernelObjId, cpu: CpuId, v_old: KernelObjValue, v_new: KernelObjValue)
@@ -286,10 +286,9 @@ pub proof fn dynamic_wlock_ensures_implies_acquire_or_refused_step<T: LockInvTra
         ret is Killed ==> step_enabled(st, cpu, SectionStep::AcquireRefused { obj, refusal: Refusal::Killed }),
         ret is Killed ==> step_apply(st, cpu, SectionStep::AcquireRefused { obj, refusal: Refusal::Killed }) == st.with_cell(obj, lock_image(new, v_new)),
         ret is DepthConflict ==> step_enabled(st, cpu, SectionStep::AcquireRefused { obj, refusal: Refusal::DepthConflict { requested, observed_owner: ret->DepthConflict_observed_owner } }),
-        ret is DepthConflict ==> step_apply(st, cpu, SectionStep::AcquireRefused { obj, refusal: Refusal::DepthConflict { requested, observed_owner: ret->DepthConflict_observed_owner } })
-            == st.with_cell(obj, lock_image(new, v_new)),
+        ret is DepthConflict ==> step_apply(st, cpu, SectionStep::AcquireRefused { obj, refusal: Refusal::DepthConflict { requested, observed_owner: ret->DepthConflict_observed_owner } }) == st,
 {
-    if !(ret is Acquired) { assert(st.objs.insert(obj, lock_image(new, v_new)) =~= st.objs); }
+    if ret is Killed { assert(st.objs.insert(obj, lock_image(new, v_new)) =~= st.objs); }
 }
 
 /// The `ret is None` arm of `wlock_unless_killed`, `rlock_unless_killed`, `try_wlock_and_mark_kill` and

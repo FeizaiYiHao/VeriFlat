@@ -6,24 +6,24 @@
 //! cpu `d`; a left row `other_cpu_step_then_<kind>_implies_swap_equivalent` moves it before. Each row holds for every
 //! step of `d` except the reported cells below, which its premises exclude.
 //!
-//! | Step                               | Mover    | `<kind>`             | Right row         | Left row              |
-//! |------------------------------------|----------|----------------------|-------------------|-----------------------|
-//! | `Acquire`                          | Right    | `acquire`            | proved            | not a left mover      |
-//! | `AcquireRefused { Killed }`        | Right    | `refused_killed`     | proved            | not a left mover      |
-//! | `AcquireRefused { DepthConflict }` | NonMover | none                 | none              | none                  |
-//! | `AcquireAndMark`                   | NonMover | none                 | none              | none                  |
-//! | `Release`                          | Left     | `release`            | not a right mover | proved                |
-//! | `Downgrade`                        | Left     | `downgrade`          | not a right mover | proved                |
-//! | `MarkKill`                         | Left     | `mark_kill`          | not a right mover | proved                |
-//! | `Unkill`                           | Right    | `unkill`             | proved            | not a left mover (Q2) |
-//! | `Read`                             | Both     | `read`               | proved            | proved                |
-//! | `Write`                            | Both     | `write`              | proved            | proved                |
-//! | `Insert`                           | Both     | `insert`             | proved            | proved                |
-//! | `Remove`                           | Both     | `remove`             | proved            | proved                |
-//! | `WordLoad { entry: Some(_) }`      | Both     | `covered_word_load`  | proved            | proved                |
-//! | `WordStore { entry: Some(_) }`     | Both     | `covered_word_store` | proved            | proved                |
-//! | `WordLoad`, `WordStore` (`None`)   | NonMover | none                 | none              | none                  |
-//! | `Ghost`, `Boundary`, `Env`         | Both     | `no_op`              | proved            | proved                |
+//! | Step                               | Mover    | `<kind>`                 | Right row         | Left row              |
+//! |------------------------------------|----------|--------------------------|-------------------|-----------------------|
+//! | `Acquire`                          | Right    | `acquire`                | proved            | not a left mover      |
+//! | `AcquireRefused { Killed }`        | Right    | `refused_killed`         | proved            | not a left mover      |
+//! | `AcquireRefused { DepthConflict }` | Both     | `refused_depth_conflict` | proved            | proved                |
+//! | `AcquireAndMark`                   | NonMover | none                     | none              | none                  |
+//! | `Release`                          | Left     | `release`                | not a right mover | proved                |
+//! | `Downgrade`                        | Left     | `downgrade`              | not a right mover | proved                |
+//! | `MarkKill`                         | Left     | `mark_kill`              | not a right mover | proved                |
+//! | `Unkill`                           | Right    | `unkill`                 | proved            | not a left mover (Q2) |
+//! | `Read`                             | Both     | `read`                   | proved            | proved                |
+//! | `Write`                            | Both     | `write`                  | proved            | proved                |
+//! | `Insert`                           | Both     | `insert`                 | proved            | proved                |
+//! | `Remove`                           | Both     | `remove`                 | proved            | proved                |
+//! | `WordLoad { entry: Some(_) }`      | Both     | `covered_word_load`      | proved            | proved                |
+//! | `WordStore { entry: Some(_) }`     | Both     | `covered_word_store`     | proved            | proved                |
+//! | `WordLoad`, `WordStore` (`None`)   | NonMover | none                     | none              | none                  |
+//! | `Ghost`, `Boundary`, `Env`         | Both     | `no_op`                  | proved            | proved                |
 //!
 //! # Reported cells
 //!
@@ -42,9 +42,9 @@
 //!   Swapped, the insert is not enabled: `o` is still present.
 //! - `Read(w)` or `Write(w)` by `c` covered by its write hold of the parent `t`, then `Remove(w)` of the free `w` by
 //!   `d`. Swapped, the access is not enabled: `w` is absent.
-//! - `Insert(o)` by `c`, then `AcquireRefused(o)` by `d`: the refusal observes the new cell's kill mark or dynamic
-//!   owner. Swapped, the refusal is not enabled: `o` is absent.
-//! - `AcquireRefused(o)` by `d` (either refusal), then `Remove(o)` by `c`: `d` observes `o`, then `c` removes it.
+//! - `Insert(o)` by `c`, then `AcquireRefused(o)` by `d`: the refusal names the new cell. Swapped, the refusal is not
+//!   enabled: `o` is absent.
+//! - `AcquireRefused(o)` by `d` (either refusal), then `Remove(o)` by `c`: `d` names `o`, then `c` removes it.
 //!   Swapped, the refusal is not enabled: `o` is absent.
 //! - `Release(o)` by `d`, then `Remove(o)` by `c`: `d` releases its last hold of `o`, and `c` removes the free `o`.
 //!   Swapped, the remove is not enabled: `d` still holds `o`.
@@ -53,15 +53,10 @@
 //! - `AcquireRefused { Killed }(o)` by `c`, then `Unkill(o)` by `d` (Q2): `c`'s `wlock_unless_killed` of cpu `o` is
 //!   refused, and `d`, which write-holds `o`, clears its mark. Swapped, the refusal is not enabled. Phase 3 carries
 //!   this cell as the IPI-protocol hypothesis (TCB item (c)).
-//! - `Acquire(o)` by `c` with `control: DynamicProcess(n)`, then `AcquireRefused { DepthConflict }(o)` by `d`: `d`'s
-//!   `dynamic_wlock` observes `c`'s owner `n`. Swapped, the refusal is not enabled: `o` is free.
-//! - `AcquireRefused { DepthConflict }(o)` by `d`, then `Release(o)`, `Downgrade(o)` or `MarkKill(o)` by `c`: `c`
-//!   write-holds the dynamic `o`. Swapped, the refusal is not enabled: `o` is free, read-held or killed.
 //!
-//! The DepthConflict cells are also a gap in the kernel's specs. The result specs (e.g.
-//! `syscall_new_endpoint_spec.rs:15`) make `ErrorContainerLockOrderConflict` depend on `lock_process_owner` in the U
-//! pre-state, so a dynamic acquire by another cpu between a section's start and its refusal makes the recorded step
-//! violate the spec in the serialized execution. The fix is in the spec, outside this crate.
+//! The kernel's result specs now admit the conflict error without reference to the entry state (commit 2c794886), and
+//! the instant-level fact that a shallower holder existed at the attempt is TCB item (d) of `lib.rs`, which the
+//! liveness crate takes as its witness hypothesis.
 use vstd::prelude::*;
 use crate::*;
 
@@ -84,13 +79,10 @@ pub open spec fn insert_remove_footprints_disjoint<O, V>(s_c: SectionStep<O, V>,
     !adds_or_removes_object_named_by(s_c, s_d) && !adds_or_removes_object_named_by(s_d, s_c)
 }
 
-/// `s` changes what an `AcquireRefused` of `obj` with `refusal` observed: an `Unkill` clears the mark, and an `Acquire`,
-/// `Release`, `Downgrade` or `MarkKill` changes the write hold or owner of a dynamic lock.
+/// `s` changes what an `AcquireRefused` of `obj` with `refusal` observed: an `Unkill` clears the mark.
 pub open spec fn changes_refusal_observation<O, V>(s: SectionStep<O, V>, obj: O, refusal: Refusal) -> bool {
     match s {
         SectionStep::Unkill { obj: o } => o == obj && refusal is Killed,
-        SectionStep::Acquire { obj: o, .. } | SectionStep::Release { obj: o, .. } | SectionStep::Downgrade { obj: o, .. }
-        | SectionStep::MarkKill { obj: o, .. } => o == obj && refusal is DepthConflict,
         _ => false,
     }
 }
@@ -130,7 +122,7 @@ pub proof fn step_enabled_and_hierarchy_wf_implies_hierarchy_wf_after<O: Covered
 
 pub proof fn acquire_then_other_cpu_step_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, c: CpuId, s_c: SectionStep<O, V>, d: CpuId, s_d: SectionStep<O, V>)
     requires
-        c != d, hierarchy_wf(st), s_c is Acquire, step_enabled(st, c, s_c), step_enabled(step_apply(st, c, s_c), d, s_d), refusals_kept(s_c, s_d),
+        c != d, hierarchy_wf(st), s_c is Acquire, step_enabled(st, c, s_c), step_enabled(step_apply(st, c, s_c), d, s_d),
     ensures
         step_enabled(st, d, s_d),
         step_enabled(step_apply(st, d, s_d), c, s_c),
@@ -173,6 +165,20 @@ pub proof fn refused_killed_then_other_cpu_step_implies_swap_equivalent<O: Cover
     requires
         c != d, hierarchy_wf(st), s_c is AcquireRefused, s_c->AcquireRefused_refusal is Killed, step_enabled(st, c, s_c), step_enabled(step_apply(st,
         c, s_c), d, s_d), insert_remove_footprints_disjoint(s_c, s_d), refusals_kept(s_c, s_d),
+    ensures
+        step_enabled(st, d, s_d),
+        step_enabled(step_apply(st, d, s_d), c, s_c),
+        step_apply(step_apply(st, c, s_c), d, s_d) == step_apply(step_apply(st, d, s_d), c, s_c),
+        step_observes(st, c, s_c) == step_observes(step_apply(st, d, s_d), c, s_c),
+        step_observes(step_apply(st, c, s_c), d, s_d) == step_observes(st, d, s_d),
+{
+}
+
+pub proof fn refused_depth_conflict_then_other_cpu_step_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, c: CpuId, s_c: SectionStep<O, V>, d: CpuId,
+    s_d: SectionStep<O, V>)
+    requires
+        c != d, hierarchy_wf(st), s_c is AcquireRefused, s_c->AcquireRefused_refusal is DepthConflict, step_enabled(st, c, s_c),
+        step_enabled(step_apply(st, c, s_c), d, s_d), insert_remove_footprints_disjoint(s_c, s_d),
     ensures
         step_enabled(st, d, s_d),
         step_enabled(step_apply(st, d, s_d), c, s_c),
@@ -376,9 +382,23 @@ pub proof fn no_op_then_other_cpu_step_implies_swap_equivalent<O: CoveredBy, V>(
 {
 }
 
+pub proof fn other_cpu_step_then_refused_depth_conflict_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, d: CpuId, s_d: SectionStep<O, V>, c: CpuId,
+    s_c: SectionStep<O, V>)
+    requires
+        c != d, hierarchy_wf(st), s_c is AcquireRefused, s_c->AcquireRefused_refusal is DepthConflict, step_enabled(st, d, s_d),
+        step_enabled(step_apply(st, d, s_d), c, s_c), insert_remove_footprints_disjoint(s_c, s_d),
+    ensures
+        step_enabled(st, c, s_c),
+        step_enabled(step_apply(st, c, s_c), d, s_d),
+        step_apply(step_apply(st, d, s_d), c, s_c) == step_apply(step_apply(st, c, s_c), d, s_d),
+        step_observes(st, d, s_d) == step_observes(step_apply(st, c, s_c), d, s_d),
+        step_observes(step_apply(st, d, s_d), c, s_c) == step_observes(st, c, s_c),
+{
+}
+
 pub proof fn other_cpu_step_then_release_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, d: CpuId, s_d: SectionStep<O, V>, c: CpuId, s_c: SectionStep<O, V>)
     requires
-        c != d, hierarchy_wf(st), s_c is Release, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c), refusals_kept(s_c, s_d),
+        c != d, hierarchy_wf(st), s_c is Release, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c),
     ensures
         step_enabled(st, c, s_c),
         step_enabled(step_apply(st, c, s_c), d, s_d),
@@ -420,7 +440,7 @@ pub proof fn other_cpu_step_then_release_implies_swap_equivalent<O: CoveredBy, V
 
 pub proof fn other_cpu_step_then_downgrade_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, d: CpuId, s_d: SectionStep<O, V>, c: CpuId, s_c: SectionStep<O, V>)
     requires
-        c != d, hierarchy_wf(st), s_c is Downgrade, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c), refusals_kept(s_c, s_d),
+        c != d, hierarchy_wf(st), s_c is Downgrade, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c),
     ensures
         step_enabled(st, c, s_c),
         step_enabled(step_apply(st, c, s_c), d, s_d),
@@ -446,7 +466,7 @@ pub proof fn other_cpu_step_then_downgrade_implies_swap_equivalent<O: CoveredBy,
 
 pub proof fn other_cpu_step_then_mark_kill_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, d: CpuId, s_d: SectionStep<O, V>, c: CpuId, s_c: SectionStep<O, V>)
     requires
-        c != d, hierarchy_wf(st), s_c is MarkKill, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c), refusals_kept(s_c, s_d),
+        c != d, hierarchy_wf(st), s_c is MarkKill, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c),
     ensures
         step_enabled(st, c, s_c),
         step_enabled(step_apply(st, c, s_c), d, s_d),
@@ -644,7 +664,9 @@ pub proof fn right_mover_then_other_cpu_step_implies_swap_equivalent<O: CoveredB
 {
     match s_c {
         SectionStep::Acquire { .. } => acquire_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
-        SectionStep::AcquireRefused { .. } => refused_killed_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
+        SectionStep::AcquireRefused { refusal: Refusal::Killed, .. } => refused_killed_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
+        SectionStep::AcquireRefused { refusal: Refusal::DepthConflict { .. }, .. } =>
+            refused_depth_conflict_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
         SectionStep::Unkill { .. } => unkill_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
         SectionStep::Read { .. } => read_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
         SectionStep::Write { .. } => write_then_other_cpu_step_implies_swap_equivalent(st, c, s_c, d, s_d),
@@ -661,7 +683,7 @@ pub proof fn right_mover_then_other_cpu_step_implies_swap_equivalent<O: CoveredB
 pub proof fn other_cpu_step_then_left_mover_implies_swap_equivalent<O: CoveredBy, V>(st: SectionState<O, V>, d: CpuId, s_d: SectionStep<O, V>, c: CpuId, s_c: SectionStep<O, V>)
     requires
         c != d, hierarchy_wf(st), mover(s_c) is Left || mover(s_c) is Both, step_enabled(st, d, s_d), step_enabled(step_apply(st, d, s_d), c, s_c),
-        word_steps_disjoint(s_c, s_d), insert_remove_footprints_disjoint(s_c, s_d), refusals_kept(s_c, s_d),
+        word_steps_disjoint(s_c, s_d), insert_remove_footprints_disjoint(s_c, s_d),
     ensures
         step_enabled(st, c, s_c),
         step_enabled(step_apply(st, c, s_c), d, s_d),
@@ -670,6 +692,8 @@ pub proof fn other_cpu_step_then_left_mover_implies_swap_equivalent<O: CoveredBy
         step_observes(step_apply(st, d, s_d), c, s_c) == step_observes(st, c, s_c),
 {
     match s_c {
+        SectionStep::AcquireRefused { refusal: Refusal::DepthConflict { .. }, .. } =>
+            other_cpu_step_then_refused_depth_conflict_implies_swap_equivalent(st, d, s_d, c, s_c),
         SectionStep::Release { .. } => other_cpu_step_then_release_implies_swap_equivalent(st, d, s_d, c, s_c),
         SectionStep::Downgrade { .. } => other_cpu_step_then_downgrade_implies_swap_equivalent(st, d, s_d, c, s_c),
         SectionStep::MarkKill { .. } => other_cpu_step_then_mark_kill_implies_swap_equivalent(st, d, s_d, c, s_c),
@@ -680,7 +704,7 @@ pub proof fn other_cpu_step_then_left_mover_implies_swap_equivalent<O: CoveredBy
         SectionStep::WordLoad { .. } => other_cpu_step_then_covered_word_load_implies_swap_equivalent(st, d, s_d, c, s_c),
         SectionStep::WordStore { .. } => other_cpu_step_then_covered_word_store_implies_swap_equivalent(st, d, s_d, c, s_c),
         SectionStep::Ghost | SectionStep::Boundary | SectionStep::Env => other_cpu_step_then_no_op_implies_swap_equivalent(st, d, s_d, c, s_c),
-        SectionStep::Acquire { .. } | SectionStep::AcquireRefused { .. } | SectionStep::AcquireAndMark { .. }
+        SectionStep::Acquire { .. } | SectionStep::AcquireRefused { refusal: Refusal::Killed, .. } | SectionStep::AcquireAndMark { .. }
         | SectionStep::Unkill { .. } => {},
     }
 }
