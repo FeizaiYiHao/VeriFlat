@@ -249,6 +249,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
             final(self).is_init(),
             final(self).wlocked_by(lctx),
             // Invariants of the lock are preserved by the structure of the lock cell.
+            final(self).view_lock() == old(self).view_lock(),
             final(self).view_rodata() == old(self).view_rodata(),
             final(self).view_ghost() == old(self).view_ghost(),
             final(self).locking_thread() == old(self).locking_thread(),
