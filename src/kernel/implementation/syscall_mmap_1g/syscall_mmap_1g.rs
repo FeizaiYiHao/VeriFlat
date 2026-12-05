@@ -28,11 +28,7 @@ pub fn syscall_mmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCont
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-        ret.0 == mmap_1g_syscall_result(ret.1.view(), cpu_id, va, len),
-        !(ret.0 is Success) ==> final(steps).view().len() == 0,
-        ret.0 is Success ==> mmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
-        ret.0 is Success ==> mmap_1g_syscall_success_mapped(final(krnl), cpu_id, va, len),
+        mmap_1g_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, len, ret.0),
 {
     let ghost entry_u = kernel_k_to_kernel_u(*krnl);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }

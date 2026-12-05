@@ -112,4 +112,39 @@ pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_4k_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
+
+/// The syscall result and recorded user-visible steps.
+pub open spec fn unmap_4k_syscall_spec(
+    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
+) -> bool {
+    &&& ret == unmap_4k_syscall_result(pre, cpu_id, va, range)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_4k_syscall_trace(trace, cpu_id, va, range)
+}
+
+/// The user-visible behavior and the concrete kernel guarantees.
+pub open spec fn unmap_4k_syscall_post(
+    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
+) -> bool {
+    &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, range, ret)
+    &&& ret is Success ==> {
+        let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
+        let pt = pre.prc_mp.spec_index(process).view().pagetable;
+        let va_range = spec_va_range_4k(va, range);
+        &&& range > 0
+        &&& va_4k_range_valid(va, range)
+        &&& post.pt_mp.dom().contains(pt)
+        &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_4k().dom().contains(va_range.view()[j])
+        &&& forall|j: int, v: VAddr|
+            #![trigger va_range.view()[j], whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_4k().dom().contains(v)]
+            #![trigger va_range.view()[j], whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_4k().dom().contains(v)]
+            0 <= j < range && spec_v2l4index(v) == spec_v2l4index(va_range.view()[j]) && spec_v2l3index(v) == spec_v2l3index(va_range.view()[j]) && spec_v2l2index(v) == spec_v2l2index(va_range.view()[j])
+                && !va_range.view().contains(v) ==> {
+                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_4k().dom().contains(v) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_4k().dom().contains(v)
+                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_4k().dom().contains(v)
+                    ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_4k().spec_index(v) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_4k().spec_index(v)
+            }
+        &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_1g()
+    }
+}
 } // verus!

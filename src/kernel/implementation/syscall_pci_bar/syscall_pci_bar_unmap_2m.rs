@@ -36,9 +36,7 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret == unmap_pci_bar_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va),
-        !(ret is Success) ==> final(steps).view().len() == 0,
-        ret is Success ==> unmap_pci_bar_2m_syscall_trace(final(steps).view(), cpu_id, va),
+        unmap_pci_bar_2m_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, va, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if !va_2m_valid(va) {

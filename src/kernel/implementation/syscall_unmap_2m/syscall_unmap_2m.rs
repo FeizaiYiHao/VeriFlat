@@ -32,17 +32,7 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-        ret.0 == unmap_2m_syscall_result(ret.1.view(), cpu_id, va, len),
-        !(ret.0 is Success) ==> final(steps).view().len() == 0,
-        ret.0 is Success ==> unmap_2m_syscall_trace(final(steps).view(), cpu_id, va, len),
-        ret.0 is Success ==> {
-            let process = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
-            let pt = old(krnl).prc_mp.spec_index(process).view().pagetable;
-            let va_range = spec_va_range_2m(va, len);
-            &&& final(krnl).pt_mp.dom().contains(pt)
-            &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_2m().dom().contains(va_range.view()[j])
-        },
+        unmap_2m_syscall_post(old(krnl), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, len, ret.0),
 {
     let ghost entry_u = kernel_k_to_kernel_u(*krnl);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }

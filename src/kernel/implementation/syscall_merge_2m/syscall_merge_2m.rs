@@ -28,21 +28,8 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value <= n,
-        ret.0 is SuccessUsize ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some,
-        ret.0 is SuccessUsize ==> old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0),
-        ret.0 is SuccessUsize ==> old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container),
-        ret.0 is SuccessUsize && n > 0 ==> {
-            let thread = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-            let owner = old(krnl).thrd_mp.spec_index(thread).view().owning_container;
-            let allocator = old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k;
-            &&& final(krnl).allc_4k_mp.dom().contains(allocator)
-            &&& merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allocator))).len() + ret.0->SuccessUsize_value
-                == merge_2m_complete_heads(ret.1.view()).len()
-        },
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value == vstd::math::min(n as int, merge_2m_complete_heads(ret.1.view()).len() as int),
-        merge_2m_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, n, ret.0),
-        merge_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, n, ret.0),
+        merge_2m_syscall_post(old(krnl), final(krnl), ret.1.view(),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, n, ret.0),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
     hide(Merge2mScanner::unscanned_pages);

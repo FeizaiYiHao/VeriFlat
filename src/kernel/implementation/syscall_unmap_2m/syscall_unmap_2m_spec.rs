@@ -209,4 +209,28 @@ pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_2m_exit_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_2m_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
+
+/// The syscall result and recorded user-visible steps.
+pub open spec fn unmap_2m_syscall_spec(
+    pre: KernelU, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
+) -> bool {
+    &&& decided == pre
+    &&& ret == unmap_2m_syscall_result(decided, cpu_id, va, len)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_2m_syscall_trace(trace, cpu_id, va, len)
+}
+
+/// The user-visible behavior and the concrete kernel guarantees.
+pub open spec fn unmap_2m_syscall_post(
+    pre: &KernelK, post: &KernelK, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
+) -> bool {
+    &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), decided, trace, cpu_id, va, len, ret)
+    &&& ret is Success ==> {
+        let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
+        let pt = pre.prc_mp.spec_index(process).view().pagetable;
+        let va_range = spec_va_range_2m(va, len);
+        &&& post.pt_mp.dom().contains(pt)
+        &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_2m().dom().contains(va_range.view()[j])
+    }
+}
 } // verus!
