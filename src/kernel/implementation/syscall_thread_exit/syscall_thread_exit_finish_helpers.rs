@@ -259,8 +259,8 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     proof {
         process_perms_wf_at(krnl.prc_mp, prc_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allc_ptr);
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
+        pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
         page_ptr_valid_implies_page_index_valid();
         page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
         if last {
