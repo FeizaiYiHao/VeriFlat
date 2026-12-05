@@ -229,14 +229,20 @@ pub(crate) fn kill_reclaim_return_quota_size(
     let ghost entry_lctx = *lctx;
     let ghost entry_steps = steps.view();
     let tracked target_perm = chain_perms.tracked_borrow(target);
-    kill_reclaim_return_quota_under_lock(krnl, Tracked(&mut *lctx), target, Tracked(target_perm), size);
+    kill_reclaim_return_quota_under_lock(krnl, Tracked(&mut *lctx), prc_ptr, Tracked(process_perm), target, Tracked(target_perm), size);
     let ghost returned_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_scope_progress(scope, target, KillStage::Quota { returned: size })), Tracked(&*lctx), Tracked(thread_perm));
     proof {
         let pre_u = kernel_k_to_kernel_u(entry_k);
         let post_u = kernel_k_to_kernel_u(*krnl);
         container_process_wf_process_at(entry_k.ctn_mp, entry_k.prc_mp, target);
-        kernel_process_quota_returned_implies_u_step(&entry_k, &returned_k, target, size);
+        let owner = entry_k.prc_mp.spec_index(target).view_rodata().view().owning_container;
+        let allc = match size {
+            PageSize::SZ4k => entry_k.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k,
+            PageSize::SZ2m => entry_k.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m,
+            PageSize::SZ1g => entry_k.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g,
+        };
+        kill_quota_returned_projection_from_k(&entry_k, &returned_k, prc_ptr, target, allc, size);
         kernel_thread_syscall_progress_changed_implies_u_step(&returned_k, &*krnl, thrd_ptr);
         kill_step_pre_from_k(&entry_k, &entry_lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope);
         kill_reclaim_pre_from_k(&entry_k, &entry_lctx, cpu_id, thrd_ptr, target, stage, pagetable, iommu_table);
