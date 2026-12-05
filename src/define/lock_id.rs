@@ -80,7 +80,7 @@ pub const QUOTA_2M_MAJOR: LockMajorId = QUOTA_4K_MAJOR + 1;
 pub const QUOTA_1G_MAJOR: LockMajorId = QUOTA_2M_MAJOR + 1;
 // The PCID counter cells and then the ownerless PCID allocator follow every quota: new_process claims after its windows, an
 // exiting last thread after its 4K quota, a retiring container after its quotas. Only needflush, free pages and off cpus
-// follow. The counter cells are reserved for shared PCIDs.
+// follow. The counter minor is its PCID.
 pub const PCID_COUNTER_LOCK_MAJOR: LockMajorId = QUOTA_1G_MAJOR + 1;
 pub const PCID_ALLOCATOR_LOCK_MAJOR: LockMajorId = QUOTA_1G_MAJOR + 2;
 

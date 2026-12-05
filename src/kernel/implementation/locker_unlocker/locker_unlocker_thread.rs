@@ -120,6 +120,7 @@ impl KernelK {
                 &&& old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty()
                 &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
                 &&& containers.subset_of(set![thread.owning_container])
+                &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
                 &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
             }),
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
@@ -196,6 +197,7 @@ impl KernelK {
                 &&& old(lctx).container_lock_map().dom().is_empty()
                 &&& old(lctx).cpu_offline_flag_lock_map().dom().is_empty()
                 &&& old(lctx).endpoint_lock_map().dom().is_empty()
+                &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
                 &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
                 &&& old(lctx).pagetable_lock_map().dom().is_empty()
                 &&& old(lctx).iommu_table_lock_map().dom().is_empty()
@@ -288,6 +290,7 @@ impl KernelK {
                 &&& old(lctx).container_lock_map().dom().subset_of(set![callee.owning_container])
                 &&& old(lctx).process_lock_map().dom().subset_of(set![callee.owning_proc])
                 &&& old(lctx).scheduler_lock_map().dom().is_empty()
+                &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
                 &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
                 &&& old(lctx).cpu_set_lock_map().dom().is_empty()
                 &&& old(lctx).pagetable_lock_map().dom().is_empty()
@@ -381,6 +384,7 @@ impl KernelK {
                         &&& old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr]
                         &&& old(lctx).endpoint_lock_map().dom() =~= set![thread.blocking_endpoint_ptr->Some_0]
                         &&& old(lctx).scheduler_lock_map().dom().is_empty()
+                        &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
                         &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
                         &&& old(lctx).cpu_set_lock_map().dom().is_empty()
                         &&& old(lctx).pagetable_lock_map().dom().is_empty()

@@ -60,6 +60,7 @@ pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: Kerne
     &&& cur_lctx.thread_lock_map() == pre_lctx.thread_lock_map()
     &&& cur_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map()
     &&& cur_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map()
+    &&& cur_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map()
     &&& cur_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map()
     &&& cur_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map()
     &&& cur_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map()
@@ -223,6 +224,7 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
         post_lctx.thread_lock_map() == pre_lctx.thread_lock_map(),
         post_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map(),
         post_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map(),
+        post_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map(),
         post_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map(),
         post_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map(),
         post_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map(),
@@ -314,6 +316,7 @@ pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(p
     &&& cur_lctx.thread_lock_map() == pre_lctx.thread_lock_map()
     &&& cur_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map()
     &&& cur_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map()
+    &&& cur_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map()
     &&& cur_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map()
     &&& cur_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map()
     &&& cur_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map()
@@ -482,6 +485,7 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
         post_lctx.thread_lock_map() == pre_lctx.thread_lock_map(),
         post_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map(),
         post_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map(),
+        post_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map(),
         post_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map(),
         post_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map(),
         post_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map(),
@@ -576,6 +580,7 @@ pub(super) open spec fn unlock_pagetable_range_windows_eol_loop_framing(pre: Ker
     &&& cur_lctx.thread_lock_map() == pre_lctx.thread_lock_map()
     &&& cur_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map()
     &&& cur_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map()
+    &&& cur_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map()
     &&& cur_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map()
     &&& cur_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map()
     &&& cur_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map()
@@ -715,6 +720,7 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
         post_lctx.thread_lock_map() == pre_lctx.thread_lock_map(),
         post_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map(),
         post_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map(),
+        post_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map(),
         post_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map(),
         post_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map(),
         post_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map(),
@@ -791,6 +797,7 @@ pub(super) open spec fn unlock_pagetable_range_existing_windows_eol_loop_framing
     &&& cur_lctx.thread_lock_map() == pre_lctx.thread_lock_map()
     &&& cur_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map()
     &&& cur_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map()
+    &&& cur_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map()
     &&& cur_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map()
     &&& cur_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map()
     &&& cur_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map()
@@ -942,6 +949,7 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
         post_lctx.thread_lock_map() == pre_lctx.thread_lock_map(),
         post_lctx.endpoint_lock_map() == pre_lctx.endpoint_lock_map(),
         post_lctx.scheduler_lock_map() == pre_lctx.scheduler_lock_map(),
+        post_lctx.pcid_counter_lock_map() == pre_lctx.pcid_counter_lock_map(),
         post_lctx.pcid_allocator_lock_map() == pre_lctx.pcid_allocator_lock_map(),
         post_lctx.cpu_set_lock_map() == pre_lctx.cpu_set_lock_map(),
         post_lctx.pagetable_lock_map() == pre_lctx.pagetable_lock_map(),

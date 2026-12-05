@@ -55,11 +55,16 @@ impl PcidCountersUnLockedMap {
             pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*final(self)),
             final(self).dom() == old(self).dom().remove(ptr),
             ret.view() == old(self).spec_index(ptr),
+            pcid_counters_perms_wf(*old(self)) ==> ret.view().addr() == ptr && ret.view().inv(),
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 final(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
         let tracked table = self.tables.borrow_mut().tracked_remove(ptr);
-        proof { assert(pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
+        proof {
+            assert(pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*self) && table.addr() == ptr && table.inv()) by {
+                reveal(pcid_counters_perms_wf);
+            };
+        }
         Tracked(table)
     }
 

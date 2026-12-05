@@ -57,6 +57,7 @@ impl KernelK {
                     &&& old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty()
                     &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
                     &&& containers.subset_of(set![ctn_ptr])
+                    &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
                     &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
                 }
             },
