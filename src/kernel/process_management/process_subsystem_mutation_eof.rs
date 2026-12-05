@@ -373,6 +373,20 @@ pub(super) proof fn pcid_allocator_map_take_reservation_eof(pre: PcidAllocatorLo
     assert(set![prc_ptr].len() == 1) by { assert(set![prc_ptr] =~= Set::<RwLockProcessPtr>::empty().insert(prc_ptr)); };
 }
 
+/// Re-establish the allocator header permissions after returning a PCID.
+pub(super) proof fn pcid_allocator_map_release_last_holder_eof(
+    pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr,
+)
+    requires
+        pcid_allocator_perms_wf(pre),
+        pre.dom().contains(allc_ptr),
+        post.perms_wf(),
+        post.unchanged_except(&pre, allc_ptr),
+        post.dom() == pre.dom(),
+        post.spec_index(allc_ptr).inv(),
+    ensures pcid_allocator_perms_wf(post),
+{ reveal(pcid_allocator_perms_wf); }
+
 /// Closes the allocator invariants after `pcid_allocator_map_release` pushed `pcid` and `prc_ptr`, its only holder, released it.
 pub(super) proof fn pcid_allocator_map_release_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid)
     requires

@@ -493,7 +493,7 @@ proof fn create_thread_from_staged_page_eof_container_process_marks(
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
         container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp),
         container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp),
-        process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp),
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp),
 {
     reveal(create_thread_from_staged_page_eof_transition_framing);
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
@@ -504,7 +504,7 @@ proof fn create_thread_from_staged_page_eof_container_process_marks(
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
 }
 
 proof fn create_thread_from_staged_page_eof_process_management_inv(
@@ -558,7 +558,7 @@ proof fn create_thread_from_staged_page_eof_process_management_inv(
     create_thread_from_staged_page_eof_thread_cpu_wf(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     create_thread_from_staged_page_eof_container_process_marks(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
 }
 

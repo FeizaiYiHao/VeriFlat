@@ -432,4 +432,63 @@ pub proof fn share_4k_write_held_implies_share_4k_locked_and_objects_projected(k
     }
 }
 
+/// The concrete holder count tests the projected last-holder condition at one live process.
+pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLockProcessPtr)
+    requires
+        krnl.inv(),
+        process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp),
+        krnl.prc_mp.dom().contains(prc_ptr),
+        !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
+    ensures ({
+        let process = krnl.prc_mp.spec_index(prc_ptr);
+        let ctn = process.view_rodata().view().owning_container;
+        let pcid = process.view().pcid;
+        let table = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+        let cell = krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+        (cell.count == 1) == process_sole_live_pcid_holder(kernel_k_to_kernel_u(*krnl), prc_ptr)
+    }),
+{
+    let process = krnl.prc_mp.spec_index(prc_ptr);
+    let ctn = process.view_rodata().view().owning_container;
+    let pcid = process.view().pcid;
+    let table = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+    let cell = krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+    let holders = cell.holders.view();
+    let u = kernel_k_to_kernel_u(*krnl);
+    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
+    pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, table);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
+    kernel_process_projection_at(krnl, prc_ptr);
+    if cell.count == 1 {
+        vstd::set::lemma_set_remove_len(holders, prc_ptr);
+        holders.remove(prc_ptr).lemma_len0_is_empty();
+        assert(holders =~= set![prc_ptr]);
+        assert forall|other: RwLockProcessPtr| #![trigger u.process_map[other]]
+            u.process_map.dom().contains(other) && other != prc_ptr
+                && u.process_map[other].owning_container == ctn && !u.process_map[other].zombie
+            implies u.process_map[other].pcid != pcid by {
+            kernel_process_projection_at(krnl, other);
+            process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, other);
+        }
+    }
+    assert(krnl.pcid_cnt_mp.spec_index(table).owning_container.view() == ctn) by {
+        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp,
+            krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+    }
+    if process_sole_live_pcid_holder(u, prc_ptr) {
+        assert forall|other: RwLockProcessPtr| #[trigger] holders.contains(other) implies other == prc_ptr by {
+            process_pcid_counter_wf_holder_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, table, pcid, other);
+            process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, other);
+            kernel_process_projection_at(krnl, other);
+            assert(u.process_map[other].owning_container == u.process_map[prc_ptr].owning_container);
+            assert(u.process_map[other].pcid == u.process_map[prc_ptr].pcid);
+            assert(!u.process_map[other].zombie);
+        }
+        assert(holders =~= set![prc_ptr]);
+        broadcast use vstd::set::lemma_set_empty_len;
+        vstd::set::lemma_set_insert_len(Set::<RwLockProcessPtr>::empty(), prc_ptr);
+    }
+}
+
 } // verus!
