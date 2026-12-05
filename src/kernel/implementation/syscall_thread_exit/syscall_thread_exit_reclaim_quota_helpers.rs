@@ -26,6 +26,7 @@ pub(super) fn thread_exit_reclaim_return_quota_size(
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).allocator_quota_4k_lock_map().dom().is_empty(),
         old(lctx).allocator_quota_2m_lock_map().dom().is_empty(),

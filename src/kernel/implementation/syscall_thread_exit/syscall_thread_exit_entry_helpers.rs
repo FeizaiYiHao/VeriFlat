@@ -58,6 +58,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -238,6 +239,7 @@ pub(super) fn thread_exit_enter_with_caller(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -307,6 +309,7 @@ pub(super) fn thread_exit_enter_with_caller(
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()

@@ -62,6 +62,7 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()

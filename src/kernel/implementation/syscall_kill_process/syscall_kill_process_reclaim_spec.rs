@@ -31,6 +31,7 @@ pub open spec fn kill_reclaim_state(
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
     &&& lctx.endpoint_lock_map().dom().is_empty()
     &&& lctx.scheduler_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& lctx.cpu_set_lock_map().dom().is_empty()
     &&& lctx.iommu_root_table_lock_map().dom().is_empty()

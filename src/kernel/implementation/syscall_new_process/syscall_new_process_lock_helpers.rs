@@ -113,6 +113,7 @@ pub(super) fn new_process_lock_cpu_owner(
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
             &&& final(lctx).process_lock_map().dom() =~= set![x.parent_ptr]
             &&& final(lctx).thread_lock_map().dom() =~= set![x.current_thread_ptr]
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).container_lock_map().dom().is_empty()
@@ -406,6 +407,7 @@ pub(super) fn new_process_lock_endpoint_and_source(
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).process_lock_map().dom() =~= set![parent_ptr],
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).container_lock_map().dom().is_empty(),
@@ -462,6 +464,7 @@ pub(super) fn new_process_lock_endpoint_and_source(
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> final(lctx).endpoint_lock_map().dom() =~= set![endpoint->Some_0],
@@ -517,6 +520,7 @@ pub(super) fn new_process_lock_source_windows_and_claim_pcid(
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pagetable_window_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
