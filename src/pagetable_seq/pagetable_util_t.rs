@@ -180,6 +180,7 @@ impl KernelK {
             final(self).ctn_mp == old(self).ctn_mp,
             final(self).sched_mp == old(self).sched_mp,
             final(self).pcid_allc_mp == old(self).pcid_allc_mp,
+            final(self).pcid_cnt_mp == old(self).pcid_cnt_mp,
             final(self).cpu_set_mp == old(self).cpu_set_mp,
             final(self).prc_mp == old(self).prc_mp,
             final(self).thrd_mp == old(self).thrd_mp,

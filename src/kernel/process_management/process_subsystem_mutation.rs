@@ -1361,6 +1361,7 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
     proof {
         assert(vstd::layout::size_of::<PcidAllocatorRwLock>() <= PCID_COUNTERS_OFFSET && vstd::layout::align_of::<PcidAllocatorRwLock>() <= PAGE_SZ_4K) by {
             broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock;
+            assert(PAGE_SZ_4K == 0x1000) by (compute);
         };
     }
     let lock_perm = pcid_allc_mp.retype_region_and_insert::<PCID_COUNTERS_OFFSET>(allc_ptr, allocator_value, (), Ghost(allocator_ghost), Tracked(header),
