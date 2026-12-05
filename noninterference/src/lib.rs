@@ -22,8 +22,14 @@
 //! head's payload for the acceptance result, and the peer thread with the handed-over cpu or its process
 //! for a PCI function, its payload endpoint or container, or its process and container for the
 //! rendezvous, endpoint transfer, and pages check results. The PCI claim result needs B disjoint from some
-//! other domain, which keeps the root container out of B. With `trace_ni_at`, steps of A between two states
-//! leave B's results unchanged.
+//! other domain, which keeps the root container out of B. The syscalls that write-lock the caller's container
+//! dynamically (the three quota allocations, `new_endpoint`, `new_container`, `kill_container`, the two child
+//! cpu calls, and `iommu_unmap_4k`) are pinned only up to the lock-order conflict: their contracts ensure
+//! `*_syscall_result_ok`, i.e., the entry state's result or `ErrorContainerLockOrderConflict`, which the kernel
+//! may report whenever the caller's cpu is running and unmarked and its container is unmarked, because the
+//! holder may acquire the container after entry. For these the two runs admit the same results, and which one
+//! a run returns depends on the interleaving. With `trace_ni_at`, steps of A between two states leave B's
+//! results unchanged.
 //!
 //! PCI functions and device memory: a function sits in the page-table function array of the process that owns
 //! it, so `domain_view` holds the attach state of exactly the domain's functions. A BAR mapping maps a page or 2M
