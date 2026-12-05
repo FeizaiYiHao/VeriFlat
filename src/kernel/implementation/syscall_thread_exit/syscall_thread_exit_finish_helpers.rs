@@ -281,18 +281,8 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     } else { false };
     let Tracked(needflush_lock_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     proof {
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
-        if last {
-            let cell = krnl.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view();
-            assert(krnl.pcid_cnt_mp.dom().contains(table_ptr));
-            assert(pcid_valid(pcid));
-            assert(cell.view().holders.view().contains(prc_ptr));
-            assert(typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (table_ptr, pcid), TypedLockMode::Write));
-            assert(counter_lock_perm is Some);
-            assert(counter_lock_perm->Some_0.state() is WriteLock);
-            assert(counter_lock_perm->Some_0.thread_id() == lctx.thread_id());
-            assert(counter_lock_perm->Some_0.lock_id() == cell.locking_thread()->Write_lock_id);
-        }
     }
     let ghost finish_k = steps.snapshot_k();
     let ghost finish_before = steps.view();
