@@ -263,6 +263,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
         page_ptr_valid_implies_page_index_valid();
         page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);

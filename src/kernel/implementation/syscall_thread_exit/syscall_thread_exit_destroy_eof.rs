@@ -375,7 +375,7 @@ proof fn thread_exit_destroy_eof_process_relations(
                 let object = post.pcid_allc_mp.spec_index(allocator);
                 let cell = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
                 &&& post.pcid_cnt_mp.dom().contains(table)
-                &&& #[trigger] object.view().free_stack.view().contains(pcid)
+                &&& #[trigger] post.pcid_allc_mp.spec_index(allocator).view().free_stack.view().contains(pcid)
                     == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
             } by {
                 pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, pcid);

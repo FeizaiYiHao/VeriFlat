@@ -72,10 +72,9 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         reveal(pcid_allocator_pcid_counters_partition_wf);
         assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
             post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID implies {
-                let object = post.pcid_allc_mp.spec_index(allocator);
                 let table = pcid_counters_ptr(allocator);
                 &&& post.pcid_cnt_mp.dom().contains(table)
-                &&& #[trigger] object.view().free_stack.view().contains(pcid) == (
+                &&& #[trigger] post.pcid_allc_mp.spec_index(allocator).view().free_stack.view().contains(pcid) == (
                     post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0
                         && !object.view_ghost().reserved.dom().contains(pcid)
                 )
