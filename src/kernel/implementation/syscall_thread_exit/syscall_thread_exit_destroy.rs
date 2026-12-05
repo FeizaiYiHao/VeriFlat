@@ -46,6 +46,7 @@ pub(super) fn thread_exit_destroy(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom() =~= if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { set![pcid_allc_ptr] } else { Set::empty() },
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,

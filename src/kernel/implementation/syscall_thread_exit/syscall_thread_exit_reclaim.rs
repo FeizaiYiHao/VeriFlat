@@ -392,6 +392,7 @@ fn thread_exit_reclaim_hide_roots(
         entry_lctx.pcid_needflush_lock_map().dom().is_empty(),
         entry_lctx.cpu_offline_flag_lock_map().dom().is_empty(),
         entry_lctx.endpoint_lock_map().dom().is_empty(),
+        entry_lctx.pcid_counter_lock_map().dom().is_empty(),
         entry_lctx.pcid_allocator_lock_map().dom().is_empty(),
         entry_lctx.iommu_table_lock_map().dom().is_empty(),
         entry_lctx.iommu_root_table_lock_map().dom().is_empty(),

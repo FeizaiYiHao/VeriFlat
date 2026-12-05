@@ -87,9 +87,8 @@ impl PcidCountersUnLockedMap {
                 old(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
         proof {
-            let ghost inserted = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            pcid_counter_map_insert_eof(*old(self), *self, ptr, inserted);
+            pcid_counter_map_insert_eof(*old(self), *self, ptr, self.spec_index(ptr));
         }
     }
 
