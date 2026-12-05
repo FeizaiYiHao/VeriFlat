@@ -4,25 +4,22 @@ use super::syscall_mmap_4k_spec::*;
 
 verus! {
 /// Present writable and executable leaves of the current process are visible in its projected table.
-pub(super) proof fn mmap_4k_success_mapped_from_k(post: &KernelK, cpu_id: CpuId, va: VAddr, range: usize)
+pub(super) proof fn mmap_4k_success_mapped_from_k(post: &KernelK, cpu_id: CpuId, va: VAddr, range: usize) -> (process: RwLockProcessPtr)
     requires
         post.inv(),
         index_valid(NUM_CPUS, cpu_id),
         mmap_4k_syscall_success_mapped(post, cpu_id, va, range),
-    ensures ({
-        let u = kernel_k_to_kernel_u(*post);
-        let process = u.cpu_array[cpu_id as int].current_process;
-        let pagetable = u.process_map[process->Some_0].pagetable;
-        &&& process is Some
-        &&& u.process_map.dom().contains(process->Some_0)
-        &&& pagetable is Some
-        &&& mmap_4k_mapping_range_mapped(pagetable->Some_0.mapping_4k, va, range)
-    }),
+    ensures
+        kernel_k_to_kernel_u(*post).cpu_array[cpu_id as int].current_process == Some(process),
+        kernel_k_to_kernel_u(*post).process_map.dom().contains(process),
+        kernel_k_to_kernel_u(*post).process_map[process].pagetable is Some,
+        mmap_4k_mapping_range_mapped(kernel_k_to_kernel_u(*post).process_map[process].pagetable->Some_0.mapping_4k, va, range),
 {
     let process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
     process_cpu_wf_at(post.prc_mp, post.cpu_arr, cpu_id);
     kernel_cpu_projection_at(post, cpu_id);
     kernel_process_projection_at(post, process);
+    process
 }
 
 /// The entry state's K facts on the running thread, its process, and its pagetable decide the mmap result `ret`. A range result
