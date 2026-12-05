@@ -83,6 +83,7 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         pre_lctx.endpoint_lock_map().dom().is_empty(),
         pre_lctx.scheduler_lock_map().dom().is_empty(),
         pre_lctx.pcid_allocator_lock_map().dom().is_empty(),
+        pre_lctx.pcid_counter_lock_map().dom().is_empty(),
         pre_lctx.cpu_set_lock_map().dom().is_empty(),
         pre_lctx.iommu_table_lock_map().dom().is_empty(),
         pre_lctx.iommu_root_table_lock_map().dom().is_empty(),
