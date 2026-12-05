@@ -730,10 +730,11 @@ pub(crate) fn kill_reclaim_zombify(
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     proof {
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, target);
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
-        pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
+        assert(page_ptr_2m_valid(pcid_allc_ptr)) by {
+            pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
+            pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
+        };
     }
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
     let Tracked(counter_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
@@ -746,7 +747,7 @@ pub(crate) fn kill_reclaim_zombify(
     let ghost locked = *krnl;
     proof {
         process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-        pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
+        assert(!krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)) by { pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid); };
     }
     let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(target), Tracked(&*lctx), Tracked(&counter_perm));
     if last_holder {
@@ -782,7 +783,6 @@ pub(crate) fn kill_reclaim_zombify(
         kill_step_pre_from_k(&entry_k, &entry_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Zombie, scope); kill_zombify_pre_from_k(&entry_k, target);
         kill_zombify_step_from_u(pre_u, kernel_k_to_kernel_u(zombified_k), post_u, cpu_id, thrd_ptr, target, scope);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        process_perms_wf_at(krnl.prc_mp, target);
         kill_trace_push(&*steps, entry_steps, start, pre, pre_u, post_u, cpu_id, ctx);
     }
 }
