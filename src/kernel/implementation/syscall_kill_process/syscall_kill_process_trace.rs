@@ -908,7 +908,7 @@ pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, 
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased); }
 
-/// The concrete direct refund is a process-kill middle step at the existing refund boundary.
+/// The concrete direct refund to the caller process is a process-kill middle step.
 pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize, amount: usize)
     requires
@@ -942,7 +942,7 @@ pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK
     kill_direct_refund_step_from_u(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, prc_ptr, size);
 }
 
-/// Records the direct refund in place of the original direct allocator-refund boundary.
+/// Ends the step of a direct refund to the caller process and extends the partial kill trace with it.
 pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     size: PageSize, amount: usize, entry_lctx: LocalContext, cpu_id: CpuId, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
     start: int, trace_pre: KernelU, ctx: KillTraceCtx, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
