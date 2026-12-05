@@ -63,14 +63,14 @@ pub fn pcid_counters_ptr_exec(allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockP
 
 /// Linear ownership of the original page's bytes outside the retyped objects.
 /// Only the split of a complete allocator page can mint this permission.
-pub tracked struct PcidBackingPerm {
+pub(crate) tracked struct PcidBackingPerm {
     allocator: RwLockPcidAllocatorPtr,
 }
 
 /// The table lives in place in its allocator's page. Every cell owns its own token because the
 /// other cells can be accessed concurrently. The table has no runtime header or whole-table token.
 pub struct PcidCounterCells {
-    backing: Tracked<PcidBackingPerm>,
+    pub(crate) backing: Tracked<PcidBackingPerm>,
     pub(crate) perms: Tracked<Map<Pcid, PcidCounterPerm>>,
 }
 
