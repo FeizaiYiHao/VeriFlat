@@ -1039,7 +1039,6 @@ pub(super) fn share_caller_4k_fill_attempt(
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(caller_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, caller_ptr); };
-        pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), caller_ptr);
     }
     let (_source_user, _target_user, Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows)) =
@@ -1053,10 +1052,9 @@ pub(super) fn share_caller_4k_fill_attempt(
     proof {
         share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range, *target_range,
             tables, found);
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         assert(!(krnl.prc_mp.spec_index(caller_process).view().state.view() is Zombie)
             && !(krnl.prc_mp.spec_index(caller_process).view().state.view() is TablesEmptied)) by {
-            process_perms_wf_at(krnl.prc_mp, caller_process);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_perms_wf_at(krnl.prc_mp, caller_process);
             process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
         };
     }
@@ -1078,6 +1076,7 @@ pub(super) fn share_caller_4k_fill_attempt(
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&start_k, krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks =~= whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), source_pagetable).lower.pagetable_window_locks);
             assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks =~= whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), target_pagetable).lower.pagetable_window_locks);
+            pagetable_perms_wf_at(start_k.pt_mp, source_pagetable);
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&start_k, &*krnl);
         }
         krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_perm));
