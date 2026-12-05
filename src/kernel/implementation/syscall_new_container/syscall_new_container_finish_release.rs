@@ -99,6 +99,7 @@ pub(super) fn release_backing_page_lock_group(
         final(lctx).page_lock_map() == old(lctx).page_lock_map().remove_keys(set![indices.0, indices.1, indices.2, indices.3, indices.4]),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),

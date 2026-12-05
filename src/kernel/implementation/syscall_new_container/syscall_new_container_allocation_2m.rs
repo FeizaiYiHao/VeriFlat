@@ -63,6 +63,7 @@ pub(super) fn allocate_new_container_2m_pages(
         final(lctx).page_lock_map().dom() == old(lctx).page_lock_map().dom().insert(page_ptr2page_index(ret.0)).insert(page_ptr2page_index(ret.1)),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
