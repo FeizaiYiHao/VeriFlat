@@ -145,6 +145,7 @@ pub(super) fn publish_new_container_process_and_pagetable(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), child_pagetable_ptr).page_closure() =~= set![l4_page],
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
@@ -531,6 +532,7 @@ pub(super) fn publish_new_container_cpu_set(
             index_valid(NUM_PAGES, index) ==> final(krnl).pg_arr.spec_index(index).view().view().iommu_mappings() == old(krnl).pg_arr.spec_index(index).view().view().iommu_mappings(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
@@ -577,15 +579,19 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
 ) -> (ret: (Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         pcid_allocator_perms_wf(old(krnl).pcid_allc_mp),
+        old(krnl).pcid_cnt_mp.perms_wf(),
         container_perms_wf(old(krnl).ctn_mp),
         cpu_offline_flags_wf(old(krnl).cpu_offline_mp, old(krnl).cpu_arr),
         old(krnl).pcid_allc_mp.typed_lock_map_aligned(old(lctx).pcid_allocator_lock_map(), old(lctx).thread_id()),
+        old(krnl).pcid_cnt_mp.typed_counter_lock_map_aligned(old(lctx).pcid_counter_lock_map(), old(lctx).thread_id()),
         old(krnl).ctn_mp.typed_lock_map_aligned(old(lctx).container_lock_map(), old(lctx).thread_id()),
         old(krnl).cpu_offline_mp.typed_flag_lock_map_aligned(old(lctx).cpu_offline_flag_lock_map(), old(lctx).thread_id()),
         old(lctx).kernel_view_locking_state() is Acquire,
         pcid_allocator_value.inv(),
         container_value.inv(),
         !old(krnl).pcid_allc_mp.dom().contains(child_pcid_allc_ptr),
+        !old(krnl).pcid_cnt_mp.dom().contains(pcid_counters_ptr(child_pcid_allc_ptr)),
+        page_ptr_2m_valid(child_pcid_allc_ptr),
         !old(krnl).ctn_mp.dom().contains(child_ctn_ptr),
         !old(krnl).cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(child_ctn_ptr)),
         page_ptr_2m_valid(child_ctn_ptr),
@@ -653,9 +659,13 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() is Release,
         final(krnl).pcid_allc_mp.typed_lock_map_aligned(final(lctx).pcid_allocator_lock_map(), final(lctx).thread_id()),
+        final(krnl).pcid_cnt_mp.typed_counter_lock_map_aligned(final(lctx).pcid_counter_lock_map(), final(lctx).thread_id()),
         final(krnl).ctn_mp.typed_lock_map_aligned(final(lctx).container_lock_map(), final(lctx).thread_id()),
         final(krnl).cpu_offline_mp.typed_flag_lock_map_aligned(final(lctx).cpu_offline_flag_lock_map(), final(lctx).thread_id()),
-        *final(krnl) == (KernelK { pcid_allc_mp: final(krnl).pcid_allc_mp, ctn_mp: final(krnl).ctn_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK {
+            pcid_allc_mp: final(krnl).pcid_allc_mp, pcid_cnt_mp: final(krnl).pcid_cnt_mp, ctn_mp: final(krnl).ctn_mp,
+            cpu_offline_mp: final(krnl).cpu_offline_mp, ..*old(krnl)
+        }),
         final(krnl).cpu_offline_mp.perms_wf(),
         final(krnl).cpu_offline_mp.dom() =~= old(krnl).cpu_offline_mp.dom().insert(cpu_offline_flags_ptr(child_ctn_ptr)),
         forall|ptr: RwLockCpuOfflineFlagsPtr| #![trigger final(krnl).cpu_offline_mp.spec_index(ptr)] old(krnl).cpu_offline_mp.dom().contains(ptr) ==> final(krnl).cpu_offline_mp.spec_index(ptr) == old(krnl).cpu_offline_mp.spec_index(ptr),
@@ -671,10 +681,17 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
             },
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(krnl).pcid_allc_mp.perms_wf(),
+        final(krnl).pcid_cnt_mp.perms_wf(),
+        final(krnl).pcid_cnt_mp.dom() =~= old(krnl).pcid_cnt_mp.dom().insert(pcid_counters_ptr(child_pcid_allc_ptr)),
+        forall|ptr: usize| #![trigger final(krnl).pcid_cnt_mp.spec_index(ptr)] old(krnl).pcid_cnt_mp.dom().contains(ptr) ==> final(krnl).pcid_cnt_mp.spec_index(ptr) == old(krnl).pcid_cnt_mp.spec_index(ptr),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).initially_unlocked_with_root(child_prc_ptr),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).owning_container.view() == pcid_allocator_value.owning_container.view(),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).container_depth.view() == pcid_allocator_value.container_depth.view(),
         pcid_allocator_perms_wf(old(krnl).pcid_allc_mp) ==> pcid_allocator_perms_wf(final(krnl).pcid_allc_mp),
         final(krnl).ctn_mp.perms_wf(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).page_lock_map() == cpu_set_page_locks,
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
@@ -724,7 +741,10 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
             pcid_allocator_perms_wf_implies_map_perms_wf(krnl.pcid_allc_mp); container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr);
         };
     }
-    let child_pcid_allocator_lock_perm = pcid_allocator_map_insert_new_2m(&mut krnl.pcid_allc_mp, child_pcid_allc_ptr, pcid_allocator_value, Ghost(pcid_allocator_ghost), Tracked(pcid_allocator_perm), Tracked(&mut *lctx));
+    let (child_pcid_allocator_lock_perm, table_perm) = pcid_allocator_map_insert_new_2m(&mut krnl.pcid_allc_mp, child_pcid_allc_ptr, pcid_allocator_value,
+        Ghost(pcid_allocator_ghost), Ghost(child_prc_ptr), Tracked(pcid_allocator_perm), Tracked(&mut *lctx));
+    let table_ptr = pcid_counters_ptr_exec(child_pcid_allc_ptr);
+    krnl.pcid_cnt_mp.insert_with_perm(table_ptr, table_perm);
     let (child_container_lock_perm, Tracked(container_tail_perm)) = container_map_insert_new_2m(
         &mut krnl.ctn_mp, child_ctn_ptr, container_value, container_rodata, container_ghost, Tracked(container_perm), Tracked(&mut *lctx));
     let flags_value = CpuOfflineFlags::new_empty(Ghost(child_ctn_ptr), Ghost(container_rodata.view().depth), Ghost(cpu_offline_flags_ptr(child_ctn_ptr)));
@@ -742,6 +762,11 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 3); page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 4); page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 5);
         page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 6); page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 7);
         rekey_published_4k_page_chain(lctx, bootstrap_seq, 8, cpu_set_page_locks);
+    }
+    proof {
+        assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by {
+            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
+        };
     }
     (child_pcid_allocator_lock_perm, child_container_lock_perm)
 }

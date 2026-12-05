@@ -790,6 +790,12 @@ pub open spec fn boot_kernel_state(
     &&& forall|pcid: Pcid| #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view().contains(pcid)]
         krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view_ghost() == pcid_allocator_ghost_with_root(layout.root_process)
+    // PCID counter table.
+    &&& krnl.pcid_cnt_mp.perms_wf()
+    &&& krnl.pcid_cnt_mp.dom() =~= set![pcid_counters_ptr(layout.pcid_allocator)]
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).initially_unlocked_with_root(layout.root_process)
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).owning_container.view() == layout.root_container
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).container_depth.view() == 0
     // CPU set.
     &&& krnl.cpu_set_mp.perms_wf()
     &&& krnl.cpu_set_mp.dom() =~= set![layout.cpu_set]
@@ -1146,6 +1152,7 @@ pub fn finish_init_from_boot(
     let mut ctn_mp = ContainerLockedMap::new_empty();
     let mut sched_mp = SchedulerUnLockedMap::new_empty();
     let mut pcid_allc_mp = PcidAllocatorLockedMap::new_empty();
+    let mut pcid_cnt_mp = PcidCountersUnLockedMap::new_empty();
     let mut cpu_set_mp = CpuSetLockedMap::new_empty();
     let mut prc_mp = ProcessLockedMap::new_empty();
     let mut ep_mp = EndpointLockedMap::new_empty();
@@ -1173,12 +1180,10 @@ pub fn finish_init_from_boot(
     ctn_mp.dynamic_wunlock(layout.root_container, Tracked(&mut root_retype_lctx), root_container_lock_perm, Ghost(KernelObjId::Container(layout.root_container)));
     let tracked boot_lctx = LocalContext::new_bootstrap(0);
     sched_mp.retype_page_to_scheduler_and_insert(layout.scheduler, scheduler, Tracked(scheduler_page_perm), Tracked(&boot_lctx));
-    proof {
-        assert(vstd::layout::size_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M && vstd::layout::align_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M) by {
-            broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock; assert(PAGE_SZ_2M == 0x200000) by (compute);
-        };
-    }
-    pcid_allc_mp.retype_2m_as_unlocked_singleton(layout.pcid_allocator, pcid_allocator, (), Ghost(pcid_allocator_ghost_with_root(layout.root_process)), Tracked(pcid_allocator_page_perm), 0, Ghost(KernelObjId::PcidAllocator(layout.pcid_allocator)));
+    let table_perm = pcid_allocator_map_init_boot_2m(&mut pcid_allc_mp, layout.pcid_allocator, pcid_allocator,
+        Ghost(pcid_allocator_ghost_with_root(layout.root_process)), Ghost(layout.root_process), Tracked(pcid_allocator_page_perm), 0);
+    let table_ptr = pcid_counters_ptr_exec(layout.pcid_allocator);
+    pcid_cnt_mp.insert_with_perm(table_ptr, table_perm);
     proof { assert(vstd::layout::size_of::<CpuSetRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<CpuSetRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_CpuSetRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     cpu_set_mp.retype_4k_as_unlocked_singleton(layout.cpu_set, cpu_set, (), Ghost(()), Tracked(cpu_set_page_perm), 0, Ghost(KernelObjId::CpuSet(layout.cpu_set)));
     retype_process_region_as_unlocked_singleton(&mut prc_mp, layout.root_process, process, process_rodata, Ghost(process_ghost), Tracked(process_region_perm), 0);
@@ -1196,7 +1201,7 @@ pub fn finish_init_from_boot(
     let dflt_pt = default_pagetable_cell_init(default_pagetable);
     let krnl = KernelK {
         pt_mp, pt_lower: Tracked(pt_lower), it_mp, irt, pg_arr: page_array, cpu_arr: cpu_array, pcid_needflush, cpu_offline_mp, cpu_hw_cr3_pcid, cpu_op: Tracked(cpu_op),
-        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, cpu_set_mp,
+        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, pcid_cnt_mp, cpu_set_mp,
         prc_mp, thrd_mp, ep_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp, cpu_tlb, iommu_tlb, rt_ctn: layout.root_container, dflt_pt, pci_bars,
     };
     proof {

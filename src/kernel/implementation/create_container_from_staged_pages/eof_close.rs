@@ -46,6 +46,7 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.dom().contains(pcid_allocator_page),
         post.pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
+        post.pcid_cnt_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.dom().contains(allocator_4k_page),
         post.allc_4k_mp.spec_index(allocator_4k_page).inv(),
@@ -81,6 +82,7 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
     assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
     assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by {
         reveal(publish_staged_container_root_eof_transition_framing);
         assert(set![process_page].len() == 1 && set![process_page].contains(process_page)) by { assert(set![process_page] =~= Set::<RwLockProcessPtr>::empty().insert(process_page)); };
@@ -157,6 +159,7 @@ pub(super) proof fn publish_staged_container_root_eof_inv(
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.dom().contains(pcid_allocator_page),
         post.pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
+        post.pcid_cnt_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.dom().contains(allocator_4k_page),
         post.allc_4k_mp.spec_index(allocator_4k_page).inv(),
