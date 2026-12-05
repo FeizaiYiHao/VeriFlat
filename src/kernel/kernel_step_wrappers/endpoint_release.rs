@@ -229,7 +229,6 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
             kernel_container_projection_at(before, owner);
             kernel_container_projection_at(after, owner);
         }
-        reveal(kernel_u_killed_thread_reclaim_step);
     };
 
 }
