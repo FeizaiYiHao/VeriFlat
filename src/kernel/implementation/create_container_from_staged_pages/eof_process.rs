@@ -257,8 +257,8 @@ pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-        reveal(publish_staged_container_root_eof_transition_framing);
         reveal(pcid_allocator_pcid_counters_partition_wf);
+        reveal(pcid_allocator_pcid_counters_wf);
     };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };

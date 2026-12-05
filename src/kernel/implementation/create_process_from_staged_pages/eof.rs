@@ -42,10 +42,14 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& new_table.container_depth == old_table.container_depth
     &&& new_cell.count == 1
     &&& new_cell.holders.view() == set![process_pg_ptr]
-    &&& forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
+    &&& forall|other: RwLockPcidCountersPtr|
+        #![trigger post.pcid_cnt_mp.spec_index(other)]
+        #![trigger pre.pcid_cnt_mp.spec_index(other)]
         other != table_ptr && pre.pcid_cnt_mp.dom().contains(other)
             ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other)
-    &&& forall|other: Pcid| #![trigger new_table.cells.spec_index(other)]
+    &&& forall|other: Pcid|
+        #![trigger new_table.cells.spec_index(other)]
+        #![trigger old_table.cells.spec_index(other)]
         other != pcid && pcid_valid(other) ==> new_table.cells.spec_index(other) == old_table.cells.spec_index(other)
     &&& post.cpu_tlb == pre.cpu_tlb
     &&& post.iommu_tlb == pre.iommu_tlb
@@ -920,6 +924,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
             reveal(pcid_allocator_pcid_counters_wf);
         };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
+            pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, pcid_allc_ptr);
             reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
         };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {

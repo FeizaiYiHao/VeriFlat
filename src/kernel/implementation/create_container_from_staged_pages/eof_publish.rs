@@ -287,7 +287,10 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
             &&& !post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).flags.spec_index(cpu_id).view().view().requested
         }
     &&& post.pcid_allc_mp.dom() =~= pre.pcid_allc_mp.dom().insert(pcid_allocator_page)
-    &&& forall|ptr: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(ptr)] pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
+    &&& forall|ptr: RwLockPcidAllocatorPtr|
+        #![trigger post.pcid_allc_mp.spec_index(ptr)]
+        #![trigger pre.pcid_allc_mp.spec_index(ptr)]
+        pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().owning_container.view() == container_page
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view() == pcid_initial_free_stack()
@@ -295,7 +298,10 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view_ghost() == pcid_allocator_ghost_with_root(process_page)
     &&& post.pcid_cnt_mp.dom() =~= pre.pcid_cnt_mp.dom().insert(pcid_counters_ptr(pcid_allocator_page))
-    &&& forall|ptr: usize| #![trigger post.pcid_cnt_mp.spec_index(ptr)] pre.pcid_cnt_mp.dom().contains(ptr) ==> post.pcid_cnt_mp.spec_index(ptr) == pre.pcid_cnt_mp.spec_index(ptr)
+    &&& forall|ptr: usize|
+        #![trigger post.pcid_cnt_mp.spec_index(ptr)]
+        #![trigger pre.pcid_cnt_mp.spec_index(ptr)]
+        pre.pcid_cnt_mp.dom().contains(ptr) ==> post.pcid_cnt_mp.spec_index(ptr) == pre.pcid_cnt_mp.spec_index(ptr)
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).addr() == pcid_counters_ptr(pcid_allocator_page)
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).backing_allocator() == pcid_allocator_page
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).initially_unlocked_with_root(process_page)
