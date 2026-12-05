@@ -360,6 +360,38 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(pcid_allocator_pcid_counters_partition_wf);
+        let released_allocator = pcid_allc_ptr;
+        let released_pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
+        assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
+            post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID implies {
+                let table = pcid_counters_ptr(allocator);
+                let object = post.pcid_allc_mp.spec_index(allocator);
+                let cell = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+                &&& post.pcid_cnt_mp.dom().contains(table)
+                &&& #[trigger] object.view().free_stack.view().contains(pcid)
+                    == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
+            } by {
+                pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, pcid);
+                let before = pre.pcid_allc_mp.spec_index(allocator);
+                let after = post.pcid_allc_mp.spec_index(allocator);
+                let table = pcid_counters_ptr(allocator);
+                let old_count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
+                let new_count = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
+                if allocator == released_allocator && pcid == released_pcid && old_count != new_count {
+                    assert(new_count + 1 == old_count);
+                    if new_count == 0 {
+                        assert(after.view().free_stack.view() == before.view().free_stack.view().push(pcid));
+                        assert(!after.view_ghost().reserved.dom().contains(pcid));
+                    } else {
+                        assert(!before.view().free_stack.view().contains(pcid));
+                        assert(after == before);
+                    }
+                } else {
+                    assert(after.view().free_stack.view().contains(pcid) == before.view().free_stack.view().contains(pcid));
+                    assert(after.view_ghost().reserved.dom().contains(pcid) == before.view_ghost().reserved.dom().contains(pcid));
+                    assert(new_count == old_count);
+                }
+            };
     };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
         reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);

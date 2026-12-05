@@ -263,9 +263,6 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
         page_ptr_valid_implies_page_index_valid();
         page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
-        if last {
-            process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
-        }
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
@@ -282,6 +279,13 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         only_holder
     } else { false };
     let Tracked(needflush_lock_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
+    proof {
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
+        if last {
+            let cell = krnl.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view();
+            assert(cell.wlocked_by(lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
+        }
+    }
     let ghost finish_k = steps.snapshot_k();
     let ghost finish_before = steps.view();
     let ghost flushed = krnl.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush;
