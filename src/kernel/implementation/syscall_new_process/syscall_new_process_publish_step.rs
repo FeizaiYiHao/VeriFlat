@@ -60,11 +60,11 @@ pub(super) fn end_new_process_publish_step(
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_ptr,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_container == ctn_ptr,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: None })),
+            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: None })),
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= if iommu_table is Some { 5usize } else { 3usize },
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: None })),
+            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: None })),
         kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(krnl), current_thrd_ptr, if iommu_table is Some { -5 } else { -3 }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
@@ -81,11 +81,7 @@ pub(super) fn end_new_process_publish_step(
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().insert(child_ptr),
         old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.unchanged_except(&old(steps).snapshot_k().pcid_allc_mp, pcid_allc_ptr),
-        PcidAllocator::free_pcids(old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id) ==> pcid <= id,
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().alloc_ensures(&old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view(), child_ptr, pcid),
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() is None,
+        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
         old(krnl).pt_mp.dom() == old(steps).snapshot_k().pt_mp.dom().insert(target_pagetable_ptr),
         forall|p: RwLockPageTableRoot| #![trigger old(krnl).pt_mp.spec_index(p)] old(steps).snapshot_k().pt_mp.dom().contains(p)
             ==> old(krnl).pt_mp.spec_index(p) == old(steps).snapshot_k().pt_mp.spec_index(p) && old(krnl).pt_lower.view().spec_index(p) == old(steps).snapshot_k().pt_lower.view().spec_index(p),
@@ -134,7 +130,7 @@ pub(super) fn end_new_process_publish_step(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::Share4k {
                 source_range: *source_range, target_range: *source_range, shared: 0,
-                directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
+                directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
             })),
             ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view()
         }),
@@ -155,7 +151,7 @@ pub(super) fn end_new_process_publish_step(
 {
     let ghost sharing = Some(SyscallProgress::Share4k {
         source_range: *source_range, target_range: *source_range, shared: 0,
-        directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
+        directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
     });
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(sharing), Tracked(&*lctx), Tracked(current_thread_lock_perm));
     proof {

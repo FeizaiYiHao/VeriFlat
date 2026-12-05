@@ -59,7 +59,9 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         old(krnl).iommu_tlb.view() == old(steps).snapshot_k().iommu_tlb.view(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &KernelK { pcid_allc_mp: old(steps).snapshot_k().pcid_allc_mp, ..*old(krnl) }),
         old(krnl).pcid_allc_mp.unchanged_except(&old(steps).snapshot_k().pcid_allc_mp, pcid_allc_ptr),
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
+        old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().len() > 0,
+        pcid == old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().last(),
+        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view() == old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().drop_last(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
@@ -71,9 +73,6 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id) ==> pcid <= id,
         pcid_allocator_lock_perm.view().state() is WriteLock,
         pcid_allocator_lock_perm.view().thread_id() == old(lctx).thread_id(),
         pcid_allocator_lock_perm.view().lock_id() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
@@ -94,6 +93,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 6 + 3 * source_range.len,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf(),
@@ -186,7 +186,6 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
 {
     hide(typed_lock_map_contains_mode);
     let tracked cpu_lock_perm = cpu_lock_perm.get();
-    let tracked pcid_allocator_lock_perm = pcid_allocator_lock_perm.get();
     let tracked parent_lock_perm = parent_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
     let tracked source_pagetable_lock_perm = source_pagetable_lock_perm.get();
@@ -196,7 +195,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
     proof { assert(krnl.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     enter_new_process_commit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr, Some(ep_ptr), ep_idx,
-        source_range, Tracked(&current_thread_lock_perm), Ghost(*initial_regs), Ghost(true),
+        source_range, Tracked(&current_thread_lock_perm), pcid_allocator_lock_perm, Ghost(pcid), Ghost(*initial_regs), Ghost(true),
     );
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     let (process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm),
@@ -207,14 +206,14 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         assert(!krnl.prc_mp.dom().contains(process_pg_ptr)) by { page_ptr_roundtrip(); if krnl.prc_mp.dom().contains(process_pg_ptr) { process_pages_wf_process_at(krnl.prc_mp, krnl.pg_arr, process_pg_ptr); } };
         assert(!krnl.pt_mp.dom().contains(pagetable_pg_ptr)) by { page_ptr_roundtrip(); if krnl.pt_mp.dom().contains(pagetable_pg_ptr) { pagetable_pages_wf_root_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable_pg_ptr); } };
         assert(!krnl.it_mp.dom().contains(iommu_table_pg_ptr)) by { page_ptr_roundtrip(); if krnl.it_mp.dom().contains(iommu_table_pg_ptr) { iommu_table_pages_wf_root_page_at(krnl.it_mp, krnl.pg_arr, iommu_table_pg_ptr); } };
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr);
+        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
     }
     let ghost publish_before = steps.view();
     let (child_ptr, target_pagetable_ptr, iommu_table_ptr, Tracked(child_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(iommu_table_lock_perm)) = publish_staged_process_with_iommu(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, current_thrd_ptr, pcid_allc_ptr,
         source_pagetable_ptr, source_range, pcid, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr,
         Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm), Tracked(iommu_table_page_lock_perm),
-        Tracked(iommu_l4_page_lock_perm), Tracked(&cpu_lock_perm), Tracked(pcid_allocator_lock_perm),
+        Tracked(iommu_l4_page_lock_perm), Tracked(&cpu_lock_perm),
         Tracked(parent_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm), Ghost(*initial_regs), Ghost(Some(ep_idx)),
     );
     proof {
@@ -229,7 +228,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         source_pagetable_ptr, target_pagetable_ptr, Some(iommu_table_ptr), Some(ep_ptr), ep_idx, Tracked(cpu_lock_perm), Tracked(child_lock_perm),
         Tracked(current_thread_lock_perm), Tracked(Some(endpoint_lock_perm)), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm),
         Tracked(Some(iommu_table_lock_perm)), Tracked(source_window_perms), initial_regs, Ghost(old(steps).view().len() as int), Ghost(entry_u), Ghost(*old(krnl)),
-        Ghost(*old(lctx)),
+        Ghost(*old(lctx)), Ghost(pcid),
     );
     (child_ptr, iommu_table_ptr, new_thrd_ptr)
 }
