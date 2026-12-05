@@ -879,14 +879,21 @@ pub(crate) proof fn kill_quota_step_from_u(
         pre.process_map[target].iommu_table is Some ==> process_iommu_4k_unmapped(pre.process_map[target].iommu_table->Some_0),
         ({
             let process = pre.process_map[target];
+            let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
+            let caller = pre.process_map[caller_ptr];
+            let to_caller = scope is Subtree && process.owning_container == caller.owning_container;
             let container = pre.container_map[process.owning_container];
             returned == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, match size {
+                container_map: if to_caller { pre.container_map } else { pre.container_map.insert(process.owning_container, match size {
                     PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                     PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                     PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
-                }),
-                process_map: pre.process_map.insert(target, match size {
+                }) },
+                process_map: (if to_caller { pre.process_map.insert(caller_ptr, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: (caller.quota_4k + process.quota_4k) as usize, ..caller },
+                    PageSize::SZ2m => ProcessU { quota_2m: (caller.quota_2m + process.quota_2m) as usize, ..caller },
+                    PageSize::SZ1g => ProcessU { quota_1g: (caller.quota_1g + process.quota_1g) as usize, ..caller },
+                }) } else { pre.process_map }).insert(target, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                     PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
                     PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },

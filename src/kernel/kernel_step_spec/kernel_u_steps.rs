@@ -660,6 +660,20 @@ pub open spec fn kernel_u_cpu_tlb_va_flushed(pre: KernelU, post: KernelU, cpu_id
     &&& post == (KernelU { cpu_tlb: post.cpu_tlb, ..pre })
 }
 
+/// Only `process` changes: its quota of `size` increases and every other field stays.
+#[verifier::opaque]
+pub open spec fn kernel_u_process_quota_increased(pre: KernelU, post: KernelU, process: RwLockProcessPtr, size: PageSize) -> bool {
+    let before = pre.process_map[process];
+    let after = post.process_map[process];
+    &&& pre.process_map.dom().contains(process)
+    &&& match size {
+        PageSize::SZ4k => after.quota_4k > before.quota_4k && after == (ProcessU { quota_4k: after.quota_4k, ..before }),
+        PageSize::SZ2m => after.quota_2m > before.quota_2m && after == (ProcessU { quota_2m: after.quota_2m, ..before }),
+        PageSize::SZ1g => after.quota_1g > before.quota_1g && after == (ProcessU { quota_1g: after.quota_1g, ..before }),
+    }
+    &&& post == (KernelU { process_map: pre.process_map.insert(process, after), ..pre })
+}
+
 /// Exactly one container changes: `container` or one of its ancestors gains 4K quota and keeps every other field.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_quota_4k_increased(pre: KernelU, post: KernelU, container: RwLockContainerPtr) -> bool {
