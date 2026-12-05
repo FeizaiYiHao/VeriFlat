@@ -22,7 +22,6 @@ impl PcidCounterCells {
     pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().allocator }
     pub open spec fn addr(&self) -> RwLockPcidCountersPtr { pcid_counters_ptr(self.backing_allocator()) }
 
-
     pub open spec fn spec_index(&self, pcid: Pcid) -> LockedArrayElement<PcidCounter, (), (), NO_KILL_STATE>
         recommends pcid_valid(pcid),
     {
@@ -139,7 +138,9 @@ impl PcidCountersUnLockedMap {
         let ret = wlock_object_minor(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(&mut perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
+            let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(self.view() =~= old(self).view().insert(ptr, updated));
             pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
         }
         ret
@@ -175,7 +176,9 @@ impl PcidCountersUnLockedMap {
         wunlock_object_minor(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(&mut perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
+            let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(self.view() =~= old(self).view().insert(ptr, updated));
             pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
         }
     }
@@ -208,7 +211,18 @@ proof fn pcid_counter_map_insert_eof(pre: PcidCountersUnLockedMap, post: PcidCou
         table.addr() == ptr,
         table.inv(),
     ensures pcid_counters_perms_wf(post),
-{ reveal(pcid_counters_perms_wf); }
+{
+    reveal(pcid_counters_perms_wf);
+    assert forall|entry: RwLockPcidCountersPtr| #[trigger] post.dom().contains(entry) implies
+        post.spec_index(entry).addr() == entry && post.spec_index(entry).inv() by {
+        if entry == ptr {
+            assert(post.spec_index(entry) == table);
+        } else {
+            pcid_counters_perms_wf_at(pre, entry);
+            assert(post.spec_index(entry) == pre.spec_index(entry));
+        }
+    }
+}
 
 proof fn pcid_counter_map_remove_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr)
     requires
