@@ -411,7 +411,10 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
 {
     reveal(reclaim_dangling_thread_eof_transition_framing); reveal(kernel_dangling_thread_reclaimed_fields); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
     page_ptr_roundtrip();
-    if let Some(caller) = refund_prc { container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, caller); }
+    if let Some(caller) = refund_prc {
+        container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, caller);
+        process_perms_wf_at(entry.prc_mp, caller);
+    }
     page_ptr_valid_implies_page_index_valid();
     container_owned_pages_wf_backward_at(entry.ctn_mp, entry.pg_arr, page_ptr2page_index(dangling_ptr));
     reveal(container_owned_pages_wf); reveal(container_allocator_wf);
