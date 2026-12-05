@@ -27,6 +27,7 @@ pub mod model;
 pub mod trace;
 pub mod movers;
 pub mod refine;
+pub mod reduction;
 
 pub use model::*;
 pub use trace::*;
