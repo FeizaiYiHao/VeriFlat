@@ -55,13 +55,12 @@ pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id:
             let prc_ptr = thread.view().owning_proc;
             let process = krnl.prc_mp.spec_index(prc_ptr);
             let ctn_ptr = thread.view().owning_container;
-            let has_pcid = true;
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
             let va_range = spec_va_range_4k(va, range);
             let live = !args_bad && cpu.view().view().state is Running && !cpu.being_killed();
             let unkilled = live && !process.being_killed() && !thread.being_killed();
             let endpoint_missing = ep_idx is Some && thread.view().endpoint_descriptors.spec_index(ep_idx->Some_0) is None;
-            let funded = unkilled && has_pcid && !endpoint_missing && thread.view().quota_4k >= base + 3 * range;
+            let funded = unkilled && !endpoint_missing && thread.view().quota_4k >= base + 3 * range;
             let mapped = table.kernel_l4_end() <= spec_v2l4index(va) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < range
                 ==> table.mapping_4k().dom().contains(va_range.view().spec_index(j)) && table.mapping_4k().spec_index(va_range.view().spec_index(j)).present
                 && !table.mapping_4k().spec_index(va_range.view().spec_index(j)).is_io;
@@ -71,9 +70,9 @@ pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id:
             &&& ret is CpuIdle ==> !args_bad && !live
             &&& ret is ErrorProcessKilled ==> live && process.being_killed()
             &&& ret is ErrorThreadKilled ==> live && !process.being_killed() && thread.being_killed()
-            &&& ret is ErrorNoPcid ==> unkilled && !has_pcid
-            &&& ret is Error ==> args_bad || (unkilled && has_pcid && endpoint_missing) || (funded && !mapped)
-            &&& ret is ErrorNoQuota ==> unkilled && has_pcid && !endpoint_missing && thread.view().quota_4k < base + 3 * range
+            &&& !(ret is ErrorNoPcid)
+            &&& ret is Error ==> args_bad || (unkilled && endpoint_missing) || (funded && !mapped)
+            &&& ret is ErrorNoQuota ==> unkilled && !endpoint_missing && thread.view().quota_4k < base + 3 * range
             &&& ret is Success ==> funded && mapped
             &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoPcid || ret is Error || ret is ErrorNoQuota || ret is Success
         },

@@ -260,13 +260,13 @@ fn new_process_share_pcid_lock_entry(
     let Tracked(endpoint_lock_perm_opt) = endpoint_lock_perm_opt;
     let Tracked(source_pagetable_lock_perm) = source_pagetable_lock_perm;
     let ghost source_k = *krnl;
-    let (source_ready, no_pcid, pcid, source_window_perms) = new_process_share_pcid_lock_source_windows(
+    let (source_ready, pcid, source_window_perms) = new_process_share_pcid_lock_source_windows(
         krnl, Tracked(&mut *lctx), source_pagetable_ptr, &source_range, Tracked(&source_pagetable_lock_perm), pcid_allc_ptr, current_thrd_ptr, Tracked(&current_thread_lock_perm),
     );
     let Tracked(source_window_perms) = source_window_perms;
     proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr); }
-    if !source_ready || no_pcid {
-        let error = if no_pcid { RetValueType::ErrorNoPcid } else { RetValueType::Error };
+    if !source_ready {
+        let error = RetValueType::Error;
         new_process_share_pcid_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, endpoint_option, Some(source_pagetable_ptr),
             Tracked(cpu_lock_perm), Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm_opt),

@@ -501,7 +501,7 @@ pub(super) fn new_process_share_pcid_lock_endpoint_and_source(
 pub(super) fn new_process_share_pcid_lock_source_windows(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, root: RwLockPageTableRoot, range: &VaRange4K, Tracked(big): Tracked<&LockPerm>,
     pcid_allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, Tracked(thread_perm): Tracked<&LockPerm>,
-) -> (ret: (bool, bool, Pcid, Tracked<Map<WindowVa, LockPerm>>))
+) -> (ret: (bool, Pcid, Tracked<Map<WindowVa, LockPerm>>))
     requires
         old(krnl).inv(),
         old(krnl).pt_mp.dom().contains(root),
@@ -576,15 +576,14 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_4k().spec_index(range.view().spec_index(j)).present
             &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_4k().spec_index(range.view().spec_index(j)).is_io
         }),
-        !ret.1,
         final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_allc_ptr),
-        !(ret.0 && !ret.1) ==> final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
-        !(ret.0 && !ret.1) ==> final(krnl).thrd_mp == old(krnl).thrd_mp,
-        !(ret.0 && !ret.1) ==> final(lctx).pagetable_window_lock_map().dom().is_empty(),
-        !(ret.0 && !ret.1) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.pagetable_window_locks
+        !(ret.0) ==> final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
+        !(ret.0) ==> final(krnl).thrd_mp == old(krnl).thrd_mp,
+        !(ret.0) ==> final(lctx).pagetable_window_lock_map().dom().is_empty(),
+        !(ret.0) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.pagetable_window_locks
             == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.pagetable_window_locks,
-        ret.0 && !ret.1 ==> {
-            &&& ret.2 == old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc).view_rodata().view().pcid
+        ret.0 ==> {
+            &&& ret.1 == old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc).view_rodata().view().pcid
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr)
             &&& final(krnl).thrd_mp == old(krnl).thrd_mp
             &&& final(krnl).pcid_allc_mp == old(krnl).pcid_allc_mp
@@ -598,26 +597,26 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
                 == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.pagetable_window_locks, *range, final(lctx).thread_id())
             &&& pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.pagetable_window_locks, *range)
         },
-        ret.0 && !ret.1 ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
+        ret.0 ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
             va_range_2m_windows(*range).contains(w) && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
-                ==> ret.3.view().dom().contains(w),
-        ret.0 && !ret.1 ==> forall|w: WindowVa| #![trigger ret.3.view().dom().contains(w)] ret.3.view().dom().contains(w) ==> {
+                ==> ret.2.view().dom().contains(w),
+        ret.0 ==> forall|w: WindowVa| #![trigger ret.2.view().dom().contains(w)] ret.2.view().dom().contains(w) ==> {
             &&& va_range_2m_windows(*range).contains(w)
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
             &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (root, w), TypedLockMode::Write)
-            &&& ret.3.view().index(w).state() is WriteLock
-            &&& ret.3.view().index(w).thread_id() == final(lctx).thread_id()
+            &&& ret.2.view().index(w).state() is WriteLock
+            &&& ret.2.view().index(w).thread_id() == final(lctx).thread_id()
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l2_owner(
                 whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                == (RwLockState::Write { thread_id: ret.3.view().index(w).thread_id(), lock_id: ret.3.view().index(w).lock_id() })
+                == (RwLockState::Write { thread_id: ret.2.view().index(w).thread_id(), lock_id: ret.2.view().index(w).lock_id() })
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).window_leaves_present(w)
             &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.window_stale_cpus.dom().contains(
                 (whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
             &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l2_entry_hides_l1(
                 whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
-        ret.0 && !ret.1 ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
-            final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == root && ret.3.view().dom().contains(w)),
+        ret.0 ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
+            final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == root && ret.2.view().dom().contains(w)),
 {
     let start_indices = va2index(range.start);
     proof { assert(krnl.pt_mp.perms_wf()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); }; }
@@ -637,11 +636,11 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
         let parent_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_perm)).owning_proc;
         proof { process_perms_wf_at(krnl.prc_mp, parent_ptr); }
         let pcid = krnl.prc_mp.borrow_rodata(parent_ptr).borrow().pcid;
-        return (true, false, pcid, Tracked(window_perms));
+        return (true, pcid, Tracked(window_perms));
     }
     if l4_ok {
         krnl.unlock_pagetable_range_existing_windows::<false>(root, range, Tracked(big), Tracked(&mut *lctx), Tracked(window_perms));
     }
-    (ready, false, 0, Tracked(Map::tracked_empty()))
+    (ready, 0, Tracked(Map::tracked_empty()))
 }
 }
