@@ -79,7 +79,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
-        process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof {
