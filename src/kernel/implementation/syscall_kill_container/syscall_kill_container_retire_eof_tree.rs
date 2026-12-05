@@ -97,7 +97,9 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
     };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_scheduler_wf); reveal(container_thread_wf); reveal(container_scheduler_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); reveal(container_thread_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by {
+        reveal(thread_pcid_reservation_wf); reveal(container_thread_wf); reveal(container_pcid_allocator_wf);
+    };
 }
 
 /// Retiring the container, which owns no process and holds no kill mark of a remaining container, process, or cpu set,
