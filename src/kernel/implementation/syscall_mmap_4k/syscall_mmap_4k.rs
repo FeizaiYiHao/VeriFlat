@@ -4,6 +4,8 @@ use crate::*;
 
 use super::syscall_mmap_4k_lock_helpers::mmap_4k_attempt;
 use super::syscall_mmap_4k_spec::*;
+#[cfg(verus_keep_ghost)]
+use super::syscall_mmap_4k_trace::mmap_4k_success_mapped_from_k;
 
 verus! {
     /// Map writable, executable anonymous 4K pages into the running process.
@@ -35,13 +37,8 @@ verus! {
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
-            ret.0 == mmap_4k_syscall_result(ret.1.view(), cpu_id, va, range),
-            !(mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is Success)
-                && !(mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is ErrorVaInUse) ==> ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-            ret.0 is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap4kPhase::Read) && ret.1.view() == final(steps).view()[0].old_u
-                || mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap4kPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
+            mmap_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), ret.1.view(), final(steps).view(), cpu_id, va, range, ret.0),
             ret.0 is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
-            !(ret.0 is Success) ==> final(steps).view().len() == 0 || mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && ret.1.view() == final(steps).view()[1].old_u,
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
@@ -54,6 +51,8 @@ verus! {
             return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
         }
         let va_range = VaRange4K::new(va, range);
-        mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range)
+        let result = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range);
+        proof { if result.0 is Success { mmap_4k_success_mapped_from_k(&*krnl, cpu_id, va, range); } }
+        result
     }
 } // verus!
