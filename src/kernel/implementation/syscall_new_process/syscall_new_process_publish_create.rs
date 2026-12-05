@@ -91,7 +91,7 @@ pub(super) fn create_and_release_staged_process(
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ctn_mp: final(krnl).ctn_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, it_mp: final(krnl).it_mp,
-            pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
+            pcid_cnt_mp: final(krnl).pcid_cnt_mp, ..*old(krnl) }),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom().insert(ret.0),
         forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)] old(krnl).prc_mp.dom().contains(p) ==> {
             &&& final(krnl).prc_mp.spec_index(p).view_rodata() == old(krnl).prc_mp.spec_index(p).view_rodata()
@@ -200,6 +200,7 @@ pub(super) fn create_and_release_staged_process(
             page_ptr2page_index_neq(pagetable_pg_ptr, l4_pg_ptr);
         };
     }
+    proof { thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, current_thrd_ptr); }
     let (child_ptr, target_pagetable_ptr, Tracked(child_lock_perm), Tracked(target_pagetable_lock_perm)) = create_process_from_staged_pages(
         krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, current_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
         Tracked(&mut *lctx), Tracked(&process_page_lock_perm), Tracked(&pagetable_page_lock_perm), Tracked(&l4_page_lock_perm),

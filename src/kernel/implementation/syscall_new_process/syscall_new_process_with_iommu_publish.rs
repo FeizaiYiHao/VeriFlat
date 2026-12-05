@@ -255,6 +255,7 @@ pub(super) fn publish_staged_process_with_iommu(
             page_ptr2page_index_neq(iommu_table_pg_ptr, iommu_l4_pg_ptr);
         };
     }
+    proof { thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, current_thrd_ptr); }
     let (child_ptr, target_pagetable_ptr, iommu_table_ptr, Tracked(child_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(iommu_table_lock_perm)) = create_process_with_iommu_from_staged_pages(
         krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, current_thrd_ptr,
         ctn_ptr, pcid_allc_ptr, pcid, Tracked(&mut *lctx), Tracked(&process_page_lock_perm), Tracked(&pagetable_page_lock_perm),

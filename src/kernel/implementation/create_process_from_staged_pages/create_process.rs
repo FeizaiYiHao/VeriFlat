@@ -15,6 +15,13 @@ pub fn create_process_from_staged_pages(
         old(krnl).inv(),
         old(lctx).kernel_view_locking_state() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)]
+            old(lctx).cpu_lock_map().dom().contains(cpu) ==> !(old(krnl).cpu_arr.spec_index(cpu).view().view().view().state is Off),
+        forall|p: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(p)]
+            old(lctx).page_lock_map().dom().contains(p) ==> old(krnl).pg_arr.lock_id_by_index(p).major < PCID_COUNTER_LOCK_MAJOR,
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
         page_ptr_valid(l4_pg_ptr),
@@ -69,7 +76,7 @@ pub fn create_process_from_staged_pages(
         l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
         l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
-        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pcid_cnt_mp: final(krnl).pcid_cnt_mp, ..*old(krnl) }),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom().insert(process_pg_ptr),
         final(krnl).prc_mp.spec_index(parent_ptr).view().owned_threads == old(krnl).prc_mp.spec_index(parent_ptr).view().owned_threads,
         final(krnl).prc_mp.spec_index(parent_ptr).being_killed() == old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
@@ -186,8 +193,18 @@ pub fn create_process_from_staged_pages(
         assert(!parent_ancestors.contains(parent_ptr)) by { process_uppertree_seq_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, parent_ptr); };
         assert(!krnl.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by { process_children_parent_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, process_pg_ptr); };
         assert(parent_children.len() <= NUM_PAGES) by { process_children_parent_wf_implies_children_in_tree(root_process, process_tree_dom, krnl.prc_mp, parent_ptr); distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&*krnl, parent_children); };
-        assert(krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID) by {
-            thread_pcid_reservation_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, staging_thrd_ptr); pcid_allocator_free_stack_wf_at(krnl.pcid_allc_mp, pcid_allc_ptr, pcid);
+        thread_pcid_reservation_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, krnl.pcid_cnt_mp, staging_thrd_ptr);
+        let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+        assert(krnl.pcid_cnt_mp.dom().contains(table_ptr) && krnl.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pcid_allc_ptr)
+            by { reveal(pcid_allocator_pcid_counters_wf); };
+        assert(page_ptr_2m_valid(pcid_allc_ptr)) by { pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, table_ptr); };
+    }
+    let counter_table = pcid_counters_ptr_exec(pcid_allc_ptr);
+    let Tracked(counter_lock_perm) = krnl.wlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx));
+    proof {
+        let cell = krnl.pcid_cnt_mp.spec_index(counter_table).cells.spec_index(pcid).view().view();
+        assert(cell.count == 0 && cell.holders.view() =~= Set::empty()) by {
+            broadcast use vstd::set::lemma_set_contains_len;
         };
     }
     let ghost page_locks = lctx.page_lock_map();
@@ -235,9 +252,7 @@ pub fn create_process_from_staged_pages(
     process_map_link_new_child(&mut krnl.prc_mp, parent_ptr, process_pg_ptr, Ghost(ancestors), Tracked(&*lctx), Tracked(parent_lock_perm), Tracked(&process_lock_perm));
     proof { container_map_add_owned_process(&mut krnl.ctn_mp, ctn_ptr, process_pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
     thread_map_set_reserved_pcid(&mut krnl.thrd_mp, staging_thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(staging_thread_lock_perm));
-    proof {
-        pcid_allocator_map_take_reservation(&mut krnl.pcid_allc_mp, pcid_allc_ptr, process_pg_ptr, pcid, lctx.pcid_allocator_lock_map(), lctx.thread_id());
-    }
+    krnl.pcid_cnt_mp.add_holder(counter_table, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
     proof {
         lctx.enter_kernel_view_release();
         lctx.update_lock_id(KernelObjId::Page(l4_pg_idx), page_locks.index(l4_pg_idx).lock_id, krnl.pg_arr.lock_id_by_index(l4_pg_idx));
@@ -252,6 +267,8 @@ pub fn create_process_from_staged_pages(
         )) by { reveal(create_process_from_staged_pages_eof_transition_framing); ancestors.to_set_ensures(); };
         create_process_from_staged_pages_eof_inv(*old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     }
+    krnl.wunlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
+    proof { reveal(create_process_from_staged_pages_eof_transition_framing); }
     (process_pg_ptr, pagetable_pg_ptr, Tracked(process_lock_perm), Tracked(pagetable_lock_perm))
 }
 }
