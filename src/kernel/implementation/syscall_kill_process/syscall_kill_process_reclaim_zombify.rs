@@ -414,11 +414,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
-    }
+    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
@@ -545,11 +541,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
-    }
+    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
@@ -676,11 +668,7 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
-    }
+    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
@@ -960,10 +948,7 @@ pub(crate) fn kill_reclaim_zombify(
         process.state = Ghost(ProcessState::Zombie);
     }
     proof {
-        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by {
-            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
-            reveal(LockedMap::typed_lock_map_aligned);
-        };
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); };
         assert(kill_zombify_eof_transition_framing(locked, *krnl, target, pcid_allc_ptr)) by { reveal(kill_zombify_eof_transition_framing); };
         kill_zombify_eof(locked, *krnl, target, pcid_allc_ptr);
     }

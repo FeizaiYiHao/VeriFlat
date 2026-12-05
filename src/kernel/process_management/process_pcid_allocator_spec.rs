@@ -20,8 +20,7 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
     }
     &&& forall|table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr|
         #![trigger counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p)]
-        counters.dom().contains(table) && pcid_valid(pcid)
-            && counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) ==> {
+        counters.dom().contains(table) && pcid_valid(pcid) && counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) ==> {
             let process = prc_mp.spec_index(p);
             let ctn = process.view_rodata().view().owning_container;
             &&& prc_mp.dom().contains(p)
@@ -35,15 +34,12 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
 
 /// A non-kernel PCID is free exactly when it has neither a live holder nor a pending
 /// reservation. The allocator may retain a stale reservation while the count is nonzero.
-pub open spec fn pcid_allocator_counter_partition_entry(
-    allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
-) -> bool {
+pub open spec fn pcid_allocator_counter_partition_entry(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid) -> bool {
     let object = allocators.spec_index(allocator);
     let table = pcid_counters_ptr(allocator);
     let cell = counters.spec_index(table).cells.spec_index(pcid).view().view();
     &&& counters.dom().contains(table)
-    &&& object.view().free_stack.view().contains(pcid)
-        == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
+    &&& object.view().free_stack.view().contains(pcid) == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
 }
 
 // Proof dependency (confirmed): pcid_allocator_pcid_counters_wf supplies the allocator/table correspondence.
@@ -52,16 +48,13 @@ pub open spec fn pcid_allocator_pcid_counters_partition_wf(allocators: PcidAlloc
     forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
         #![trigger pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)]
         #![trigger allocators.spec_index(allocator).view().free_stack.view().contains(pcid)]
-        allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
-            ==> pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)
+        allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)
 }
 
 /// A reserving thread names a zero-count cell. Once the child holds the cell, the
 /// allocator's old reservation may remain until the last holder releases the PCID.
 #[verifier::opaque]
-pub open spec fn thread_pcid_counter_reservation_wf(
-    containers: ContainerLockedMap, threads: ThreadLockedMap, allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap,
-) -> bool {
+pub open spec fn thread_pcid_counter_reservation_wf(containers: ContainerLockedMap, threads: ThreadLockedMap, allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap) -> bool {
     &&& forall|thread: RwLockThreadPtr| #![trigger threads.spec_index(thread).view().reserved_pcid]
         threads.dom().contains(thread) && threads.spec_index(thread).view().reserved_pcid.view() is Some ==> {
             let t = threads.spec_index(thread).view();

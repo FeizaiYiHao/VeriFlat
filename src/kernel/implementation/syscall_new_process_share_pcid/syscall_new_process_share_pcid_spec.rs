@@ -109,8 +109,7 @@ pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: Kernel
 #[verifier::opaque]
 pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.container_map[container]]
-        trace[0].old_u.container_map.dom().contains(container)
-        ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
+        trace[0].old_u.container_map.dom().contains(container) ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
 
     &&& trace.len() == 1
     &&& trace[0].old_u == pre
@@ -122,11 +121,9 @@ pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>
 #[verifier::opaque]
 pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.container_map[container]]
-        trace[0].old_u.container_map.dom().contains(container)
-        ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
+        trace[0].old_u.container_map.dom().contains(container) ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
     &&& forall|container: RwLockContainerPtr| #![trigger trace[1].old_u.container_map[container]]
-        trace[1].old_u.container_map.dom().contains(container)
-        ==> trace[1].new_u.container_map[container].free_pcids == trace[1].old_u.container_map[container].free_pcids
+        trace[1].old_u.container_map.dom().contains(container) ==> trace[1].new_u.container_map[container].free_pcids == trace[1].old_u.container_map[container].free_pcids
 
     &&& trace.len() == 2
     &&& new_process_share_pcid_trace_after_enter(trace.take(1), pre, cpu_id, range, regs, ep_idx, with_iommu)
@@ -138,8 +135,7 @@ pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelSte
 #[verifier::opaque]
 pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.container_map[container]]
-        start <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container)
-        ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
+        start <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container) ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
 
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
@@ -152,8 +148,7 @@ pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>
 #[verifier::opaque]
 pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.container_map[container]]
-        0 <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container)
-        ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
+        0 <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container) ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
 
     // Enter, publish, one to four share steps per page, and finish.
     &&& range.len as int + 3 <= trace.len() as int
@@ -183,11 +178,9 @@ pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU
     &&& new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, None, false, ret)
     &&& (ret is SuccessPairUsize) == (expected is Success)
     &&& !(ret is SuccessPairUsize) ==> ret == expected
-    &&& ret is SuccessPairUsize ==> post.process_map.dom().contains(ret->SuccessPairUsize_value1)
-        && post.process_map[ret->SuccessPairUsize_value1].pcid == pre.process_map[parent].pcid
+    &&& ret is SuccessPairUsize ==> post.process_map.dom().contains(ret->SuccessPairUsize_value1) && post.process_map[ret->SuccessPairUsize_value1].pcid == pre.process_map[parent].pcid
     &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.container_map[container]]
-        0 <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container)
-        ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
+        0 <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container) ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
 }
 
 /// The shared-PCID entry result, complete trace, and concrete child-thread guarantee.
@@ -205,5 +198,4 @@ pub open spec fn new_process_share_pcid_syscall_post(pre: &KernelK, post: &Kerne
         &&& post.thrd_mp.spec_index(thread).view().owning_proc == child
     }
 }
-
 }

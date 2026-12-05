@@ -144,10 +144,7 @@ pub open spec fn new_thread_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, 
     }
 }
 
-pub open spec fn new_thread_syscall_post(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    regs: Registers, ep_idx: Option<EndpointIdx>, ret: RetValueType,
-) -> bool {
+pub open spec fn new_thread_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, ret: RetValueType) -> bool {
     &&& new_thread_syscall_trace(trace, pre, post, cpu_id, regs, ep_idx, ret is Success)
     &&& ret == new_thread_syscall_result(pre, cpu_id, ep_idx)
 }

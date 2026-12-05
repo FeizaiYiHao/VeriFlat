@@ -17,8 +17,7 @@ pub(super) proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, table_
         forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
             post.pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other),
         forall|pcid: Pcid| #![trigger post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid)]
-            pcid_valid(pcid) ==> post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view()
-                == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view(),
+            pcid_valid(pcid) ==> post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view() == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view(),
     ensures
         post.inv(),
         post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count <= NUM_PAGES,

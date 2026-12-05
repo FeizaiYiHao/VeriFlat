@@ -241,10 +241,7 @@ pub open spec fn alloc_quota_4k_syscall_post(pre: KernelU, post: KernelU, trace:
     &&& ret == alloc_quota_4k_syscall_result(pre, cpu_id, alloc_amount)
 }
 
-pub open spec fn alloc_thread_quota_4k_syscall_post(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    alloc_amount: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn alloc_thread_quota_4k_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     &&& alloc_thread_quota_4k_syscall_trace(trace, pre, post, cpu_id, alloc_amount, ret)
     &&& ret == alloc_thread_quota_4k_syscall_result(pre, cpu_id, alloc_amount)
 }
@@ -254,10 +251,7 @@ pub open spec fn alloc_quota_2m_syscall_post(pre: KernelU, post: KernelU, trace:
     &&& ret == alloc_quota_2m_syscall_result(pre, cpu_id, alloc_amount)
 }
 
-pub open spec fn alloc_thread_quota_2m_syscall_post(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    alloc_amount: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn alloc_thread_quota_2m_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     &&& alloc_thread_quota_2m_syscall_trace(trace, pre, post, cpu_id, alloc_amount, ret)
     &&& ret == alloc_thread_quota_2m_syscall_result(pre, cpu_id, alloc_amount)
 }

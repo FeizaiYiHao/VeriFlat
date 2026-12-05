@@ -67,8 +67,7 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         share_caller_4k_enter_step_pre(pre, cpu_id, source, target, phase),
         share_caller_4k_enter_step(pre, post, cpu_id, source, target, phase),
-    ensures phase is Read || share_caller_4k_trace_after_hold(before, cpu_id, source, target)
-        ==> share_caller_4k_trace_after_enter(steps.view(), cpu_id, source, target, phase),
+    ensures phase is Read || share_caller_4k_trace_after_hold(before, cpu_id, source, target) ==> share_caller_4k_trace_after_enter(steps.view(), cpu_id, source, target, phase),
 {
     if phase is Read || share_caller_4k_trace_after_hold(before, cpu_id, source, target) {
         reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_trace_after_enter);
@@ -275,9 +274,7 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
             if !checked.leaves_present() { va_range_2m_windows_contains_window_of_first_n_pages(target_range, target_range.len as int); }
         }
     }
-    assert(share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret) by {
-        reveal(share_caller_4k_tables_result);
-    };
+    assert(share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret) by { reveal(share_caller_4k_tables_result); };
 }
 
 /// The cpu, its running thread that shared every page of a caller share, the thread's recorded caller, all write-held, and both page
@@ -465,9 +462,7 @@ pub(super) proof fn share_caller_4k_result_from_k(
     kernel_thread_projection_at(pre, caller_ptr); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(pre, source_process); kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(pre, target_process);
     kernel_process_projection_at(krnl, target_process); kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
-    assert(ret == share_caller_4k_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, source_va, target_va, range, phase)) by {
-        reveal(share_caller_4k_tables_result);
-    };
+    assert(ret == share_caller_4k_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, source_va, target_va, range, phase)) by { reveal(share_caller_4k_tables_result); };
 }
 
 /// A rejected read attempt records no projected change and returns its original caller-share result.

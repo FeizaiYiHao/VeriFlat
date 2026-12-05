@@ -280,10 +280,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         only_holder
     } else { false };
     let Tracked(needflush_lock_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
-    proof {
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
-        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
-    }
+    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); }
     let ghost finish_k = steps.snapshot_k();
     let ghost finish_before = steps.view();
     let ghost flushed = krnl.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush;

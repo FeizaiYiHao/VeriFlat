@@ -5,7 +5,6 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use vstd::simple_pptr::PPtr;
 
 verus! {
-
 /// Linear ownership of the original page's bytes outside the retyped objects.
 /// Only the split of a complete allocator page can mint this permission.
 tracked struct PcidBackingPerm {
@@ -57,7 +56,9 @@ pub struct PcidCountersUnLockedMap {
 
 impl PcidCountersUnLockedMap {
     pub fn new_empty() -> (ret: Self)
-        ensures pcid_counters_perms_wf(ret), ret.dom().is_empty(),
+        ensures
+            pcid_counters_perms_wf(ret),
+            ret.dom().is_empty(),
     {
         let ret = Self { tables: Tracked(Map::tracked_empty()) };
         proof { pcid_counter_map_new_empty_eof(ret); }
@@ -87,10 +88,7 @@ impl PcidCountersUnLockedMap {
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 old(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
-        proof {
-            self.tables.borrow_mut().tracked_insert(ptr, table);
-            pcid_counter_map_insert_eof(*old(self), *self, ptr, self.spec_index(ptr));
-        }
+        proof { self.tables.borrow_mut().tracked_insert(ptr, table); pcid_counter_map_insert_eof(*old(self), *self, ptr, self.spec_index(ptr)); }
     }
 
     pub fn remove_with_perm(&mut self, ptr: RwLockPcidCountersPtr, Tracked(lctx): Tracked<&LocalContext>) -> (ret: Tracked<PcidCounters>)
@@ -407,5 +405,4 @@ pub proof fn pcid_allocator_pcid_counters_wf_at(allocators: PcidAllocatorLockedM
             &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().container_depth
         },
 { reveal(pcid_allocator_pcid_counters_wf); }
-
 }

@@ -762,11 +762,7 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 6); page_ptr_sequence_index_in_mapped_set(bootstrap_seq, 7);
         rekey_published_4k_page_chain(lctx, bootstrap_seq, 8, cpu_set_page_locks);
     }
-    proof {
-        assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by {
-            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
-        };
-    }
+    proof { assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }
     (child_pcid_allocator_lock_perm, child_container_lock_perm)
 }
 

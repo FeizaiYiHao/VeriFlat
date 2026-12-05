@@ -122,8 +122,6 @@ pub(crate) proof fn kill_container_retire_root_eof(
     kill_retire_eof_process_relations(pre, post, lctx, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_iommu(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_tlb(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
-    assert(post.pcid_cnt_mp == pre.pcid_cnt_mp && post.pcid_allc_mp == pre.pcid_allc_mp) by {
-        reveal(kill_retire_eof_transition_framing);
-    };
+    assert(post.pcid_cnt_mp == pre.pcid_cnt_mp && post.pcid_allc_mp == pre.pcid_allc_mp) by { reveal(kill_retire_eof_transition_framing); };
 }
 } // verus!

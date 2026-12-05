@@ -18,11 +18,9 @@ pub fn release_endpoint_last_reference(
         old(krnl).inv(),
         ({
             let current = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
-            current is Some && old(krnl).thrd_mp.dom().contains(current->Some_0)
-                && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+            current is Some && old(krnl).thrd_mp.dom().contains(current->Some_0) && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
                 && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
-                ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-                    && refund_prc == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process
+                ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && refund_prc == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process
         }),
         (refund_prc is Some) == (refund_process_perm is Some),
         refund_prc matches Some(caller) ==> {

@@ -50,12 +50,14 @@ pub(crate) open spec fn kill_refund_direct_quota_eof_transition_framing(pre: Ker
 pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, size: PageSize, amount: usize)
     requires
         pre.inv(),
-        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         kill_refund_direct_quota_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, size, amount),
-        post.prc_mp.perms_wf(), thread_perms_wf(post.thrd_mp),
+        post.prc_mp.perms_wf(),
+        thread_perms_wf(post.thrd_mp),
     ensures post.inv(),
 {
     reveal(kill_refund_direct_quota_eof_transition_framing);

@@ -65,18 +65,14 @@ pub open spec fn split_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n
 
 
 /// The syscall result and recorded user-visible steps.
-pub open spec fn split_2m_syscall_spec(
-    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn split_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& ret is SuccessUsize ==> ret->SuccessUsize_value == n
     &&& split_2m_syscall_trace(trace, cpu_id, n, ret)
     &&& split_2m_syscall_result(pre, cpu_id, n, ret)
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn split_2m_syscall_post(
-    pre: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn split_2m_syscall_post(pre: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& split_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)
     &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
     &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0)

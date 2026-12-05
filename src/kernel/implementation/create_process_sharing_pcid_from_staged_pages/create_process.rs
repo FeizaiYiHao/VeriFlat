@@ -254,10 +254,7 @@ pub fn create_process_sharing_pcid_from_staged_pages(
     process_map_link_new_child(&mut krnl.prc_mp, parent_ptr, process_pg_ptr, Ghost(ancestors), Tracked(&*lctx), Tracked(parent_lock_perm), Tracked(&process_lock_perm));
     proof { container_map_add_owned_process(&mut krnl.ctn_mp, ctn_ptr, process_pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
     krnl.pcid_cnt_mp.add_holder(counter_table, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
-    proof {
-        assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id()))
-            by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-    }
+    proof { assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }
     proof {
         lctx.enter_kernel_view_release();
         lctx.update_lock_id(KernelObjId::Page(l4_pg_idx), page_locks.index(l4_pg_idx).lock_id, krnl.pg_arr.lock_id_by_index(l4_pg_idx));

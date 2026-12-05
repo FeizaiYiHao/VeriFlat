@@ -208,9 +208,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process_share_pcid(
         iommu_table is Some ==> final(krnl).it_mp.dom().contains(iommu_table->Some_0) && final(krnl).it_mp.spec_index(iommu_table->Some_0).view().is_empty(),
 {
     hide(Seq::contains);
-    proof {
-        kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl); steps.rebase_snapshot_k_if_unchanged(&*krnl);
-    }
+    proof { kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl); steps.rebase_snapshot_k_if_unchanged(&*krnl); }
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked child_lock_perm = child_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
@@ -263,8 +261,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process_share_pcid(
         initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range), Ghost(pcid),
     );
     proof {
-        assert(krnl.prc_mp.dom().contains(child_ptr)
-            && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by {
+        assert(krnl.prc_mp.dom().contains(child_ptr) && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by {
             reveal(kernel_new_thread_fields);
             reveal(held_processes_unchanged);
         };

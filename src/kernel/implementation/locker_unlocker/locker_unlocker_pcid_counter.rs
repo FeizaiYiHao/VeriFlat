@@ -4,7 +4,6 @@ use super::locker_unlocker_pcid_counter_eof::pcid_counter_lock_op_eof;
 use vstd::prelude::*;
 
 verus! {
-
 impl KernelK {
     pub fn wlock_pcid_counter(&mut self, table_ptr: RwLockPcidCountersPtr, pcid: Pcid, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
         requires
@@ -53,10 +52,7 @@ impl KernelK {
             };
         }
         let ret = self.pcid_cnt_mp.wlock_counter(table_ptr, pcid, Tracked(&mut *lctx));
-        proof {
-            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-            pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid);
-        }
+        proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid); }
         ret
     }
 
@@ -96,12 +92,7 @@ impl KernelK {
             };
         }
         self.pcid_cnt_mp.wunlock_counter(table_ptr, pcid, Tracked(&mut *lctx), lock_perm);
-        proof {
-            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-            pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid);
-        }
+        proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid); }
     }
 }
-
-
 }

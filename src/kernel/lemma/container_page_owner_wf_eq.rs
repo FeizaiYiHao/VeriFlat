@@ -10,8 +10,7 @@ pub proof fn container_owned_pages_wf_at(ctn_mp: ContainerLockedMap, pg_arr: Pag
         index_valid(NUM_PAGES, pg_idx),
         !pg_arr.spec_index(pg_idx).view().view().is_merged(),
     ensures
-        ctn_mp.spec_index(ctn_ptr).view().owned_pages.view().contains(page_index2page_ptr(pg_idx))
-            == (pg_arr.spec_index(pg_idx).view().view().owning_container == ctn_ptr),
+        ctn_mp.spec_index(ctn_ptr).view().owned_pages.view().contains(page_index2page_ptr(pg_idx)) == (pg_arr.spec_index(pg_idx).view().view().owning_container == ctn_ptr),
 { reveal(container_owned_pages_wf); }
 
 // Framing lemma for `container_owned_pages_wf`: it reads containers' `owned_pages`, slots' `owning_container`, and only the merged and huge-page classes of page states.

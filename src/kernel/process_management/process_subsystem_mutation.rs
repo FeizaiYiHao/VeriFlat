@@ -1380,11 +1380,7 @@ pub fn pcid_allocator_map_init_boot_2m(
         ret.view().nested_locks_free_or_write_held_by(None),
 {
     let tracked mut lctx = LocalContext::new_bootstrap(cpu_id);
-    proof {
-        assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by {
-            reveal(LockedMap::typed_lock_map_aligned);
-        };
-    }
+    proof { assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     let (lock_perm, counters) = pcid_allocator_map_insert_new_2m(pcid_allc_mp, allc_ptr, allocator_value, Ghost(allocator_ghost),
         Ghost(root_process), Tracked(page_perm), Tracked(&mut lctx));
     pcid_allc_mp.wunlock(allc_ptr, Tracked(&mut lctx), lock_perm, Ghost(KernelObjId::PcidAllocator(allc_ptr)));

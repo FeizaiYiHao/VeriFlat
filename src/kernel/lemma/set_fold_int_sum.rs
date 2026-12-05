@@ -171,5 +171,4 @@ pub proof fn nonneg_values_implies_set_fold_int_sum_ge_two_members<A>(s: Set<A>,
     member_remove_implies_set_fold_int_sum_minus_member(s, value, value, first);
     nonneg_values_implies_set_fold_int_sum_ge_member(s.remove(first), value, second);
 }
-
 }

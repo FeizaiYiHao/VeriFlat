@@ -3,7 +3,6 @@ use vstd::prelude::*;
 use vstd::simple_pptr::PointsTo;
 
 verus! {
-
 pub const PCID_COUNTERS_OFFSET: usize = 64 * 1024;
 pub const PCID_COUNTER_CELL_BYTES: usize = 64;
 
@@ -156,11 +155,9 @@ pub(crate) fn split_pcid_allocator_page_into_counters(
 
 impl NestedMapMembership for PcidCounters {
     open spec fn nested_locks_free_or_write_held_by(&self, writer: Option<LockThreadId>) -> bool {
-        forall|pcid: Pcid| #![trigger self.cells.spec_index(pcid)] pcid_valid(pcid)
-            ==> lock_free_or_write_held_by(self.cells.spec_index(pcid).view().locking_thread(), writer)
+        forall|pcid: Pcid| #![trigger self.cells.spec_index(pcid)] pcid_valid(pcid) ==> lock_free_or_write_held_by(self.cells.spec_index(pcid).view().locking_thread(), writer)
     }
 }
-
 }
 
 const _: () = assert!(core::mem::size_of::<PcidCounterRwLock>() == PCID_COUNTER_CELL_BYTES);

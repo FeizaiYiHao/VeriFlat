@@ -32,8 +32,7 @@ pub open spec fn pcid_allocator_free_stack_wf(pcid_allc_mp: PcidAllocatorLockedM
         pcid_allc_mp.dom().contains(pa) ==> {
             &&& pcid_allc_mp.spec_index(pa).view_ghost().wf()
             &&& forall|pcid: Pcid| #![trigger pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
-                pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)
-                    ==> !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
+                pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid) ==> !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
         }
 }
 
@@ -43,7 +42,6 @@ pub proof fn pcid_allocator_free_stack_wf_at(pcid_allc_mp: PcidAllocatorLockedMa
         pcid_allc_mp.dom().contains(pcid_allc_ptr),
     ensures
         pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().wf(),
-        pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
-            ==> !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
+        pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid) ==> !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
 { reveal(pcid_allocator_free_stack_wf); }
 }

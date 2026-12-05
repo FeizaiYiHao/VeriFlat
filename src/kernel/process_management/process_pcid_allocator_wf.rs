@@ -2,10 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-pub proof fn process_pcid_counter_wf_process_at(
-    ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap, p: RwLockProcessPtr,
-)
-    requires process_pcid_counter_wf(ctn_mp, prc_mp, counters), prc_mp.dom().contains(p),
+pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap, p: RwLockProcessPtr)
+    requires
+        process_pcid_counter_wf(ctn_mp, prc_mp, counters),
+        prc_mp.dom().contains(p),
     ensures ({
         let process = prc_mp.spec_index(p);
         let ctn = process.view_rodata().view().owning_container;
@@ -20,10 +20,7 @@ pub proof fn process_pcid_counter_wf_process_at(
     }),
 { reveal(process_pcid_counter_wf); }
 
-pub proof fn process_pcid_counter_wf_holder_at(
-    ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap,
-    table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr,
-)
+pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap, table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr)
     requires
         process_pcid_counter_wf(ctn_mp, prc_mp, counters),
         counters.dom().contains(table),
@@ -38,9 +35,7 @@ pub proof fn process_pcid_counter_wf_holder_at(
         table == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().owning_container).view_rodata().view().pcid_allocator),
 { reveal(process_pcid_counter_wf); }
 
-pub proof fn pcid_allocator_pcid_counters_partition_wf_at(
-    allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
-)
+pub proof fn pcid_allocator_pcid_counters_partition_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_allocator_pcid_counters_partition_wf(allocators, counters),
         allocators.dom().contains(allocator),

@@ -15,8 +15,7 @@ pub open spec fn claim_pcid_eof_transition_framing(pre: KernelK, post: KernelK, 
     &&& pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
     &&& !post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
     &&& forall|other: Pcid| #![trigger post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(other)]
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(other)
-            <==> other == pcid || post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(other)
+        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(other) <==> other == pcid || post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(other)
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserve_ensures(&pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost(), pcid, thrd_ptr)
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).being_killed() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).being_killed()

@@ -1379,15 +1379,10 @@ pub open spec fn kernel_u_killed_caller_taken_over(old_u: KernelU, new_u: Kernel
 pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let current_thread = old_u.cpu_array[cpu_id as int].current_thread;
     let caller = old_u.cpu_array[cpu_id as int].current_process->Some_0;
-    let process_kill = current_thread is Some
-        && old_u.thread_map.dom().contains(current_thread->Some_0)
-        && old_u.thread_map[current_thread->Some_0].syscall_progress is Some
-        && old_u.thread_map[current_thread->Some_0].syscall_progress->Some_0 is KillProcess
-        && old_u.cpu_array[cpu_id as int].current_process is Some
-        && old_u.process_map.dom().contains(caller)
+    let process_kill = current_thread is Some && old_u.thread_map.dom().contains(current_thread->Some_0) && old_u.thread_map[current_thread->Some_0].syscall_progress is Some
+        && old_u.thread_map[current_thread->Some_0].syscall_progress->Some_0 is KillProcess && old_u.cpu_array[cpu_id as int].current_process is Some && old_u.process_map.dom().contains(caller)
         && old_u.container_map.dom().contains(old_u.process_map[caller].owning_container);
-    &&& process_kill ==> new_u.container_map[old_u.process_map[caller].owning_container].quota_4k
-        == old_u.container_map[old_u.process_map[caller].owning_container].quota_4k
+    &&& process_kill ==> new_u.container_map[old_u.process_map[caller].owning_container].quota_4k == old_u.container_map[old_u.process_map[caller].owning_container].quota_4k
     &&& {
         ||| kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id)
         ||| kernel_u_killed_caller_woken(old_u, new_u, cpu_id)
@@ -1533,10 +1528,7 @@ pub open spec fn kernel_u_trap_return_values_written_step(old_u: KernelU, new_u:
 pub open spec fn process_sole_live_pcid_holder(u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let process = u.process_map[prc_ptr];
     forall|other: RwLockProcessPtr| #![trigger u.process_map[other]]
-        u.process_map.dom().contains(other) && other != prc_ptr
-            && u.process_map[other].owning_container == process.owning_container
-            && !u.process_map[other].zombie
+        u.process_map.dom().contains(other) && other != prc_ptr && u.process_map[other].owning_container == process.owning_container && !u.process_map[other].zombie
         ==> u.process_map[other].pcid != process.pcid
 }
-
 } // verus!

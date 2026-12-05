@@ -182,14 +182,9 @@ fn share_caller_4k_locked(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         assert({
-            &&& krnl.pt_mp.spec_index(source_pagetable).locking_thread() is Read
-                ==> !krnl.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
-            &&& krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Read
-                ==> !krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
-        }) by {
-            pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
-            pagetable_perms_wf_at(krnl.pt_mp, target_pagetable);
-        };
+            &&& krnl.pt_mp.spec_index(source_pagetable).locking_thread() is Read ==> !krnl.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
+            &&& krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Read ==> !krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
+        }) by { pagetable_perms_wf_at(krnl.pt_mp, source_pagetable); pagetable_perms_wf_at(krnl.pt_mp, target_pagetable); };
         assert(held_k.pt_lower.view().insert(target_pagetable, held_k.pt_lower.view().spec_index(target_pagetable)) =~= held_k.pt_lower.view()) by {
             pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         };

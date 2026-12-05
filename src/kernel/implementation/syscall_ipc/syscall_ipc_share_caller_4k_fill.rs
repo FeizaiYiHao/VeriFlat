@@ -1181,10 +1181,7 @@ fn share_caller_4k_fill_success(
             Ghost(source_windows), Ghost(target_windows), Ghost(entered.len() as int));
         (Tracked(read_perm), Tracked(target_windows))
     };
-    proof {
-        share_caller_4k_range_steps_from_share(&*steps, entered, entered.len() as int, cpu_id);
-        thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr);
-    }
+    proof { share_caller_4k_range_steps_from_share(&*steps, entered, entered.len() as int, cpu_id); thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr); }
     share_caller_4k_share_and_exit(krnl, source_range, target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable,
         Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_read_perm),
         Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Fill), Ghost(missing), Ghost(entered), Ghost(start_k));
@@ -1318,8 +1315,7 @@ pub(super) fn share_caller_4k_fill_attempt(
     proof {
         share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range, *target_range,
             tables, found);
-        assert(!(krnl.prc_mp.spec_index(caller_process).view().state.view() is Zombie)
-            && !(krnl.prc_mp.spec_index(caller_process).view().state.view() is TablesEmptied)) by {
+        assert(!(krnl.prc_mp.spec_index(caller_process).view().state.view() is Zombie) && !(krnl.prc_mp.spec_index(caller_process).view().state.view() is TablesEmptied)) by {
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_perms_wf_at(krnl.prc_mp, caller_process);
             process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
         };

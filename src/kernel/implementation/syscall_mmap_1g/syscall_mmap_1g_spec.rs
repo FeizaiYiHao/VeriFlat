@@ -295,18 +295,14 @@ pub open spec fn mmap_1g_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, v
 }
 
 /// The syscall result and recorded user-visible steps.
-pub open spec fn mmap_1g_syscall_spec(
-    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn mmap_1g_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& ret == mmap_1g_syscall_result(pre, cpu_id, va, len)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> mmap_1g_syscall_trace(trace, cpu_id, va, len)
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn mmap_1g_syscall_post(
-    pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn mmap_1g_syscall_post(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& mmap_1g_syscall_spec(pre, trace, cpu_id, va, len, ret)
     &&& ret is Success ==> mmap_1g_syscall_success_mapped(post, cpu_id, va, len)
 }

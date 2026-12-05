@@ -99,11 +99,9 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
         index_valid(NUM_CPUS, cpu_id),
         ({
             let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
-            current is Some && before.thrd_mp.dom().contains(current->Some_0)
-                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+            current is Some && before.thrd_mp.dom().contains(current->Some_0) && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
                 && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
-                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-                    && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
         }),
         refund_prc matches Some(caller) ==> {
             &&& before.prc_mp.dom().contains(caller)
@@ -230,6 +228,5 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
             kernel_container_projection_at(after, owner);
         }
     };
-
 }
 }

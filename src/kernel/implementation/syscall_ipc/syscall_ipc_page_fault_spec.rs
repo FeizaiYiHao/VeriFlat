@@ -92,9 +92,7 @@ pub open spec fn page_fault_syscall_spec(
 }
 
 /// The trap establishes the flush choices and leaves the CPU running unless it returns CpuIdle.
-pub open spec fn page_fault_syscall_post(
-    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType,
-) -> bool {
+pub open spec fn page_fault_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType) -> bool {
     let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
     let pager_slot = page_fault_pager_endpoint_index(*pre, cpu_id);
     let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, pager_slot));

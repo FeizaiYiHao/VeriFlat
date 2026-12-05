@@ -873,7 +873,8 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
 /// Clearing direct pending quota and crediting the caller changes only that process in the user projection.
 pub(crate) proof fn kill_direct_refund_projection_from_k(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, size: PageSize, amount: usize)
     requires
-        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
         amount > 0,
         kill_refund_direct_quota_eof_transition_framing(*pre, *post, prc_ptr, thrd_ptr, size, amount),
     ensures
@@ -929,7 +930,8 @@ pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK
             && pre.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
         scope is Subtree,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
-        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
         pre.prc_mp.spec_index(target).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container,
         amount > 0,
         kill_refund_direct_quota_eof_transition_framing(*pre, *post, prc_ptr, thrd_ptr, size, amount),
@@ -963,7 +965,8 @@ pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: K
             && pre.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
         scope is Subtree,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
-        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
         pre.prc_mp.spec_index(target).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container,
         amount > 0,
         kill_refund_direct_quota_eof_transition_framing(pre, *old(krnl), prc_ptr, thrd_ptr, size, amount),
@@ -1021,7 +1024,9 @@ pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: K
 /// Projects residual quota returned to the caller process or the target's allocator.
 pub(crate) proof fn kill_quota_returned_projection_from_k(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
-        pre.prc_mp.dom().contains(caller), pre.prc_mp.dom().contains(prc_ptr), caller != prc_ptr,
+        pre.prc_mp.dom().contains(caller),
+        pre.prc_mp.dom().contains(prc_ptr),
+        caller != prc_ptr,
         pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
         *post == (KernelK { prc_mp: post.prc_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..*pre }),
@@ -1532,8 +1537,7 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& old_u.process_map[target].owning_container == kernel_k_to_kernel_u(entry_k).process_map[target].owning_container
         },
     ensures
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx)
-            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
     if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) {
         reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);

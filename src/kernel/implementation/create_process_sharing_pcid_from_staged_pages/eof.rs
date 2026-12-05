@@ -43,8 +43,7 @@ pub open spec fn create_process_sharing_pcid_from_staged_pages_eof_transition_fr
     &&& new_cell.count == old_table.cells.spec_index(pcid).view().view().count + 1
     &&& new_cell.holders.view() == old_table.cells.spec_index(pcid).view().view().holders.view().insert(process_pg_ptr)
     &&& forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
-        other != table_ptr && pre.pcid_cnt_mp.dom().contains(other)
-            ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other)
+        other != table_ptr && pre.pcid_cnt_mp.dom().contains(other) ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other)
     &&& forall|other: Pcid| #![trigger new_table.cells.spec_index(other)]
         other != pcid && pcid_valid(other) ==> new_table.cells.spec_index(other) == old_table.cells.spec_index(other)
     &&& post.cpu_tlb == pre.cpu_tlb
@@ -345,9 +344,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_subsystems_inv(
     assert(process_tree_fields_wf(post.prc_mp)) by {
         assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_perms_wf); };
         reveal(container_process_wf);
-        assert(!pre.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by {
-            reveal(per_container_process_tree_wf); reveal(process_children_parent_wf);
-        };
+        assert(!pre.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by { reveal(per_container_process_tree_wf); reveal(process_children_parent_wf); };
         assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by { reveal(per_container_process_tree_wf); reveal(process_uppertree_seq_wf); };
         process_perms_wf_at(pre.prc_mp, parent_ptr);
     };
@@ -524,9 +521,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_page_table_relations(
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { iommu_table_pages_wf_preserved_for_page_state_eq(pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
-    };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by {
         create_process_sharing_pcid_from_staged_pages_eof_new_table_empty(post, pagetable_pg_ptr);
         reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf);
@@ -732,9 +727,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_memory_management_inv
     create_process_sharing_pcid_from_staged_pages_eof_container_kill_retire_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); };
     assert(pci_bar_table_wf(post.pci_bars.view())) by { reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); };
-    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by {
-        reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); reveal(pci_bar_pages_unavailable_wf);
-    };
+    assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); reveal(pci_bar_pages_unavailable_wf); };
     create_process_sharing_pcid_from_staged_pages_eof_pagetable_pci_mappings_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
 }
 
@@ -892,9 +885,7 @@ pub(crate) proof fn create_process_sharing_pcid_from_staged_pages_eof_process_ma
     assert(post.process_management_inv()) by {
         assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process)) by { reveal(container_root_wf); };
         assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
-        assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by {
-            reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); reveal(container_cpu_wf);
-        };
+        assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing); reveal(container_cpu_wf); };
         assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
@@ -913,18 +904,13 @@ pub(crate) proof fn create_process_sharing_pcid_from_staged_pages_eof_process_ma
         process_pcid_counter_wf_process_at(pre.ctn_mp, pre.prc_mp, pre.pcid_cnt_mp, parent_ptr);
         let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
         let old_cell = pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
-        assert(old_cell.count > 0) by {
-            pcid_counters_perms_wf_at(pre.pcid_cnt_mp, table_ptr);
-            broadcast use vstd::set::lemma_set_contains_len;
-        };
+        assert(old_cell.count > 0) by { pcid_counters_perms_wf_at(pre.pcid_cnt_mp, table_ptr); broadcast use vstd::set::lemma_set_contains_len; };
         assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
             pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, pcid_allc_ptr, pcid);
             reveal(pcid_allocator_pcid_counters_partition_wf);
             reveal(pcid_allocator_pcid_counters_wf);
         };
-        assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
-            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
-        };
+        assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
             reveal(thread_pcid_counter_reservation_wf);
             reveal(container_pcid_allocator_wf);
@@ -1040,5 +1026,4 @@ pub(super) proof fn create_process_sharing_pcid_from_staged_pages_eof_inv(
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
 }
-
 }

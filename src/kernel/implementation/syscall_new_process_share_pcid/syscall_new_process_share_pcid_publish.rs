@@ -206,11 +206,7 @@ pub(super) fn publish_staged_process(
         pagetable_pg_ptr, l4_pg_ptr, process_page_lock_perm, pagetable_page_lock_perm, l4_page_lock_perm, parent_lock_perm,
         Tracked(current_thread_lock_perm),
     );
-    proof {
-        assert(old(krnl).prc_mp.spec_index(parent_ptr).view().pagetable == source_pagetable_ptr) by {
-            process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
-        };
-    }
+    proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().pagetable == source_pagetable_ptr) by { process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr); }; }
     end_new_process_share_pcid_publish_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr,
         target_pagetable_ptr, None, source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(ep_idx),

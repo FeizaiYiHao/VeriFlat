@@ -306,19 +306,15 @@ pub open spec fn mmap_4k_syscall_failure_trace(trace: Seq<KernelStep>, cpu_id: C
 }
 
 /// The result, deciding snapshot, trace, and visible mappings of an anonymous 4K mmap.
-pub open spec fn mmap_4k_syscall_spec(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn mmap_4k_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     let entry_result = mmap_4k_syscall_result(pre, cpu_id, va, range);
     let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
     if ret is Success {
         let process = post.cpu_array[cpu_id as int].current_process;
         let pagetable = post.process_map[process->Some_0].pagetable;
         &&& {
-            ||| mmap_4k_syscall_trace(trace, cpu_id, va, range, Mmap4kPhase::Read) && ret == mmap_4k_syscall_result(trace[0].old_u, cpu_id, va, range)
-                && (entry_error ==> trace[0].old_u == pre)
-            ||| mmap_4k_syscall_trace(trace, cpu_id, va, range, Mmap4kPhase::Fill) && ret == mmap_4k_syscall_result(trace[1].old_u, cpu_id, va, range)
-                && (entry_error ==> trace[1].old_u == pre)
+            ||| mmap_4k_syscall_trace(trace, cpu_id, va, range, Mmap4kPhase::Read) && ret == mmap_4k_syscall_result(trace[0].old_u, cpu_id, va, range) && (entry_error ==> trace[0].old_u == pre)
+            ||| mmap_4k_syscall_trace(trace, cpu_id, va, range, Mmap4kPhase::Fill) && ret == mmap_4k_syscall_result(trace[1].old_u, cpu_id, va, range) && (entry_error ==> trace[1].old_u == pre)
         }
         &&& process is Some
         &&& post.process_map.dom().contains(process->Some_0)
@@ -334,9 +330,7 @@ pub open spec fn mmap_4k_syscall_spec(
 }
 
 /// The user-visible syscall behavior and the physical success guarantee at return.
-pub open spec fn mmap_4k_syscall_post(
-    pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn mmap_4k_syscall_post(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& mmap_4k_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, ret)
     &&& ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, range)
 }

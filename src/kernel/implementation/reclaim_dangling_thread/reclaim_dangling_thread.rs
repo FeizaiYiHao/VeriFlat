@@ -139,9 +139,7 @@ pub fn reclaim_dangling_thread(
     proof {
         if let Some(caller) = refund_prc {
             process_perms_wf_at(krnl.prc_mp, caller); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-            assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()) by {
-                reveal(held_cpus_unchanged);
-            };
+            assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()) by { reveal(held_cpus_unchanged); };
         }
     }
     let to_process = match refund_prc { Some(caller) => krnl.prc_mp.borrow_rodata(caller).borrow().owning_container == owner, None => false };

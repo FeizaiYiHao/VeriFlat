@@ -138,8 +138,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
 {
     hide(Set::is_empty);
     let base_quota: usize = if with_iommu { 6usize } else { 4usize };
-    if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - base_quota) / 3usize || !va_4k_valid(va)
-        || va >= usize::MAX - range * 4096usize || !va_4k_range_valid(va, range)
+    if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - base_quota) / 3usize || !va_4k_valid(va) || va >= usize::MAX - range * 4096usize || !va_4k_range_valid(va, range)
     {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);

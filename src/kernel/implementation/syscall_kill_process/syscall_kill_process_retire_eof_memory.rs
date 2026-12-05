@@ -684,8 +684,7 @@ proof fn kill_retire_eof_quota(
     reveal(kill_retire_eof_transition_framing);
     let owned = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
     let caller = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
-    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-        && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == ctn_ptr;
+    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == ctn_ptr;
     if same {
         container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, caller);
         container_process_quota_sums_bounded(&pre, ctn_ptr, caller);

@@ -122,9 +122,7 @@ pub(super) fn allocate_new_process_share_pcid_pages(
     let tracked pagetable_page_lock_perm = page_lock_perms.tracked_remove(pagetable_pg_ptr);
     let tracked l4_page_lock_perm = page_lock_perms.tracked_remove(l4_pg_ptr);
     proof {
-        assert(krnl.thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write) by {
-            krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), current_thrd_ptr);
-        };
+        assert(krnl.thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write) by { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), current_thrd_ptr); };
     }
     (process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm))
 }

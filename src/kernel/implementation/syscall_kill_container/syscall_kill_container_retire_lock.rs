@@ -1092,9 +1092,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
 }
 
 /// Acquire every counter cell of the retiring allocator in increasing PCID order.
-pub(crate) fn kill_container_retire_lock_pcid_counters(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, table_ptr: RwLockPcidCountersPtr,
-) -> (ret: Tracked<Map<Pcid, LockPerm>>)
+pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, table_ptr: RwLockPcidCountersPtr) -> (ret: Tracked<Map<Pcid, LockPerm>>)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),

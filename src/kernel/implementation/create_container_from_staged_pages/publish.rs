@@ -420,9 +420,7 @@ pub(super) fn publish_staged_container_root_mutation(
         owned_threads: Ghost(Set::empty()), owned_indirect_threads: Ghost(Set::empty()), owned_endpoints: Ghost(Set::empty()),
     };
     proof {
-        assert(!krnl.pcid_cnt_mp.dom().contains(pcid_counters_ptr(child_pcid_allc_ptr))) by {
-            pcid_allocator_pcid_counters_wf_at(old(krnl).pcid_allc_mp, old(krnl).pcid_cnt_mp, child_pcid_allc_ptr);
-        };
+        assert(!krnl.pcid_cnt_mp.dom().contains(pcid_counters_ptr(child_pcid_allc_ptr))) by { pcid_allocator_pcid_counters_wf_at(old(krnl).pcid_allc_mp, old(krnl).pcid_cnt_mp, child_pcid_allc_ptr); };
         assert(!old(krnl).cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(child_ctn_ptr))) by {
             container_cpu_offline_flags_wf_flags_at(old(krnl).ctn_mp, old(krnl).cpu_offline_mp, cpu_offline_flags_ptr(child_ctn_ptr));
             let owner = old(krnl).cpu_offline_mp.spec_index(cpu_offline_flags_ptr(child_ctn_ptr)).owning_container.view();

@@ -276,9 +276,7 @@ pub fn create_process_with_iommu_from_staged_pages(
     let Tracked(counter_lock_perm) = krnl.wlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx));
     proof {
         let cell = krnl.pcid_cnt_mp.spec_index(counter_table).cells.spec_index(pcid).view().view();
-        assert(cell.count == 0 && cell.holders.view() =~= Set::empty()) by {
-            broadcast use vstd::set::lemma_set_contains_len;
-        };
+        assert(cell.count == 0 && cell.holders.view() =~= Set::empty()) by { broadcast use vstd::set::lemma_set_contains_len; };
     }
     let ghost page_locks = lctx.page_lock_map();
     let Tracked(l4_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, l4_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_pg_ptr, table_type: PT_TYPE } }, Ghost(page_locks), Tracked(&*lctx), Tracked(l4_page_lock_perm));
@@ -334,10 +332,7 @@ pub fn create_process_with_iommu_from_staged_pages(
     proof { container_map_add_owned_process(&mut krnl.ctn_mp, ctn_ptr, process_pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
     thread_map_set_reserved_pcid(&mut krnl.thrd_mp, staging_thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     krnl.pcid_cnt_mp.add_holder(counter_table, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
-    proof {
-        assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id()))
-            by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-    }
+    proof { assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, process_pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, pagetable_pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, l4_pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));

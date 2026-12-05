@@ -194,9 +194,7 @@ pub open spec fn schedule_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, po
 }
 
 /// The observable scheduling result and trace, with the PCID flushed by the switch.
-pub open spec fn schedule_syscall_spec(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult, flushed_pcid: Option<Pcid>,
-) -> bool {
+pub open spec fn schedule_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult, flushed_pcid: Option<Pcid>) -> bool {
     &&& schedule_syscall_trace(trace, pre, post, cpu_id, ret is Switched, flushed_pcid)
     &&& ret == schedule_syscall_result(pre, cpu_id)
 }

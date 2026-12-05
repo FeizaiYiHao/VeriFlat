@@ -124,7 +124,8 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
 /// parent's children, and from its ancestors' subtrees; every remaining process keeps its tables.
 pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr)
     requires
-        pre.prc_mp.dom().contains(caller), caller != prc_ptr,
+        pre.prc_mp.dom().contains(caller),
+        caller != prc_ptr,
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         pre.prc_mp.dom().contains(prc_ptr),

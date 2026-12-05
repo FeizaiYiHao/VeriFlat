@@ -114,18 +114,14 @@ pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
 }
 
 /// The syscall result and recorded user-visible steps.
-pub open spec fn unmap_4k_syscall_spec(
-    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& ret == unmap_4k_syscall_result(pre, cpu_id, va, range)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> unmap_4k_syscall_trace(trace, cpu_id, va, range)
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn unmap_4k_syscall_post(
-    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
-) -> bool {
+pub open spec fn unmap_4k_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, range, ret)
     &&& ret is Success ==> {
         let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();

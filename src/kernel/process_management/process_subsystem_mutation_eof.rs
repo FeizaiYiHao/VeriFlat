@@ -351,9 +351,7 @@ pub(super) proof fn pcid_allocator_map_claim_eof(pre: PcidAllocatorLockedMap, po
 { reveal(pcid_allocator_perms_wf); reveal(pcid_allocator_free_stack_wf); }
 
 /// Re-establish the allocator header permissions after returning a PCID.
-pub(super) proof fn pcid_allocator_map_release_last_holder_eof(
-    pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
-)
+pub(super) proof fn pcid_allocator_map_release_last_holder_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_allocator_perms_wf(pre),
         pcid_allocator_free_stack_wf(pre),
@@ -364,8 +362,7 @@ pub(super) proof fn pcid_allocator_map_release_last_holder_eof(
         post.spec_index(allc_ptr).inv(),
         post.spec_index(allc_ptr).view_ghost().release_ensures(&pre.spec_index(allc_ptr).view_ghost(), pcid),
         forall|other: Pcid| #![trigger post.spec_index(allc_ptr).view().free_stack.view().contains(other)]
-            post.spec_index(allc_ptr).view().free_stack.view().contains(other)
-                <==> other == pcid || pre.spec_index(allc_ptr).view().free_stack.view().contains(other),
+            post.spec_index(allc_ptr).view().free_stack.view().contains(other) <==> other == pcid || pre.spec_index(allc_ptr).view().free_stack.view().contains(other),
     ensures
         pcid_allocator_perms_wf(post),
         pcid_allocator_free_stack_wf(post),

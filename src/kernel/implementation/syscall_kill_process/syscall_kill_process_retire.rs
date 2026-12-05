@@ -681,11 +681,7 @@ pub(crate) fn kill_retire_commit(
         kernel_inv_implies_kill_retire_pages_held_allocated_4k_and_uncached(entry, target, old(lctx).page_lock_map().dom(), allc_ptr, cpu_id);
     }
     let Tracked(process_page_perm) = kill_retire_unlink_process(krnl, Tracked(&mut *lctx), target, parent_ptr, ctn_ptr, Tracked(target_perm), Tracked(parent_perm));
-    proof {
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, parent_ptr);
-    }
+    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, parent_ptr); }
     let tables = kill_retire_remove_tables(krnl, Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
     let tracked mut page_perms = tables.get();
     proof { page_perms.tracked_insert(page_ptr2page_index(target), process_page_perm); }

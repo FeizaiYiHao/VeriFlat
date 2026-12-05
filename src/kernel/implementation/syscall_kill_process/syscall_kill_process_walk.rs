@@ -592,10 +592,7 @@ pub(crate) fn kill_release_victim_caller(
         let ghost reclaim_lctx = *lctx;
         let ghost reclaim_before = steps.view();
         let tracked caller_perm = next_perm.tracked_unwrap();
-        proof {
-            process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr);
-            process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-        }
+        proof { process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
         let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
             Some(prc_ptr)
         } else { None };
@@ -803,10 +800,7 @@ pub(crate) fn kill_reclaim_victim(
         assert(kernel_steps_prefix_unchanged(reclaim_before, reclaim_before)) by { reveal(kernel_steps_prefix_unchanged); };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
-    proof {
-        process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr);
-        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-    }
+    proof { process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
     let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
         Some(prc_ptr)
     } else { None };

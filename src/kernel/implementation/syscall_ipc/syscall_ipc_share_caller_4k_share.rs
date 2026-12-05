@@ -142,9 +142,7 @@ pub(super) fn share_caller_4k_check_entry(
     let ret = share_caller_4k_check(krnl, source_range, target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(lctx), Tracked(source_pagetable_lock_perm),
         Tracked(target_pagetable_lock_perm));
     proof {
-        assert(share_caller_4k_check_result_k(krnl, lctx, source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, ret.0, ret.1.view())) by {
-            reveal(share_caller_4k_check_result_k);
-        };
+        assert(share_caller_4k_check_result_k(krnl, lctx, source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, ret.0, ret.1.view())) by { reveal(share_caller_4k_check_result_k); };
     }
     ret
 }

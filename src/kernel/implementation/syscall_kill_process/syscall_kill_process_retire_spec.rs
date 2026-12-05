@@ -26,8 +26,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     allc_ptr: RwLockPageAllocatorPtr,
 ) -> bool {
     let caller = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
-    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-        && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == ctn_ptr;
+    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == ctn_ptr;
     let process = pre.prc_mp.spec_index(target);
     let pagetable = process.view().pagetable;
     let iommu_table = process.view().iommu_table;

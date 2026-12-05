@@ -245,11 +245,9 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         index_valid(NUM_CPUS, cpu_id),
         ({
             let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
-            current is Some && before.thrd_mp.dom().contains(current->Some_0)
-                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+            current is Some && before.thrd_mp.dom().contains(current->Some_0) && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
                 && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
-                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-                    && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
         }),
         refund_prc matches Some(caller) ==> {
             &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
@@ -321,9 +319,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     } else { kernel_process_maps_unchanged_implies_u_process_map(before, after); }
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     if to_process {
-        assert(kernel_u_dangling_thread_reclaimed_to_process(pre, post, cpu_id)) by {
-            reveal(kernel_u_dangling_thread_reclaimed_to_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf);
-        };
+        assert(kernel_u_dangling_thread_reclaimed_to_process(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed_to_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     } else {
         assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     }
@@ -339,7 +335,6 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
             kernel_container_projection_at(before, owner);
         }
     };
-
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest
