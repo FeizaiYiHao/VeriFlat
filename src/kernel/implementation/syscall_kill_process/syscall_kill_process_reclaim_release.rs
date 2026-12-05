@@ -441,7 +441,6 @@ fn kill_reclaim_nonempty_refund_large_tail(
         old(lctx).kernel_view_locking_state() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
         kill_reclaim_state(*old(krnl), *old(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, *iommu_perm),
         target == chain[chain.len() - 1],
@@ -469,7 +468,8 @@ fn kill_reclaim_nonempty_refund_large_tail(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx)
+            ==> kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, *iommu_perm),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
@@ -494,6 +494,7 @@ fn kill_reclaim_nonempty_refund_large_tail(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
+    let ghost incoming_steps = steps.view();
     assert(krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == entry_thread.owning_container
         && krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == entry_thread.owning_container) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
@@ -528,7 +529,8 @@ fn kill_reclaim_nonempty_refund_large_tail(
     let Ghost(refund_states) = refund_unmap_2m_quota(krnl, thrd_ptr, indirect_2m, direct_2m, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
     let ghost (refunds, posts) = refund_states;
     proof {
-        assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+        assert(kill_partial_trace(incoming_steps.subrange(start, incoming_steps.len() as int), pre, cpu_id, ctx)
+            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
             refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, posts, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
             kill_trace_from_refund(&*steps, refund_2m_before, start, pre, refund_2m_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_container, scope);
@@ -564,7 +566,8 @@ fn kill_reclaim_nonempty_refund_large_tail(
     let Ghost(refund_states) = refund_unmap_1g_quota(krnl, thrd_ptr, indirect_1g, direct_1g, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
     let ghost (refunds, posts) = refund_states;
     proof {
-        assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+        assert(kill_partial_trace(incoming_steps.subrange(start, incoming_steps.len() as int), pre, cpu_id, ctx)
+            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
             refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, posts, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
             kill_trace_from_refund(&*steps, refund_1g_before, start, pre, refund_1g_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_container, scope);

@@ -968,13 +968,13 @@ pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: K
         amount > 0,
         kill_refund_direct_quota_eof_transition_framing(pre, *old(krnl), prc_ptr, thrd_ptr, size, amount),
         0 <= start <= old(steps).view().len(),
-        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), trace_pre, cpu_id, ctx),
         old(krnl).inv(),
         old(steps).snapshot_k() == pre,
         old(lctx).kernel_view_locking_state() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
-        kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), trace_pre, cpu_id, ctx),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), trace_pre, cpu_id, ctx)
+            ==> kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), trace_pre, cpu_id, ctx),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         kernel_step_boundary_framing(*old(krnl), *final(krnl), *old(lctx)),
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
@@ -1013,7 +1013,9 @@ pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: K
     kill_direct_refund_step_from_k(&pre, &*krnl, &entry_lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope, size, amount);
     kill_direct_refund_projection_from_k(&pre, &*krnl, prc_ptr, thrd_ptr, size, amount);
     krnl.kernel_step_boundary_user_view_changed(lctx, steps);
-    kill_trace_push(&*steps, before, start, trace_pre, kernel_k_to_kernel_u(pre), post_u, cpu_id, ctx);
+    if kill_partial_trace(before.subrange(start, before.len() as int), trace_pre, cpu_id, ctx) {
+        kill_trace_push(&*steps, before, start, trace_pre, kernel_k_to_kernel_u(pre), post_u, cpu_id, ctx);
+    }
 }
 
 /// Projects residual quota returned to the caller process or the target's allocator.
@@ -1502,7 +1504,6 @@ pub(crate) proof fn kill_trace_from_refund(
     requires
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len() <= steps.view().len(),
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         kill_process_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id),
         kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
@@ -1530,12 +1531,16 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& old_u.process_map[target].killed == kernel_k_to_kernel_u(entry_k).process_map[target].killed
             &&& old_u.process_map[target].owning_container == kernel_k_to_kernel_u(entry_k).process_map[target].owning_container
         },
-    ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+    ensures
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx)
+            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
-    assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
-        implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) {
+        reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
+        assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
+            implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
+        assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    }
 }
 
 /// One step pushed after the partial trace that starts at `start`, from the projection of `krnl` while the kill holds its
