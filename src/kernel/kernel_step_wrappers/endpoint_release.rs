@@ -97,6 +97,14 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
         before.inv(),
         page_ptr_valid(ep_ptr),
         index_valid(NUM_CPUS, cpu_id),
+        ({
+            let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+            current is Some && before.thrd_mp.dom().contains(current->Some_0)
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
+                    && refund_prc == before.cpu_arr.spec_index(cpu_id).view().view().view().current_process
+        }),
         refund_prc matches Some(caller) ==> {
             &&& before.prc_mp.dom().contains(caller)
             &&& before.ctn_mp.dom().contains(before.prc_mp.spec_index(caller).view_rodata().view().owning_container)
@@ -154,6 +162,7 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
                     == before.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) && !(refund_prc is Some && before.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container == c) { 1int } else { 0int }
             },
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_endpoint_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_killed_endpoint_released_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
@@ -207,5 +216,21 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
     assert_sets_equal!(pre.thread_map.dom().filter(|t: RwLockThreadPtr| post.thread_map[t] != pre.thread_map[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thread_map[thrd_ptr].endpoint_descriptors[j] != thread.endpoint_descriptors[j]), set![index as int]);
     reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_killed_endpoint_released_to_process);
+    assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
+        kernel_cpu_projection_at(before, cpu_id);
+        let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+        if current is Some && before.thrd_mp.dom().contains(current->Some_0) {
+            kernel_thread_projection_at(before, current->Some_0);
+        }
+        if let Some(caller) = refund_prc {
+            kernel_process_projection_at(before, caller);
+            let owner = before.prc_mp.spec_index(caller).view_rodata().view().owning_container;
+            kernel_container_projection_at(before, owner);
+            kernel_container_projection_at(after, owner);
+        }
+        reveal(kernel_u_killed_thread_reclaim_step);
+    };
+
 }
 }

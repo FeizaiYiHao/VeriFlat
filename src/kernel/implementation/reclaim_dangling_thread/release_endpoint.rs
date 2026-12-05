@@ -16,6 +16,14 @@ pub fn release_endpoint_last_reference(
 )
     requires
         old(krnl).inv(),
+        ({
+            let current = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+            current is Some && old(krnl).thrd_mp.dom().contains(current->Some_0)
+                && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
+                    && refund_prc == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process
+        }),
         (refund_prc is Some) == (refund_process_perm is Some),
         refund_prc matches Some(caller) ==> {
             &&& old(krnl).prc_mp.dom().contains(caller)
@@ -130,7 +138,12 @@ pub fn release_endpoint_last_reference(
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let Tracked(pool_lock_perm) = krnl.wlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx));
-    let Tracked(quota_lock_perm) = if !to_process { let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx)); Tracked(Some(perm)) } else { Tracked(None) };
+    let Tracked(quota_lock_perm) = if !to_process {
+        let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
+        Tracked(Some(perm))
+    } else {
+        Tracked(None)
+    };
     let ghost entry = *krnl;
     let ghost endpoint_owner = krnl.ep_mp.spec_index(ep_ptr).view().owning_container;
     proof {
