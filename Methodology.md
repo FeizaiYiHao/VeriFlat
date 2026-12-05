@@ -36,6 +36,8 @@ and while it is read-locked, no other thread can write it.
 The first unlock is the serialization point — every other thread agrees on
 "before all unlocks" vs. "after all unlocks". Interleaving `unlock; lock`
 would expose `o1` post-state alongside `o2` pre-state, breaking atomicity.
+The full argument, with its premises and open items, is in
+[Why sections are atomic](#why-sections-are-atomic).
 
 ### How `LocalContext` enforces it
 
@@ -221,6 +223,168 @@ unlocked CPUs change it only within `cpu_op_wf` (`SystemCalls.md` §15).
 `LocalContext` transition back to `Acquire`, and the `KernelSteps` recording
 above. Its ensures frame each held object with `held_*_unchanged`. Kernel code
 calls the verified wrappers in `src/kernel/kernel_step_wrappers/boundary.rs`.
+
+## Why sections are atomic
+
+This section states the argument behind kernel-view atomicity: the claim,
+the premises it rests on, and which parts Verus checks. **Checked** means
+Verus proves it, given the contracts of the trusted primitives. **Trusted**
+means an `external_body` contract or the boot glue. **Argued** means a prose
+argument, here or in a cited code comment. **Open** means no argument exists
+yet.
+
+### Claim
+
+Every execution of the kernel on several CPUs is equivalent to one in which
+each kernel-view section runs without interruption and every other event
+(other CPUs' sections, user code, hardware caches, devices) runs between this
+CPU's sections. Equivalent means that every section reads the same non-ghost
+values, and so takes the same exec actions, in both executions. The verified
+code describes the serialized execution: `kernel_step_boundary_raw` is the
+point between two sections, and its contract bounds what the other events
+may change there.
+
+### Premises
+
+- **P1 Lock semantics (Trusted).** A write lock excludes every other holder,
+  and a read lock excludes writers. The lock words are `external_body`: the
+  spin words, per-CPU reader slots, and dynamic and killable words in
+  `src/locks/lock_inner_t.rs`, and the 2M window lock bits in
+  `src/pagetable_concurrent/l2_entry_lock_t.rs`.
+- **P2 Lock coverage (Checked for lock cells).** Exec code reaches the value
+  of a lock cell only through accessors that require its lock.
+  `LockCell::borrow` needs a matching `LockPerm`, and `borrow_mut` also needs
+  `wlocked_by(lctx)` (`src/locks/lock_cell.rs`; both accessors are
+  `external_body`). `LockedMap`, `LockedArray`, `LockedArray2D`, and the
+  nested-lock accessors `borrow_mut_shard`, `borrow_mut_quota`,
+  `borrow_mut_cache`, `borrow_mut_global_pool`, and `borrow_mut_flag` have
+  the same requirement. Adding a `LockedMap` entry requires it to be
+  write-locked by the caller, and removing one requires its write lock. State
+  outside lock cells is covered field by field below.
+- **P3 Two-phase shape (Checked).** `LocalContext` allows acquires only in
+  `Acquire`. The first release, `enter_kernel_view_release`, a successful
+  `try_wlock_and_mark_kill`, and an atomic load of a word no lock covers
+  (`TrustedAtomicUsize::load`) each end that phase. Stores to the hardware
+  CR3/PCID words and CPU TLB flushes require `Release`.
+- **P4 Events between sections (Checked).** Every event that is not a kernel
+  section keeps `inv()` and stays within `kernel_step_boundary_framing` of
+  every other thread between its sections: trap entry, return, and divert;
+  register and return-value writes; CPU TLB, IOTLB, and context-cache fills;
+  user stores issued and committed; DMA issued and completed; and the
+  running-to-idle and wake IPIs (the `*_implies_inv_preserved` and
+  `*_implies_kernel_step_boundary_framing` lemmas in
+  `src/kernel/kernel_env_step_spec.rs`). The IPI lemmas take the invariant
+  after the IPI as a premise, because the IPI runs inside the sender's
+  section.
+
+### Reduction (Argued)
+
+By P1 and P2, an access of a section to an object it holds commutes with
+every step of every other section, since no other section can reach that
+object until the lock is released. An acquire commutes with later steps of
+other sections (a right mover), and a release with earlier ones (a left
+mover). By P3, a section is a run of acquires and accesses, one action that
+ends `Acquire`, and then accesses and releases. Hence any interleaving can be
+reordered, without changing what any section reads, until each section runs
+contiguously at the action that ends its `Acquire` phase. This is the
+two-phase-locking case of Lipton's reduction; it is not mechanized.
+
+An atomic load that ends `Acquire` reads a word that other CPUs store
+concurrently, so it is not a mover, and P3 makes it the section's only
+non-mover. For the hardware CR3/PCID words, the comments on
+`TrustedAtomicUsize::load` and `store` (`src/cpu/cpu_hw_cr3_pcid_cells_t.rs`)
+argue the ordering: every store that enters a flushable PCID runs inside the
+critical section of that PCID's needflush entry, which every flusher holds
+when it loads the word.
+
+### Coverage of `KernelK`
+
+| Field | Representation | Guarded by | Status |
+|---|---|---|---|
+| `irt` | `TokenLock<IommuRootTable>` | root-table lock; the IOMMU reads context entries without it | Checked; hardware reads below |
+| `pt_mp` | `LockedMap` with per-CPU reader slots | each table's big lock | Checked |
+| `pt_lower` | tracked map of each table's L2 and L1 pages | writers in `subsystem_mutation_pagetable_map.rs` require the big lock and the 2M window lock; readers require no lock | Checked for writes; reads covered by convention only (O1) |
+| `it_mp` | `LockedMap` | each IOMMU table's lock | Checked |
+| `pg_arr` | `LockedArray`, fixed domain | each page's lock | Checked |
+| `cpu_arr` | `LockedArray`, fixed domain | each CPU's lock; the ghost slot `Option<CpuId>` has none | Checked; ghost below |
+| `pcid_needflush` | `LockedArray2D` | each `(cpu, pcid)` entry's lock | Checked |
+| `cpu_offline_mp` | `UnLockedMap` of per-container flag tables | per-CPU flag locks; membership has no lock of its own, and removal requires that no other thread holds a flag lock | Checked; membership is ghost |
+| `cpu_hw_cr3_pcid` | one atomic word per CPU | no lock: the owner stores in `Release`, and a load ends `Acquire` | Argued (code comment) |
+| `cpu_op` | tracked ghost: running state and store buffers | written only by trusted step entry and exit, the IPIs, and events | Trusted; ghost |
+| `cpu_regs` | tracked ghost | written only by trap events | Trusted; ghost |
+| `cpu_trap_frame` | tracked map of trap-frame permissions | slot `c` moves only with CPU `c`'s own `LocalContext`; the kill IPI returns a remote slot | Checked; IPI Trusted |
+| `ctn_mp`, `prc_mp`, `thrd_mp` | `LockedMap` with read-only data and a ghost slot | object lock; read-only data is immutable | Checked; ghost below |
+| `ep_mp`, `pcid_allc_mp`, `cpu_set_mp` | `LockedMap` | object lock | Checked |
+| `sched_mp` | `UnLockedMap` of schedulers | per-CPU shard locks; membership as for `cpu_offline_mp` | Checked; membership is ghost |
+| `allc_4k_mp`, `allc_2m_mp`, `allc_1g_mp` | `UnLockedMap` of allocators | quota, per-CPU cache, and global-pool locks; the ghost `total_free_pages` is set by the trusted `set_total_free_pages_ghost` without a lock | Checked; ghost below |
+| `cpu_tlb` | ghost TLBs and paging-structure caches | fills by hardware, no lock; flushes by trusted primitives in `Release` | Argued below |
+| `iommu_tlb` | ghost IOTLB, context cache, and pending DMA | fills and DMA by hardware; invalidations require a root-table or IOMMU-table lock | Argued below |
+| `rt_ctn` | pointer | written only at init (by inspection) | not enforced |
+| `dflt_pt`, `pci_bars` | `&'static` read-only data | immutable | Checked |
+
+### Ghost state (Argued)
+
+Ghost and tracked state is erased, so it cannot change what a section reads
+or does, and the reduction above concerns exec actions only. The proofs
+therefore describe the serialized execution, and ghost state is defined on
+that execution rather than on the real one. This covers the ghost slots of
+lock cells (`update_ghost` needs no lock), the membership of `LockedMap`,
+`UnLockedMap`, and `pt_lower`, `total_free_pages`, and the ghost hardware
+models `cpu_op`, `cpu_regs`, `cpu_tlb`, and `iommu_tlb`. The one condition is
+that every exec read returns the same value in both executions, which P2 and
+P3 give for lock-covered state.
+
+### Hardware state (Argued)
+
+Hardware runs concurrently with sections, not only between them. The model
+places each hardware event at a boundary (P4), which is sound if the event
+commutes with the section it actually lands in.
+
+- **Trap events and register writes** change only the CPU's own running
+  state, registers, and trap-frame slot. Kernel code on other CPUs reaches
+  these only as ghost state or not at all, so the events commute with other
+  sections.
+- **TLB and IOTLB fills** cache only present entries of the table the CPU or
+  domain runs (`cpu_tlb_within_may_cache`, `iommu_tlb_within_may_cache`; the
+  walker semantics are Trusted). Take a fill inside a section S that writes
+  that table. A fill that reads an entry before S's write moves to before S,
+  and one that reads the value S leaves moves to after S. A fill of an entry
+  that S later removes is stale until S flushes it:
+  `pagetable_window_stale_cpus_only_when_locked` and
+  `pagetable_table_stale_cpus_only_when_write_locked` allow stale CPUs only
+  while the window or table is locked, so S flushes them before it releases
+  the lock. The flush contracts let the walker refill at once from the state
+  at the flush. Hence a mid-section fill produces a TLB that the serialized
+  execution also allows, provided every TLB fact a section's proof carries is
+  stable under fills of present entries (O3).
+- **User stores and DMA** write memory through cached translations
+  (`pending_stores_covered_by_tlb`, `pending_dma_covered_by_iotlb`). A remote
+  flush runs in the target's NMI handler, which drains its store buffer, and
+  an IOTLB invalidation drains the domain's pending DMA. That a section never
+  reads or writes memory that a pending store or DMA can reach is not written
+  out (O2).
+
+### Open items
+
+- **O1 Page-table reads below L3.** `get_entry_l2`, `get_entry_2m_l2`,
+  `get_entry_l1`, and `get_nonempty_entry_l1`
+  (`src/pagetable_concurrent/pagetable_concurrent_util.rs`) take a
+  `&PageTableLower` and require no lock. A window holder writes those entries
+  while it holds the big lock only in Read mode (`pagetable_map_insert_2m`),
+  so a reader is covered only if it holds the big lock in Write mode or the
+  window's lock. `mmap_2m_precheck` states this in its doc comment ("under a
+  read lock the caller holds the range's 2M windows") but not in its
+  `requires`. A hand audit of every call site (2026-12-04) found each one
+  covered: it holds the big lock in Write mode, or it locks the windows it
+  reads before reading. Verus does not check this, so a new caller that
+  skips the window lock would still verify.
+- **O2 User memory.** No written argument yet that a section never reads or
+  writes memory that a pending user store or DMA request can reach.
+- **O3 TLB facts inside a section.** The fill argument needs every TLB fact
+  carried inside a section to be stable under fills of present entries. Only
+  the flush contracts are known to have this form.
+- **O4 Mechanization.** The reduction step is prose; there is no mechanized
+  theorem.
 
 ## Killing objects
 
