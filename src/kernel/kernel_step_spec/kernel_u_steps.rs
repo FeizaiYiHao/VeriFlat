@@ -1149,6 +1149,48 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
         }
 }
 
+/// A process kill credits the caller for a reclaimed thread page owned by its container.
+#[verifier::opaque]
+pub open spec fn kernel_u_dangling_thread_reclaimed_to_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
+    let caller = old_u.cpu_array[cpu_id as int].current_process->Some_0;
+    let current_thread = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& old_u.cpu_array[cpu_id as int].current_process is Some
+    &&& old_u.cpu_array[cpu_id as int].current_thread is Some
+    &&& old_u.process_map.dom().contains(caller)
+    &&& old_u.thread_map.dom().contains(current_thread)
+    &&& old_u.thread_map[current_thread].syscall_progress is Some
+    &&& old_u.thread_map[current_thread].syscall_progress->Some_0 is KillProcess
+    &&& old_u.process_map[caller].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.process_map[caller].quota_4k < usize::MAX
+    &&& new_u.thread_map.dom().subset_of(old_u.thread_map.dom())
+    &&& removed.len() == 1
+    &&& forall|dangling_ptr: RwLockThreadPtr| #![trigger removed.contains(dangling_ptr)]
+        removed.contains(dangling_ptr) ==> {
+            let dangling = old_u.thread_map.spec_index(dangling_ptr);
+            &&& old_u.container_map[old_u.process_map[caller].owning_container].owned_pages.contains(dangling_ptr)
+            &&& dangling.state is KILLED
+            &&& dangling.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& dangling.caller is None
+            &&& dangling.callee is None
+            &&& forall|p: RwLockProcessPtr| #![trigger old_u.process_map[p].owned_threads.contains(dangling_ptr)] old_u.process_map.dom().contains(p) ==> !old_u.process_map[p].owned_threads.contains(dangling_ptr)
+            &&& forall|j: int| #![trigger dangling.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> dangling.endpoint_descriptors[j] is None
+            &&& new_u == (KernelU {
+                container_map: Map::new(old_u.container_map.dom(), |c: RwLockContainerPtr| {
+                    let container = old_u.container_map[c];
+                    ContainerU {
+                        owned_threads: if c == dangling.owning_container { container.owned_threads.remove(dangling_ptr) } else { container.owned_threads },
+                        ..container
+                    }
+                }),
+                process_map: old_u.process_map.insert(caller, ProcessU { quota_4k: (old_u.process_map[caller].quota_4k + 1) as usize, ..old_u.process_map[caller] }),
+                thread_map: old_u.thread_map.remove(dangling_ptr),
+                ..old_u
+            })
+        }
+}
+
 /// Thread `thrd_ptr` drops the last reference of the unlocked, unqueued endpoint at its descriptor `index`: the endpoint
 /// leaves the endpoint map and its owner's endpoint set, and the container owning the endpoint's page regains one 4K quota.
 /// The caller fixes the thread entry.
@@ -1171,6 +1213,40 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
         }
     })
     &&& new_u == (KernelU { container_map: new_u.container_map, thread_map: new_u.thread_map, endpoint_map: new_u.endpoint_map, ..old_u })
+}
+
+/// A process kill credits the caller for an endpoint page owned by its container.
+#[verifier::opaque]
+pub open spec fn kernel_u_endpoint_released_to_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, index: int, cpu_id: CpuId) -> bool {
+    let thread = old_u.thread_map[thrd_ptr];
+    let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
+    let endpoint = old_u.endpoint_map[ep_ptr];
+    let caller = old_u.cpu_array[cpu_id as int].current_process->Some_0;
+    let current_thread = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& old_u.cpu_array[cpu_id as int].current_process is Some
+    &&& old_u.cpu_array[cpu_id as int].current_thread is Some
+    &&& old_u.process_map.dom().contains(caller)
+    &&& old_u.thread_map.dom().contains(current_thread)
+    &&& old_u.thread_map[current_thread].syscall_progress is Some
+    &&& old_u.thread_map[current_thread].syscall_progress->Some_0 is KillProcess
+    &&& old_u.process_map[caller].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.process_map[caller].quota_4k < usize::MAX
+    &&& old_u.container_map[old_u.process_map[caller].owning_container].owned_pages.contains(ep_ptr)
+    &&& thread.endpoint_descriptors[index] is Some
+    &&& old_u.endpoint_map.dom().contains(ep_ptr)
+    &&& endpoint.lock_state is Unlocked
+    &&& endpoint.owning_threads == set![(thrd_ptr, index as EndpointIdx)]
+    &&& endpoint.queue == Seq::<RwLockThreadPtr>::empty()
+    &&& new_u.endpoint_map == old_u.endpoint_map.remove(ep_ptr)
+    &&& new_u.container_map == Map::new(old_u.container_map.dom(), |c: RwLockContainerPtr| {
+        let container = old_u.container_map[c];
+        ContainerU {
+            owned_endpoints: if c == endpoint.owning_container { container.owned_endpoints.remove(ep_ptr) } else { container.owned_endpoints },
+            ..container
+        }
+    })
+    &&& new_u == (KernelU { process_map: old_u.process_map.insert(caller, ProcessU { quota_4k: (old_u.process_map[caller].quota_4k + 1) as usize, ..old_u.process_map[caller] }), container_map: new_u.container_map, thread_map: new_u.thread_map, endpoint_map: new_u.endpoint_map, ..old_u })
 }
 
 /// One killed thread write-locked by `cpu_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
@@ -1218,6 +1294,25 @@ pub open spec fn kernel_u_killed_endpoint_released(old_u: KernelU, new_u: Kernel
         &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
             &&& forall|j: int| #![trigger thread.endpoint_descriptors[j]] 0 <= j < index ==> thread.endpoint_descriptors[j] is None
             &&& kernel_u_endpoint_released(old_u, new_u, thrd_ptr, index)
+            &&& new_u.thread_map == old_u.thread_map.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread })
+        }
+    }
+}
+
+/// The last endpoint descriptor of a killed thread credits the process-kill caller.
+#[verifier::opaque]
+pub open spec fn kernel_u_killed_endpoint_released_to_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    &&& changed.len() == 1
+    &&& forall|thrd_ptr: RwLockThreadPtr| #![trigger changed.contains(thrd_ptr)] changed.contains(thrd_ptr) ==> {
+        let thread = old_u.thread_map[thrd_ptr];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[thrd_ptr].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        &&& thread.state is KILLED
+        &&& thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+        &&& dropped.len() == 1
+        &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
+            &&& forall|j: int| #![trigger thread.endpoint_descriptors[j]] 0 <= j < index ==> thread.endpoint_descriptors[j] is None
+            &&& kernel_u_endpoint_released_to_process(old_u, new_u, thrd_ptr, index, cpu_id)
             &&& new_u.thread_map == old_u.thread_map.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread })
         }
     }
@@ -1286,7 +1381,9 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
     ||| kernel_u_killed_caller_woken(old_u, new_u, cpu_id)
     ||| kernel_u_killed_caller_taken_over(old_u, new_u, cpu_id)
     ||| kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id)
+    ||| kernel_u_dangling_thread_reclaimed_to_process(old_u, new_u, cpu_id)
     ||| kernel_u_killed_endpoint_released(old_u, new_u, cpu_id)
+    ||| kernel_u_killed_endpoint_released_to_process(old_u, new_u, cpu_id)
 }
 
 /// A killed-thread reclaim step that removes or changes only threads owned by `container`.

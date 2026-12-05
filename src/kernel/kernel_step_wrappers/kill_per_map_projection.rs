@@ -122,8 +122,9 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
 
 /// Retiring the zombie process `prc_ptr`, whose parent is `parent_ptr`, drops it from the process projection, from its
 /// parent's children, and from its ancestors' subtrees; every remaining process keeps its tables.
-pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr)
+pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr)
     requires
+        pre.prc_mp.dom().contains(caller), caller != prc_ptr,
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         pre.prc_mp.dom().contains(prc_ptr),
@@ -135,7 +136,11 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] post.prc_mp.dom().contains(p) ==> {
             let old_p = pre.prc_mp.spec_index(p);
             let new_p = post.prc_mp.spec_index(p);
-            &&& new_p.view() == if p == parent_ptr { Process { children: new_p.view().children, ..old_p.view() } } else { old_p.view() }
+            &&& new_p.view() == (Process {
+                children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
+                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { new_p.view().quota_4k } else { old_p.view().quota_4k },
+                ..old_p.view()
+            })
             &&& new_p.view_ghost() == if pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(p) {
                 ProcessGhost { subtree_set: Ghost(old_p.view_ghost().subtree_set.view().remove(prc_ptr)), ..old_p.view_ghost() }
             } else { old_p.view_ghost() }
@@ -153,7 +158,9 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             let a = kernel_k_to_kernel_u(*pre);
             let process = a.process_map[prc_ptr];
             kernel_k_to_kernel_u(*post).process_map == Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-                let q = a.process_map[p];
+                let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
+                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
+                    } else { a.process_map[p] };
                 if process.uppertree_seq.contains(p) {
                     ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
                 } else { q }
@@ -164,10 +171,12 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    kernel_process_projection_at(pre, prc_ptr);
+    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, caller);
     let process = a.process_map[prc_ptr];
     let retired = Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-        let q = a.process_map[p];
+        let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
+                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
+                    } else { a.process_map[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
         } else { q }
