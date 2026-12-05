@@ -102,6 +102,7 @@ pub open spec fn kill_process_step_pre(u: KernelU, cpu_id: CpuId) -> bool {
     &&& cpu.current_process is Some
     &&& cpu.current_thread is Some
     &&& u.process_map.dom().contains(cpu.current_process->Some_0)
+    &&& u.container_map.dom().contains(u.process_map[cpu.current_process->Some_0].owning_container)
     &&& u.process_map[cpu.current_process->Some_0].lock_state is WriteLocked
     &&& u.thread_map.dom().contains(kill_killer(u, cpu_id))
     &&& killer.lock_state is WriteLocked
@@ -505,9 +506,9 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// A refund, once the flush is recorded or while the target retires, grows the 4K, 2M, or 1G quota of the target's container or
-/// of one of its ancestors. Unlike thread_exit's refund it unlocks no window: the kill refunds only after every table it reclaims
-/// is unlocked.
+/// A refund after the flush or during retirement grows process or container quota. A process kill preserves its caller's
+/// container quota: direct quota goes to the caller process, while indirect quota may return to an ancestor container.
+/// A container kill keeps the target-container and ancestor refund behavior. Every reclaimed table is already unlocked.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.process_map[kill_target(old_u, cpu_id)].owning_container;
