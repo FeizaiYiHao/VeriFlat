@@ -1405,4 +1405,14 @@ pub open spec fn kernel_u_trap_return_values_written_step(old_u: KernelU, new_u:
     let thread = old_u.thread_map[t];
     new_u == (KernelU { thread_map: old_u.thread_map.insert(t, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), ..old_u })
 }
+/// No other live process in this container uses the process's PCID.
+pub open spec fn process_sole_live_pcid_holder(u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
+    let process = u.process_map[prc_ptr];
+    forall|other: RwLockProcessPtr| #![trigger u.process_map[other]]
+        u.process_map.dom().contains(other) && other != prc_ptr
+            && u.process_map[other].owning_container == process.owning_container
+            && !u.process_map[other].zombie
+        ==> u.process_map[other].pcid != process.pcid
+}
+
 } // verus!

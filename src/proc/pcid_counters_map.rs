@@ -143,7 +143,7 @@ impl PcidCountersUnLockedMap {
             let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
             assert(self.view() =~= old(self).view().insert(ptr, updated));
-            pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
+            pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
         }
         ret
     }
@@ -183,8 +183,119 @@ impl PcidCountersUnLockedMap {
             let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
             assert(self.view() =~= old(self).view().insert(ptr, updated));
-            pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
+            pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
         }
+    }
+
+    pub fn counter_count(&self, ptr: RwLockPcidCountersPtr, pcid: Pcid, lock_perm: Tracked<&LockPerm>) -> (ret: usize)
+        requires
+            pcid_counters_perms_wf(*self),
+            self.dom().contains(ptr),
+            pcid_valid(pcid),
+            lock_perm.view().state() is WriteLock,
+            self.spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(lock_perm.view()),
+        ensures ret == self.spec_index(ptr).cells.spec_index(pcid).view().view().count,
+    {
+        proof { pcid_counters_perms_wf_at(*self, ptr); }
+        let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
+        let tracked table = self.tables.borrow().tracked_borrow(ptr);
+        let tracked perm = table.cells.perms.borrow().tracked_borrow(pcid);
+        borrow(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(perm), lock_perm).count
+    }
+
+    pub open spec fn holder_change_frame(pre: Self, post: Self, ptr: RwLockPcidCountersPtr, pcid: Pcid) -> bool {
+        &&& pcid_counters_perms_wf(post)
+        &&& post.dom() == pre.dom()
+        &&& forall|other: RwLockPcidCountersPtr| #![trigger post.spec_index(other)]
+            pre.dom().contains(other) && other != ptr ==> post.spec_index(other) == pre.spec_index(other)
+        &&& post.spec_index(ptr).owning_container == pre.spec_index(ptr).owning_container
+        &&& post.spec_index(ptr).container_depth == pre.spec_index(ptr).container_depth
+        &&& post.spec_index(ptr).backing_allocator() == pre.spec_index(ptr).backing_allocator()
+        &&& forall|other: Pcid| #![trigger post.spec_index(ptr).cells.spec_index(other)]
+            pcid_valid(other) && other != pcid ==> post.spec_index(ptr).cells.spec_index(other) == pre.spec_index(ptr).cells.spec_index(other)
+        &&& post.spec_index(ptr).cells.spec_index(pcid).view().locking_thread() == pre.spec_index(ptr).cells.spec_index(pcid).view().locking_thread()
+        &&& post.spec_index(ptr).cells.spec_index(pcid).view().view().index == pre.spec_index(ptr).cells.spec_index(pcid).view().view().index
+    }
+
+    pub fn add_holder(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Ghost(process): Ghost<RwLockProcessPtr>,
+        Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>) -> (ret: usize)
+        requires
+            pcid_counters_perms_wf(*old(self)),
+            old(self).dom().contains(ptr),
+            pcid_valid(pcid),
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().wlocked_by(lctx),
+            lock_perm.view().state() is WriteLock,
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(lock_perm.view()),
+            !old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
+        ensures
+            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
+            ret == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count + 1,
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().insert(process),
+    {
+        self.change_holder(ptr, pcid, Ghost(process), true, Tracked(lctx), lock_perm)
+    }
+
+    pub fn remove_holder(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Ghost(process): Ghost<RwLockProcessPtr>,
+        Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>) -> (ret: usize)
+        requires
+            pcid_counters_perms_wf(*old(self)),
+            old(self).dom().contains(ptr),
+            pcid_valid(pcid),
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().wlocked_by(lctx),
+            lock_perm.view().state() is WriteLock,
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(lock_perm.view()),
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
+        ensures
+            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
+            ret + 1 == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().remove(process),
+    {
+        self.change_holder(ptr, pcid, Ghost(process), false, Tracked(lctx), lock_perm)
+    }
+
+    fn change_holder(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Ghost(process): Ghost<RwLockProcessPtr>, insert: bool,
+        Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>) -> (ret: usize)
+        requires
+            pcid_counters_perms_wf(*old(self)),
+            old(self).dom().contains(ptr),
+            pcid_valid(pcid),
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().wlocked_by(lctx),
+            lock_perm.view().state() is WriteLock,
+            old(self).spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(lock_perm.view()),
+            insert ==> !old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process) && old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
+            !insert ==> old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
+        ensures
+            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
+            insert ==> ret == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count + 1 && final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().insert(process),
+            !insert ==> ret + 1 == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count && final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().remove(process),
+    {
+        proof { pcid_counters_perms_wf_at(*self, ptr); }
+        let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
+        let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
+        let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
+        let count = {
+            let cell = borrow_mut(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(&mut perm), Tracked(lctx), lock_perm);
+            if insert {
+                cell.add_holder(Ghost(process));
+            } else {
+                cell.remove_holder(Ghost(process));
+            }
+            cell.count
+        };
+        proof {
+            let updated_perm = perm;
+            table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
+            assert(table.cells.view() =~= old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
+            let updated = table;
+            self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(self.view() =~= old(self).view().insert(ptr, updated));
+            pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
+        }
+        count
     }
 
     #[verifier::opaque]
@@ -235,7 +346,7 @@ proof fn pcid_counter_map_remove_eof(pre: PcidCountersUnLockedMap, post: PcidCou
     ensures pcid_counters_perms_wf(pre) ==> pcid_counters_perms_wf(post) && pre.spec_index(ptr).addr() == ptr && pre.spec_index(ptr).inv(),
 { reveal(pcid_counters_perms_wf); }
 
-proof fn pcid_counter_map_cell_lock_op_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, pcid: Pcid)
+proof fn pcid_counter_map_cell_op_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, pcid: Pcid)
     requires
         pcid_counters_perms_wf(pre),
         pre.dom().contains(ptr),
@@ -246,7 +357,7 @@ proof fn pcid_counter_map_cell_lock_op_eof(pre: PcidCountersUnLockedMap, post: P
         post.spec_index(ptr).cells.view()[pcid].addr() == pre.spec_index(ptr).cells.view()[pcid].addr(),
         post.spec_index(ptr).cells.view()[pcid].is_init(),
         post.spec_index(ptr).cells.spec_index(pcid).view().inv(),
-        post.spec_index(ptr).cells.spec_index(pcid).view().view() == pre.spec_index(ptr).cells.spec_index(pcid).view().view(),
+        post.spec_index(ptr).cells.spec_index(pcid).view().view().index == pre.spec_index(ptr).cells.spec_index(pcid).view().view().index,
     ensures pcid_counters_perms_wf(post),
 { reveal(pcid_counters_perms_wf); }
 

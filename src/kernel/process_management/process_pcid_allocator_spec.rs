@@ -114,4 +114,100 @@ pub proof fn thread_pcid_reservation_wf_allocator_at(ctn_mp: ContainerLockedMap,
             &&& thrd_mp.spec_index(t).view().owning_container == pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_container.view()
         }),
 { reveal(thread_pcid_reservation_wf); }
+/// Every process's PCID is represented in its container's counter table. The holders are
+/// exactly the live processes of that container with that PCID.
+#[verifier::opaque]
+pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap) -> bool {
+    &&& forall|p: RwLockProcessPtr| #![trigger prc_mp.dom().contains(p)] prc_mp.dom().contains(p) ==> {
+        let process = prc_mp.spec_index(p);
+        let ctn = process.view_rodata().view().owning_container;
+        let pcid = process.view().pcid;
+        let table = pcid_counters_ptr(ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+        &&& ctn_mp.dom().contains(ctn)
+        &&& counters.dom().contains(table)
+        &&& pcid_valid(pcid)
+        &&& pcid != KERNEL_DEFAULT_PCID
+        &&& counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process.view().zombie
+    }
+    &&& forall|table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr|
+        #![trigger counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p)]
+        counters.dom().contains(table) && pcid_valid(pcid)
+            && counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) ==> {
+            let process = prc_mp.spec_index(p);
+            let ctn = process.view_rodata().view().owning_container;
+            &&& prc_mp.dom().contains(p)
+            &&& !process.view().zombie
+            &&& process.view().pcid == pcid
+            &&& ctn == counters.spec_index(table).owning_container.view()
+            &&& ctn_mp.dom().contains(ctn)
+            &&& table == pcid_counters_ptr(ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator)
+        }
+}
+
+pub proof fn process_pcid_counter_wf_process_at(
+    ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap, p: RwLockProcessPtr,
+)
+    requires process_pcid_counter_wf(ctn_mp, prc_mp, counters), prc_mp.dom().contains(p),
+    ensures ({
+        let process = prc_mp.spec_index(p);
+        let ctn = process.view_rodata().view().owning_container;
+        let pcid = process.view().pcid;
+        let table = pcid_counters_ptr(ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+        &&& ctn_mp.dom().contains(ctn)
+        &&& counters.dom().contains(table)
+        &&& pcid_valid(pcid)
+        &&& pcid != KERNEL_DEFAULT_PCID
+        &&& counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process.view().zombie
+    }),
+{ reveal(process_pcid_counter_wf); }
+
+pub proof fn process_pcid_counter_wf_holder_at(
+    ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, counters: PcidCountersUnLockedMap,
+    table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr,
+)
+    requires
+        process_pcid_counter_wf(ctn_mp, prc_mp, counters),
+        counters.dom().contains(table),
+        pcid_valid(pcid),
+        counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p),
+    ensures
+        prc_mp.dom().contains(p),
+        !prc_mp.spec_index(p).view().zombie,
+        prc_mp.spec_index(p).view().pcid == pcid,
+        prc_mp.spec_index(p).view_rodata().view().owning_container == counters.spec_index(table).owning_container.view(),
+        ctn_mp.dom().contains(prc_mp.spec_index(p).view_rodata().view().owning_container),
+        table == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().owning_container).view_rodata().view().pcid_allocator),
+{ reveal(process_pcid_counter_wf); }
+
+/// A non-kernel PCID is free exactly when it has neither a live holder nor a pending
+/// reservation. The allocator may retain a stale reservation while the count is nonzero.
+#[verifier::opaque]
+pub open spec fn pcid_allocator_pcid_counters_partition_wf(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap) -> bool {
+    forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
+        #![trigger allocators.spec_index(allocator).view().free_stack.view().contains(pcid)]
+        allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> {
+            let object = allocators.spec_index(allocator);
+            let table = pcid_counters_ptr(allocator);
+            let cell = counters.spec_index(table).cells.spec_index(pcid).view().view();
+            &&& counters.dom().contains(table)
+            &&& object.view().free_stack.view().contains(pcid)
+                == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
+        }
+}
+
+pub proof fn pcid_allocator_pcid_counters_partition_wf_at(
+    allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
+)
+    requires
+        pcid_allocator_pcid_counters_partition_wf(allocators, counters),
+        allocators.dom().contains(allocator),
+        pcid_valid(pcid),
+        pcid != KERNEL_DEFAULT_PCID,
+    ensures
+        counters.dom().contains(pcid_counters_ptr(allocator)),
+        allocators.spec_index(allocator).view().free_stack.view().contains(pcid)
+            == (counters.spec_index(pcid_counters_ptr(allocator)).cells.spec_index(pcid).view().view().count == 0
+                && !allocators.spec_index(allocator).view_ghost().reserved.dom().contains(pcid)),
+{ reveal(pcid_allocator_pcid_counters_partition_wf); }
+
 }

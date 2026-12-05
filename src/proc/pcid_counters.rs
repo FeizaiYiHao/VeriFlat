@@ -22,7 +22,43 @@ pub struct PcidCounter {
 impl LockInvTrait for PcidCounter {
     open spec fn inv(&self) -> bool {
         &&& pcid_valid(self.index.view().1)
+        // vstd::set::Set is finite by construction.
         &&& self.count == self.holders.view().len()
+    }
+}
+
+impl PcidCounter {
+    pub(crate) fn add_holder(&mut self, Ghost(process): Ghost<RwLockProcessPtr>)
+        requires
+            old(self).inv(),
+            !old(self).holders.view().contains(process),
+            old(self).count < usize::MAX,
+        ensures
+            final(self).inv(),
+            final(self).count == old(self).count + 1,
+            final(self).holders.view() == old(self).holders.view().insert(process),
+            final(self).index == old(self).index,
+            final(self).line_pad == old(self).line_pad,
+    {
+        proof { vstd::set::lemma_set_insert_len(self.holders.view(), process); }
+        self.holders = Ghost(self.holders.view().insert(process));
+        self.count += 1;
+    }
+
+    pub(crate) fn remove_holder(&mut self, Ghost(process): Ghost<RwLockProcessPtr>)
+        requires
+            old(self).inv(),
+            old(self).holders.view().contains(process),
+        ensures
+            final(self).inv(),
+            final(self).count + 1 == old(self).count,
+            final(self).holders.view() == old(self).holders.view().remove(process),
+            final(self).index == old(self).index,
+            final(self).line_pad == old(self).line_pad,
+    {
+        proof { vstd::set::lemma_set_remove_len(self.holders.view(), process); }
+        self.holders = Ghost(self.holders.view().remove(process));
+        self.count -= 1;
     }
 }
 
