@@ -3,7 +3,7 @@ use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 use super::syscall_ipc_page_fault_caller::lock_page_fault_caller;
-use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present, ipc_pages_unlock_pair_windows};
+use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -12,6 +12,7 @@ use super::syscall_ipc_share_caller_4k_spec::*;
 use super::syscall_ipc_share_caller_4k_trace::*;
 use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check, share_caller_4k_share_and_exit};
 use super::syscall_ipc_share_caller_4k_fill::share_caller_4k_fill_attempt;
+use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
 
 verus! {
 /// `share_caller_4k(source_va, target_va, range)`: map the `range` 4K pages that the running thread's process maps at `source_va` also
@@ -150,10 +151,6 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(range), Ghost(Mmap4kPhase::Read), Ghost(false), Ghost(entered), Ghost(*old(krnl)));
         return RetValueType::Success;
     }
-    if user {
-        ipc_pages_unlock_pair_windows::<false>(krnl, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&source_perm),
-            Tracked(&target_perm), Tracked(source_windows), Tracked(target_windows));
-    }
     proof {
         if locked_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
             let readers = locked_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
@@ -168,8 +165,8 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             };
         }
     }
-    krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_perm));
-    krnl.runlock_pagetable(cpu_id, target_pagetable, Tracked(&mut *lctx), Tracked(target_perm));
+    share_caller_4k_release_tables(krnl, &source_range, &target_range, source_pagetable, target_pagetable, cpu_id, user, false, Tracked(&mut *lctx),
+        Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&locked_k, krnl) && kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl)) by {
             broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;

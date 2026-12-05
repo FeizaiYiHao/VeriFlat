@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_pages_fill::ipc_pages_fill_target_page;
-use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present, ipc_pages_unlock_pair_windows};
+use super::syscall_ipc_pages_lock::{ipc_pages_lock_tables_and_windows, ipc_pages_target_l2_present};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_spec::*;
 #[cfg(verus_keep_ghost)]
@@ -9,6 +9,7 @@ use super::syscall_ipc_share_caller_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_trace::*;
 use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check, share_caller_4k_share_and_exit};
+use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
 
 verus! {
 /// After entering a caller share to fill: builds the missing target directories of every target page, charging the caller, and downgrades
@@ -1061,9 +1062,6 @@ pub(super) fn share_caller_4k_fill_attempt(
     }
     if !passed || short {
         let ret = if passed { RetValueType::ErrorNoQuota } else { tables };
-        proof { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
-        ipc_pages_unlock_pair_windows::<true>(krnl, source_range, target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&source_perm),
-            Tracked(&target_perm), Tracked(source_windows), Tracked(target_windows));
         proof {
             if start_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
                 let readers = start_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
@@ -1072,8 +1070,8 @@ pub(super) fn share_caller_4k_fill_attempt(
                 };
             }
         }
-        krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_perm));
-        krnl.wunlock_pagetable(target_pagetable, Tracked(&mut *lctx), Tracked(target_perm));
+        share_caller_4k_release_tables(krnl, source_range, target_range, source_pagetable, target_pagetable, cpu_id, true, true, Tracked(&mut *lctx),
+            Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows));
         let ghost unlocked_k = *krnl;
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&start_k, krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };

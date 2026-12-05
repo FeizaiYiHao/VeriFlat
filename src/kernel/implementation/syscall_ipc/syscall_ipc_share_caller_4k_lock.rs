@@ -40,7 +40,9 @@ pub(super) fn share_caller_4k_release_tables(
         target_write ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.hidden_l1_tables_in_locked_windows(),
         target_write ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         target_write ==> old(krnl).pt_mp.spec_index(target_pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        target_write ==> old(krnl).pt_mp.spec_index(target_pagetable).view().higher.no_hidden_user_l4_l3_entries(),
+        target_write && !(old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr).view().state.view() is TablesEmptied)
+            && !(old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr).view().state.view() is Zombie)
+                ==> old(krnl).pt_mp.spec_index(target_pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             old(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && source_windows.dom().contains(w) || p == target_pagetable && target_windows.dom().contains(w)),
         user ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
@@ -129,6 +131,12 @@ pub(super) fn share_caller_4k_release_tables(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks == if user {
             pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range)
         } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks },
+        final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (if old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()).dom().is_empty() {
+            RwLockState::None
+        } else { RwLockState::Read { reader_map: old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()) } }),
+        final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (if target_write || old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()).dom().is_empty() {
+            RwLockState::None
+        } else { RwLockState::Read { reader_map: old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.remove(old(lctx).thread_id()) } }),
         !(final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is Write),
         final(krnl).pt_mp.spec_index(source_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().without_reader(cpu_id),
