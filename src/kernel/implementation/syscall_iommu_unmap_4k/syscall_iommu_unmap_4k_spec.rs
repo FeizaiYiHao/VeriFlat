@@ -3,21 +3,18 @@ use crate::*;
 
 verus! {
 /// The result of `syscall_iommu_unmap_4k` from the state at entry, in the implementation's check order: malformed
-/// arguments, an idle or marked cpu, a killed container, a container write-held under a live process owner below the
-/// caller's process depth, a zombie container, a killed process or caller, a process without an IOMMU table, and then a
-/// range below the first user L4 index or with an iova that has no present 4K leaf.
+/// arguments, an idle or marked cpu, a killed container, a zombie container, a killed process or caller, a process without
+/// an IOMMU table, and then a range below the first user L4 index or with an iova that has no present 4K leaf.
 pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, iova: VAddr, range: usize) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let thread = pre.thread_map[cpu.current_thread->Some_0];
     let process = pre.process_map[thread.owning_proc];
     let container = pre.container_map[thread.owning_container];
     let mapping = process.iommu_table->Some_0.mapping_4k;
-    let owner = container.lock_process_owner;
     let iova_range = spec_va_range_4k(iova, range);
     if range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(iova) || iova >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(iova, range) { RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
-    else if owner is Some && owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if container.zombie { RetValueType::ErrorContainerZombie }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if thread.killed { RetValueType::ErrorThreadKilled }
@@ -25,6 +22,16 @@ pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, iova
     else if user_va_range(pre, iova_range) && forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < range ==> mapping.dom().contains(iova_range.view()[j]) {
         RetValueType::Success
     } else { RetValueType::ErrorIommuIovaNotMapped }
+}
+
+/// `ret` is a result `syscall_iommu_unmap_4k` may return from the state at entry: that state's result, or, for a running unmarked
+/// cpu whose caller's container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container
+/// after entry.
+pub open spec fn iommu_unmap_4k_syscall_result_ok(pre: KernelU, cpu_id: CpuId, iova: VAddr, range: usize, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let container = pre.container_map[pre.thread_map[cpu.current_thread->Some_0].owning_container];
+    ||| ret == iommu_unmap_4k_syscall_result(pre, cpu_id, iova, range)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !container.killed
 }
 
 /// The cpu, its running thread, and the thread's process and container are write-locked.

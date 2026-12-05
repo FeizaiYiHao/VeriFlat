@@ -68,7 +68,10 @@ of container owner, process owner, major, then minor, with owners ordered
 ownerless component. `Dynamic` (only a container's process component) is an
 acquisition policy: the acquirer requests a concrete owner, a shallower live
 holder is reported as a conflict instead of waited for, and the lock records
-the requested owner until unlock. Per-family owners are in `LockId.md`.
+the requested owner until unlock. The holder may have acquired after the
+syscall entered, so the result relations admit the conflict whenever the
+caller is running and its container is unmarked; every other result is a
+function of the entry state. Per-family owners are in `LockId.md`.
 
 `Release` is a sink within a section. Any `lock; ...; unlock; ...; lock`
 pattern fails to verify because the second `lock` requires `Acquire` and the

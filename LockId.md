@@ -27,7 +27,10 @@ at once; a holder with `h >= r` is waited for and rechecked; a free lock is
 acquired and records `LockControl::DynamicProcess(r)`; unlock clears it.
 Ordinary container-locking syscalls request the caller's current process
 depth and stutter with `ErrorContainerLockOrderConflict` (ABI index 49) on a
-conflict. Marking a deeper container requests `High`. A newly created child
+conflict. The conflict reports the holder at the instant of the attempt, which
+may have acquired after the syscall entered; the user-level result relations
+admit it whenever the caller is running and its container is unmarked, and
+every other result is a function of the entry state. Marking a deeper container requests `High`. A newly created child
 container is published write-held with `Some(0)`. `ContainerU` projects the
 recorded owner as `lock_process_owner`. Container locks have no read-lock
 path: `rlock`, `runlock`, and `downgrade` refuse read-only data whose owner

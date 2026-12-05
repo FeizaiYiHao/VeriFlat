@@ -26,7 +26,7 @@ verus! {
                 final(krnl).all_objects_unlocked(final(lctx)),
                 typed_lock_maps_aligned(final(krnl), final(lctx)),
                 final(lctx).no_locks_held(),
-                ret == alloc_quota_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount),
+                alloc_quota_4k_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount, ret),
         {
             proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
 
@@ -297,7 +297,7 @@ verus! {
         }
 
         /// Move `alloc_amount` 2M quota from the container of the process running on `cpu_id` to that process. The
-        /// result is `alloc_quota_2m_syscall_result` of the state at entry.
+        /// result satisfies `alloc_quota_2m_syscall_result_ok` of the state at entry.
         pub fn syscall_alloc_quota_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, alloc_amount: usize) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),
@@ -319,7 +319,7 @@ verus! {
                 final(krnl).all_objects_unlocked(final(lctx)),
                 typed_lock_maps_aligned(final(krnl), final(lctx)),
                 final(lctx).no_locks_held(),
-                ret == alloc_quota_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount),
+                alloc_quota_2m_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount, ret),
         {
             proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
 

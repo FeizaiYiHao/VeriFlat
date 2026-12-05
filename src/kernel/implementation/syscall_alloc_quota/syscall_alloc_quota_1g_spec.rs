@@ -3,19 +3,27 @@ use crate::*;
 
 verus! {
 /// The entry-state result of `syscall_alloc_quota_1g` in check order:
-/// cpu not Running or killer-marked, killed container, container write-held by a live owner below the caller depth, zombie container, killed process, short container 1G quota, process 1G quota overflow.
+/// cpu not Running or killer-marked, killed container, zombie container, killed process, short container 1G quota, process 1G quota overflow.
 pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let container = pre.container_map[cpu.owning_container];
     let process = pre.process_map[cpu.current_process->Some_0];
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
-    else if container.lock_process_owner is Some && container.lock_process_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if container.zombie { RetValueType::ErrorContainerZombie }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if container.quota_1g < alloc_amount { RetValueType::ErrorContainerQuotaInsufficient }
     else if alloc_amount > usize::MAX - process.quota_1g { RetValueType::ErrorProcessQuotaOverflow }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_alloc_quota_1g` may return from the state at entry: that state's result, or, for a running unmarked
+/// cpu whose container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container after entry.
+pub open spec fn alloc_quota_1g_syscall_result_ok(pre: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let container = pre.container_map[cpu.owning_container];
+    ||| ret == alloc_quota_1g_syscall_result(pre, cpu_id, alloc_amount)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !container.killed
 }
 
 /// The cpu, the running process, and its container are unlocked, exist, are alive, and can move `alloc_amount` 1G quota from the container to the process without overflow.

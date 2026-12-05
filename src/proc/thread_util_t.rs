@@ -186,7 +186,7 @@ pub fn retype_thread_rwlock_to_4k_page_perm(
 
 /// Approved TCB boundary for retyping one owned 2M page; callers use `retype_2m_and_insert`. A dynamic lock is created
 /// write-held under the concrete `LockOwnerId::Some` owner recorded in `control`; every other lock is created with a
-/// clear control word.
+/// clear control word. A live dynamic holder's recorded owner is never `High`, so a refusal never reports it.
 /// TCB assumption: the `requires` layout bound makes the written `LockCell<T, ..>` fit the 2M page and its alignment.
 #[verifier::external_body]
 fn retype_page_perm_2m_to_rwlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, const HAS_KILL_STATE: bool, I: SpinLockInner>(

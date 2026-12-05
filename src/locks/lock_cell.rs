@@ -340,8 +340,10 @@ pub open spec fn wunlock_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_ST
     &&& new.control() == old.control()
 }
 
-/// A dynamic write acquisition of the free, live lock records `requested`; a kill record or a shallower live dynamic
-/// holder is reported without changing the lock or the local context.
+/// A dynamic write acquisition of the free, live lock records `requested`; a kill record, or a shallower live holder at the
+/// instant of the attempt, is reported without changing the lock or the local context. A depth conflict states nothing of the
+/// holder in `old`: it may have acquired after the caller's state was taken. A live dynamic holder's recorded owner is never
+/// `High`, so a refusal never reports it.
 pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(
     old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, old_lctx: &LocalContext, new_lctx: &LocalContext,
     lock_id: LockId, obj_id: KernelObjId, requested: LockOwnerId, ret: DynamicWLockResult,
@@ -354,9 +356,8 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
         },
         DynamicWLockResult::DepthConflict { observed_owner } => {
             &&& old.killer_info_from_control() is None
-            &&& old.wlocked()
-            &&& old.dynamic_process_owner() == Some(observed_owner)
             &&& observed_owner < requested
+            &&& !(observed_owner is High)
             &&& new == old
             &&& *new_lctx == *old_lctx
         },

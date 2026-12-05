@@ -149,13 +149,17 @@ Running at entry.
 container (`P` on the hotplug child variants, `C` elsewhere) requests the
 caller process's depth `r = Some(depth)`; `ContainerU.lock_process_owner` is
 the owner recorded by the live write acquisition, `None` when there is none.
-A killed container reports ContainerKilled first. Otherwise a holder owner
-`h < r` makes the syscall stutter with ContainerLockOrderConflict
-(`ErrorContainerLockOrderConflict`, ABI error index 49) instead of waiting; a
-holder with `h >= r` is waited for. The result specs place this branch right
-after ContainerKilled: alloc_quota_4k/2m, cpu_offline_request_child,
-cpu_online_child, new_endpoint, unmap_4k, iommu_unmap_4k, new_container and
-its endpoint variant, and kill_container. A killer marking a
+A killed container reports ContainerKilled first. Otherwise a live holder
+with owner `h < r` at the instant of the attempt makes the syscall stutter
+with ContainerLockOrderConflict (`ErrorContainerLockOrderConflict`, ABI error
+index 49) instead of waiting; a holder with `h >= r` is waited for. The holder
+may have acquired after the syscall entered, so the entry state does not
+decide this error: the result relation `<op>_syscall_result_ok` admits it
+whenever the cpu is Running and unmarked and the container is unmarked, and
+otherwise requires the result spec, which stays a function of the entry
+state. This holds for alloc_quota_4k/2m/1g, cpu_offline_request_child,
+cpu_online_child, new_endpoint, iommu_unmap_4k, new_container and its
+endpoint variant, and kill_container. A killer marking a
 deeper container requests `High`; a published child container is write-held
 with owner `Some(0)`.
 

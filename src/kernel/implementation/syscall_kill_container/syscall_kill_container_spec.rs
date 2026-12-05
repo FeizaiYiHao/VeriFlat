@@ -5,21 +5,27 @@ use super::super::syscall_kill_process::syscall_kill_process_spec::{kill_killer,
 
 verus! {
 /// The result of `syscall_kill_container` from the state at entry, in the implementation's check order: a killed
-/// container, a container write-held by a live owner below the running process's depth, a killed process or thread, a
-/// child index past the container's children, and a child container already being killed. A kill otherwise succeeds. A
-/// cpu no longer Running or marked by a killer returns CpuIdle first.
+/// container, a killed process or thread, a child index past the container's children, and a child container already
+/// being killed. A kill otherwise succeeds. A cpu no longer Running or marked by a killer returns CpuIdle first.
 pub open spec fn kill_container_syscall_result(pre: KernelU, cpu_id: CpuId, child_index: usize) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let container = pre.container_map[cpu.owning_container];
-    let owner = container.lock_process_owner;
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
-    else if owner is Some && owner->Some_0 < LockOwnerId::Some(pre.process_map[cpu.current_process->Some_0].depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if pre.process_map[cpu.current_process->Some_0].killed { RetValueType::ErrorProcessKilled }
     else if pre.thread_map[cpu.current_thread->Some_0].killed { RetValueType::ErrorThreadKilled }
     else if child_index >= container.children.len() { RetValueType::ErrorInvalidChild }
     else if pre.container_map[container.children[child_index as int]].killed { RetValueType::ErrorContainerKilled }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_kill_container` may return from the state at entry: that state's result, or, for a running unmarked
+/// cpu whose container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container after entry.
+pub open spec fn kill_container_syscall_result_ok(pre: KernelU, cpu_id: CpuId, child_index: usize, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let container = pre.container_map[cpu.owning_container];
+    ||| ret == kill_container_syscall_result(pre, cpu_id, child_index)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !container.killed
 }
 
 /// The marked container the container kill works on.

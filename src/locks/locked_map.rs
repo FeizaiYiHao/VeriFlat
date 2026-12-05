@@ -713,10 +713,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
     }
 
     /// Dynamic write acquisition of `key` for the concrete owner `requested`; on success the entry reports the candidate
-    /// id, which is also the one registered in the typed held-lock map.
+    /// id, which is also the one registered in the typed held-lock map. A live dynamic holder's recorded owner is never `High`,
+    /// so a refusal never reports it.
     pub fn dynamic_wlock(&mut self, key: usize, Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>,
         requested: LockOwnerId) -> (ret: DynamicWLockResult)
         requires
+            requested != LockOwnerId::High,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,

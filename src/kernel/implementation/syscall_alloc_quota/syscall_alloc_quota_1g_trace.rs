@@ -13,15 +13,13 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let process = krnl.prc_mp.spec_index(prc_ptr);
             let quota = krnl.allc_1g_mp.spec_index(container.view_rodata().view().allocator_ptr_1g).quota.view().value;
-            let owner = container.lock_process_owner_u();
-            let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
-            let unblocked = !container.being_killed() && !conflict;
+            let unblocked = !container.being_killed();
             let live = unblocked && !container.view().zombie && !process.being_killed();
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
             &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_process is Some
             &&& !(ret is CpuIdle) ==> krnl.ctn_mp.dom().contains(ctn_ptr) && krnl.prc_mp.dom().contains(prc_ptr)
             &&& ret is ErrorContainerKilled ==> container.being_killed()
-            &&& ret is ErrorContainerLockOrderConflict ==> !container.being_killed() && conflict
+            &&& ret is ErrorContainerLockOrderConflict ==> !container.being_killed()
             &&& ret is ErrorContainerZombie ==> unblocked && container.view().zombie
             &&& ret is ErrorProcessKilled ==> unblocked && !container.view().zombie && process.being_killed()
             &&& ret is ErrorContainerQuotaInsufficient ==> live && quota < alloc_amount
@@ -31,7 +29,7 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
                 || ret is ErrorContainerQuotaInsufficient || ret is ErrorProcessQuotaOverflow || ret is Success
         },
     ensures
-        alloc_quota_1g_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount) == ret,
+        alloc_quota_1g_syscall_result_ok(kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, ret),
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);

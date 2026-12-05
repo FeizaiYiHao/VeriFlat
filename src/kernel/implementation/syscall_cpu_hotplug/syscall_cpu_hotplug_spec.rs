@@ -108,18 +108,25 @@ pub open spec fn cpu_online_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, 
 /// The result of `syscall_cpu_offline_request_child` from the state at entry: the caller's container must be
 /// live and not a zombie, and `target` a cpu, not Off, of its `child`-th child. A request already pending succeeds without a step.
 /// A cpu no longer Running or marked by a killer returns CpuIdle after the argument checks.
-/// A live caller's container write-held under an owner ordered below the caller's process depth is a lock-order conflict.
 pub open spec fn cpu_offline_request_child_syscall_result(pre: KernelU, cpu_id: CpuId, child: usize, target: CpuId) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let caller = pre.container_map[cpu.owning_container];
     if !index_valid(NUM_CPUS, target) { RetValueType::ErrorCpuOwnerMismatch }
     else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if caller.killed { RetValueType::ErrorContainerKilled }
-    else if caller.lock_process_owner is Some && caller.lock_process_owner->Some_0 < LockOwnerId::Some(pre.process_map[cpu.current_process->Some_0].depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if caller.zombie { RetValueType::ErrorContainerZombie }
     else if child >= caller.children.len() || pre.cpu_array[target as int].owning_container != caller.children[child as int] { RetValueType::ErrorCpuOwnerMismatch }
     else if pre.cpu_array[target as int].state is Off { RetValueType::ErrorCpuAlreadyOff }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_cpu_offline_request_child` may return from the state at entry: that state's result, or, for a running unmarked cpu
+/// whose container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container after entry.
+pub open spec fn cpu_offline_request_child_syscall_result_ok(pre: KernelU, cpu_id: CpuId, child: usize, target: CpuId, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let caller = pre.container_map[cpu.owning_container];
+    ||| ret == cpu_offline_request_child_syscall_result(pre, cpu_id, child, target)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !caller.killed
 }
 
 /// The request bit of `target` in its owning container is set at entry, so the child call records no step.
@@ -172,18 +179,25 @@ pub open spec fn cpu_offline_request_child_syscall_trace(trace: Seq<KernelStep>,
 /// The result of `syscall_cpu_online_child` from the state at entry: the caller's container must be live and
 /// not a zombie, and `target` an Off cpu of its `child`-th child.
 /// A cpu no longer Running or marked by a killer returns CpuIdle after the argument checks.
-/// A live caller's container write-held under an owner ordered below the caller's process depth is a lock-order conflict.
 pub open spec fn cpu_online_child_syscall_result(pre: KernelU, cpu_id: CpuId, child: usize, target: CpuId) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let caller = pre.container_map[cpu.owning_container];
     if !index_valid(NUM_CPUS, target) { RetValueType::ErrorCpuOwnerMismatch }
     else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if caller.killed { RetValueType::ErrorContainerKilled }
-    else if caller.lock_process_owner is Some && caller.lock_process_owner->Some_0 < LockOwnerId::Some(pre.process_map[cpu.current_process->Some_0].depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if caller.zombie { RetValueType::ErrorContainerZombie }
     else if child >= caller.children.len() || pre.cpu_array[target as int].owning_container != caller.children[child as int] { RetValueType::ErrorCpuOwnerMismatch }
     else if !(pre.cpu_array[target as int].state is Off) { RetValueType::ErrorCpuNotOff }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_cpu_online_child` may return from the state at entry: that state's result, or, for a running unmarked cpu
+/// whose container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container after entry.
+pub open spec fn cpu_online_child_syscall_result_ok(pre: KernelU, cpu_id: CpuId, child: usize, target: CpuId, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let caller = pre.container_map[cpu.owning_container];
+    ||| ret == cpu_online_child_syscall_result(pre, cpu_id, child, target)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !caller.killed
 }
 
 /// The cpu, the caller's live, non-zombie container, the cpu-set lock of `target`'s container, a direct child of the

@@ -15,9 +15,9 @@ pub(crate) proof fn kill_container_idle_pre_from_k(krnl: &KernelK, cpu_id: CpuId
     ensures kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_index) is CpuIdle,
 { kernel_cpu_projection_at(krnl, cpu_id); }
 
-/// On a running unmarked cpu that runs `thrd_ptr` of `prc_ptr` in `ctn_ptr`, a marked container, a
-/// container write-held by a live owner below the process's depth, a marked process or thread, a child index past the
-/// container's children, and a marked child container each reject the kill.
+/// On a running unmarked cpu that runs `thrd_ptr` of `prc_ptr` in `ctn_ptr`, a marked container, a marked process or
+/// thread, a child index past the container's children, and a marked child container each reject the kill; an unmarked
+/// container admits a lock-order conflict.
 pub(crate) proof fn kill_container_result_pre_from_k(
     krnl: &KernelK, cpu_id: CpuId, child_index: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
 )
@@ -35,14 +35,12 @@ pub(crate) proof fn kill_container_result_pre_from_k(
         ({
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let children = container.view().children.view();
-            let owner = container.lock_process_owner_u();
-            let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth);
-            let live = !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && !krnl.thrd_mp.spec_index(thrd_ptr).being_killed();
+            let live = !container.being_killed() && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && !krnl.thrd_mp.spec_index(thrd_ptr).being_killed();
             let result = kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_index);
             &&& container.being_killed() ==> result is ErrorContainerKilled
-            &&& !container.being_killed() && conflict ==> result is ErrorContainerLockOrderConflict
-            &&& !container.being_killed() && !conflict && krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> result is ErrorProcessKilled
-            &&& !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && krnl.thrd_mp.spec_index(thrd_ptr).being_killed() ==> result is ErrorThreadKilled
+            &&& !container.being_killed() ==> kill_container_syscall_result_ok(kernel_k_to_kernel_u(*krnl), cpu_id, child_index, RetValueType::ErrorContainerLockOrderConflict)
+            &&& !container.being_killed() && krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> result is ErrorProcessKilled
+            &&& !container.being_killed() && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && krnl.thrd_mp.spec_index(thrd_ptr).being_killed() ==> result is ErrorThreadKilled
             &&& live && child_index >= children.len() ==> result is ErrorInvalidChild
             &&& live && child_index < children.len() && krnl.ctn_mp.dom().contains(children[child_index as int]) && krnl.ctn_mp.spec_index(children[child_index as int]).being_killed() ==> result is ErrorContainerKilled
         }),

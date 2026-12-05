@@ -265,11 +265,13 @@ pub fn mark_kill<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockO
 }
 
 /// Dynamic write acquisition of the object at `pptr` for the concrete owner `requested` under the candidate `lock_id`.
+/// A live dynamic holder's recorded owner is never `High`, so a refusal never reports it.
 #[verifier::external_body]
 pub fn dynamic_wlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, I: KillableLockInner>(pptr: &PPtr<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>,
     Tracked(perm): Tracked<&mut LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I>>, Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>,
     requested: LockOwnerId) -> (ret: DynamicWLockResult)
     requires
+        requested != LockOwnerId::High,
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         old(perm).value().view_rodata().process_source() is Dynamic,
