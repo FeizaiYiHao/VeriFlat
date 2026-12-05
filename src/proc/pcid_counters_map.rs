@@ -11,9 +11,11 @@ pub struct PcidCountersUnLockedMap {
 
 impl PcidCountersUnLockedMap {
     pub fn new_empty() -> (ret: Self)
-        ensures ret.perms_wf(), ret.dom().is_empty(),
+        ensures pcid_counters_perms_wf(ret), ret.dom().is_empty(),
     {
-        Self { tables: Tracked(Map::tracked_empty()) }
+        let ret = Self { tables: Tracked(Map::tracked_empty()) };
+        proof { assert(pcid_counters_perms_wf(ret)) by { reveal(pcid_counters_perms_wf); }; }
+        ret
     }
 
     pub closed spec fn view(&self) -> Map<RwLockPcidCountersPtr, PcidCounters> { self.tables.view() }
@@ -24,29 +26,25 @@ impl PcidCountersUnLockedMap {
         self.view()[ptr]
     }
 
-    pub open spec fn perms_wf(&self) -> bool {
-        forall|ptr: RwLockPcidCountersPtr| #![trigger self.dom().contains(ptr)] self.dom().contains(ptr) ==> {
-            &&& self.spec_index(ptr).addr() == ptr
-            &&& self.spec_index(ptr).inv()
-        }
-    }
-
     pub fn insert_with_perm(&mut self, ptr: RwLockPcidCountersPtr, Tracked(table): Tracked<PcidCounters>)
         requires
-            old(self).perms_wf(),
+            pcid_counters_perms_wf(*old(self)),
             !old(self).dom().contains(ptr),
             table.addr() == ptr,
             table.inv(),
             table.nested_locks_free_or_write_held_by(None),
         ensures
-            final(self).perms_wf(),
+            pcid_counters_perms_wf(*final(self)),
             final(self).dom() == old(self).dom().insert(ptr),
             final(self).dom().contains(ptr),
             final(self).spec_index(ptr) == table,
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 old(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
-        proof { self.tables.borrow_mut().tracked_insert(ptr, table); }
+        proof {
+            self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+        }
     }
 
     pub fn remove_with_perm(&mut self, ptr: RwLockPcidCountersPtr, Tracked(lctx): Tracked<&LocalContext>) -> (ret: Tracked<PcidCounters>)
@@ -54,29 +52,31 @@ impl PcidCountersUnLockedMap {
             old(self).dom().contains(ptr),
             old(self).spec_index(ptr).nested_locks_free_or_write_held_by(Some(lctx.thread_id())),
         ensures
-            old(self).perms_wf() ==> final(self).perms_wf(),
+            pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*final(self)),
             final(self).dom() == old(self).dom().remove(ptr),
             ret.view() == old(self).spec_index(ptr),
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 final(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
         let tracked table = self.tables.borrow_mut().tracked_remove(ptr);
+        proof { assert(pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
         Tracked(table)
     }
 
     pub(crate) fn wlock_counter(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
         requires
-            old(self).perms_wf(),
+            pcid_counters_perms_wf(*old(self)),
             old(self).dom().contains(ptr),
             pcid_valid(pcid),
             wlock_requires(old(self).spec_index(ptr).cells.spec_index(pcid).view(), old(lctx)),
             old(lctx).lock_id_acyclic(pcid_counter_lock_id(pcid)),
         ensures
-            final(self).perms_wf(),
+            pcid_counters_perms_wf(*final(self)),
             final(self).dom() == old(self).dom(),
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 final(self).dom().contains(other) && other != ptr ==> final(self).spec_index(other) == old(self).spec_index(other),
             final(self).spec_index(ptr).addr() == old(self).spec_index(ptr).addr(),
+            final(self).spec_index(ptr).backing_allocator() == old(self).spec_index(ptr).backing_allocator(),
             final(self).spec_index(ptr).owning_container == old(self).spec_index(ptr).owning_container,
             final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
             forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
@@ -86,15 +86,20 @@ impl PcidCountersUnLockedMap {
                 pcid_counter_lock_id(pcid), final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(ptr, pcid)),
     {
-        let addr = lock_cell_addr_exec::<PcidCounterRwLock>(ptr, pcid);
+        proof {
+            assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
+        }
+        let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked table = self.tables.borrow_mut().tracked_borrow_mut(ptr);
         let tracked perm = table.cells.perms.borrow_mut().tracked_borrow_mut(pcid);
-        wlock_object_minor(&PPtr::from_usize(addr), Tracked(perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)))
+        let ret = wlock_object_minor(&PPtr::from_usize(addr), Tracked(perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        proof { assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
+        ret
     }
 
     pub(crate) fn wunlock_counter(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
         requires
-            old(self).perms_wf(),
+            pcid_counters_perms_wf(*old(self)),
             old(self).dom().contains(ptr),
             pcid_valid(pcid),
             old(self).spec_index(ptr).cells.spec_index(pcid).view().wlocked_by(old(lctx)),
@@ -102,11 +107,12 @@ impl PcidCountersUnLockedMap {
             old(self).spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(&lock_perm.view()),
             old(lctx).lock_entry_contains(pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(ptr, pcid)),
         ensures
-            final(self).perms_wf(),
+            pcid_counters_perms_wf(*final(self)),
             final(self).dom() == old(self).dom(),
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)]
                 final(self).dom().contains(other) && other != ptr ==> final(self).spec_index(other) == old(self).spec_index(other),
             final(self).spec_index(ptr).addr() == old(self).spec_index(ptr).addr(),
+            final(self).spec_index(ptr).backing_allocator() == old(self).spec_index(ptr).backing_allocator(),
             final(self).spec_index(ptr).owning_container == old(self).spec_index(ptr).owning_container,
             final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
             forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
@@ -114,10 +120,14 @@ impl PcidCountersUnLockedMap {
             wunlock_ensures(old(self).spec_index(ptr).cells.spec_index(pcid).view(), final(self).spec_index(ptr).cells.spec_index(pcid).view()),
             unlock_ensures(old(lctx), final(lctx), KernelObjId::PcidCounter(ptr, pcid), pcid_counter_lock_id(pcid)),
     {
-        let addr = lock_cell_addr_exec::<PcidCounterRwLock>(ptr, pcid);
+        proof {
+            assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
+        }
+        let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked table = self.tables.borrow_mut().tracked_borrow_mut(ptr);
         let tracked perm = table.cells.perms.borrow_mut().tracked_borrow_mut(pcid);
         wunlock_object_minor(&PPtr::from_usize(addr), Tracked(perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        proof { assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
     }
 
     #[verifier::opaque]
@@ -141,7 +151,13 @@ impl PcidCountersUnLockedMap {
     }
 }
 
-pub open spec fn pcid_counters_perms_wf(map: PcidCountersUnLockedMap) -> bool { map.perms_wf() }
+#[verifier::opaque]
+pub open spec fn pcid_counters_perms_wf(map: PcidCountersUnLockedMap) -> bool {
+    forall|ptr: RwLockPcidCountersPtr| #![trigger map.dom().contains(ptr)] map.dom().contains(ptr) ==> {
+        &&& map.spec_index(ptr).addr() == ptr
+        &&& map.spec_index(ptr).inv()
+    }
+}
 
 /// A counter table occupies the fixed tail area of its PCID allocator's backing page.
 #[verifier::opaque]
@@ -150,6 +166,7 @@ pub open spec fn pcid_allocator_pcid_counters_wf(allocators: PcidAllocatorLocked
         let table_ptr = pcid_counters_ptr(allc_ptr);
         &&& counters.dom().contains(table_ptr)
         &&& counters.spec_index(table_ptr).addr() == table_ptr
+        &&& counters.spec_index(table_ptr).backing_allocator() == allc_ptr
         &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_container
         &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().container_depth
     }
@@ -169,6 +186,7 @@ pub proof fn pcid_allocator_pcid_counters_wf_at(allocators: PcidAllocatorLockedM
         allocators.dom().contains(allc_ptr) ==> {
             let table_ptr = pcid_counters_ptr(allc_ptr);
             &&& counters.spec_index(table_ptr).addr() == table_ptr
+            &&& counters.spec_index(table_ptr).backing_allocator() == allc_ptr
             &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_container
             &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().container_depth
         },

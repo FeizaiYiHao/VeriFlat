@@ -27,7 +27,7 @@ verus! {
     {
         reveal(KernelK::all_objects_unlocked); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedArray2D::typed_lock_map_aligned);
         reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
-        reveal(UnLockedMap::typed_global_pool_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
+        reveal(UnLockedMap::typed_global_pool_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned); reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
     }
 
     /// Write-locks the own cpu at a syscall entry and enters its kernel step; the cpu runs a thread and comes from its trap

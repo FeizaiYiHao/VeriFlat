@@ -5,6 +5,7 @@ use vstd::simple_pptr::PointsTo;
 verus! {
 
 pub const PCID_COUNTERS_OFFSET: usize = 64 * 1024;
+pub const PCID_COUNTER_CELL_BYTES: usize = 64;
 
 pub type PcidAllocatorHeaderPerm = PointsTo<[u8; PCID_COUNTERS_OFFSET]>;
 pub type PcidCounterRwLock = LockCell<PcidCounter, (), (), NO_KILL_STATE>;
@@ -21,7 +22,6 @@ pub struct PcidCounter {
 impl LockInvTrait for PcidCounter {
     open spec fn inv(&self) -> bool {
         &&& pcid_valid(self.index.view().1)
-        &&& self.holders.view().finite()
         &&& self.count == self.holders.view().len()
     }
 }
@@ -61,18 +61,29 @@ pub fn pcid_counters_ptr_exec(allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockP
     allc_ptr + PCID_COUNTERS_OFFSET
 }
 
+/// Linear ownership of the original page's bytes outside the retyped objects.
+/// Only the split of a complete allocator page can mint this permission.
+pub tracked struct PcidBackingPerm {
+    allocator: RwLockPcidAllocatorPtr,
+}
+
 /// The table lives in place in its allocator's page. Every cell owns its own token because the
 /// other cells can be accessed concurrently. The table has no runtime header or whole-table token.
 pub struct PcidCounterCells {
-    pub(crate) base: Ghost<RwLockPcidCountersPtr>,
+    backing: Tracked<PcidBackingPerm>,
     pub(crate) perms: Tracked<Map<Pcid, PcidCounterPerm>>,
 }
 
 impl PcidCounterCells {
+    pub closed spec fn view(&self) -> Map<Pcid, PcidCounterPerm> { self.perms.view() }
+    pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().allocator }
+    pub open spec fn addr(&self) -> RwLockPcidCountersPtr { pcid_counters_ptr(self.backing_allocator()) }
+
+
     pub open spec fn spec_index(&self, pcid: Pcid) -> LockedArrayElement<PcidCounter, (), (), NO_KILL_STATE>
         recommends pcid_valid(pcid),
     {
-        LockedArrayElement { value: self.perms.view()[pcid].value(), lock_minor: pcid }
+        LockedArrayElement { value: self.view()[pcid].value(), lock_minor: pcid }
     }
 
     pub open spec fn lock_id_by_index(&self, pcid: Pcid) -> LockId
@@ -82,13 +93,14 @@ impl PcidCounterCells {
     }
 
     pub open spec fn inv(&self) -> bool {
-        forall|pcid: Pcid| #![trigger self.perms.view().dom().contains(pcid)] #![trigger self.spec_index(pcid)] {
-            &&& self.perms.view().dom().contains(pcid) <==> pcid_valid(pcid)
+        &&& page_ptr_2m_valid(self.backing_allocator())
+        &&& forall|pcid: Pcid| #![trigger self.view().dom().contains(pcid)] #![trigger self.spec_index(pcid)] {
+            &&& self.view().dom().contains(pcid) <==> pcid_valid(pcid)
             &&& pcid_valid(pcid) ==> {
-                &&& self.perms.view()[pcid].is_init()
-                &&& self.perms.view()[pcid].addr() == lock_cell_addr::<PcidCounterRwLock>(self.base.view(), pcid as int)
+                &&& self.view()[pcid].is_init()
+                &&& self.view()[pcid].addr() == (self.addr() + pcid * PCID_COUNTER_CELL_BYTES) as usize
                 &&& self.spec_index(pcid).view().inv()
-                &&& self.spec_index(pcid).view().view().index.view() == (self.base.view(), pcid)
+                &&& self.spec_index(pcid).view().view().index.view() == (self.addr(), pcid)
             }
         }
     }
@@ -101,7 +113,8 @@ pub struct PcidCounters {
 }
 
 impl PcidCounters {
-    pub open spec fn addr(&self) -> RwLockPcidCountersPtr { self.cells.base.view() }
+    pub open spec fn addr(&self) -> RwLockPcidCountersPtr { self.cells.addr() }
+    pub open spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.cells.backing_allocator() }
     pub open spec fn inv(&self) -> bool { self.cells.inv() }
 
     pub open spec fn initially_unlocked_with_root(&self, root: RwLockProcessPtr) -> bool {
@@ -129,6 +142,7 @@ pub(crate) fn split_pcid_allocator_page_into_counters(
         ret.0.view().is_init(),
         ret.0.view().addr() == allc_ptr,
         ret.1.view().addr() == pcid_counters_ptr(allc_ptr),
+        ret.1.view().backing_allocator() == allc_ptr,
         ret.1.view().owning_container.view() == owner,
         ret.1.view().container_depth.view() == depth,
         ret.1.view().inv(),
@@ -158,7 +172,7 @@ impl NestedMapMembership for PcidCounters {
 
 }
 
-const _: () = assert!(core::mem::size_of::<PcidCounterRwLock>() == 64);
-const _: () = assert!(PCID_COUNTERS_OFFSET % 64 == 0);
+const _: () = assert!(core::mem::size_of::<PcidCounterRwLock>() == PCID_COUNTER_CELL_BYTES);
+const _: () = assert!(PCID_COUNTERS_OFFSET % PCID_COUNTER_CELL_BYTES == 0);
 const _: () = assert!(core::mem::size_of::<PcidAllocatorRwLock>() <= PCID_COUNTERS_OFFSET);
-const _: () = assert!(PCID_COUNTERS_OFFSET + PCID_MAX * 64 <= PAGE_SZ_2M);
+const _: () = assert!(PCID_COUNTERS_OFFSET + PCID_MAX * PCID_COUNTER_CELL_BYTES <= PAGE_SZ_2M);

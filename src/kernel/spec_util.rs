@@ -30,6 +30,10 @@ impl KernelK {
         &&& forall|cpu_set_ptr: RwLockCpuSetPtr|
             #![trigger self.cpu_set_mp.spec_index(cpu_set_ptr).locked_by_thread(lctx.thread_id())]
             self.cpu_set_mp.dom().contains(cpu_set_ptr) ==> self.cpu_set_mp.spec_index(cpu_set_ptr).locked_by_thread(lctx.thread_id()) == false
+        &&& forall|table_ptr: RwLockPcidCountersPtr, pcid: Pcid|
+            #![trigger self.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locked_by_thread(lctx.thread_id())]
+            self.pcid_cnt_mp.dom().contains(table_ptr) && pcid_valid(pcid)
+                ==> !self.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locked_by_thread(lctx.thread_id())
         &&& forall|allc_ptr: RwLockPcidAllocatorPtr|
             #![trigger self.pcid_allc_mp.spec_index(allc_ptr).locked_by_thread(lctx.thread_id())]
             self.pcid_allc_mp.dom().contains(allc_ptr) ==> self.pcid_allc_mp.spec_index(allc_ptr).locked_by_thread(lctx.thread_id()) == false

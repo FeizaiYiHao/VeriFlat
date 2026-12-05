@@ -97,10 +97,11 @@ proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, table_ptr: RwLock
     requires
         pre.inv(),
         post == (KernelK { pcid_cnt_mp: post.pcid_cnt_mp, ..pre }),
-        post.pcid_cnt_mp.perms_wf(),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
         post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom(),
         post.pcid_cnt_mp.dom().contains(table_ptr),
         post.pcid_cnt_mp.spec_index(table_ptr).addr() == pre.pcid_cnt_mp.spec_index(table_ptr).addr(),
+        post.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pre.pcid_cnt_mp.spec_index(table_ptr).backing_allocator(),
         post.pcid_cnt_mp.spec_index(table_ptr).owning_container == pre.pcid_cnt_mp.spec_index(table_ptr).owning_container,
         post.pcid_cnt_mp.spec_index(table_ptr).container_depth == pre.pcid_cnt_mp.spec_index(table_ptr).container_depth,
         forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
