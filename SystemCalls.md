@@ -3,9 +3,11 @@
 This document defines each syscall as a sequence of transitions of the
 user-visible kernel state machine `KernelU`. It is the target for the Verus
 step specs (`*_step_pre`, `*_step`, `*_syscall_trace`) in the syscall
-`*_spec.rs` files. The live code is authoritative for everything else. Each
-section ends with the known differences between this target and the current
-specs; remove a section's differences list once that syscall conforms.
+`*_spec.rs` files. Each numbered syscall entry has a named `*_syscall_post`
+postcondition combining its result and trace with any physical-state
+guarantees that apply. The live code is authoritative for everything else.
+Each section ends with the known differences between this target and the
+current specs; remove a section's differences list once that syscall conforms.
 The `noninterference/` paths cited below live on branch `proofs`.
 
 ## 1. Model
@@ -650,13 +652,19 @@ trace has `range + 2 <= nonlock_view().len() <= 4 * range + 3` either way.
 Failure is `[]` or `[Hold, Release]` (`mmap_4k_syscall_failure_trace`), and
 `nonlock_view()` is empty.
 
-Result anchor: `ret.0 == mmap_4k_syscall_result(ret.1, …)`, where `ret.1` is
-the start of the section that decided the result — the entry state for the
-read section (`trace[0].old_u` on success), and the fill section's start
-(`trace[1].old_u`, the old state of `Enter{Fill}` or `Release`) after a hold.
-Other cpus may change the state between `Hold` and the fill section (e.g. a
-sibling thread mapping into `R`), so the fill result is computed there. When
-the entry result is neither Success nor VaInUse, `ret.1` is the entry state.
+The scalar result `ret` equals `mmap_4k_syscall_result` evaluated at the
+snapshot selected by the trace:
+
+- The syscall's entry state `pre` when it rejects without recording a step.
+- `trace[0].old_u` on a successful read attempt, at `Enter{Read}`.
+- `trace[1].old_u` after `Hold`. This is the start of `Enter{Fill}` on
+  success or `Release` on rejection, so it includes changes by other CPUs
+  between the hold and the fill attempt.
+
+When the check at `pre` returns an error other than `ErrorVaInUse`, the
+selected snapshot equals `pre`. The `mmap_4k_syscall_post` also guarantees
+that a successful call maps the entire requested range in the current
+process's page table.
 
 Stutters: argument errors, CpuIdle (cpu not Running or killed), ThreadKilled,
 NoQuota, a kernel-range VA (Error), and VaInUse found by the read section.
