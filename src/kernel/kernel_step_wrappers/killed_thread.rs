@@ -276,15 +276,27 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     });
     let dangling = pre.thread_map[dangling_ptr];
     let to_process = refund_prc is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container).view().owned_pages.view().contains(dangling_ptr);
+    if to_process {
     assert_maps_equal!(post.container_map, Map::new(pre.container_map.dom(), |c: RwLockContainerPtr| {
         let container = pre.container_map[c];
         ContainerU {
             owned_threads: if c == dangling.owning_container { container.owned_threads.remove(dangling_ptr) } else { container.owned_threads },
-            quota_4k: if container.owned_pages.contains(dangling_ptr) && !to_process { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+            ..container
         }
     }), c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
     });
+    } else {
+    assert_maps_equal!(post.container_map, Map::new(pre.container_map.dom(), |c: RwLockContainerPtr| {
+        let container = pre.container_map[c];
+        ContainerU {
+            owned_threads: if c == dangling.owning_container { container.owned_threads.remove(dangling_ptr) } else { container.owned_threads },
+            quota_4k: if container.owned_pages.contains(dangling_ptr) { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+        }
+    }), c => {
+        if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
+    });
+    }
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
     if to_process {
         let caller = refund_prc->Some_0;
