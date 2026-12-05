@@ -1564,6 +1564,7 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
         krnl.ctn_mp.dom().contains(ctn_ptr),
         krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
     ensures
+        krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).total_free_pages.view(),
         krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
         krnl.allc_2m_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
         krnl.allc_1g_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
@@ -1573,7 +1574,8 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
     let indirect = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view();
     let depth = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth as int;
     reveal(container_thread_wf); reveal(thread_perms_wf);
-    assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX) by {
+    assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX
+        && krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).total_free_pages.view()) by {
         let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
         let thread_value = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(krnl.prc_mp.spec_index(p)))
