@@ -79,18 +79,21 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
         assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
             reveal(container_process_allocator_quota_4k_wf); reveal(container_process_wf); reveal(container_thread_wf); reveal(process_thread_wf);
             one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(prc_ptr, if size == PageSize::SZ4k { amount as int } else { 0int });
+            unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall();
             unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
             one_member_changed_implies_thread_pending_4k_fold_sums_changed_by_forall(thrd_ptr, if size == PageSize::SZ4k { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
         };
         assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
             reveal(container_process_allocator_quota_2m_wf); reveal(container_process_wf); reveal(container_thread_wf); reveal(process_thread_wf);
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, if size == PageSize::SZ2m { amount as int } else { 0int });
+            unchanged_members_implies_process_effective_quota_2m_fold_sum_eq_forall();
             unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
             thread_pending_2m_change_at_one_thread_implies_folds_change_by(thrd_ptr, if size == PageSize::SZ2m { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
         };
         assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
             reveal(container_process_allocator_quota_1g_wf); reveal(container_process_wf); reveal(container_thread_wf); reveal(process_thread_wf);
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, if size == PageSize::SZ1g { amount as int } else { 0int });
+            unchanged_members_implies_process_effective_quota_1g_fold_sum_eq_forall();
             unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
             thread_pending_1g_change_at_one_thread_implies_folds_change_by(thrd_ptr, if size == PageSize::SZ1g { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
         };
