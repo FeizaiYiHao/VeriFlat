@@ -924,7 +924,6 @@ pub(crate) fn kill_reclaim_zombify(
     };
     proof {
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
-        if scope is Subtree { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
