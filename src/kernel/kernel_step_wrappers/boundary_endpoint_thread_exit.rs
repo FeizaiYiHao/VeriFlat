@@ -262,6 +262,11 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
         assert(pre_u.process_map.spec_index(prc_ptr) == (ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] })) by {
             vstd::map::lemma_map_insert_same(old_u.process_map, prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] });
         };
+        assert(process_sole_live_pcid_holder(pre_u, prc_ptr) == process_sole_live_pcid_holder(old_u, prc_ptr)) by {
+            assert(pre_u.process_map.dom() == old_u.process_map.dom());
+            assert forall|other: RwLockProcessPtr| other != prc_ptr && old_u.process_map.dom().contains(other)
+                implies #[trigger] pre_u.process_map[other] == old_u.process_map[other] by {};
+        };
         reveal(kernel_thread_exit_fields); reveal(kernel_u_thread_exit_changed);
     };
 }
