@@ -106,7 +106,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         old(krnl).pcid_allc_mp.dom().contains(allc_ptr),
         old(krnl).pcid_allc_mp.spec_index(allc_ptr).is_init(),
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
-        old(krnl).pcid_cnt_mp.perms_wf(),
+        pcid_counters_perms_wf(old(krnl).pcid_cnt_mp),
         old(krnl).pcid_cnt_mp.dom().contains(pcid_counters_ptr(allc_ptr)),
         forall|i: Pcid| #![trigger counter_perms.dom().contains(i)] #![trigger counter_perms[i]]
             #![trigger old(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(i)] pcid_valid(i) ==> {
@@ -149,7 +149,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         final(krnl).pcid_allc_mp.dom() =~= old(krnl).pcid_allc_mp.dom().remove(allc_ptr),
         forall|a: RwLockPcidAllocatorPtr| #![trigger final(krnl).pcid_allc_mp.spec_index(a)]
             final(krnl).pcid_allc_mp.dom().contains(a) ==> final(krnl).pcid_allc_mp.spec_index(a) == old(krnl).pcid_allc_mp.spec_index(a),
-        final(krnl).pcid_cnt_mp.perms_wf(),
+        pcid_counters_perms_wf(final(krnl).pcid_cnt_mp),
         final(krnl).pcid_cnt_mp.dom() == old(krnl).pcid_cnt_mp.dom().remove(pcid_counters_ptr(allc_ptr)),
         forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_cnt_mp.spec_index(a)]
             final(krnl).pcid_cnt_mp.dom().contains(a) ==> final(krnl).pcid_cnt_mp.spec_index(a) == old(krnl).pcid_cnt_mp.spec_index(a),
