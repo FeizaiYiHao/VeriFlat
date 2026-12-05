@@ -899,7 +899,7 @@ pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, 
         pre.process_map[kill_target(pre, cpu_id)].owning_container == pre.process_map[prc_ptr].owning_container,
         kernel_u_process_quota_increased(pre, post, prc_ptr, size),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_refund_step); }
+{ reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased); }
 
 /// The concrete direct refund is a process-kill middle step at the existing refund boundary.
 pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
@@ -1498,10 +1498,12 @@ pub(crate) proof fn kill_trace_from_refund(
         entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         entry.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         entry.process_map[target].owning_container == ctn_ptr,
+        entry.process_map[prc_ptr].owning_container == ctn_ptr,
         entry.cpu_array[cpu_id as int].owning_container == ctn_ptr,
         kill_target(entry, cpu_id) == target,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
+            &&& scope is Subtree ==> steps.view()[j].new_u.container_map[ctn_ptr] == old_u.container_map[ctn_ptr]
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
             &&& old_u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
@@ -1511,6 +1513,7 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& scope matches KillScope::Container { container } ==> old_u.container_map.dom().contains(container) && old_u.container_map[container].lock_state is WriteLocked
             &&& old_u.process_map.dom().contains(prc_ptr)
             &&& old_u.process_map[prc_ptr].lock_state == entry.process_map[prc_ptr].lock_state
+            &&& old_u.process_map[prc_ptr].owning_container == entry.process_map[prc_ptr].owning_container
             &&& old_u.process_map.dom().contains(target)
             &&& old_u.process_map[target].lock_state == entry.process_map[target].lock_state
             &&& old_u.process_map[target].killed == entry.process_map[target].killed
@@ -1532,6 +1535,7 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
+        scope is Container,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
@@ -1564,6 +1568,9 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
 /// recorded or while retiring, is a refund step.
 pub(crate) proof fn kill_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
+        pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess
+            ==> post.container_map[pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container]
+                == pre.container_map[pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container],
         kill_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_stage(pre, cpu_id) is Retire,
         kernel_u_container_quota_4k_increased(pre, post, pre.process_map[kill_target(pre, cpu_id)].owning_container)
             || kernel_u_container_quota_2m_increased(pre, post, pre.process_map[kill_target(pre, cpu_id)].owning_container)

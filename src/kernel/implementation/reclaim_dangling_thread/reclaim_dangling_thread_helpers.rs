@@ -20,6 +20,10 @@ pub(super) fn reclaim_dangling_thread_commit(
     requires
         old(krnl).inv(),
         (refund_prc is Some) == (refund_process_perm is Some),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
+            && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
+            && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+            ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some && refund_prc == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process,
         refund_prc matches Some(caller) ==> {
             &&& old(krnl).prc_mp.dom().contains(caller)
             &&& old(krnl).prc_mp.spec_index(caller).view().state.view() is Running
