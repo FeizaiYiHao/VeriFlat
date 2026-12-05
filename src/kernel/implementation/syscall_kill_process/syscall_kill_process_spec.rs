@@ -482,17 +482,20 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     let target = old_u.process_map[prc_ptr];
     let parent_ptr = target.parent->Some_0;
     let container = old_u.container_map[target.owning_container];
-    let quota_4k = new_u.container_map[target.owning_container].quota_4k;
+    let caller_ptr = old_u.cpu_array[cpu_id as int].current_process->Some_0;
+    let caller = old_u.process_map[caller_ptr];
+    let to_caller = old_u.thread_map[kill_killer(old_u, cpu_id)].syscall_progress->Some_0 is KillProcess && target.owning_container == caller.owning_container;
+    let quota_4k = if to_caller { new_u.process_map[caller_ptr].quota_4k } else { new_u.container_map[target.owning_container].quota_4k };
     &&& kill_stage(old_u, cpu_id) is Retire
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& target.zombie
     &&& target.parent is Some
     &&& old_u.container_map.dom().contains(target.owning_container)
-    &&& container.quota_4k < quota_4k
+    &&& (if to_caller { caller.quota_4k } else { container.quota_4k }) < quota_4k
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(target.owning_container, ContainerU { owned_processes: container.owned_processes.remove(prc_ptr), quota_4k, ..container }),
+        container_map: old_u.container_map.insert(target.owning_container, ContainerU { owned_processes: container.owned_processes.remove(prc_ptr), quota_4k: if to_caller { container.quota_4k } else { quota_4k }, ..container }),
         process_map: Map::new(old_u.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-            let process = old_u.process_map[p];
+            let process = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..old_u.process_map[p] } } else { old_u.process_map[p] };
             if target.uppertree_seq.contains(p) {
                 ProcessU { children: if p == parent_ptr { process.children.remove_value(prc_ptr) } else { process.children }, subtree_set: process.subtree_set.remove(prc_ptr), ..process }
             } else { process }
