@@ -15,9 +15,9 @@ verus! {
     /// missing L4 and L3 directories are installed and then downgraded to a read lock. Success records the entering step
     /// (after the hold step when filling), one step per installed directory page, downgrade, or published leaf, and an
     /// exiting step. Failure records no step, or the hold step and a release step when the fill section rejected the range.
-    /// The result is `mmap_4k_syscall_result` of the state `ret.1` the section that decided it starts from: the entry state
-    /// for the read section, or the fill section's start, which other cpus may have changed since the hold step.
-    pub fn syscall_mmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize) -> (ret: (RetValueType, Ghost<KernelU>))
+    /// The result uses the entry state for an empty trace, the read step's entry state when reading, or the fill
+    /// section's start, which other cpus may have changed since the hold step.
+    pub fn syscall_mmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
@@ -37,21 +37,21 @@ verus! {
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
-            mmap_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, range, ret.0),
+            mmap_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), final(steps).view(), cpu_id, va, range, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
             proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
-            return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
+            return RetValueType::Error;
         }
         let span = range * 4096usize;
         if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
             proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
-            return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
+            return RetValueType::Error;
         }
         let va_range = VaRange4K::new(va, range);
-        let result = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range);
-        proof { if result.0 is Success { mmap_4k_success_mapped_from_k(&*krnl, cpu_id, va, range); } }
+        let (result, _) = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range);
+        proof { if result is Success { mmap_4k_success_mapped_from_k(&*krnl, cpu_id, va, range); } }
         result
     }
 } // verus!
