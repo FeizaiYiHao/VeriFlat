@@ -266,7 +266,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         if last_holder {
             proof { assert(remaining == 0); }
             let tracked lock_perm = pcid_allocator_lock_perm.tracked_borrow();
-            pcid_allocator_map_release(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
+            pcid_allocator_map_release_last_holder(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
         }
     }
     let (proc_node_perm, zombie) = {

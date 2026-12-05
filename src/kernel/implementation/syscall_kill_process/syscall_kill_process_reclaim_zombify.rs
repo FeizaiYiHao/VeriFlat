@@ -754,7 +754,7 @@ pub(crate) fn kill_reclaim_zombify(
     if last_holder {
         proof { assert(remaining == 0); }
         let tracked lock_perm = allocator_perm.tracked_borrow();
-        pcid_allocator_map_release(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
+        pcid_allocator_map_release_last_holder(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
     }
     {
         let tracked target_perm = chain_perms.tracked_borrow(target);
