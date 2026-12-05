@@ -212,6 +212,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 lctx.endpoint_lock_map().dom().is_empty(),
                 lctx.scheduler_lock_map().dom().is_empty(),
                 lctx.pcid_allocator_lock_map().dom().is_empty(),
+                lctx.pcid_counter_lock_map().dom().is_empty(),
                 lctx.cpu_set_lock_map().dom().is_empty(),
                 lctx.pagetable_lock_map().dom().is_empty(),
                 lctx.pagetable_window_lock_map().dom().is_empty(),
