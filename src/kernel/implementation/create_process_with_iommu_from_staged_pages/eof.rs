@@ -50,6 +50,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         post.ctn_mp.spec_index(ctn_ptr).inv(),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(staging_thrd_ptr).inv(),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
     ensures
@@ -75,10 +76,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
-    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by {
-        reveal(pcid_allocator_free_stack_wf);
-        assert(set![process_pg_ptr].len() == 1) by { assert(set![process_pg_ptr] =~= Set::<RwLockProcessPtr>::empty().insert(process_pg_ptr)); };
-    };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
@@ -890,10 +887,11 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         post.ctn_mp.spec_index(ctn_ptr).inv(),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(staging_thrd_ptr).inv(),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
     ensures
-        post == (KernelK { pg_arr: post.pg_arr, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pcid_allc_mp: post.pcid_allc_mp, ..pre }),
+        post == (KernelK { pg_arr: post.pg_arr, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..pre }),
         post.prc_mp.dom() == pre.prc_mp.dom().insert(process_pg_ptr),
         post.prc_mp.spec_index(parent_ptr).view().owned_threads == pre.prc_mp.spec_index(parent_ptr).view().owned_threads,
         post.prc_mp.spec_index(parent_ptr).being_killed() == pre.prc_mp.spec_index(parent_ptr).being_killed(),
@@ -925,7 +923,7 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_inv(
         post.inv(),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, staging_thrd_ptr);
+    thread_pcid_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, pre.pcid_cnt_mp, staging_thrd_ptr);
     create_process_with_iommu_from_staged_pages_eof_subsystems_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_with_iommu_from_staged_pages_eof_memory_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_process_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
