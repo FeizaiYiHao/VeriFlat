@@ -508,7 +508,7 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
 
 /// A refund after the flush or during retirement grows process or container quota. A process kill preserves its caller's
 /// container quota: direct quota goes to the caller process, while indirect quota may return to an ancestor container.
-/// A container kill keeps the target-container and ancestor refund behavior. Every reclaimed table is already unlocked.
+/// A container kill keeps the target-container and ancestor refund behavior.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.process_map[kill_target(old_u, cpu_id)].owning_container;
