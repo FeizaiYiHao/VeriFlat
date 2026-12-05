@@ -126,6 +126,7 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
         &&& ctn_mp.dom().contains(ctn)
         &&& counters.dom().contains(table)
         &&& pcid_valid(pcid)
+        &&& pcid == process.view_rodata().view().pcid
         &&& pcid != KERNEL_DEFAULT_PCID
         &&& counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process.view().zombie
     }
@@ -156,6 +157,7 @@ pub proof fn process_pcid_counter_wf_process_at(
         &&& ctn_mp.dom().contains(ctn)
         &&& counters.dom().contains(table)
         &&& pcid_valid(pcid)
+        &&& pcid == process.view_rodata().view().pcid
         &&& pcid != KERNEL_DEFAULT_PCID
         &&& counters.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process.view().zombie
     }),
@@ -209,5 +211,32 @@ pub proof fn pcid_allocator_pcid_counters_partition_wf_at(
             == (counters.spec_index(pcid_counters_ptr(allocator)).cells.spec_index(pcid).view().view().count == 0
                 && !allocators.spec_index(allocator).view_ghost().reserved.dom().contains(pcid)),
 { reveal(pcid_allocator_pcid_counters_partition_wf); }
+
+/// Distinct holders occupy distinct process pages, so the physical-page bound
+/// supplies the arithmetic margin for one more holder.
+pub proof fn pcid_counter_holders_bounded_wf_at(krnl: &KernelK, table: RwLockPcidCountersPtr, pcid: Pcid)
+    requires
+        krnl.inv(),
+        process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp),
+        krnl.pcid_cnt_mp.dom().contains(table),
+        pcid_valid(pcid),
+    ensures
+        krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count <= NUM_PAGES,
+        krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count < usize::MAX,
+{
+    pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, table);
+    let cell = krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+    let holders = cell.holders.view();
+    let ptrs = holders.to_seq();
+    holders.lemma_to_seq_len();
+    holders.lemma_to_seq_no_duplicates();
+    holders.lemma_to_seq_to_set_id();
+    ptrs.to_set_ensures();
+    assert forall|p: PagePtr| #[trigger] ptrs.contains(p) implies
+        krnl.prc_mp.dom().contains(p) || krnl.thrd_mp.dom().contains(p) by {
+        process_pcid_counter_wf_holder_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, table, pcid, p);
+    }
+    distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, ptrs);
+}
 
 }
