@@ -67,8 +67,8 @@ pub open spec fn container_unlocked(u: KernelU, ctn: RwLockContainerPtr) -> bool
     u.container_map[ctn].lock_state is Unlocked && u.container_map[ctn].lock_process_owner is None
 }
 
-/// `alloc_quota_4k` of a process at depth `depth` in container `ctn` would return `ErrorContainerLockOrderConflict`:
-/// `ctn` is write-held by a live owner below that depth.
+/// `ctn` is write-held by a live owner below depth `depth`, so an `alloc_quota_4k` of a process at that depth in `ctn` that
+/// attempts the container lock now is refused with `ErrorContainerLockOrderConflict`.
 pub open spec fn lock_order_conflict(u: KernelU, ctn: RwLockContainerPtr, depth: usize) -> bool {
     u.container_map[ctn].lock_process_owner is Some && u.container_map[ctn].lock_process_owner->Some_0 < LockOwnerId::Some(depth)
 }
@@ -273,13 +273,6 @@ pub proof fn pilot_step_implies_no_lock_order_conflict_kept(u: KernelU, u2: Kern
         l is NewEndpointEnter && u.cpu_array[d as int].owning_container == ctn ==> u.process_map[u.cpu_array[d as int].current_process->Some_0].depth >= depth,
     ensures !lock_order_conflict(u2, ctn, depth),
 { pilot_step_implies_container_lock_frame(u, u2, l, d, ctn); }
-
-/// Without a lock-order conflict for the depth of its process, `alloc_quota_4k` on cpu `w` does not return
-/// `ErrorContainerLockOrderConflict`.
-pub proof fn no_lock_order_conflict_implies_alloc_quota_4k_result_not_conflict(u: KernelU, w: CpuId, amount: usize)
-    requires !lock_order_conflict(u, u.cpu_array[w as int].owning_container, u.process_map[u.cpu_array[w as int].current_process->Some_0].depth),
-    ensures alloc_quota_4k_syscall_result(u, w, amount) != RetValueType::ErrorContainerLockOrderConflict,
-{}
 
 /// Finding about `unmap_4k`: when the cpu already reads the cpu set of its container, its whole-PCID flush step may leave
 /// the user state unchanged, so the step relation lets the cpu flush forever without progress and no measure on the

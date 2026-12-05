@@ -3,11 +3,13 @@
 //! A behaviour is an infinite sequence of `Snap`s: the user state at each index with the label and cpu of the step taken
 //! from it, consecutive states related by `labeled_step` of the noninterference crate, every state satisfying
 //! `kernel_u_ownership_wf` as the noninterference trace theorems assume. The pilot covers `new_endpoint` (two steps),
-//! `mmap_4k` (per-page loop with lock phases), and `alloc_quota_4k` (one step that can return
-//! `ErrorContainerLockOrderConflict` while another cpu holds its container), and its behaviours take only steps of these
-//! three syscalls. `pilot` holds the per-step facts both routes share; `route_explicit` proves the theorems with explicit
-//! indices and fairness witnesses (IronFleet style), `temporal` is a small temporal logic, and `route_temporal` proves the
-//! same theorems with it (Anvil style). Fairness and every environment assumption are explicit theorem hypotheses.
+//! `mmap_4k` (per-page loop with lock phases), and `alloc_quota_4k` (one step; its result spec admits
+//! `ErrorContainerLockOrderConflict` whenever the caller is running and unmarked, and hypothesis H of theorem (c) names
+//! when it occurs: the invocation saw a shallower holder of its container at an index at or after its entry), and its
+//! behaviours take only steps of these three syscalls. `pilot` holds the per-step facts both routes share;
+//! `route_explicit` proves the theorems with explicit indices and fairness witnesses (IronFleet style), `temporal` is a
+//! small temporal logic, and `route_temporal` proves the same theorems with it (Anvil style). Fairness and every
+//! environment assumption are explicit theorem hypotheses.
 //! Round 2: `trace` adds `unmap_4k` and behaviours whose per-cpu invocations are prefixes of the traces the exec contracts
 //! ensure, which bounds every invocation's own steps by its arguments; `contention` derives the lock invariants from a
 //! quiescent start and proves waiters' progress under bounded contention.

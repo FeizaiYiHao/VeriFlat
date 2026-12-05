@@ -103,12 +103,20 @@ pub proof fn new_endpoint_locks_held_initially_implies_never_blocked(ex: Executi
 /// Theorem (c), retry after `ErrorContainerLockOrderConflict`: with the lock invariants initially, every cpu weakly
 /// fair, and no process shallower than `depth` ever entering endpoint creation in `ctn`, eventually `ctn` never again
 /// has a lock-order conflict for `depth`.
-pub proof fn no_shallower_entrant_and_fairness_implies_eventually_always_no_conflict(ex: Execution<Snap>, ctn: RwLockContainerPtr, depth: usize)
+/// When the conflict occurs is hypothesis H, as in `route_explicit`: an invocation entered at `k` that returns it saw a
+/// shallower holder at some index `conflict_witness(k) >= k`. The second conclusion states that H cannot hold for an
+/// invocation entered at or after an index `j` from which the first conclusion's `always` holds.
+pub proof fn no_shallower_entrant_and_fairness_implies_eventually_always_no_conflict(ex: Execution<Snap>, ctn: RwLockContainerPtr, depth: usize,
+    conflict_witness: spec_fn(nat) -> nat)
     requires
         always(lift_action(pilot_next()))(ex, 0), new_endpoint_locks_held(ex(0).u), container_owner_held(ex(0).u, ctn),
         forall|x: CpuId| #![trigger cpu_steps(x)] index_valid(NUM_CPUS, x) ==> weak_fairness(snap_enabled(x), cpu_steps(x))(ex, 0),
         always(lift_action(no_shallower_entrant(ctn, depth)))(ex, 0),
-    ensures eventually(always(lift_state(snap_no_conflict(ctn, depth))))(ex, 0),
+        forall|k: nat| #![trigger conflict_witness(k)] k <= conflict_witness(k),
+    ensures
+        eventually(always(lift_state(snap_no_conflict(ctn, depth))))(ex, 0),
+        forall|j: nat, k: nat| #![trigger always(lift_state(snap_no_conflict(ctn, depth)))(ex, j), conflict_witness(k)]
+            j <= k && always(lift_state(snap_no_conflict(ctn, depth)))(ex, j) ==> lift_state(snap_no_conflict(ctn, depth))(ex, conflict_witness(k)),
 {
     new_endpoint_locks_held_initially_implies_never_blocked(ex);
     let q = snap_container_unlocked(ctn);

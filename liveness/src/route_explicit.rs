@@ -207,17 +207,25 @@ proof fn no_shallower_entrant_implies_no_conflict_from(b: Execution<Snap>, ctn: 
 
 /// Theorem (c), retry after `ErrorContainerLockOrderConflict`: with the lock invariants at `i`, every cpu weakly fair,
 /// and no process shallower than `depth` entering endpoint creation in `ctn` from `i` on, there is an index `j` from which
-/// `ctn` never has a lock-order conflict for `depth`, so an `alloc_quota_4k` retry of a process at that depth in `ctn`
-/// started at any index from `j` does not return `ErrorContainerLockOrderConflict`
-/// (`no_lock_order_conflict_implies_alloc_quota_4k_result_not_conflict`).
+/// `ctn` never has a lock-order conflict for `depth`.
+/// The result spec admits the conflict whenever the caller is running and unmarked (`alloc_quota_4k_syscall_result_ok`);
+/// when it occurs is hypothesis H: an invocation entered at `k` that returns it saw a shallower holder at some index
+/// `conflict_witness(k) >= k`, not bounded by the invocation's exit, since the holder's acquisition is recorded only at
+/// its commit.
+/// The pilot records no failed invocation, so the second conclusion states that H cannot hold from `j` on: no index
+/// `conflict_witness(k)` with `k >= j` has a conflict, hence no retry of a process at `depth` in `ctn` entered from `j` on
+/// returns `ErrorContainerLockOrderConflict`.
 pub proof fn no_shallower_entrant_and_fairness_implies_lock_order_conflict_ends(b: Execution<Snap>, ctn: RwLockContainerPtr, depth: usize,
-    fair: spec_fn(CpuId) -> spec_fn(nat) -> nat, i: nat) -> (j: nat)
+    fair: spec_fn(CpuId) -> spec_fn(nat) -> nat, conflict_witness: spec_fn(nat) -> nat, i: nat) -> (j: nat)
     requires
         pilot_behavior(b), new_endpoint_locks_held(b(i).u), container_owner_held(b(i).u, ctn),
         forall|x: CpuId| #![trigger fair(x)] index_valid(NUM_CPUS, x) ==> weakly_fair_witness(b, x, pilot_enabled(x), any_label(), fair(x)),
         forall|k: nat| #![trigger b(k)] i <= k && b(k).label is NewEndpointEnter && b(k).u.cpu_array[b(k).cpu as int].owning_container == ctn
             ==> b(k).u.process_map[b(k).u.cpu_array[b(k).cpu as int].current_process->Some_0].depth >= depth,
-    ensures i <= j, forall|k: nat| #![trigger b(k)] j <= k ==> !lock_order_conflict(b(k).u, ctn, depth),
+        forall|k: nat| #![trigger conflict_witness(k)] k <= conflict_witness(k),
+    ensures
+        i <= j, forall|k: nat| #![trigger b(k)] j <= k ==> !lock_order_conflict(b(k).u, ctn, depth),
+        forall|k: nat| #![trigger conflict_witness(k)] j <= k ==> !lock_order_conflict(b(conflict_witness(k)).u, ctn, depth),
 {
     let j = if !lock_order_conflict(b(i).u, ctn, depth) { i } else {
         let h = b(i).u.container_map[ctn].lock_state->WriteLocked_writer;
