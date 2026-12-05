@@ -848,6 +848,7 @@ pub fn borrow_mut<'a, T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(
         final(perm).value().is_init(),
         final(perm).value().wlocked_by(lctx),
         // The lock cell's structural state is unchanged.
+        final(perm).value().view_lock() == old(perm).value().view_lock(),
         final(perm).value().view_rodata() == old(perm).value().view_rodata(),
         final(perm).value().view_ghost() == old(perm).value().view_ghost(),
         final(perm).value().locking_thread() == old(perm).value().locking_thread(),

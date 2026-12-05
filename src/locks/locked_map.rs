@@ -220,6 +220,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             // Lock state of `key`'s lock cell is preserved.
             final(self).spec_index(key).is_init(),
             final(self).spec_index(key).wlocked_by(lctx),
+            final(self).spec_index(key).view_lock() == old(self).spec_index(key).view_lock(),
             final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata(),
             final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost(),
             final(self).spec_index(key).locking_thread() == old(self).spec_index(key).locking_thread(),
@@ -254,6 +255,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             final(self).spec_index(key).is_init(),
             final(self).spec_index(key).wlocked_by(lctx),
             final(self).spec_index(key).write_lock_perm_match(lock_perm.view()),
+            final(self).spec_index(key).view_lock() == old(self).spec_index(key).view_lock(),
             final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata(),
             final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost(),
             final(self).spec_index(key).locking_thread() == old(self).spec_index(key).locking_thread(),
