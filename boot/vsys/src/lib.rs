@@ -305,6 +305,8 @@ pub unsafe fn sys_new_endpoint(ep_idx: usize) -> isize {
 
 /// Kills the `child`-th child of the calling process and its whole subtree: every thread is
 /// reclaimed or left dangling for its callee, and every process is reclaimed.
+/// Reclaimed quota owned by the caller's container returns to the calling process; use
+/// `sys_alloc_thread_quota_*` to transfer it to a thread. Other owners retain their quota.
 pub unsafe fn sys_kill_process(child: usize) -> isize {
     syscall1(NR_KILL_PROCESS, child).rax
 }

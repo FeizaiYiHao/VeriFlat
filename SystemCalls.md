@@ -2515,12 +2515,26 @@ its page as a raw 4K page permission, and drops `T`'s lock from `lctx`.
 Status: implemented, including the thread kill (dangling, mark, dequeue, cpu to
 idle, zombie victim, unlink, killed-thread reclaim), PCI release (unown), live reclaim, zombie
 reap, and table-structure retirement.
-Verified with anchor DIDs (§15; Batch 3): workspace run #34166, noninterference run #34165, monolith run #34167; the IOMMU leaf
-steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 (§15).
+The earlier anchor-DID implementation (§15; Batch 3) was verified by workspace
+run #34166, noninterference run #34165, and monolith run #34167. Those results
+predate the caller-process quota refunds below and do not establish this
+revision's verification status. Kernel integration checks remain in progress;
+proof-branch adaptation and its NI/liveness and other regressions are deferred.
+The IOMMU leaf steps use anchor DIDs. The PCI unown step replaced the reassign
+step in phase 2 (§15).
 
 - Arguments: `child_index`. The running thread `T` of `cpu_id` kills
   `D = P.children[child_index]` and every process below it, one subtree at a
   time, depth first and bottom up. The trap layer checks nothing.
+- Quota recipient: refunds owned by the caller's container go to the caller's
+  process `P`, using its already-held write lock. Refunds owned by another
+  container still go to that owner's allocator quota. This applies to pending
+  page refunds, residual victim quota, and reclaimed thread, endpoint, process,
+  and table object pages. Physical pages still return to their owning allocator
+  caches; moving quota does not move physical ownership. Same-owner refunds
+  skip the allocator quota lock, but keep required page, cache, and pool locks.
+  `P` can transfer returned quota to a thread with `alloc_thread_quota_*`.
+  A dangling thread retained for a later callee is not yet reclaimed here.
 - Result: Success unless the call stutters (`kill_process_syscall_result`);
   the killer keeps running. After Success no process of the subtree is left,
   and each of its threads is reclaimed or, if it waited for a reply, left as
@@ -2654,11 +2668,13 @@ present, `W(V)`, `V.killed`)
     (`kernel_u_killed_caller_taken_over`); in K, `X` is locked at the blocked
     major (10003) and a taken-over `X` moves to the killed-thread major (108);
   - `V`, which no process lists, leaves the thread map and `C.owned_threads`, and
-    the container that owns its page gains one `quota_4k`
-    (`kernel_u_dangling_thread_reclaimed`); in
+    the recipient selected above gains one `quota_4k`. The kill-process path
+    uses its caller-credit variant; reply and exit retain their existing
+    `kernel_u_dangling_thread_reclaimed` behavior. In
     K its page (1000) becomes `Free4k` in shard `cpu_id` of its owner's 4K
     allocator cache (10012; the pool, 10015, only drains a full cache in a
-    section that stutters) under that allocator's quota lock (20002);
+    section that stutters); only a foreign-owner refund takes that
+    allocator's quota lock (20002);
   - a taken-over `X` is reclaimed the same way.
 
 **Reclaim** (stage `Walk`; `kill_process_empty_target_pre`: `L` has no
@@ -2686,14 +2702,15 @@ children and no threads)
 - The remaining reclaim steps follow §17 with `L` for `P` and
   `kill_process_reclaim_step_pre` (the stage and `W(PT(L))`) for `reclaim`:
   - Refund (`kill_process_refund_step`, stage `Reclaim { flushed: true }` or
-    `Retire`): one container in `C` or `C.uppertree_seq` gains 4K, 2M, or 1G
-    quota. Before the refunds, K reclaims every non-empty leaf of `PT(L)` as in §17
+    `Retire`): `P` gains the direct 4K, 2M, or 1G quota owned by `C`;
+    an indirect refund still increases its owning container's quota. Before the refunds, K reclaims every non-empty leaf of `PT(L)` as in §17
     (`reclaim_nonempty_leaves`, after the unown step): a RAM leaf's page
     (mapped-page major 10009) returns to shard `cpu_id` of its owner's
     allocator cache of its size (pool only to drain a full cache), an IO leaf
     is removed with no bookkeeping, in atomic sections that change no U state
     and stutter, accumulating the refund in `T`'s pending quota; each refund
-    step takes one allocator quota lock (20002, 20003, or 20004). The IOMMU
+    step for a foreign owner takes its allocator quota lock (20002, 20003,
+    or 20004); the direct refund uses the held `P` lock. The IOMMU
     leaf steps follow the CPU refunds, then their own refund; there is no IOMMU
     flush step.
   - IOMMU leaf (`kill_process_iommu_leaf_step`): `Reclaim { flushed: true }`;
@@ -2704,9 +2721,10 @@ children and no threads)
     scope (§19) the leaf is hidden in this step and unmapped afterwards,
     still without a flush.
   - Quota (`kill_process_quota_step`): the next size `S` (4K, then 2M, then
-    1G) moves the whole `L.quota_S` to `C`, zeroes it, and sets
-    `prog = Quota { returned: S }`. Non-U: `C`'s allocator quota of size `S`
-    (20002, 20003, or 20004).
+    1G) moves the whole `L.quota_S` to `P` when their owning containers
+    match, otherwise to `L`'s owning container; it zeroes `L.quota_S` and
+    sets `prog = Quota { returned: S }`. Only the foreign-owner branch takes
+    the allocator quota lock of size `S` (20002, 20003, or 20004).
   - Unlock table (`kill_process_unlock_table_step`): `Quota { returned: 1G }`,
     `PT(L)` with no user 4K, 2M, or 1G mapping and no window lock, and no 4K
     mapping in `IT(L)`; unlocks both and sets `prog = Zombie`.
@@ -2732,16 +2750,15 @@ children and no threads)
   removes one page, so the scans end. None of these sections changes U: a
   zombie's tables project as `None`, and the page array, caches, and pending
   counters are not in U.
-- Refund: after the scans, one refund step
-  (`kernel_u_container_quota_4k_increased`) returns any pending quota to the
-  killer's container chain.
+- Refund: after the scans, pending direct quota returns to `P`; indirect
+  quota returns to its owning container, using the refund rule above.
 - Blocked: unreachable; a zombie's tables map nothing (`process_emptied_tables_wf`, `iommu_table_no_huge_leaf_wf`).
 - Retire (`kill_process_retire_step`): pre `Retire`, `L` has no children and
   no threads, `L.zombie`, `L` owns no function, `L.parent is Some`, and `C`
   present; effect: `L` leaves the process map, its parent's `children`, the
   `subtree_set` of every process in `L.uppertree_seq`, and
-  `C.owned_processes`; `C.quota_4k` grows by an amount the spec leaves open
-  (it states only `container.quota_4k < quota_4k`);
+  `C.owned_processes`; the actual recipient's `quota_4k` strictly increases:
+  `P` for the same owner, otherwise `C`. The spec leaves the amount open;
   `prog = { L.parent, Walk }`. The K quota grows by exactly the 4K pages the
   step frees (`kill_retire_pages`): `L`'s process page, `PT(L)`'s object
   page and root table page, and, when `L` has an IOMMU table, `IT(L)`'s
@@ -2750,9 +2767,12 @@ children and no threads)
   had an IOMMU table. In K the step adds the root table
   pages (10008) to the held pages and tables, then locks shard `cpu_id` of
   `C`'s 4K allocator cache (10012; pool 10015 only to drain a full cache)
-  and `C`'s 4K quota (20002), retypes the table objects, their root tables,
+  and, only for a foreign-owner refund, `C`'s 4K quota (20002), retypes the
+  table objects, their root tables,
   and the process back into 4K pages, and returns them to the cache. `L`'s
-  lock leaves with the object.
+  lock leaves with the object. When `P` is also `L.parent`, the same process
+  update preserves both the removal from `children` and the returned quota;
+  deeper victims update the parent's children and `P`'s quota separately.
 
 **Finish** (`kill_process_finish_step_pre`, `kill_process_finish_step`)
 
