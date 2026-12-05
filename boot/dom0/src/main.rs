@@ -1098,7 +1098,7 @@ fn test_processes() {
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(3) });
     expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
-    log::info!("self-test: new_process_share_pcid ok (8 switches, distinct mappings at the same VA, child killed)");
+    log::info!("self-test: new_process_share_pcid ok (8 handshakes, distinct mappings at the same VA, child killed)");
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK)) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
