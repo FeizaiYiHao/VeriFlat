@@ -419,6 +419,7 @@ pub fn reclaim_killed_thread_chain(
             lctx.process_lock_map() == old(lctx).process_lock_map(),
             lctx.endpoint_lock_map() == old(lctx).endpoint_lock_map(),
             lctx.scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+            lctx.pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
             lctx.pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
             lctx.cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
             lctx.pagetable_lock_map() == old(lctx).pagetable_lock_map(),
