@@ -478,7 +478,7 @@ pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLock
             kernel_process_projection_at(krnl, other);
         }
         assert(holders =~= set![prc_ptr]);
-        vstd::set::lemma_set_empty_len::<RwLockProcessPtr>();
+        broadcast use vstd::set::lemma_set_empty_len;
         vstd::set::lemma_set_insert_len(Set::<RwLockProcessPtr>::empty(), prc_ptr);
     }
 }
