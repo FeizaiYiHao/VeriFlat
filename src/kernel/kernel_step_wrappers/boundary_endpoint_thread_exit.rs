@@ -250,8 +250,9 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
         ..old_u
     };
     let post_u = kernel_k_to_kernel_u(*post);
-    assert(pre.thrd_mp.dom().contains(thrd_ptr)) by { reveal(kernel_thread_exit_fields); };
+    assert(pre.thrd_mp.dom().contains(thrd_ptr) && pre.prc_mp.dom().contains(prc_ptr)) by { reveal(kernel_thread_exit_fields); };
     kernel_thread_projection_at(pre, thrd_ptr);
+    kernel_process_projection_at(pre, prc_ptr);
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_thread_exit_fields); reveal(IommuRootTable::user_view); };
     assert(kernel_u_thread_exit_changed(pre_u, post_u, cpu_id, thrd_ptr, flushed_default_pcid)) by {
         kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
