@@ -86,6 +86,7 @@ pub(super) fn allocate_new_container_2m_pages(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_2m,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k,
