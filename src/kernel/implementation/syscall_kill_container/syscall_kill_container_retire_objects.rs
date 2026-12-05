@@ -109,7 +109,7 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         pcid_counters_perms_wf(old(krnl).pcid_cnt_mp),
         old(krnl).pcid_cnt_mp.dom().contains(pcid_counters_ptr(allc_ptr)),
         old(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).backing_allocator() == allc_ptr,
-        counter_perms.dom() == Set::new(|i: Pcid| pcid_valid(i)),
+        counter_perms.dom() == Set::range(0usize, PCID_MAX),
         forall|i: Pcid| #![trigger counter_perms.dom().contains(i)] #![trigger counter_perms[i]]
             #![trigger old(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(i)] pcid_valid(i) ==> {
             let ptr = pcid_counters_ptr(allc_ptr);
