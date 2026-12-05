@@ -8,8 +8,9 @@ verus! {
 /// grows by one.
 #[verifier::opaque]
 pub open spec fn reclaim_dangling_thread_eof_transition_framing(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 ) -> bool {
+    let to_process = refund_prc matches Some(p) && pre.prc_mp.spec_index(p).view_rodata().view().owning_container == owner;
     let pg_idx = page_ptr2page_index(dangling_ptr);
     let dangling = pre.thrd_mp.spec_index(dangling_ptr).view();
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
@@ -21,7 +22,22 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
     let ctn_ptr = dangling.owning_container;
     let uppers = pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
-    &&& post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
+    &&& post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
+    &&& if to_process {
+        let caller = refund_prc->Some_0;
+        let before = pre.prc_mp.spec_index(caller);
+        let after = post.prc_mp.spec_index(caller);
+        &&& post.prc_mp.dom() == pre.prc_mp.dom()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
+        &&& after.view() == (Process { quota_4k: (before.view().quota_4k + 1) as usize, ..before.view() })
+        &&& before.view().quota_4k + 1 <= usize::MAX
+        &&& after.is_init()
+        &&& after.view_rodata() == before.view_rodata()
+        &&& after.view_ghost() == before.view_ghost()
+        &&& after.locking_thread() == before.locking_thread()
+        &&& after.being_killed() == before.being_killed()
+        &&& after.killer_info() == before.killer_info()
+    } else { post.prc_mp == pre.prc_mp }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
         pre.ctn_mp.dom().contains(c) ==> {
@@ -66,7 +82,7 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
     &&& post_allocator.owning_container == pre_allocator.owning_container
-    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + 1
+    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_process { 0 } else { 1 }
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
     &&& post_allocator.quota.view_rodata() == pre_allocator.quota.view_rodata()

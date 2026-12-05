@@ -14,6 +14,18 @@ pub fn drop_endpoint_descriptor(
 ) -> (released: bool)
     requires
         old(krnl).inv(),
+        (refund_prc is Some) == (refund_process_perm is Some),
+        refund_prc matches Some(caller) ==> {
+            &&& old(krnl).prc_mp.dom().contains(caller)
+            &&& !old(krnl).prc_mp.spec_index(caller).view().zombie
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
+            &&& refund_process_perm->Some_0.state() is WriteLock
+            &&& refund_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& refund_process_perm->Some_0.lock_id() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+        },
+
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),

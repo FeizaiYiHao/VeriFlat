@@ -17,6 +17,18 @@ pub(super) fn reclaim_killed_thread_link(
 ) -> (ret: (Option<RwLockThreadPtr>, Tracked<Option<LockPerm>>))
     requires
         old(krnl).inv(),
+        (refund_prc is Some) == (refund_process_perm is Some),
+        refund_prc matches Some(caller) ==> {
+            &&& old(krnl).prc_mp.dom().contains(caller)
+            &&& !old(krnl).prc_mp.spec_index(caller).view().zombie
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
+            &&& refund_process_perm->Some_0.state() is WriteLock
+            &&& refund_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& refund_process_perm->Some_0.lock_id() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+        },
+
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),
@@ -53,7 +65,23 @@ pub(super) fn reclaim_killed_thread_link(
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
-        held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
+        (refund_prc is None ==> held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx))),
+        forall|p: RwLockProcessPtr|
+            #![trigger old(lctx).process_lock_map().dom().contains(p)]
+            #![trigger old(krnl).prc_mp.spec_index(p)]
+            #![trigger final(krnl).prc_mp.spec_index(p)]
+            old(lctx).process_lock_map().dom().contains(p) ==> {
+                let before = old(krnl).prc_mp.spec_index(p);
+                let after = final(krnl).prc_mp.spec_index(p);
+                &&& final(krnl).prc_mp.dom().contains(p)
+                &&& after.view_lock() == before.view_lock()
+                &&& after.is_init() == before.is_init()
+                &&& after.view() == if refund_prc == Some(p) { Process { quota_4k: after.view().quota_4k, ..before.view() } } else { before.view() }
+                &&& after.view_rodata() == before.view_rodata()
+                &&& after.locking_thread() == before.locking_thread()
+                &&& after.control() == before.control()
+                &&& refund_prc == Some(p) ==> before.view().quota_4k <= after.view().quota_4k
+            },
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] #![trigger final(krnl).ctn_mp.spec_index(c)] old(lctx).container_lock_map().dom().contains(c) ==> {
             &&& final(krnl).ctn_mp.dom().contains(c)
             &&& final(krnl).ctn_mp.spec_index(c).view() == old(krnl).ctn_mp.spec_index(c).view()

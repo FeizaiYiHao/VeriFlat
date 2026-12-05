@@ -5,11 +5,11 @@ use super::reclaim_dangling_thread_spec::reclaim_dangling_thread_eof_transition_
 
 verus! {
 proof fn reclaim_dangling_thread_eof_subsystems_inv(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -35,11 +35,11 @@ proof fn reclaim_dangling_thread_eof_subsystems_inv(
 }
 
 proof fn reclaim_dangling_thread_eof_page_relations(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -121,11 +121,11 @@ proof fn reclaim_dangling_thread_eof_page_relations(
 
 /// Dropping the reclaimed thread and freeing its page keep page ownership by objects and every staged page.
 proof fn reclaim_dangling_thread_eof_thread_pages(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -159,11 +159,11 @@ proof fn reclaim_dangling_thread_eof_thread_pages(
 }
 
 proof fn reclaim_dangling_thread_eof_allocator_quota_wf(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
@@ -181,11 +181,11 @@ proof fn reclaim_dangling_thread_eof_allocator_quota_wf(
 }
 
 proof fn reclaim_dangling_thread_eof_thread_relations(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(dangling_ptr).view().state is KILLED,
@@ -255,11 +255,11 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
 
 /// The reclaimed dangling thread and its page returned to the owner's allocator keep the kernel invariant.
 pub(super) proof fn reclaim_dangling_thread_eof(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -290,10 +290,10 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.inv(),
 {
-    reclaim_dangling_thread_eof_subsystems_inv(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
-    reclaim_dangling_thread_eof_page_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
-    reclaim_dangling_thread_eof_thread_pages(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
-    reclaim_dangling_thread_eof_allocator_quota_wf(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
+    reclaim_dangling_thread_eof_subsystems_inv(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+    reclaim_dangling_thread_eof_page_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+    reclaim_dangling_thread_eof_thread_pages(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+    reclaim_dangling_thread_eof_allocator_quota_wf(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         let ctn_ptr = pre.thrd_mp.spec_index(dangling_ptr).view().owning_container;
         reveal(reclaim_dangling_thread_eof_transition_framing); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
@@ -301,7 +301,7 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, dangling_ptr); pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set_ensures();
         reveal(container_kill_retire_wf); reveal(container_allocator_wf); reveal(container_uppertree_seq_wf);
     };
-    reclaim_dangling_thread_eof_thread_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr);
+    reclaim_dangling_thread_eof_thread_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
     reveal(reclaim_dangling_thread_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
@@ -314,13 +314,13 @@ pub(super) proof fn reclaim_dangling_thread_eof(
 /// step, gives the reclaimed-dangling-thread fields from `start`.
 pub(super) proof fn reclaim_dangling_thread_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr,
-    allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         entry.inv(),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &entry),
-        reclaim_dangling_thread_eof_transition_framing(entry, mid, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr),
+        reclaim_dangling_thread_eof_transition_framing(entry, mid, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         entry.thrd_mp.dom().contains(dangling_ptr),
