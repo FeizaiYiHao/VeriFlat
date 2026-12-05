@@ -1599,6 +1599,7 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
         &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
         &&& b.view() == (Process { quota_4k: (a.view().quota_4k + 1) as usize, ..a.view() })
         &&& a.view().quota_4k < usize::MAX
+        &&& b.view().quota_4k >= a.view().quota_4k
         &&& b.view_lock() == a.view_lock()
         &&& b.is_init() == a.is_init()
         &&& b.control() == a.control()
