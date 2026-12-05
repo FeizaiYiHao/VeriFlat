@@ -75,6 +75,7 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),

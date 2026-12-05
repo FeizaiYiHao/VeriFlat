@@ -22,6 +22,7 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
     &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.cpu_hw_cr3_pcid == pre.cpu_hw_cr3_pcid
     &&& post.pcid_allc_mp == pre.pcid_allc_mp
+    &&& post.pcid_cnt_mp == pre.pcid_cnt_mp
     &&& post.allc_4k_mp == pre.allc_4k_mp
     &&& post.allc_2m_mp == pre.allc_2m_mp
     &&& post.allc_1g_mp == pre.allc_1g_mp
