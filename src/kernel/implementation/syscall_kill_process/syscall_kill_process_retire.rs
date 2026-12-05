@@ -451,7 +451,7 @@ pub(crate) fn kill_retire_end_step(
         kernel_process_projection_at(&base, prc_ptr);
         kernel_cpu_projection_at(&base, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&retired, &*krnl, thrd_ptr);
-        kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, if scope is Subtree { retired.prc_mp.spec_index(prc_ptr).view().quota_4k } else { retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view() }, scope);
+        kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, retired.prc_mp.spec_index(prc_ptr).view().quota_4k, retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_trace_push(&*steps, before, start, pre, pre_u, post_u, cpu_id, ctx);

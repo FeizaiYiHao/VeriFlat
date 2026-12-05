@@ -1251,7 +1251,7 @@ pub(crate) proof fn kill_retire_step_from_u(
             retired == (KernelU {
                 container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: container_quota, ..container }),
                 process_map: Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = if to_caller && p == caller_ptr { ProcessU { quota_4k: caller_quota, ..pre.process_map[p] } } else { pre.process_map[p] };
+                    let q = if p == caller_ptr && pre.process_map[caller_ptr].owning_container == process.owning_container { ProcessU { quota_4k: caller_quota, ..pre.process_map[p] } } else { pre.process_map[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
