@@ -266,9 +266,8 @@ pub(super) fn thread_exit_destroy_remove_thread(
             };
         }
         let tracked lock_perm = counter_lock_perm.tracked_borrow();
-        let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(prc_ptr), Tracked(&*lctx), Tracked(lock_perm));
+        let _remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(prc_ptr), Tracked(&*lctx), Tracked(lock_perm));
         if last_holder {
-            proof { assert(remaining == 0); }
             let tracked lock_perm = pcid_allocator_lock_perm.tracked_borrow();
             pcid_allocator_map_release_last_holder(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
         }

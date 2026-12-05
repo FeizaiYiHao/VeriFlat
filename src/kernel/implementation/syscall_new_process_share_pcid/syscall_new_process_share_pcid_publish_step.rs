@@ -3,7 +3,7 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_share_pcid_spec::{new_process_share_pcid_publish_step, new_process_share_pcid_publish_step_pre};
 #[cfg(verus_keep_ghost)]
-use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_publish_step_from_u;
+use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_publish_step_from_k;
 
 verus! {
 /// Records the sharing progress on the caller thread and ends the publish step that added `child_ptr` and released its parent.
@@ -17,7 +17,25 @@ pub(super) fn end_new_process_share_pcid_publish_step(
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        new_process_share_pcid_publish_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
+        {
+            let cpu = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
+            let thread = old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr);
+            let parent = old(steps).snapshot_k().prc_mp.spec_index(parent_ptr);
+            &&& cpu.locking_thread() is Write
+            &&& cpu.view().view().current_thread == Some(current_thrd_ptr)
+            &&& old(steps).snapshot_k().thrd_mp.dom().contains(current_thrd_ptr)
+            &&& thread.locking_thread() is Write
+            &&& thread.view().syscall_progress.view() is Some
+            &&& thread.view().syscall_progress.view()->Some_0 is NewProcess
+            &&& old(steps).snapshot_k().ctn_mp.dom().contains(thread.view().owning_container)
+            &&& old(steps).snapshot_k().prc_mp.dom().contains(parent_ptr)
+            &&& thread.view().owning_proc == parent_ptr
+            &&& parent.locking_thread() is Write
+            &&& parent.view_rodata().view().depth < usize::MAX
+            &&& !parent.view().zombie
+            &&& old(steps).snapshot_k().pt_mp.dom().contains(parent.view().pagetable)
+            &&& old(steps).snapshot_k().pt_mp.spec_index(parent.view().pagetable).locking_thread() is Read
+        },
         old(steps).snapshot_k().inv(),
         old(krnl).inv(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
@@ -166,7 +184,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
             reveal(kernel_thread_quota_4k_changed);
             kernel_process_published_and_parent_unlocked_implies_u_step(&old(steps).snapshot_k(), &published_k, &published_lctx, parent_ptr, child_ptr, current_thrd_ptr,
                 ctn_ptr, target_pagetable_ptr, iommu_table, pcid_allc_ptr, pcid, sharing);
-            new_process_share_pcid_publish_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(published_k), cpu_id, parent_ptr, child_ptr, current_thrd_ptr,
+            new_process_share_pcid_publish_step_from_k(&old(steps).snapshot_k(), kernel_k_to_kernel_u(published_k), cpu_id, parent_ptr, child_ptr, current_thrd_ptr,
                 ctn_ptr, *source_range, regs, ep_idx, iommu_table is Some, pcid);
         };
     }

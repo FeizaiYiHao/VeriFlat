@@ -1,4 +1,6 @@
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::assert_seqs_equal;
 verus! {
 use crate::*;
 
@@ -71,7 +73,6 @@ impl PcidAllocator {
             pcid = pcid - 1;
         }
         let ret = Self { owning_container: Ghost(owning_container), container_depth: Ghost(container_depth), free_stack };
-        proof { assert(ret.free_stack.view() =~= pcid_initial_free_stack()); }
         ret
     }
 
@@ -103,7 +104,7 @@ impl PcidAllocator {
         }
         let ghost pre = self.free_stack.view();
         let pcid = self.free_stack.pop();
-        proof { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; assert(pre =~= self.free_stack.view().push(pcid)); }
+        proof { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; assert_seqs_equal!(pre == self.free_stack.view().push(pcid)); }
         Some(pcid)
     }
 

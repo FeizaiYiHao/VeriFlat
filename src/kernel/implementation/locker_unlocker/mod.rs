@@ -43,3 +43,6 @@ pub use locker_unlocker_cpu_set_eof::container_nonlock_fields_and_quotas_unchang
 mod locker_unlocker_pcid_needflush;
 mod locker_unlocker_cpu_offline_flag;
 mod locker_unlocker_cpu_offline_flag_eof;
+
+#[cfg(verus_keep_ghost)]
+mod locker_unlocker_pcid_counter_eof;

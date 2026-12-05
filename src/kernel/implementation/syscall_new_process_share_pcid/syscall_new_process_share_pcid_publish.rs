@@ -2,8 +2,6 @@ use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_share_pcid_spec::{new_process_share_pcid_publish_step, new_process_share_pcid_publish_step_pre};
-#[cfg(verus_keep_ghost)]
-use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_publish_step_pre_from_k;
 use super::syscall_new_process_share_pcid_publish_step::end_new_process_share_pcid_publish_step;
 use super::syscall_new_process_share_pcid_publish_create::create_and_release_staged_process;
 
@@ -17,6 +15,10 @@ pub(super) fn publish_staged_process(
     Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is Write,
+        old(krnl).prc_mp.spec_index(parent_ptr).locking_thread() is Write,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write,
+        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -205,9 +207,8 @@ pub(super) fn publish_staged_process(
         Tracked(current_thread_lock_perm),
     );
     proof {
-        assert(new_process_share_pcid_publish_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)) by {
+        assert(old(krnl).prc_mp.spec_index(parent_ptr).view().pagetable == source_pagetable_ptr) by {
             process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
-            new_process_share_pcid_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, ep_idx, false, pcid);
         };
     }
     end_new_process_share_pcid_publish_step(

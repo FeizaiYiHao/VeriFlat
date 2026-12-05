@@ -1,4 +1,6 @@
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_new_process_share_pcid_spec::*;
 use super::syscall_new_process_share_pcid_trace::*;
@@ -49,6 +51,9 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
             let x = ret->Ok_0;
             let base: usize = if with_iommu { 6usize } else { 4usize };
             let cpu = final(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is Write
+            &&& final(krnl).prc_mp.spec_index(x.parent_ptr).locking_thread() is Write
+            &&& final(krnl).thrd_mp.spec_index(x.current_thread_ptr).locking_thread() is Write
             &&& *final(steps) == *old(steps)
             &&& !(range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - base) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range))
             &&& x.source_range == spec_va_range_4k(va, range)
@@ -361,7 +366,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         proof {
             let entry = steps.snapshot_k().pt_mp.spec_index(source_pagetable->Some_0);
             if entry.locking_thread() is Read {
-                assert(entry.locking_thread()->Read_reader_map.insert(lctx.thread_id(), perm.lock_id()).remove(lctx.thread_id()) =~= entry.locking_thread()->Read_reader_map);
+                assert_maps_equal!(entry.locking_thread()->Read_reader_map.insert(lctx.thread_id(), perm.lock_id()).remove(lctx.thread_id()), entry.locking_thread()->Read_reader_map);
             }
         }
         krnl.runlock_pagetable(cpu_id, source_pagetable.unwrap(), Tracked(&mut *lctx), Tracked(perm));

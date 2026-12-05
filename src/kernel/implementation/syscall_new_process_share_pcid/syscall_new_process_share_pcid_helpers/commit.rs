@@ -1,10 +1,5 @@
 use vstd::prelude::*;
 use crate::*;
-#[cfg(feature = "split-crates")]
-use veriflat_kernel_core::kernel_u_new_thread_changed;
-#[cfg(not(feature = "split-crates"))]
-#[cfg(verus_keep_ghost)]
-use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 use super::super::syscall_new_process_share_pcid_publish::publish_staged_process;
 use super::super::syscall_new_process_share_pcid_enter::enter_new_process_share_pcid_commit;
 use super::super::syscall_new_process_share_pcid_share_finish::share_and_finish_new_process_share_pcid;
@@ -23,6 +18,10 @@ pub(in super::super) fn commit_new_process_share_pcid(
     source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers,
 ) -> (ret: (RwLockProcessPtr, RwLockThreadPtr))
     requires
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is Write,
+        old(krnl).prc_mp.spec_index(parent_ptr).locking_thread() is Write,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write,
+        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, prc_mp: old(krnl).prc_mp,
             thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, pcid_allc_mp: old(krnl).pcid_allc_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
@@ -162,7 +161,43 @@ pub(in super::super) fn commit_new_process_share_pcid(
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        new_process_share_pcid_enter_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, *source_range, if endpoint is Some { Some(ep_idx) } else { None }, false),
+        old(steps).snapshot_k().inv(),
+        {
+            let cpu = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value;
+            let thread = old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr);
+            let process = old(steps).snapshot_k().prc_mp.spec_index(parent_ptr);
+            let table = old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr);
+            let base: usize = if false { 6 } else { 4 };
+            &&& cpu.locking_thread() is None
+            &&& cpu.view().view().state is Running
+            &&& !cpu.being_killed()
+            &&& cpu.view().view().current_thread == Some(current_thrd_ptr)
+            &&& old(steps).snapshot_k().thrd_mp.dom().contains(current_thrd_ptr)
+            &&& thread.locking_thread() is None
+            &&& thread.view().syscall_progress.view() is None
+            &&& !thread.being_killed()
+            &&& thread.view().owning_proc == parent_ptr
+            &&& thread.view().owning_container == old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_container
+            &&& thread.view().quota_4k >= base + 3 * (*source_range).len
+            &&& old(steps).snapshot_k().ctn_mp.dom().contains(old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_container)
+            &&& old(steps).snapshot_k().ctn_mp.spec_index(old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_container).view_rodata().view().pcid_allocator == pcid_allc_ptr
+            &&& old(steps).snapshot_k().prc_mp.dom().contains(parent_ptr)
+            &&& process.locking_thread() is None
+            &&& !process.being_killed()
+            &&& !process.view().zombie
+            &&& process.view().pagetable == source_pagetable_ptr
+            &&& old(steps).snapshot_k().pt_mp.dom().contains(source_pagetable_ptr)
+            &&& !(table.locking_thread() is Write)
+            &&& table.view().higher.kernel_l4_end <= spec_v2l4index((*source_range).start)
+            &&& forall|j: int| #![trigger (*source_range).view().spec_index(j)] 0 <= j < (*source_range).len ==> whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).mapping_4k().dom().contains((*source_range).view().spec_index(j))
+                && whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).mapping_4k().spec_index((*source_range).view().spec_index(j)).present
+                && !whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).mapping_4k().spec_index((*source_range).view().spec_index(j)).is_io
+            &&& (*source_range).wf()
+            &&& 0 < (*source_range).len <= (usize::MAX - base) / 3
+            &&& (if endpoint is Some { Some(ep_idx) } else { None }) is Some ==> edp_idx_valid((if endpoint is Some { Some(ep_idx) } else { None })->Some_0) && endpoint is Some && thread.view().endpoint_descriptors.spec_index((if endpoint is Some { Some(ep_idx) } else { None })->Some_0) == endpoint
+            &&& endpoint is Some ==> old(steps).snapshot_k().ep_mp.dom().contains(endpoint->Some_0) && old(steps).snapshot_k().ep_mp.spec_index(endpoint->Some_0).locking_thread() is None
+        },
+        pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, (*source_range)),
     ensures
         old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),

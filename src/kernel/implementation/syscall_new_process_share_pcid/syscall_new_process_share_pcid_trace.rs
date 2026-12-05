@@ -28,17 +28,16 @@ pub(super) proof fn new_process_share_pcid_syscall_spec_from_k(pre: &KernelK, po
 {
     assert(ret is SuccessPairUsize ==> kernel_k_to_kernel_u(*post).process_map.dom().contains(ret->SuccessPairUsize_value1)
         && kernel_k_to_kernel_u(*post).process_map[ret->SuccessPairUsize_value1].pcid == kernel_k_to_kernel_u(*pre).process_map[kernel_k_to_kernel_u(*pre).thread_map[kernel_k_to_kernel_u(*pre).cpu_array[cpu_id as int].current_thread->Some_0].owning_proc].pcid) by {
-    if ret is SuccessPairUsize {
-        let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-        kernel_cpu_projection_at(pre, cpu_id);
-        kernel_thread_projection_at(pre, t);
-        kernel_process_projection_at(pre, pre.thrd_mp.spec_index(t).view().owning_proc);
-        kernel_process_projection_at(post, ret->SuccessPairUsize_value1);
-    }
+        if ret is SuccessPairUsize {
+            let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+            kernel_cpu_projection_at(pre, cpu_id);
+            kernel_thread_projection_at(pre, t);
+            kernel_process_projection_at(pre, pre.thrd_mp.spec_index(t).view().owning_proc);
+            kernel_process_projection_at(post, ret->SuccessPairUsize_value1);
+        }
     };
     reveal(new_process_share_pcid_syscall_trace);
     reveal(new_process_share_pcid_commit_trace);
-
 }
 
 /// Each return path's entry-state K facts give its value as the user-view result.
@@ -143,36 +142,37 @@ pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
 }
 
 /// Acquiring the caller's context locks and the source windows over `range`, which turn `old_windows` into `windows`, taking
-/// the container's last free PCID `pcid`, and recording the progress is the enter step on `pre`/`post`.
-pub(super) proof fn new_process_share_pcid_enter_step_from_u(
-    pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ep_ptr: Option<RwLockEndpointPtr>,
+/// the parent's PCID `pcid`, and recording the progress is the enter step on `pre`/`post`.
+pub(super) proof fn new_process_share_pcid_enter_step_from_k(
+    pre_k: &KernelK, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ep_ptr: Option<RwLockEndpointPtr>,
     range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
     pcid: Pcid,
 )
     requires
+        pre_k.prc_mp.dom().contains(prc_ptr),
+        pcid == pre_k.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid,
         {
-            let thread = pre.thread_map.spec_index(thrd_ptr);
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pcid == pre.process_map[prc_ptr].pcid
+            let thread = kernel_k_to_kernel_u(*pre_k).thread_map.spec_index(thrd_ptr);
+            &&& kernel_k_to_kernel_u(*pre_k).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& thread.owning_proc == prc_ptr
             &&& (ep_idx is Some ==> ep_ptr is Some && thread.endpoint_descriptors[ep_idx->Some_0 as int] == ep_ptr)
             &&& (ep_idx is None ==> ep_ptr is None)
         },
-        pre.process_map[prc_ptr].pagetable->Some_0.pagetable_window_locks == old_windows,
+        kernel_k_to_kernel_u(*pre_k).process_map[prc_ptr].pagetable->Some_0.pagetable_window_locks == old_windows,
         windows == pagetable_window_locks_after_locking_range(old_windows, range, cpu_id),
         locked == (KernelU {
-            cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
-            process_map: pre.process_map.insert(prc_ptr, ProcessU {
+            cpu_array: kernel_k_to_kernel_u(*pre_k).cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..kernel_k_to_kernel_u(*pre_k).cpu_array[cpu_id as int] }),
+            process_map: kernel_k_to_kernel_u(*pre_k).process_map.insert(prc_ptr, ProcessU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id },
-                pagetable: Some(PageTableU { lock_state: pre.process_map[prc_ptr].pagetable->Some_0.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..pre.process_map[prc_ptr].pagetable->Some_0 }),
-                ..pre.process_map[prc_ptr]
+                pagetable: Some(PageTableU { lock_state: kernel_k_to_kernel_u(*pre_k).process_map[prc_ptr].pagetable->Some_0.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..kernel_k_to_kernel_u(*pre_k).process_map[prc_ptr].pagetable->Some_0 }),
+                ..kernel_k_to_kernel_u(*pre_k).process_map[prc_ptr]
             }),
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map.spec_index(thrd_ptr) }),
+            thread_map: kernel_k_to_kernel_u(*pre_k).thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..kernel_k_to_kernel_u(*pre_k).thread_map.spec_index(thrd_ptr) }),
             endpoint_map: match ep_ptr {
-                Some(e) => pre.endpoint_map.insert(e, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.endpoint_map.spec_index(e) }),
-                None => pre.endpoint_map,
+                Some(e) => kernel_k_to_kernel_u(*pre_k).endpoint_map.insert(e, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..kernel_k_to_kernel_u(*pre_k).endpoint_map.spec_index(e) }),
+                None => kernel_k_to_kernel_u(*pre_k).endpoint_map,
             },
-            ..pre
+            ..kernel_k_to_kernel_u(*pre_k)
         }),
         post == (KernelU {
             thread_map: locked.thread_map.insert(thrd_ptr, ThreadU {
@@ -182,59 +182,51 @@ pub(super) proof fn new_process_share_pcid_enter_step_from_u(
             ..locked
         }),
     ensures
-        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, ep_idx, with_iommu),
+        new_process_share_pcid_enter_step(kernel_k_to_kernel_u(*pre_k), post, cpu_id, range, regs, ep_idx, with_iommu),
 {
+    kernel_process_projection_at(pre_k, prc_ptr);
     reveal(new_process_share_pcid_enter_step);
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU {
+    assert_maps_equal!(post.thread_map, kernel_k_to_kernel_u(*pre_k).thread_map.insert(thrd_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, endpoint_index: ep_idx, with_iommu, pcid, child: None })),
-        ..pre.thread_map.spec_index(thrd_ptr)
+        ..kernel_k_to_kernel_u(*pre_k).thread_map.spec_index(thrd_ptr)
     }));
 }
 
-/// The write-held context's K facts give the publish precondition and the running thread's recorded call on the user view.
-pub(super) proof fn new_process_share_pcid_publish_step_pre_from_k(
-    krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
-)
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        lctx.cpu_id() == cpu_id,
-        typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.process_lock_map(), parent_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), krnl.prc_mp.spec_index(parent_ptr).view().pagetable, TypedLockMode::Read),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == parent_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, endpoint_index: ep_idx, with_iommu, pcid, child: None })),
-        krnl.ctn_mp.dom().contains(ctn_ptr),
-        !krnl.prc_mp.spec_index(parent_ptr).view().zombie,
-        krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth < usize::MAX,
-    ensures
-        new_process_share_pcid_publish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-{
-    reveal(new_process_share_pcid_publish_step_pre); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, parent_ptr, thrd_ptr, None); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    kernel_process_projection_at(krnl, parent_ptr);
-    krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), krnl.prc_mp.spec_index(parent_ptr).view().pagetable); kernel_pagetable_mappings_projection_at(krnl, parent_ptr);
-    kernel_container_projection_at(krnl, ctn_ptr);
-}
-
 /// Publishing the staged child while releasing the parent is the publish step on `pre`/`post`.
-pub(super) proof fn new_process_share_pcid_publish_step_from_u(
-    pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+pub(super) proof fn new_process_share_pcid_publish_step_from_k(
+    pre_k: &KernelK, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )
     requires
+        index_valid(NUM_CPUS, cpu_id),
         {
-            let thread = pre.thread_map.spec_index(thrd_ptr);
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
+            let cpu = pre_k.cpu_arr.spec_index(cpu_id).view();
+            let thread = pre_k.thrd_mp.spec_index(thrd_ptr);
+            let parent = pre_k.prc_mp.spec_index(parent_ptr);
+            &&& cpu.locking_thread() is Write
+            &&& cpu.view().view().current_thread == Some(thrd_ptr)
+            &&& pre_k.thrd_mp.dom().contains(thrd_ptr)
+            &&& thread.locking_thread() is Write
+            &&& thread.view().syscall_progress.view() is Some
+            &&& thread.view().syscall_progress.view()->Some_0 is NewProcess
+            &&& pre_k.ctn_mp.dom().contains(thread.view().owning_container)
+            &&& pre_k.prc_mp.dom().contains(parent_ptr)
+            &&& thread.view().owning_proc == parent_ptr
+            &&& parent.locking_thread() is Write
+            &&& parent.view_rodata().view().depth < usize::MAX
+            &&& !parent.view().zombie
+            &&& pre_k.pt_mp.dom().contains(parent.view().pagetable)
+            &&& pre_k.pt_mp.spec_index(parent.view().pagetable).locking_thread() is Read
+        },
+        {
+            let thread = kernel_k_to_kernel_u(*pre_k).thread_map.spec_index(thrd_ptr);
+            &&& kernel_k_to_kernel_u(*pre_k).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& thread.syscall_progress == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, endpoint_index: ep_idx, with_iommu, pcid, child: None }))
             &&& thread.owning_proc == parent_ptr
             &&& thread.owning_container == ctn_ptr
         },
         {
-            let ancestors = pre.process_map[parent_ptr].uppertree_seq.push(parent_ptr);
+            let ancestors = kernel_k_to_kernel_u(*pre_k).process_map[parent_ptr].uppertree_seq.push(parent_ptr);
             let empty_table = PageTableU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, mapping_4k: Map::empty(), mapping_2m: Map::empty(), mapping_1g: Map::empty(),
                 pagetable_window_locks: Map::empty(), pci_functions: Map::empty(),
@@ -242,37 +234,43 @@ pub(super) proof fn new_process_share_pcid_publish_step_from_u(
             let cost: usize = if with_iommu { 5 } else { 3 };
             let origin = Share4kOrigin::NewProcess(NewProcessProgress { range, regs, endpoint_index: ep_idx, with_iommu, pcid, child: Some(child_ptr) });
             let sharing = SyscallProgress::Share4k { source_range: range, target_range: range, shared: 0, directory: Mmap4kDirectory::None, origin };
-            &&& pre.process_map.dom().contains(parent_ptr)
-            &&& !pre.process_map.dom().contains(child_ptr)
-            &&& pre.thread_map.dom().contains(thrd_ptr)
-            &&& pre.container_map.dom().contains(ctn_ptr)
-            &&& pre.thread_map[thrd_ptr].quota_4k >= cost
-            &&& post.process_map.dom() == pre.process_map.dom().insert(child_ptr)
-            &&& forall|p: RwLockProcessPtr| #![trigger post.process_map[p]] pre.process_map.dom().contains(p) ==> post.process_map[p] == (ProcessU {
-                lock_state: if p == parent_ptr { LockStateU::Unlocked } else { pre.process_map[p].lock_state },
-                children: if p == parent_ptr { pre.process_map[p].children.push(child_ptr) } else { pre.process_map[p].children },
-                subtree_set: if ancestors.contains(p) { pre.process_map[p].subtree_set.insert(child_ptr) } else { pre.process_map[p].subtree_set },
-                ..pre.process_map[p]
+            &&& kernel_k_to_kernel_u(*pre_k).process_map.dom().contains(parent_ptr)
+            &&& !kernel_k_to_kernel_u(*pre_k).process_map.dom().contains(child_ptr)
+            &&& kernel_k_to_kernel_u(*pre_k).thread_map.dom().contains(thrd_ptr)
+            &&& kernel_k_to_kernel_u(*pre_k).container_map.dom().contains(ctn_ptr)
+            &&& kernel_k_to_kernel_u(*pre_k).thread_map[thrd_ptr].quota_4k >= cost
+            &&& post.process_map.dom() == kernel_k_to_kernel_u(*pre_k).process_map.dom().insert(child_ptr)
+            &&& forall|p: RwLockProcessPtr| #![trigger post.process_map[p]] kernel_k_to_kernel_u(*pre_k).process_map.dom().contains(p) ==> post.process_map[p] == (ProcessU {
+                lock_state: if p == parent_ptr { LockStateU::Unlocked } else { kernel_k_to_kernel_u(*pre_k).process_map[p].lock_state },
+                children: if p == parent_ptr { kernel_k_to_kernel_u(*pre_k).process_map[p].children.push(child_ptr) } else { kernel_k_to_kernel_u(*pre_k).process_map[p].children },
+                subtree_set: if ancestors.contains(p) { kernel_k_to_kernel_u(*pre_k).process_map[p].subtree_set.insert(child_ptr) } else { kernel_k_to_kernel_u(*pre_k).process_map[p].subtree_set },
+                ..kernel_k_to_kernel_u(*pre_k).process_map[p]
             })
             &&& post.process_map[child_ptr] == (ProcessU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false, pagetable: Some(empty_table),
                 iommu_table: if with_iommu { Some(empty_table) } else { None }, pcid, owning_container: ctn_ptr,
                 quota_4k: 0, quota_2m: 0, quota_1g: 0, parent: Some(parent_ptr), children: Seq::empty(),
-                depth: (pre.process_map[parent_ptr].depth + 1) as usize, uppertree_seq: ancestors,
+                depth: (kernel_k_to_kernel_u(*pre_k).process_map[parent_ptr].depth + 1) as usize, uppertree_seq: ancestors,
                 subtree_set: Set::empty(), owned_threads: Seq::empty(), killed: false,
             })
             &&& post == (KernelU {
                 process_map: post.process_map,
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU { owned_processes: pre.container_map[ctn_ptr].owned_processes.insert(child_ptr), ..pre.container_map[ctn_ptr] }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
-                    quota_4k: (pre.thread_map[thrd_ptr].quota_4k - cost) as usize, syscall_progress: Some(sharing), ..pre.thread_map[thrd_ptr]
+                container_map: kernel_k_to_kernel_u(*pre_k).container_map.insert(ctn_ptr, ContainerU { owned_processes: kernel_k_to_kernel_u(*pre_k).container_map[ctn_ptr].owned_processes.insert(child_ptr), ..kernel_k_to_kernel_u(*pre_k).container_map[ctn_ptr] }),
+                thread_map: kernel_k_to_kernel_u(*pre_k).thread_map.insert(thrd_ptr, ThreadU {
+                    quota_4k: (kernel_k_to_kernel_u(*pre_k).thread_map[thrd_ptr].quota_4k - cost) as usize, syscall_progress: Some(sharing), ..kernel_k_to_kernel_u(*pre_k).thread_map[thrd_ptr]
                 }),
-                ..pre
+                ..kernel_k_to_kernel_u(*pre_k)
             })
         },
     ensures
-        new_process_share_pcid_publish_step(pre, post, cpu_id),
-{ reveal(new_process_share_pcid_publish_step); }
+        new_process_share_pcid_publish_step_pre(kernel_k_to_kernel_u(*pre_k), cpu_id),
+        new_process_share_pcid_publish_step(kernel_k_to_kernel_u(*pre_k), post, cpu_id),
+{
+    kernel_cpu_projection_at(pre_k, cpu_id); kernel_thread_projection_at(pre_k, thrd_ptr);
+    kernel_process_projection_at(pre_k, parent_ptr); kernel_pagetable_mappings_projection_at(pre_k, parent_ptr);
+    kernel_container_projection_at(pre_k, pre_k.thrd_mp.spec_index(thrd_ptr).view().owning_container);
+    reveal(new_process_share_pcid_publish_step_pre); reveal(new_process_share_pcid_publish_step);
+}
 
 /// The write-held context's K facts after the whole range is shared give the finish precondition and the running
 /// thread's recorded child, registers, and endpoint on the user view.

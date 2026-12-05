@@ -1,5 +1,7 @@
 use crate::*;
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use vstd::simple_pptr::PPtr;
 
 verus! {
@@ -58,7 +60,7 @@ impl PcidCountersUnLockedMap {
         ensures pcid_counters_perms_wf(ret), ret.dom().is_empty(),
     {
         let ret = Self { tables: Tracked(Map::tracked_empty()) };
-        proof { assert(pcid_counters_perms_wf(ret)) by { reveal(pcid_counters_perms_wf); }; }
+        proof { pcid_counter_map_new_empty_eof(ret); }
         ret
     }
 
@@ -139,10 +141,10 @@ impl PcidCountersUnLockedMap {
         proof {
             let updated_perm = perm;
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
-            assert(table.cells.view() =~= old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
+            assert_maps_equal!(table.cells.view(), old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
             let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(self.view() =~= old(self).view().insert(ptr, updated));
+            assert_maps_equal!(self.view(), old(self).view().insert(ptr, updated));
             pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
         }
         ret
@@ -179,10 +181,10 @@ impl PcidCountersUnLockedMap {
         proof {
             let updated_perm = perm;
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
-            assert(table.cells.view() =~= old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
+            assert_maps_equal!(table.cells.view(), old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
             let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(self.view() =~= old(self).view().insert(ptr, updated));
+            assert_maps_equal!(self.view(), old(self).view().insert(ptr, updated));
             pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
         }
     }
@@ -289,10 +291,10 @@ impl PcidCountersUnLockedMap {
         proof {
             let updated_perm = perm;
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
-            assert(table.cells.view() =~= old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
+            assert_maps_equal!(table.cells.view(), old(self).spec_index(ptr).cells.view().insert(pcid, updated_perm));
             let updated = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(self.view() =~= old(self).view().insert(ptr, updated));
+            assert_maps_equal!(self.view(), old(self).view().insert(ptr, updated));
             pcid_counter_map_cell_op_eof(*old(self), *self, ptr, pcid);
         }
         count
@@ -318,6 +320,11 @@ impl PcidCountersUnLockedMap {
                 && self.spec_index(ptr).cells.spec_index(pcid).view().wlocked_by_thread(thread_id))
     }
 }
+
+proof fn pcid_counter_map_new_empty_eof(post: PcidCountersUnLockedMap)
+    requires post.dom().is_empty(),
+    ensures pcid_counters_perms_wf(post),
+{ reveal(pcid_counters_perms_wf); }
 
 proof fn pcid_counter_map_insert_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, table: PcidCounters)
     requires

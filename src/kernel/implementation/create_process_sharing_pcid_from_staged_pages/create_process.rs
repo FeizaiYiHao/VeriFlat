@@ -196,7 +196,6 @@ pub fn create_process_sharing_pcid_from_staged_pages(
         assert(!krnl.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by { process_children_parent_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, process_pg_ptr); };
         assert(parent_children.len() <= NUM_PAGES) by { process_children_parent_wf_implies_children_in_tree(root_process, process_tree_dom, krnl.prc_mp, parent_ptr); distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&*krnl, parent_children); };
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, parent_ptr);
-        pcid_counter_holders_bounded_wf_at(&*krnl, pcid_counters_ptr(pcid_allc_ptr), pcid);
         assert(!krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allc_ptr)).cells.spec_index(pcid).view().view().holders.view().contains(process_pg_ptr)) by {
             if krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allc_ptr)).cells.spec_index(pcid).view().view().holders.view().contains(process_pg_ptr) {
                 process_pcid_counter_wf_holder_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr), pcid, process_pg_ptr);

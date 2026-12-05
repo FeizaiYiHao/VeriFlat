@@ -1,10 +1,5 @@
 use vstd::prelude::*;
 use crate::*;
-#[cfg(feature = "split-crates")]
-use veriflat_kernel_core::kernel_u_new_thread_changed;
-#[cfg(not(feature = "split-crates"))]
-#[cfg(verus_keep_ghost)]
-use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 use super::syscall_new_process_share_pcid_common::syscall_new_process_share_pcid_shared_body;
 use super::syscall_new_process_share_pcid_spec::*;
 #[cfg(verus_keep_ghost)]

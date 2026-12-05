@@ -1,4 +1,6 @@
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use super::locker_unlocker_pcid_counter_eof::pcid_counter_lock_op_eof;
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +23,8 @@ impl KernelK {
                 old(lctx).page_lock_map().dom().contains(p) ==> old(self).pg_arr.lock_id_by_index(p).major < PCID_COUNTER_LOCK_MAJOR,
         ensures
             final(self).inv(),
+            final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count <= NUM_PAGES,
+            final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { pcid_cnt_mp: final(self).pcid_cnt_mp, ..*old(self) }),
             final(self).pcid_cnt_mp.dom() == old(self).pcid_cnt_mp.dom(),
@@ -51,7 +55,7 @@ impl KernelK {
         let ret = self.pcid_cnt_mp.wlock_counter(table_ptr, pcid, Tracked(&mut *lctx));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-            pcid_counter_lock_op_eof(*old(self), *self, table_ptr);
+            pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid);
         }
         ret
     }
@@ -68,6 +72,8 @@ impl KernelK {
             lock_perm.view().lock_id() == old(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id,
         ensures
             final(self).inv(),
+            final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count <= NUM_PAGES,
+            final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { pcid_cnt_mp: final(self).pcid_cnt_mp, ..*old(self) }),
             final(self).pcid_cnt_mp.dom() == old(self).pcid_cnt_mp.dom(),
@@ -92,37 +98,10 @@ impl KernelK {
         self.pcid_cnt_mp.wunlock_counter(table_ptr, pcid, Tracked(&mut *lctx), lock_perm);
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
-            pcid_counter_lock_op_eof(*old(self), *self, table_ptr);
+            pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid);
         }
     }
 }
 
-proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, table_ptr: RwLockPcidCountersPtr)
-    requires
-        pre.inv(),
-        post == (KernelK { pcid_cnt_mp: post.pcid_cnt_mp, ..pre }),
-        pcid_counters_perms_wf(post.pcid_cnt_mp),
-        post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom(),
-        post.pcid_cnt_mp.dom().contains(table_ptr),
-        post.pcid_cnt_mp.spec_index(table_ptr).addr() == pre.pcid_cnt_mp.spec_index(table_ptr).addr(),
-        post.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pre.pcid_cnt_mp.spec_index(table_ptr).backing_allocator(),
-        post.pcid_cnt_mp.spec_index(table_ptr).owning_container == pre.pcid_cnt_mp.spec_index(table_ptr).owning_container,
-        post.pcid_cnt_mp.spec_index(table_ptr).container_depth == pre.pcid_cnt_mp.spec_index(table_ptr).container_depth,
-        forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
-            post.pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other),
-        forall|pcid: Pcid| #![trigger post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid)]
-            pcid_valid(pcid) ==> post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view()
-                == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view(),
-    ensures post.inv(),
-{
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
-    assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-        reveal(pcid_allocator_pcid_counters_partition_wf);
-    };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp))
-        by { reveal(thread_pcid_counter_reservation_wf); };
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
-}
 
 }
