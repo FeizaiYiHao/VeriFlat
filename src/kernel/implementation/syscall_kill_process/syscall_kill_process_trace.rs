@@ -28,6 +28,7 @@ pub(crate) proof fn kill_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -44,6 +45,8 @@ pub(crate) proof fn kill_step_pre_from_k(
         scope matches KillScope::Container { container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == container
             && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
     ensures
+        kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].owning_container == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container,
+        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
         kill_process_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*krnl), cpu_id) == thrd_ptr,
         kill_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
@@ -57,7 +60,10 @@ pub(crate) proof fn kill_step_pre_from_k(
                 && kernel_k_to_kernel_u(*krnl).container_map[container].uppertree_seq.contains(kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container),
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, thrd_ptr, None);
-    kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target);
+    krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
+    container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); kernel_process_projection_at(krnl, prc_ptr);
+    kernel_container_projection_at(krnl, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+    kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, thrd_ptr);
     if let KillScope::Container { container } = scope { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), container); kernel_container_projection_at(krnl, container); }
     reveal(kill_process_step_pre);
 }
@@ -905,6 +911,7 @@ pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, 
 pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize, amount: usize)
     requires
+        container_process_wf(pre.ctn_mp, pre.prc_mp),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -938,6 +945,7 @@ pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: K
     size: PageSize, amount: usize, entry_lctx: LocalContext, cpu_id: CpuId, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
     start: int, trace_pre: KernelU, ctx: KillTraceCtx, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
     requires
+        container_process_wf(pre.ctn_mp, pre.prc_mp),
         typed_lock_maps_aligned(&pre, &entry_lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(entry_lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -1327,6 +1335,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
     containers: Set<RwLockContainerPtr>,
 )
     requires
+        entry.process_map[prc_ptr].owning_container == entry.thread_map[kill_killer(entry, cpu_id)].owning_container,
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         kernel_steps_prefix_unchanged(before, steps.view()),
@@ -1506,6 +1515,7 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& scope is Subtree ==> steps.view()[j].new_u.container_map[ctn_ptr] == old_u.container_map[ctn_ptr]
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
+            &&& old_u.container_map.dom().contains(ctn_ptr)
             &&& old_u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
             &&& old_u.thread_map.dom().contains(thrd_ptr)
             &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
@@ -1535,6 +1545,7 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         scope is Container,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len(),
