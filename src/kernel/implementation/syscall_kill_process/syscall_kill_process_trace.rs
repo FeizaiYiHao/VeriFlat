@@ -1223,7 +1223,7 @@ pub(crate) proof fn kill_trace_enter_step(steps: &KernelSteps, before: Seq<Kerne
 /// Retiring the empty zombie target, which raises its container's 4K quota to `quota`, and walking its parent again is a
 /// middle step.
 pub(crate) proof fn kill_retire_step_from_u(
-    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, quota: usize, scope: KillScope,
+    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, caller_quota: usize, container_quota: usize, scope: KillScope,
 )
     requires
         kill_process_step_pre(pre, cpu_id),
@@ -1239,18 +1239,19 @@ pub(crate) proof fn kill_retire_step_from_u(
         pre.process_map[target].zombie,
         pre.process_map[target].parent == Some(parent_ptr),
         pre.container_map.dom().contains(pre.process_map[target].owning_container),
+        scope is Subtree ==> container_quota == pre.container_map[pre.process_map[target].owning_container].quota_4k,
         (if pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container {
             pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].quota_4k
-        } else { pre.container_map[pre.process_map[target].owning_container].quota_4k }) < quota,
+        } else { pre.container_map[pre.process_map[target].owning_container].quota_4k }) < (if scope is Subtree { caller_quota } else { container_quota }),
         ({
             let process = pre.process_map[target];
             let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
             let to_caller = process.owning_container == pre.process_map[caller_ptr].owning_container;
             let container = pre.container_map[process.owning_container];
             retired == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: if to_caller { container.quota_4k } else { quota }, ..container }),
+                container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: container_quota, ..container }),
                 process_map: Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = if to_caller && p == caller_ptr { ProcessU { quota_4k: quota, ..pre.process_map[p] } } else { pre.process_map[p] };
+                    let q = if p == caller_ptr && pre.process_map[caller_ptr].owning_container == process.owning_container { ProcessU { quota_4k: caller_quota, ..pre.process_map[p] } } else { pre.process_map[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
@@ -1263,7 +1264,19 @@ pub(crate) proof fn kill_retire_step_from_u(
             ..retired
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_retire_step); }
+{
+    reveal(kill_process_retire_step);
+    let process = pre.process_map[target];
+    let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
+    let to_caller = pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_container == pre.process_map[caller_ptr].owning_container;
+    let quota_4k = if to_caller { post.process_map[caller_ptr].quota_4k } else { post.container_map[process.owning_container].quota_4k };
+    assert_maps_equal!(post.process_map, Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
+        let q = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..pre.process_map[p] } } else { pre.process_map[p] };
+        if process.uppertree_seq.contains(p) {
+            ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
+        } else { q }
+    }));
+}
 
 /// A middle step pushed after the partial trace that starts at `start` extends it.
 pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillTraceCtx)
