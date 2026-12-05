@@ -712,11 +712,8 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
             #![trigger final(lctx).pcid_allocator_lock_map().get(ptr)]
             #![trigger final(lctx).pcid_allocator_lock_map().dom().contains(ptr)]
             ptr != child_pcid_allc_ptr ==> final(lctx).pcid_allocator_lock_map().get(ptr) == old(lctx).pcid_allocator_lock_map().get(ptr),
-        final(lctx).container_lock_map().dom() == old(lctx).container_lock_map().dom().insert(child_ctn_ptr),
-        forall|ptr: RwLockContainerPtr|
-            #![trigger final(lctx).container_lock_map().get(ptr)]
-            #![trigger final(lctx).container_lock_map().dom().contains(ptr)]
-            ptr != child_ctn_ptr ==> final(lctx).container_lock_map().get(ptr) == old(lctx).container_lock_map().get(ptr),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map().insert(child_ctn_ptr,
+            TypedHeldLock { lock_id: final(krnl).ctn_mp.lock_id_by_key(child_ctn_ptr), mode: TypedLockMode::Write }),
         final(krnl).pcid_allc_mp.dom() =~= old(krnl).pcid_allc_mp.dom().insert(child_pcid_allc_ptr),
         final(krnl).pcid_allc_mp.spec_index(child_pcid_allc_ptr).view() == pcid_allocator_value,
         final(krnl).pcid_allc_mp.spec_index(child_pcid_allc_ptr).view_ghost() == pcid_allocator_ghost,
