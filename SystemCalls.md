@@ -3,7 +3,7 @@
 This document defines each syscall as a sequence of transitions of the
 user-visible kernel state machine `KernelU`. It is the target for the Verus
 step specs (`*_step_pre`, `*_step`, `*_syscall_trace`) in the syscall
-`*_spec.rs` files. The 58 numbered syscall entries and the page-fault trap
+`*_spec.rs` files. The 59 numbered syscall entries and the page-fault trap
 adapter each have a named `*_syscall_post` postcondition combining the result
 and trace with any physical-state guarantees that apply. The live code is authoritative for everything else.
 Each section ends with the known differences between this target and the
@@ -1798,6 +1798,13 @@ mappings are gone before the function becomes unowned. Small BARs of one
 function that share a 4K page are mapped together.
 
 ## 14. Syscall entry list
+
+There are 60 verified public syscall entry functions including the page-fault
+trap adapter, each with one named behavior postcondition. The other 59
+functions serve 62 numbered ABI calls: `call`, `reply_and_receive`, and `reply`
+each share an implementation between their Empty and Usize ABI forms.
+Syscall 74 is the independent shared-PCID entry. Seven additional dispatcher
+arms are debug or PCI-query glue and are outside this verified syscall count.
 
 | Entry point | Section |
 |---|---|
