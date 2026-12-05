@@ -4,8 +4,8 @@ use crate::*;
 verus! {
 /// Retiring the zombie process `prc_ptr`, whose parent is `parent_ptr`, drops it from the process projection, from
 /// its parent's children, and from its ancestors' subtrees, drops it from the processes of its container `ctn_ptr`,
-/// and sets that container's 4K quota to the new quota of its 4K allocator `allc_ptr`. Its tables leave their maps
-/// and the pages it frees are not projected; every remaining process keeps its tables.
+/// and credits the same-owner caller's 4K quota, otherwise that container's 4K allocator `allc_ptr`. Its tables leave
+/// their maps and the pages it frees are not projected; every remaining process keeps its tables.
 pub proof fn kernel_zombie_process_retired_implies_u_step(
     pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )

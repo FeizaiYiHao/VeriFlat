@@ -159,8 +159,8 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             let process = a.process_map[prc_ptr];
             kernel_k_to_kernel_u(*post).process_map == Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
                 let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
-                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
-                    } else { a.process_map[p] };
+                    ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
+                } else { a.process_map[p] };
                 if process.uppertree_seq.contains(p) {
                     ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
                 } else { q }
@@ -175,8 +175,8 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
     let process = a.process_map[prc_ptr];
     let retired = Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
         let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
-                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
-                    } else { a.process_map[p] };
+            ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
+        } else { a.process_map[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
         } else { q }
