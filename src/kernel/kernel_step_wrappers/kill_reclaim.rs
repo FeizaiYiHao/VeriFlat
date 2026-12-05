@@ -310,7 +310,7 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
         pre.pcid_allc_mp.dom().contains(allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid != KERNEL_DEFAULT_PCID,
-        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, ..*pre }),
+        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom(),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] pre.prc_mp.dom().contains(p) && p != prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
         post.prc_mp.spec_index(prc_ptr).view() == (Process { zombie: true, state: post.prc_mp.spec_index(prc_ptr).view().state, ..pre.prc_mp.spec_index(prc_ptr).view() }),
@@ -319,7 +319,12 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
         post.prc_mp.spec_index(prc_ptr).locking_thread() == pre.prc_mp.spec_index(prc_ptr).locking_thread(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
         post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
-        post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view().push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
+        post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == {
+            let free = pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view();
+            if process_sole_live_pcid_holder(kernel_k_to_kernel_u(*pre), prc_ptr) {
+                free.push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid)
+            } else { free }
+        },
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
@@ -329,7 +334,7 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
             &&& process.owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
             &&& a.container_map.dom().contains(process.owning_container)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                container_map: a.container_map.insert(process.owning_container, ContainerU { free_pcids: container.free_pcids.push(process.pcid), ..container }),
+                container_map: a.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
                 process_map: a.process_map.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..process }),
                 ..a
             })

@@ -38,7 +38,7 @@ pub(crate) proof fn kill_retire_eof_container_relations(
         thread_caller_callee_wf(post.thrd_mp),
         thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
-        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp),
+        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
@@ -59,7 +59,7 @@ pub(crate) proof fn kill_retire_eof_container_relations(
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Retiring the empty zombie `target` keeps the container-cpu relation and the process PCID, cpu, thread, kill-mark,
@@ -102,7 +102,7 @@ pub(crate) proof fn kill_retire_eof_process_relations(
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(lctx.thread_id()) ==> !pre.thrd_mp.spec_index(u).being_killed(),
     ensures
         container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
-        process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp),
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp),
         process_cpu_wf(post.prc_mp, post.cpu_arr),
         process_thread_wf(post.prc_mp, post.thrd_mp),
         process_kill_mark_wf(post.ctn_mp, post.prc_mp),
@@ -113,7 +113,7 @@ pub(crate) proof fn kill_retire_eof_process_relations(
 {
     reveal(kill_retire_eof_transition_framing);
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(process_cpu_wf); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { pre.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target); reveal(process_thread_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); reveal(LockedMap::typed_lock_map_aligned); reveal(container_process_wf); reveal(per_container_process_tree_wf); reveal(process_children_parent_wf); };

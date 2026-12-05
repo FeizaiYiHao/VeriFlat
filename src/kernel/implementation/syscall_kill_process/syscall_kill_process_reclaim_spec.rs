@@ -177,9 +177,12 @@ pub(crate) open spec fn kill_tables_emptied_eof_transition_framing(pre: KernelK,
 pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr) -> bool {
     let process = pre.prc_mp.spec_index(prc_ptr);
     let pcid = process.view().pcid;
+    let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+    let pre_counter = pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+    let post_counter = post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
     let pre_allocator = pre.pcid_allc_mp.spec_index(pcid_allc_ptr);
     let post_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
-    &&& post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, ..pre })
+    &&& post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..pre })
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
     &&& post.prc_mp.perms_wf()
     &&& post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr)
@@ -190,13 +193,18 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     &&& post.prc_mp.spec_index(prc_ptr).locking_thread() == process.locking_thread()
     &&& post.prc_mp.spec_index(prc_ptr).being_killed() == process.being_killed()
     &&& post.prc_mp.spec_index(prc_ptr).killer_info() == process.killer_info()
-    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom()
-    &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
-    &&& post_allocator.view().owning_container == pre_allocator.view().owning_container
-    &&& post_allocator.view().container_depth == pre_allocator.view().container_depth
-    &&& post_allocator.view().free_stack.view() == pre_allocator.view().free_stack.view().push(pcid)
-    &&& post_allocator.view_ghost().release_ensures(&pre_allocator.view_ghost(), pcid)
-    &&& post_allocator.locking_thread() == pre_allocator.locking_thread()
-    &&& post_allocator.being_killed() == pre_allocator.being_killed()
+    &&& PcidCountersUnLockedMap::holder_change_frame(pre.pcid_cnt_mp, post.pcid_cnt_mp, table_ptr, pcid)
+    &&& pre_counter.holders.view().contains(prc_ptr)
+    &&& post_counter.holders.view() == pre_counter.holders.view().remove(prc_ptr)
+    &&& post_counter.count + 1 == pre_counter.count
+    &&& if pre_counter.count == 1 {
+        &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
+        &&& post_allocator.view().owning_container == pre_allocator.view().owning_container
+        &&& post_allocator.view().container_depth == pre_allocator.view().container_depth
+        &&& post_allocator.view().free_stack.view() == pre_allocator.view().free_stack.view().push(pcid)
+        &&& post_allocator.view_ghost().release_ensures(&pre_allocator.view_ghost(), pcid)
+        &&& post_allocator.locking_thread() == pre_allocator.locking_thread()
+        &&& post_allocator.being_killed() == pre_allocator.being_killed()
+    } else { post.pcid_allc_mp == pre.pcid_allc_mp }
 }
 } // verus!

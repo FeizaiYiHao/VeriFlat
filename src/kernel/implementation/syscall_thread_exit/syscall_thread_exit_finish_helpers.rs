@@ -256,12 +256,32 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     let ghost quota_k = *krnl;
     proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); }
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
-    let tracked mut pcid_allocator_lock_perm: Option<LockPerm> = None;
-    if last {
-        proof { page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr)); }
-        let Tracked(lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
-        proof { pcid_allocator_lock_perm = Some(lock_perm); }
+    proof {
+        process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+        pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allc_ptr);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
+        page_ptr_valid_implies_page_index_valid();
+        page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
+        if last {
+            process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
+            process_sole_live_pcid_holder_wf_at(&*krnl, prc_ptr);
+        }
     }
+    let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
+    let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
+    let tracked mut counter_lock_perm: Option<LockPerm> = None;
+    let tracked mut pcid_allocator_lock_perm: Option<LockPerm> = None;
+    let last_holder = if last {
+        let Tracked(lock_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
+        let only_holder = krnl.pcid_cnt_mp.counter_count(table_ptr, pcid, Tracked(&lock_perm)) == 1;
+        proof { counter_lock_perm = Some(lock_perm); }
+        if only_holder {
+            let Tracked(lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
+            proof { pcid_allocator_lock_perm = Some(lock_perm); }
+        }
+        only_holder
+    } else { false };
     let Tracked(needflush_lock_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     let ghost finish_k = steps.snapshot_k();
     let ghost finish_before = steps.view();
@@ -271,9 +291,9 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&quota_k, &KernelK { pcid_allc_mp: quota_k.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&finish_k, &KernelK { pcid_allc_mp: finish_k.pcid_allc_mp, ..*krnl })) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
-    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr,
+    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last_holder,
         Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm), Tracked(cache_lock_perm),
-        Tracked(quota_lock_perm), Tracked(needflush_lock_perm), Tracked(pcid_allocator_lock_perm), root);
+        Tracked(quota_lock_perm), Tracked(needflush_lock_perm), Tracked(counter_lock_perm), Tracked(pcid_allocator_lock_perm), root);
     proof {
         steps.end_kernel_step_thread_exit(&*krnl, &*lctx, cpu_id, thrd_ptr, flushed);
         assert(thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id)) by {

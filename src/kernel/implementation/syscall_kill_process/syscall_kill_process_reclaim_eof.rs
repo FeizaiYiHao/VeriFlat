@@ -200,7 +200,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProc
 {
     reveal(kill_quota_eof_transition_framing);
     process_perms_wf_at(pre.prc_mp, prc_ptr);
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { process_pcid_allocator_wf_preserved_for_process_fields_except_quota(); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
     assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { per_container_process_tree_wf_preserved_for_process_fields_except_quota(); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
@@ -214,7 +214,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProc
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Returning the target's whole `size` quota to its container's `size` allocator keeps the kernel invariant.
@@ -272,13 +272,13 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     kill_tables_emptied_eof_process_thread_wf(pre, post, prc_ptr);
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
 }
 
 /// Marking the write-held reclaimed target `prc_ptr`, whose tables map nothing and which owns no thread, as having
@@ -346,7 +346,6 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pre.prc_mp.spec_index(prc_ptr).view().pcid as int] == set![prc_ptr],
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -359,8 +358,12 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by {
-        reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf);
+    assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
+        reveal(pcid_allocator_pcid_counters_partition_wf);
+        reveal(PcidAllocatorGhost::release_ensures);
+    };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
+        reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
         pcid_allocator_free_stack_wf_at(pre.pcid_allc_mp, pcid_allc_ptr, pre.prc_mp.spec_index(prc_ptr).view().pcid);
     };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_thread_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
@@ -368,17 +371,14 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp)) by {
+    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(thread_pcid_reservation_wf);
-        assert forall|allocator: RwLockPcidAllocatorPtr| post.pcid_allc_mp.dom().contains(allocator) implies
-            #[trigger] post.pcid_allc_mp.spec_index(allocator).view_ghost().reserved
-                == pre.pcid_allc_mp.spec_index(allocator).view_ghost().reserved
-            && post.pcid_allc_mp.spec_index(allocator).view().owning_container
-                == pre.pcid_allc_mp.spec_index(allocator).view().owning_container
-        by {
-            if allocator != pcid_allc_ptr {
-                assert(post.pcid_allc_mp.spec_index(allocator) == pre.pcid_allc_mp.spec_index(allocator));
-            }
+        let pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
+        let table = pcid_counters_ptr(pcid_allc_ptr);
+        let count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
+        if count == 1 {
+            reveal(PcidAllocatorGhost::release_ensures);
+            assert(!post.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid));
         }
     };
 }
@@ -399,7 +399,6 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pre.prc_mp.spec_index(prc_ptr).view().pcid as int] == set![prc_ptr],
         pcid_allocator_perms_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
     ensures post.inv(),

@@ -449,7 +449,7 @@ pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_i
     &&& !target.zombie
     &&& old_u.container_map.dom().contains(target.owning_container)
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(target.owning_container, ContainerU { free_pcids: container.free_pcids.push(target.pcid), ..container }),
+        container_map: old_u.container_map.insert(target.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(old_u, prc_ptr) { container.free_pcids.push(target.pcid) } else { container.free_pcids }, ..container }),
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..target }),
         thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_killer_at(old_u, cpu_id, prc_ptr, KillStage::Retire)),
         ..old_u
