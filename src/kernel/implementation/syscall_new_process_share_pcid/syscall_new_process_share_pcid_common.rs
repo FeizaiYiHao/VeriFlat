@@ -66,40 +66,40 @@ fn new_process_share_pcid_lock_entry(
             &&& x.source_range == spec_va_range_4k(va, range)
             &&& new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu) is Success
             &&& {
-            let cpu = old(krnl).cpu_arr.spec_index(cpu_id).value;
-            let thread = old(krnl).thrd_mp.spec_index(x.current_thread_ptr);
-            let process = old(krnl).prc_mp.spec_index(x.parent_ptr);
-            let table = old(krnl).pt_mp.spec_index(x.source_pagetable_ptr);
-            let base: usize = if with_iommu { 6 } else { 4 };
-            &&& cpu.locking_thread() is None
-            &&& cpu.view().view().state is Running
-            &&& !cpu.being_killed()
-            &&& cpu.view().view().current_thread == Some(x.current_thread_ptr)
-            &&& old(krnl).thrd_mp.dom().contains(x.current_thread_ptr)
-            &&& thread.locking_thread() is None
-            &&& thread.view().syscall_progress.view() is None
-            &&& !thread.being_killed()
-            &&& thread.view().owning_proc == x.parent_ptr
-            &&& thread.view().owning_container == x.container_ptr
-            &&& thread.view().quota_4k >= base + 3 * x.source_range.len
-            &&& old(krnl).ctn_mp.dom().contains(x.container_ptr)
-            &&& old(krnl).ctn_mp.spec_index(x.container_ptr).view_rodata().view().pcid_allocator == x.pcid_allocator_ptr
-            &&& old(krnl).prc_mp.dom().contains(x.parent_ptr)
-            &&& process.locking_thread() is None
-            &&& !process.being_killed()
-            &&& !process.view().zombie
-            &&& process.view().pagetable == x.source_pagetable_ptr
-            &&& old(krnl).pt_mp.dom().contains(x.source_pagetable_ptr)
-            &&& !(table.locking_thread() is Write)
-            &&& table.view().higher.kernel_l4_end <= spec_v2l4index(x.source_range.start)
-            &&& forall|j: int| #![trigger x.source_range.view().spec_index(j)] 0 <= j < x.source_range.len ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().dom().contains(x.source_range.view().spec_index(j))
-                && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().spec_index(x.source_range.view().spec_index(j)).present
-                && !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().spec_index(x.source_range.view().spec_index(j)).is_io
-            &&& x.source_range.wf()
-            &&& 0 < x.source_range.len <= (usize::MAX - base) / 3
-            &&& ep_idx is Some ==> edp_idx_valid(ep_idx->Some_0) && x.endpoint is Some && thread.view().endpoint_descriptors.spec_index(ep_idx->Some_0) == x.endpoint
-            &&& x.endpoint is Some ==> old(krnl).ep_mp.dom().contains(x.endpoint->Some_0) && old(krnl).ep_mp.spec_index(x.endpoint->Some_0).locking_thread() is None
-        }
+                let cpu = old(krnl).cpu_arr.spec_index(cpu_id).value;
+                let thread = old(krnl).thrd_mp.spec_index(x.current_thread_ptr);
+                let process = old(krnl).prc_mp.spec_index(x.parent_ptr);
+                let table = old(krnl).pt_mp.spec_index(x.source_pagetable_ptr);
+                let base: usize = if with_iommu { 6 } else { 4 };
+                &&& cpu.locking_thread() is None
+                &&& cpu.view().view().state is Running
+                &&& !cpu.being_killed()
+                &&& cpu.view().view().current_thread == Some(x.current_thread_ptr)
+                &&& old(krnl).thrd_mp.dom().contains(x.current_thread_ptr)
+                &&& thread.locking_thread() is None
+                &&& thread.view().syscall_progress.view() is None
+                &&& !thread.being_killed()
+                &&& thread.view().owning_proc == x.parent_ptr
+                &&& thread.view().owning_container == x.container_ptr
+                &&& thread.view().quota_4k >= base + 3 * x.source_range.len
+                &&& old(krnl).ctn_mp.dom().contains(x.container_ptr)
+                &&& old(krnl).ctn_mp.spec_index(x.container_ptr).view_rodata().view().pcid_allocator == x.pcid_allocator_ptr
+                &&& old(krnl).prc_mp.dom().contains(x.parent_ptr)
+                &&& process.locking_thread() is None
+                &&& !process.being_killed()
+                &&& !process.view().zombie
+                &&& process.view().pagetable == x.source_pagetable_ptr
+                &&& old(krnl).pt_mp.dom().contains(x.source_pagetable_ptr)
+                &&& !(table.locking_thread() is Write)
+                &&& table.view().higher.kernel_l4_end <= spec_v2l4index(x.source_range.start)
+                &&& forall|j: int| #![trigger x.source_range.view().spec_index(j)] 0 <= j < x.source_range.len ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().dom().contains(x.source_range.view().spec_index(j))
+                    && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().spec_index(x.source_range.view().spec_index(j)).present
+                    && !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).mapping_4k().spec_index(x.source_range.view().spec_index(j)).is_io
+                &&& x.source_range.wf()
+                &&& 0 < x.source_range.len <= (usize::MAX - base) / 3
+                &&& ep_idx is Some ==> edp_idx_valid(ep_idx->Some_0) && x.endpoint is Some && thread.view().endpoint_descriptors.spec_index(ep_idx->Some_0) == x.endpoint
+                &&& x.endpoint is Some ==> old(krnl).ep_mp.dom().contains(x.endpoint->Some_0) && old(krnl).ep_mp.spec_index(x.endpoint->Some_0).locking_thread() is None
+            }
             &&& pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), x.source_pagetable_ptr).lower.pagetable_window_locks, x.source_range)
             &&& with_iommu ==> x.endpoint is Some
             &&& (x.endpoint is Some) == (ep_idx is Some)

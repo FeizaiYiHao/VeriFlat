@@ -194,7 +194,7 @@ pub(in super::super) fn commit_new_process_share_pcid(
                 && !whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).mapping_4k().spec_index((*source_range).view().spec_index(j)).is_io
             &&& (*source_range).wf()
             &&& 0 < (*source_range).len <= (usize::MAX - base) / 3
-            &&& (if endpoint is Some { Some(ep_idx) } else { None }) is Some ==> edp_idx_valid((if endpoint is Some { Some(ep_idx) } else { None })->Some_0) && endpoint is Some && thread.view().endpoint_descriptors.spec_index((if endpoint is Some { Some(ep_idx) } else { None })->Some_0) == endpoint
+            &&& endpoint is Some ==> edp_idx_valid(ep_idx) && thread.view().endpoint_descriptors.spec_index(ep_idx) == endpoint
             &&& endpoint is Some ==> old(steps).snapshot_k().ep_mp.dom().contains(endpoint->Some_0) && old(steps).snapshot_k().ep_mp.spec_index(endpoint->Some_0).locking_thread() is None
         },
         pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, (*source_range)),
