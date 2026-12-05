@@ -3,6 +3,10 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, ass
 use crate::*;
 use super::syscall_kill_process_spec::*;
 #[cfg(verus_keep_ghost)]
+use super::syscall_kill_process_refund_quota_eof::kill_refund_direct_quota_eof_transition_framing;
+#[cfg(verus_keep_ghost)]
+use super::syscall_kill_process_reclaim_spec::{kill_quota_eof_transition_framing, kill_quota_eof_allocator_returned};
+#[cfg(verus_keep_ghost)]
 use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_container::syscall_kill_container_spec::kill_container_partial_trace;
@@ -862,7 +866,182 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
     assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
 
-/// Returning the target's whole `size` quota to its container and recording the return is a middle step.
+/// Clearing direct pending quota and crediting the caller changes only that process in the user projection.
+pub(crate) proof fn kill_direct_refund_projection_from_k(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, size: PageSize, amount: usize)
+    requires
+        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        amount > 0,
+        kill_refund_direct_quota_eof_transition_framing(*pre, *post, prc_ptr, thrd_ptr, size, amount),
+    ensures
+        kernel_u_process_quota_increased(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, size),
+        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
+{
+    reveal(kill_refund_direct_quota_eof_transition_framing);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
+    let a = kernel_k_to_kernel_u(*pre);
+    let b = kernel_k_to_kernel_u(*post);
+    assert_maps_equal!(b.process_map, a.process_map.insert(prc_ptr, b.process_map[prc_ptr]), p => {
+        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
+    });
+    assert_maps_equal!(b.thread_map, a.thread_map, t => {
+        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    reveal(kernel_u_process_quota_increased);
+}
+
+/// A direct refund during a process kill credits the caller in the target's container.
+pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, size: PageSize)
+    requires
+        kill_process_step_pre(pre, cpu_id),
+        kill_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_stage(pre, cpu_id) is Retire,
+        pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
+        pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess,
+        pre.process_map[kill_target(pre, cpu_id)].owning_container == pre.process_map[prc_ptr].owning_container,
+        kernel_u_process_quota_increased(pre, post, prc_ptr, size),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_refund_step); }
+
+/// The concrete direct refund is a process-kill middle step at the existing refund boundary.
+pub(crate) proof fn kill_direct_refund_step_from_k(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize, amount: usize)
+    requires
+        typed_lock_maps_aligned(pre, lctx),
+        index_valid(NUM_CPUS, cpu_id),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
+        pre.prc_mp.dom().contains(target),
+        pre.prc_mp.spec_index(target).being_killed(),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
+        scope matches KillScope::Container { container } ==> pre.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
+        scope is Subtree ==> pre.prc_mp.spec_index(target).view_rodata().view().owning_container == pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
+        scope matches KillScope::Container { container } ==> pre.prc_mp.spec_index(target).view_rodata().view().owning_container == container
+            && pre.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
+        scope is Subtree,
+        stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
+        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container,
+        amount > 0,
+        kill_refund_direct_quota_eof_transition_framing(*pre, *post, prc_ptr, thrd_ptr, size, amount),
+    ensures kill_process_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id),
+{
+    kill_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope);
+    kill_direct_refund_projection_from_k(pre, post, prc_ptr, thrd_ptr, size, amount); kernel_process_projection_at(pre, prc_ptr);
+    kill_direct_refund_step_from_u(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, prc_ptr, size);
+}
+
+/// Records the direct refund in place of the original direct allocator-refund boundary.
+pub(crate) proof fn kill_record_direct_refund(tracked krnl: &mut KernelK, pre: KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+    size: PageSize, amount: usize, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
+    requires
+        old(krnl).inv(),
+        old(steps).snapshot_k() == pre,
+        pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
+        amount > 0,
+        kill_refund_direct_quota_eof_transition_framing(pre, *old(krnl), prc_ptr, thrd_ptr, size, amount),
+        old(lctx).kernel_view_locking_state() is Release,
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        ensures
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            kernel_step_boundary_framing(*old(krnl), *final(krnl), *old(lctx)),
+            old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
+                ==> final(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
+            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            typed_lock_maps_unchanged(old(lctx), final(lctx)),
+            forall|thrd_ptr: RwLockThreadPtr|
+                #![trigger old(lctx).thread_lock_map().dom().contains(thrd_ptr)]
+                #![trigger final(krnl).thrd_mp.dom().contains(thrd_ptr)]
+                old(lctx).thread_lock_map().dom().contains(thrd_ptr) ==> {
+                    &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
+                    &&& final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view_lock() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_lock()
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).is_init() == old(krnl).thrd_mp.spec_index(thrd_ptr).is_init()
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view_rodata() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_rodata()
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view()
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()
+                    &&& final(krnl).thrd_mp.spec_index(thrd_ptr).control() == old(krnl).thrd_mp.spec_index(thrd_ptr).control()
+                },
+            forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
+                ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), p) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), p),
+            typed_lock_maps_aligned(final(krnl), final(lctx)),
+            final(steps).view() == old(steps).view().push(KernelStep { old_u: old(steps).snapshot_u(), new_u: kernel_k_to_kernel_u(*old(krnl)) }),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
+            kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
+            old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
+            final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(krnl)),
+            final(steps).snapshot_k() == *final(krnl),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(krnl).ep_mp),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
+{
+    kill_direct_refund_projection_from_k(&pre, &*krnl, prc_ptr, thrd_ptr, size, amount);
+    krnl.kernel_step_boundary_user_view_changed(lctx, steps);
+}
+
+/// Projects residual quota returned to the caller process or the target's allocator.
+pub(crate) proof fn kill_quota_returned_projection_from_k(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
+    requires
+        pre.prc_mp.dom().contains(caller), pre.prc_mp.dom().contains(prc_ptr), caller != prc_ptr,
+        pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
+        container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
+        allc_ptr == match size {
+            PageSize::SZ4k => pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
+            PageSize::SZ2m => pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
+            PageSize::SZ1g => pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_1g,
+        },
+        kill_quota_eof_transition_framing(*pre, *post, caller, prc_ptr, allc_ptr, size),
+    ensures
+        ({
+            let a = kernel_k_to_kernel_u(*pre);
+            let process = a.process_map[prc_ptr];
+            let caller_process = a.process_map[caller];
+            let same = caller_process.owning_container == process.owning_container;
+            let container = a.container_map[process.owning_container];
+            &&& a.process_map.dom().contains(prc_ptr)
+            &&& process.owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
+            &&& a.container_map.dom().contains(process.owning_container)
+            &&& kernel_k_to_kernel_u(*post) == (KernelU {
+                container_map: if same { a.container_map } else { a.container_map.insert(process.owning_container, match size {
+                    PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
+                    PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
+                    PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
+                }) },
+                process_map: (if same { a.process_map.insert(caller, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: (caller_process.quota_4k + process.quota_4k) as usize, ..caller_process },
+                    PageSize::SZ2m => ProcessU { quota_2m: (caller_process.quota_2m + process.quota_2m) as usize, ..caller_process },
+                    PageSize::SZ1g => ProcessU { quota_1g: (caller_process.quota_1g + process.quota_1g) as usize, ..caller_process },
+                }) } else { a.process_map }).insert(prc_ptr, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
+                    PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
+                    PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
+                }),
+                ..a
+            })
+        }),
+{
+    reveal(kill_quota_eof_transition_framing); reveal(kill_quota_eof_allocator_returned);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_process_projection_at(pre, caller); kernel_process_projection_at(pre, prc_ptr);
+    kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+    if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
+        kernel_process_projection_at(post, caller); kernel_process_projection_at(post, prc_ptr);
+        let a = kernel_k_to_kernel_u(*pre);
+        let b = kernel_k_to_kernel_u(*post);
+        assert_maps_equal!(b.process_map, a.process_map.insert(caller, b.process_map[caller]).insert(prc_ptr, b.process_map[prc_ptr]), p => {
+            if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
+        });
+        kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
+        kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    } else { kernel_process_quota_returned_implies_u_step(pre, post, prc_ptr, size); }
+}
+
+/// Returning the target's whole `size` quota to the caller process or its container and recording the return is a middle step.
 pub(crate) proof fn kill_quota_step_from_u(
     pre: KernelU, returned: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, size: PageSize, scope: KillScope,
 )
@@ -1005,14 +1184,18 @@ pub(crate) proof fn kill_retire_step_from_u(
         pre.process_map[target].zombie,
         pre.process_map[target].parent == Some(parent_ptr),
         pre.container_map.dom().contains(pre.process_map[target].owning_container),
-        pre.container_map[pre.process_map[target].owning_container].quota_4k < quota,
+        (if scope is Subtree && pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container {
+            pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].quota_4k
+        } else { pre.container_map[pre.process_map[target].owning_container].quota_4k }) < quota,
         ({
             let process = pre.process_map[target];
+            let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
+            let to_caller = scope is Subtree && process.owning_container == pre.process_map[caller_ptr].owning_container;
             let container = pre.container_map[process.owning_container];
             retired == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: quota, ..container }),
+                container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: if to_caller { container.quota_4k } else { quota }, ..container }),
                 process_map: Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = pre.process_map[p];
+                    let q = if to_caller && p == caller_ptr { ProcessU { quota_4k: quota, ..pre.process_map[p] } } else { pre.process_map[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
