@@ -472,6 +472,7 @@ pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLock
         }
     }
     assert(krnl.pcid_cnt_mp.spec_index(table).owning_container.view() == ctn) by {
+        container_perms_wf_at(krnl.ctn_mp, ctn);
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp,
             krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
