@@ -197,8 +197,7 @@ pub fn create_process_from_staged_pages(
         pcid_allocator_perms_wf_implies_map_perms_wf(krnl.pcid_allc_mp);
         pcid_allocator_perms_wf_at(krnl.pcid_allc_mp, pcid_allc_ptr);
         let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-        assert(krnl.pcid_cnt_mp.dom().contains(table_ptr) && krnl.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pcid_allc_ptr)
-            by { reveal(pcid_allocator_pcid_counters_wf); };
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
         assert(page_ptr_2m_valid(pcid_allc_ptr)) by { pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, table_ptr); };
     }
     let counter_table = pcid_counters_ptr_exec(pcid_allc_ptr);
@@ -254,10 +253,6 @@ pub fn create_process_from_staged_pages(
     process_map_link_new_child(&mut krnl.prc_mp, parent_ptr, process_pg_ptr, Ghost(ancestors), Tracked(&*lctx), Tracked(parent_lock_perm), Tracked(&process_lock_perm));
     proof { container_map_add_owned_process(&mut krnl.ctn_mp, ctn_ptr, process_pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
     thread_map_set_reserved_pcid(&mut krnl.thrd_mp, staging_thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(staging_thread_lock_perm));
-    let ghost held_counters = krnl.pcid_cnt_mp;
-    proof {
-        assert(held_counters.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id()));
-    }
     krnl.pcid_cnt_mp.add_holder(counter_table, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
     proof {
         assert(krnl.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id()))
