@@ -193,10 +193,17 @@ pub open spec fn schedule_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, po
     }
 }
 
+/// The observable scheduling result and trace, with the PCID flushed by the switch.
+pub open spec fn schedule_syscall_spec(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult, flushed_pcid: Option<Pcid>,
+) -> bool {
+    &&& schedule_syscall_trace(trace, pre, post, cpu_id, ret is Switched, flushed_pcid)
+    &&& ret == schedule_syscall_result(pre, cpu_id)
+}
+
 pub open spec fn schedule_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult) -> bool {
-    &&& schedule_syscall_trace(trace, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, ret is Switched,
+    &&& schedule_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, ret,
         if ret is Switched { context_switch_flushed_pcid(*pre, cpu_id, ret->Switched_thread_ptr) } else { None })
-    &&& ret == schedule_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id)
     &&& (ret is Switched) == {
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         let sched_ptr = pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler;
