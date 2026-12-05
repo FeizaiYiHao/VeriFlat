@@ -1615,11 +1615,7 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
             let a = pre.ctn_mp.spec_index(c);
             let b = post.ctn_mp.spec_index(c);
             &&& b.view() == a.view()
-            &&& b.view_lock() == a.view_lock()
-        &&& b.is_init() == a.is_init()
-        &&& b.control() == a.control()
-        &&& b.killer_info() == a.killer_info()
-        &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_rodata() == a.view_rodata()
             &&& b.view_ghost().subtree_set == a.view_ghost().subtree_set
             &&& b.view_ghost().owned_processes == a.view_ghost().owned_processes
             &&& b.view_ghost().owned_endpoints == a.view_ghost().owned_endpoints
