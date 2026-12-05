@@ -31,6 +31,8 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
         &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
         &&& after.view() == (Process { quota_4k: (before.view().quota_4k + 1) as usize, ..before.view() })
         &&& before.view().quota_4k + 1 <= usize::MAX
+        &&& after.view_lock() == before.view_lock()
+        &&& after.control() == before.control()
         &&& after.is_init()
         &&& after.view_rodata() == before.view_rodata()
         &&& after.view_ghost() == before.view_ghost()
