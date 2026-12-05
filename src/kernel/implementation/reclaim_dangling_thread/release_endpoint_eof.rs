@@ -5,14 +5,16 @@ use super::release_endpoint_spec::release_endpoint_eof_transition_framing;
 
 verus! {
 proof fn release_endpoint_eof_subsystems_inv(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller),
+        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         pre.thrd_mp.dom().contains(thrd_ptr),
         page_array_wf(post.pg_arr),
         container_perms_wf(post.ctn_mp),
+        post.prc_mp.perms_wf(),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.ep_mp.perms_wf(),
@@ -28,16 +30,17 @@ proof fn release_endpoint_eof_subsystems_inv(
     };
     assert(endpoint_perms_wf(post.ep_mp)) by { reveal(endpoint_perms_wf); };
     assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
-    reveal(KernelK::default_pagetable_wf);
+    reveal(process_perms_wf); reveal(KernelK::default_pagetable_wf);
 }
 
 proof fn release_endpoint_eof_page_relations(
     pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, owner: RwLockContainerPtr,
-    allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller),
+        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         page_ptr_valid(ep_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.ep_mp.dom().contains(ep_ptr),
@@ -123,11 +126,12 @@ proof fn release_endpoint_eof_page_relations(
 }
 
 proof fn release_endpoint_eof_allocator_quota_wf(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller),
+        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         pre.thrd_mp.dom().contains(thrd_ptr),
     ensures container_process_allocator_quota_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
@@ -148,11 +152,12 @@ proof fn release_endpoint_eof_allocator_quota_wf(
 }
 
 proof fn release_endpoint_eof_process_relations(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller),
+        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
@@ -195,11 +200,12 @@ proof fn release_endpoint_eof_process_relations(
 /// The cleared last reference, the removed endpoint, and its page returned to the owner's global pool keep the kernel invariant.
 pub(super) proof fn release_endpoint_eof(
     pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, owner: RwLockContainerPtr,
-    allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller),
+        release_endpoint_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         page_ptr_valid(ep_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -217,6 +223,7 @@ pub(super) proof fn release_endpoint_eof(
         !pre.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(ep_ptr),
         page_array_wf(post.pg_arr),
         container_perms_wf(post.ctn_mp),
+        post.prc_mp.perms_wf(),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.ep_mp.perms_wf(),
@@ -224,16 +231,16 @@ pub(super) proof fn release_endpoint_eof(
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.inv(),
 {
-    release_endpoint_eof_subsystems_inv(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr);
-    release_endpoint_eof_page_relations(pre, post, thrd_ptr, ep_ptr, index, owner, allc_ptr, node_addr);
-    release_endpoint_eof_allocator_quota_wf(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr);
+    release_endpoint_eof_subsystems_inv(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc);
+    release_endpoint_eof_page_relations(pre, post, thrd_ptr, ep_ptr, index, owner, allc_ptr, node_addr, refund_prc);
+    release_endpoint_eof_allocator_quota_wf(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc);
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         reveal(release_endpoint_eof_transition_framing); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
         page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, page_ptr2page_index(ep_ptr));
         container_thread_endpoint_wf_at(pre.ctn_mp, pre.thrd_mp, pre.ep_mp, thrd_ptr, index); container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
         reveal(container_endpoint_wf); reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
-    release_endpoint_eof_process_relations(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr);
+    release_endpoint_eof_process_relations(pre, post, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc);
     reveal(release_endpoint_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
@@ -246,13 +253,13 @@ pub(super) proof fn release_endpoint_eof(
 /// released-endpoint fields from `start`.
 pub(super) proof fn release_endpoint_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx,
-    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
 )
     requires
         entry.inv(),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &entry),
-        release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, ep_ptr, index, allc_ptr, node_addr),
+        release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc),
         page_ptr_valid(ep_ptr),
         entry.ctn_mp.dom().contains(owner),
         entry.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == owner,
@@ -261,7 +268,20 @@ pub(super) proof fn release_endpoint_eof_fields(
         post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..mid }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &post),
     ensures
-        post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..start }),
+        post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..start }),
+        post.prc_mp.dom() == start.prc_mp.dom(),
+        refund_prc is None ==> post.prc_mp == start.prc_mp,
+        refund_prc matches Some(caller) ==> {
+            let a = start.prc_mp.spec_index(caller);
+            let b = post.prc_mp.spec_index(caller);
+            &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if start.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == a.view_rodata().view().owning_container { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost() == a.view_ghost()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+            &&& b.killer_info() == a.killer_info()
+        },
         post.thrd_mp.unchanged_except(&start.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors, ..start.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == start.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(index as int, None),
@@ -282,7 +302,7 @@ pub(super) proof fn release_endpoint_eof_fields(
                         ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(ep_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }
+                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) && !(refund_prc is Some && start.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container == c) { 1int } else { 0int }
             },
 {
     reveal(release_endpoint_eof_transition_framing); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
