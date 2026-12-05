@@ -382,7 +382,7 @@ verus! {
             process_cpu_wf_at(reclaim_k.prc_mp, reclaim_k.cpu_arr, cpu_id);
             ipc_reply_dangling_caller_held_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, callee_ptr);
         }
-        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_lock_perm));
+        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_lock_perm), None, Tracked(None));
         let ghost release_k = *krnl;
         let ghost release_lctx = *lctx;
         let ghost release_before = steps.view();

@@ -10,9 +10,25 @@ verus! {
 pub fn drop_endpoint_descriptor(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx,
     Tracked(thread_lock_perm): Tracked<&LockPerm>,
+    refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
 ) -> (released: bool)
     requires
         old(krnl).inv(),
+        (refund_prc is Some) == (refund_process_perm is Some),
+        refund_prc matches Some(caller) ==> {
+            &&& old(krnl).prc_mp.dom().contains(caller)
+            &&& old(krnl).prc_mp.spec_index(caller).view().state.view() is Running
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
+            &&& refund_process_perm->Some_0.state() is WriteLock
+            &&& refund_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& refund_process_perm->Some_0.lock_id() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
+            &&& old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0)
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+        },
+
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),
@@ -32,7 +48,25 @@ pub fn drop_endpoint_descriptor(
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        *final(krnl) == (KernelK { ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK { prc_mp: final(krnl).prc_mp, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom(),
+        (!released || !(refund_prc matches Some(caller) && old(krnl).pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == old(krnl).prc_mp.spec_index(caller).view_rodata().view().owning_container))
+            ==> final(krnl).prc_mp == old(krnl).prc_mp,
+        refund_prc matches Some(caller) ==> {
+            let a = old(krnl).prc_mp.spec_index(caller);
+            let b = final(krnl).prc_mp.spec_index(caller);
+            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, caller)
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if released && old(krnl).pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == a.view_rodata().view().owning_container { 1int } else { 0int }) as usize, ..a.view() })
+            &&& a.view().quota_4k <= b.view().quota_4k
+            &&& b.view_lock() == a.view_lock()
+            &&& b.is_init() == a.is_init()
+            &&& b.control() == a.control()
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost() == a.view_ghost()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+            &&& b.killer_info() == a.killer_info()
+        },
         final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
@@ -43,6 +77,7 @@ pub fn drop_endpoint_descriptor(
         old(krnl).ep_mp.dom().contains(ep_ptr),
         old(krnl).ep_mp.spec_index(ep_ptr).locking_thread() is None,
         !released ==> {
+            &&& final(krnl).prc_mp == old(krnl).prc_mp
             &&& final(krnl).ctn_mp == old(krnl).ctn_mp
             &&& final(krnl).pg_arr == old(krnl).pg_arr
             &&& final(krnl).allc_4k_mp == old(krnl).allc_4k_mp
@@ -73,7 +108,7 @@ pub fn drop_endpoint_descriptor(
                             ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(ep_ptr)), ..a.view_ghost() }
                         } else { a.view_ghost() }
                     &&& final(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-                        == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }
+                        == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) && !(refund_prc matches Some(caller) && old(krnl).prc_mp.spec_index(caller).view_rodata().view().owning_container == c) { 1int } else { 0int }
                 }
         },
 {
@@ -93,8 +128,18 @@ pub fn drop_endpoint_descriptor(
     if rf_counter == 1 {
         proof {
             assert(owning_threads =~= set![(thrd_ptr, index)]) by { vstd::set_lib::lemma_set_empty_equivalency_len(owning_threads.remove((thrd_ptr, index))); };
+            if let Some(caller) = refund_prc {
+                endpoint_pages_wf_page_at(krnl.ep_mp, krnl.pg_arr, ep_ptr);
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, caller);
+                assert(krnl.ctn_mp.spec_index(krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr)
+                    == (krnl.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container)) by {
+                    page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+                    container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, page_ptr2page_index(ep_ptr));
+                    reveal(container_owned_pages_wf);
+                };
+            }
         }
-        release_endpoint_last_reference(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm));
+        release_endpoint_last_reference(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm), refund_prc, Tracked(refund_process_perm));
         proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
         return true;
     }

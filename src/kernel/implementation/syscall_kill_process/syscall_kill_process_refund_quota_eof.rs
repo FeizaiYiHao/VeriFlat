@@ -29,12 +29,16 @@ pub(crate) open spec fn kill_refund_direct_quota_eof_transition_framing(pre: Ker
         PageSize::SZ2m => amount == thread.view().direct_free_quota_pending_2m.view() && process.view().quota_2m + amount <= usize::MAX,
         PageSize::SZ1g => amount == thread.view().direct_free_quota_pending_1g.view() && process.view().quota_1g + amount <= usize::MAX,
     }
+    &&& new_process.view_lock() == process.view_lock()
+    &&& new_process.control() == process.control()
     &&& new_process.is_init()
     &&& new_process.view_rodata() == process.view_rodata()
     &&& new_process.view_ghost() == process.view_ghost()
     &&& new_process.locking_thread() == process.locking_thread()
     &&& new_process.being_killed() == process.being_killed()
     &&& new_process.killer_info() == process.killer_info()
+    &&& new_thread.view_lock() == thread.view_lock()
+    &&& new_thread.control() == thread.control()
     &&& new_thread.is_init()
     &&& new_thread.view_rodata() == thread.view_rodata()
     &&& new_thread.view_ghost() == thread.view_ghost()
