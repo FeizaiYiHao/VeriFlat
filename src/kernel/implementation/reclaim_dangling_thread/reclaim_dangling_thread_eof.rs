@@ -415,8 +415,6 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
         container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, caller);
         process_perms_wf_at(entry.prc_mp, caller);
     }
-    page_ptr_valid_implies_page_index_valid();
-    container_owned_pages_wf_backward_at(entry.ctn_mp, entry.pg_arr, page_ptr2page_index(dangling_ptr));
     reveal(container_owned_pages_wf); reveal(container_allocator_wf);
 }
 } // verus!
