@@ -14,7 +14,7 @@ impl KernelK {
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             !old(lctx).pcid_counter_lock_map().dom().contains((table_ptr, pcid)),
-            typed_lock_map_ids_lt(old(lctx).pcid_counter_lock_map(), pcid_counter_lock_id(pcid)),
+            typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), pcid_counter_lock_id(pcid)),
             forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)]
                 old(lctx).cpu_lock_map().dom().contains(cpu) ==> !(old(self).cpu_arr.spec_index(cpu).view().view().view().state is Off),
             forall|p: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(p)]

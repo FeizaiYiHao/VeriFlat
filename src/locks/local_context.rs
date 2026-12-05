@@ -238,7 +238,7 @@ impl LocalContext {
         &&& typed_lock_map_ids_lt(self.thread_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.endpoint_lock_map(), lock_id)
         &&& typed_lock_map_2d_ids_lt(self.scheduler_lock_map(), lock_id)
-        &&& typed_lock_map_ids_lt(self.pcid_counter_lock_map(), lock_id)
+        &&& typed_lock_map_2d_ids_lt(self.pcid_counter_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.pcid_allocator_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.cpu_set_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.pagetable_lock_map(), lock_id)
