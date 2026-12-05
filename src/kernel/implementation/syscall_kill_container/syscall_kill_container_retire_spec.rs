@@ -46,6 +46,8 @@ pub open spec fn kill_container_retire_held_locks(
     &&& typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), ro.pcid_allocator, TypedLockMode::Write)
     &&& pcid_perm.state() is WriteLock && pcid_perm.thread_id() == lctx.thread_id() && pcid_perm.lock_id() == k.pcid_allc_mp.spec_index(ro.pcid_allocator).locking_thread()->Write_lock_id
     &&& k.pcid_cnt_mp.dom().contains(counters_ptr)
+    &&& k.pcid_cnt_mp.spec_index(counters_ptr).backing_allocator() == ro.pcid_allocator
+    &&& counter_perms.dom() == Set::new(|i: Pcid| pcid_valid(i))
     &&& forall|x: (RwLockPcidCountersPtr, Pcid)| #![trigger lctx.pcid_counter_lock_map().dom().contains(x)]
         lctx.pcid_counter_lock_map().dom().contains(x) ==> x.0 == counters_ptr && x.1 < PCID_MAX
     &&& forall|i: Pcid| #![trigger counter_perms[i]] i < PCID_MAX ==> {

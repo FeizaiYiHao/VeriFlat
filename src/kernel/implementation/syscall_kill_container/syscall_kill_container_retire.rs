@@ -132,6 +132,7 @@ pub(crate) fn kill_container_retire(
     let counters_ptr = pcid_counters_ptr_exec(pcid_ptr);
     let Tracked(counter_perms) = kill_container_retire_lock_pcid_counters(krnl, Tracked(&mut *lctx), counters_ptr);
     let Tracked(pcid_perm) = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
+    proof { pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_ptr); }
     kill_container_retire_commit_and_record(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr, cpu_set_ptr,
         Tracked(thread_perm), Tracked(container_perm), Tracked(parent_perm), Tracked(owner_perm), Tracked(cpu_set_perm), Tracked(flag_perms), Tracked(pcid_perm), Tracked(counter_perms), Tracked(shard_perms),
         Tracked(caches_4k), Tracked(caches_2m), Tracked(caches_1g), Tracked(pools_4k), Tracked(pools_2m), Tracked(pool_1g), Tracked(quotas_4k), Tracked(quotas_2m), Tracked(quota_1g),
