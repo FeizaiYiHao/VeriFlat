@@ -793,6 +793,7 @@ pub open spec fn boot_kernel_state(
     // PCID counter table.
     &&& krnl.pcid_cnt_mp.dom() =~= set![pcid_counters_ptr(layout.pcid_allocator)]
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).addr() == pcid_counters_ptr(layout.pcid_allocator)
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).backing_allocator() == layout.pcid_allocator
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).inv()
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).initially_unlocked_with_root(layout.root_process)
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).owning_container.view() == layout.root_container

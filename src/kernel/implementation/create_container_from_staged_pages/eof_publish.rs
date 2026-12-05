@@ -297,6 +297,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.pcid_cnt_mp.dom() =~= pre.pcid_cnt_mp.dom().insert(pcid_counters_ptr(pcid_allocator_page))
     &&& forall|ptr: usize| #![trigger post.pcid_cnt_mp.spec_index(ptr)] pre.pcid_cnt_mp.dom().contains(ptr) ==> post.pcid_cnt_mp.spec_index(ptr) == pre.pcid_cnt_mp.spec_index(ptr)
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).addr() == pcid_counters_ptr(pcid_allocator_page)
+    &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).backing_allocator() == pcid_allocator_page
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).initially_unlocked_with_root(process_page)
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).owning_container.view() == container_page
     &&& post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth

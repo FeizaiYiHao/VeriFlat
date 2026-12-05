@@ -684,6 +684,7 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         final(krnl).pcid_cnt_mp.dom() =~= old(krnl).pcid_cnt_mp.dom().insert(pcid_counters_ptr(child_pcid_allc_ptr)),
         forall|ptr: usize| #![trigger final(krnl).pcid_cnt_mp.spec_index(ptr)] old(krnl).pcid_cnt_mp.dom().contains(ptr) ==> final(krnl).pcid_cnt_mp.spec_index(ptr) == old(krnl).pcid_cnt_mp.spec_index(ptr),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).addr() == pcid_counters_ptr(child_pcid_allc_ptr),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).backing_allocator() == child_pcid_allc_ptr,
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).inv(),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).initially_unlocked_with_root(child_prc_ptr),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).owning_container.view() == pcid_allocator_value.owning_container.view(),
