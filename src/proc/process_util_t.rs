@@ -128,7 +128,7 @@ pub fn retype_pcid_allocator_rwlock_to_2m_page_perm(
         counters.addr() == pcid_counters_ptr(allc_ptr),
         counters.backing_allocator() == allc_ptr,
         counters.inv(),
-        counter_lock_perms.dom() == Set::new(|pcid: Pcid| pcid_valid(pcid)),
+        counter_lock_perms.dom() =~= Set::range(0usize, PCID_MAX),
         forall|pcid: Pcid| #![trigger counter_lock_perms.dom().contains(pcid)] pcid_valid(pcid) ==> {
             let cell = counters.cells.spec_index(pcid).view();
             &&& counter_lock_perms.dom().contains(pcid)
