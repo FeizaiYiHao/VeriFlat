@@ -365,7 +365,7 @@ proof fn thread_exit_destroy_eof_process_relations(
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_partition_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_partition_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
         reveal(process_pcid_counter_wf);
         if post.prc_mp.spec_index(prc_ptr).view().zombie {

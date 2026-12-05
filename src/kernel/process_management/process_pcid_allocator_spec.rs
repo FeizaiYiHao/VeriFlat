@@ -46,10 +46,12 @@ pub open spec fn pcid_allocator_counter_partition_entry(
         == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
 }
 
+// Proof dependency (confirmed): pcid_allocator_pcid_counters_wf supplies the allocator/table correspondence.
 #[verifier::opaque]
 pub open spec fn pcid_allocator_pcid_counters_partition_wf(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap) -> bool {
     forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
         #![trigger pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)]
+        #![trigger allocators.spec_index(allocator).view().free_stack.view().contains(pcid)]
         allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             ==> pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)
 }
