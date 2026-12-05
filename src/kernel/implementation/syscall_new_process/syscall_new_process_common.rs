@@ -231,7 +231,6 @@ fn new_process_lock_entry(
     let Tracked(cpu_lock_perm) = cpu_lock_perm;
     let Tracked(parent_lock_perm) = parent_lock_perm;
     let Tracked(current_thread_lock_perm) = current_thread_lock_perm;
-    let ghost owner_k = *krnl;
     let base_quota: usize = if with_iommu { 6usize } else { 4usize };
     let thread_ref = krnl.thrd_mp.borrow_typed(current_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&current_thread_lock_perm));
     let endpoint_option = match ep_idx { Some(index) => *thread_ref.endpoint_descriptors.get(index), None => None };

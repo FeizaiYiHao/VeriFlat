@@ -83,7 +83,7 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
     assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
-    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(publish_staged_container_root_eof_transition_framing); reveal(pcid_allocator_free_stack_wf); };
+    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
     assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
     assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(allocator_perms_wf); };
     assert(allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
