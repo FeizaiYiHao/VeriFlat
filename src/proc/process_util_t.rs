@@ -108,16 +108,14 @@ pub fn retype_container_rwlock_to_2m_page_perm(
     Tracked::assume_new()
 }
 
-/// TCB: retire the write-held PCID allocator object at `allc_ptr` of a retired container and reclaim its 2M page
-/// as raw memory.
-///
-/// This is the inverse of `retype_page_perm_2m_to_rwlock`. The object has already left its map and the caller
-/// exclusively write-holds its lock in the release phase, so no other thread can reach or wait on the lock. The held
-/// lock disappears from `lctx` with the object.
+/// TCB: reclaim the PCID allocator's backing page after detaching the header and
+/// its in-place counter table. The caller exclusively holds the allocator and
+/// every counter and hands back the cell permissions from the original split.
 #[verifier::external_body]
 pub fn retype_pcid_allocator_rwlock_to_2m_page_perm(
     allc_ptr: RwLockPcidAllocatorPtr, Tracked(allocator_perm): Tracked<LockObjPerm<PcidAllocator, (), PcidAllocatorGhost, PCID_ALLOCATOR_HAS_KILL_STATE>>,
-    Tracked(lock_perm): Tracked<LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>,
+    Tracked(counters): Tracked<PcidCounters>, Tracked(lock_perm): Tracked<LockPerm>,
+    Tracked(counter_lock_perms): Tracked<Map<Pcid, LockPerm>>, Tracked(lctx): Tracked<&mut LocalContext>,
 ) -> (ret: Tracked<PagePerm2m>)
     requires
         allocator_perm.is_init(),
@@ -127,12 +125,41 @@ pub fn retype_pcid_allocator_rwlock_to_2m_page_perm(
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
+        counters.addr() == pcid_counters_ptr(allc_ptr),
+        counters.inv(),
+        forall|pcid: Pcid| #![trigger counter_lock_perms.dom().contains(pcid)] pcid_valid(pcid) ==> {
+            let cell = counters.cells.spec_index(pcid).view();
+            &&& counter_lock_perms.dom().contains(pcid)
+            &&& counter_lock_perms[pcid].state() is WriteLock
+            &&& counter_lock_perms[pcid].thread_id() == old(lctx).thread_id()
+            &&& cell.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: counter_lock_perms[pcid].lock_id() })
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (counters.addr(), pcid), TypedLockMode::Write)
+        },
         old(lctx).kernel_view_locking_state() is Release,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
-        typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr)),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map().remove(allc_ptr),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map().remove_keys(
+            old(lctx).pcid_counter_lock_map().dom().filter(|key: (RwLockPcidCountersPtr, Pcid)| key.0 == pcid_counters_ptr(allc_ptr))),
         ret.view().is_init(),
         ret.view().addr() == allc_ptr,
 {

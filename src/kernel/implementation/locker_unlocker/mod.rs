@@ -23,6 +23,7 @@ mod locker_unlocker_page_eof;
 mod locker_unlocker_scheduler;
 mod locker_unlocker_scheduler_eof;
 mod locker_unlocker_pcid_allocator;
+mod locker_unlocker_pcid_counter;
 mod locker_unlocker_pcid_eof;
 mod locker_unlocker_endpoint;
 mod locker_unlocker_endpoint_eof;

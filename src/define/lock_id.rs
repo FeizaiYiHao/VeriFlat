@@ -256,6 +256,7 @@ pub ghost enum KernelObjId {
     Cpu(CpuId),
     PcidNeedFlush(CpuId, Pcid),
     CpuOfflineFlag(RwLockCpuOfflineFlagsPtr, CpuId),
+    PcidCounter(RwLockPcidCountersPtr, Pcid),
     AllocatorQuota(PageSize, RwLockPageAllocatorPtr),
     AllocatorCache(PageSize, RwLockPageAllocatorPtr, CpuId),
     AllocatorGlobalPool(PageSize, RwLockPageAllocatorPtr),

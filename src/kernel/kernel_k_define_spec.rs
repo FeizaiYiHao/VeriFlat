@@ -43,6 +43,7 @@ pub struct KernelK{
     pub cpu_arr: CpuLockedArray,
     pub pcid_needflush: PcidNeedFlushArray,
     pub cpu_offline_mp: CpuOfflineFlagsUnLockedMap,
+    pub pcid_cnt_mp: PcidCountersUnLockedMap,
     pub cpu_hw_cr3_pcid: CpuHwCr3PcidArray,
     pub cpu_op: Tracked<CpuOpArray>,
     pub cpu_regs: Tracked<CpuRegsArray>,
@@ -103,6 +104,7 @@ impl KernelK{
         &&& thread_perms_wf(self.thrd_mp)
         &&& scheduler_perms_wf(self.sched_mp)
         &&& cpu_set_perms_wf(self.cpu_set_mp)
+        &&& pcid_counters_perms_wf(self.pcid_cnt_mp)
         &&& pcid_allocator_perms_wf(self.pcid_allc_mp)
         &&& pcid_allocator_free_stack_wf(self.pcid_allc_mp)
         &&& endpoint_perms_wf(self.ep_mp)
@@ -185,6 +187,7 @@ impl KernelK{
         &&& container_cpu_set_wf(self.ctn_mp, self.cpu_set_mp)
         &&& container_cpu_offline_flags_wf(self.ctn_mp, self.cpu_offline_mp)
         &&& container_pcid_allocator_wf(self.ctn_mp, self.pcid_allc_mp)
+        &&& pcid_allocator_pcid_counters_wf(self.pcid_allc_mp, self.pcid_cnt_mp)
         &&& process_pcid_allocator_wf(self.ctn_mp, self.prc_mp, self.pcid_allc_mp)
         &&& thread_pcid_reservation_wf(self.ctn_mp, self.thrd_mp, self.pcid_allc_mp)
         &&& container_thread_scheduler_wf(self.ctn_mp, self.thrd_mp, self.sched_mp)
@@ -429,6 +432,7 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
 /// allocator quota, cache, or pool locks.
 pub open spec fn held_locks_order_below(k: &KernelK, lctx: &LocalContext, page_bound: LockMajorId) -> bool {
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
     &&& forall|cpu_id: CpuId|
@@ -471,6 +475,7 @@ pub open spec fn typed_lock_maps_aligned(k: &KernelK, lctx: &LocalContext) -> bo
     &&& k.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())
     &&& k.ep_mp.typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id())
     &&& k.sched_mp.typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id())
+    &&& k.pcid_cnt_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())
     &&& k.pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())
     &&& k.cpu_set_mp.typed_lock_map_aligned(lctx.cpu_set_lock_map(), lctx.thread_id())
     &&& k.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())
@@ -534,6 +539,7 @@ pub open spec fn killer_held_context_except_tables(
             k.ctn_mp.spec_index(c).being_killed()
     &&& lctx.endpoint_lock_map().dom().is_empty()
     &&& lctx.scheduler_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& forall|cpu_set_ptr: RwLockCpuSetPtr|
         #![trigger lctx.cpu_set_lock_map().dom().contains(cpu_set_ptr)]
@@ -584,6 +590,7 @@ pub open spec fn killed_thread_reclaim_lock_context(k: KernelK, lctx: LocalConte
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
     &&& lctx.endpoint_lock_map().dom().is_empty()
     &&& lctx.scheduler_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& lctx.cpu_set_lock_map().dom().is_empty()
     &&& lctx.pagetable_lock_map().dom().is_empty()
