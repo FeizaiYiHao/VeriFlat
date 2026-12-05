@@ -126,6 +126,7 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -205,6 +206,7 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -249,6 +251,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
@@ -284,6 +287,7 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -296,6 +300,8 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
     reveal(kill_quota_eof_transition_framing);
     process_perms_wf_at(pre.prc_mp, prc_ptr);
     process_perms_wf_at(pre.prc_mp, caller);
+    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(allocator_perms_wf(post.allc_4k_mp) && allocator_perms_wf(post.allc_2m_mp) && allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); reveal(allocator_perms_wf); };
     kill_quota_eof_memory(pre, post, caller, prc_ptr, allc_ptr, size);
     kill_quota_eof_process(pre, post, caller, prc_ptr, allc_ptr, size);

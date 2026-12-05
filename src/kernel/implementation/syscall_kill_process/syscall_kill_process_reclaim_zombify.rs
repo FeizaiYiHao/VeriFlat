@@ -272,6 +272,7 @@ pub(crate) fn kill_reclaim_return_quota_under_lock(
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty(),
         prc_ptr != target,
         old(krnl).prc_mp.dom().contains(prc_ptr),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_perm.state() is WriteLock,
         process_perm.thread_id() == old(lctx).thread_id(),
@@ -354,6 +355,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty(),
         prc_ptr != target,
         old(krnl).prc_mp.dom().contains(prc_ptr),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_perm.state() is WriteLock,
         process_perm.thread_id() == old(lctx).thread_id(),
@@ -394,6 +396,11 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
+    proof {
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
+    }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
@@ -471,6 +478,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty(),
         prc_ptr != target,
         old(krnl).prc_mp.dom().contains(prc_ptr),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_perm.state() is WriteLock,
         process_perm.thread_id() == old(lctx).thread_id(),
@@ -511,6 +519,11 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
+    proof {
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
+    }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
@@ -588,6 +601,7 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty(),
         prc_ptr != target,
         old(krnl).prc_mp.dom().contains(prc_ptr),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_perm.state() is WriteLock,
         process_perm.thread_id() == old(lctx).thread_id(),
@@ -628,6 +642,11 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
+    proof {
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
+        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
+    }
     proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof { process_perms_wf_at(krnl.prc_mp, prc_ptr); }
