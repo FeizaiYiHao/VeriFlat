@@ -26,6 +26,9 @@ pub open spec fn release_endpoint_eof_transition_framing(
         let new_process = post.prc_mp.spec_index(caller);
         &&& post.prc_mp.dom() == pre.prc_mp.dom()
         &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
+        &&& new_process.is_init() == old_process.is_init()
+        &&& new_process.view_lock() == old_process.view_lock()
+        &&& new_process.control() == old_process.control()
         &&& new_process.is_init()
         &&& new_process.view() == (Process { quota_4k: (old_process.view().quota_4k + 1) as usize, ..old_process.view() })
         &&& new_process.view_rodata() == old_process.view_rodata()

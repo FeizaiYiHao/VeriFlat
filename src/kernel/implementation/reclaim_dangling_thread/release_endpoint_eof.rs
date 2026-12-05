@@ -299,12 +299,15 @@ pub(super) proof fn release_endpoint_eof_fields(
     ensures
         post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..start }),
         post.prc_mp.dom() == start.prc_mp.dom(),
-        refund_prc is None ==> post.prc_mp == start.prc_mp,
+        !(refund_prc is Some && start.ctn_mp.spec_index(start.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr)) ==> post.prc_mp == start.prc_mp,
         refund_prc matches Some(caller) ==> {
             let a = start.prc_mp.spec_index(caller);
             let b = post.prc_mp.spec_index(caller);
             &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
             &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if start.ctn_mp.spec_index(a.view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view_lock() == a.view_lock()
+            &&& b.is_init() == a.is_init()
+            &&& b.control() == a.control()
             &&& b.view_rodata() == a.view_rodata()
             &&& b.view_ghost() == a.view_ghost()
             &&& b.locking_thread() == a.locking_thread()
