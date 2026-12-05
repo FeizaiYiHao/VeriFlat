@@ -15,6 +15,8 @@ pub(crate) fn kill_refund_direct_quota(krnl: &mut KernelK, prc_ptr: RwLockProces
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         process_perm.state() is WriteLock,
@@ -38,6 +40,7 @@ pub(crate) fn kill_refund_direct_quota(krnl: &mut KernelK, prc_ptr: RwLockProces
     let amount = *counter;
     proof {
         process_perms_wf_at(krnl.prc_mp, prc_ptr); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+        process_perms_wf_implies_map_perms_wf(krnl.prc_mp); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
     }
     let (ctn_ptr, depth) = {

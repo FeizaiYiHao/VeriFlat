@@ -48,6 +48,8 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
         pre.inv(),
         pre.prc_mp.dom().contains(prc_ptr), pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
+        pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         kill_refund_direct_quota_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, size, amount),
         post.prc_mp.perms_wf(), thread_perms_wf(post.thrd_mp),
     ensures post.inv(),
@@ -62,7 +64,7 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { container_process_page_pagetable_wf_preserved_for_process_fields_except_quota(); };
         assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_iommu_table_wf_preserved_for_process_fields_except_quota(); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_domain_unchanged_implies_process_pages_wf_preserved_forall(); };
-        assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(*pre, *post); };
+        assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
         assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_pages_wf_preserved_for_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
         assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
         assert(thread_staged_pages_wf(post.thrd_mp, post.pg_arr)) by {
@@ -84,13 +86,13 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
             reveal(container_process_allocator_quota_2m_wf); reveal(container_process_wf); reveal(container_thread_wf); reveal(process_thread_wf);
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, if size == PageSize::SZ2m { amount as int } else { 0int });
             unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
-            one_member_changed_implies_thread_pending_2m_fold_sums_changed_by_forall(thrd_ptr, if size == PageSize::SZ2m { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
+            thread_pending_2m_change_at_one_thread_implies_folds_change_by(thrd_ptr, if size == PageSize::SZ2m { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
         };
         assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
             reveal(container_process_allocator_quota_1g_wf); reveal(container_process_wf); reveal(container_thread_wf); reveal(process_thread_wf);
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, if size == PageSize::SZ1g { amount as int } else { 0int });
             unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
-            one_member_changed_implies_thread_pending_1g_fold_sums_changed_by_forall(thrd_ptr, if size == PageSize::SZ1g { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
+            thread_pending_1g_change_at_one_thread_implies_folds_change_by(thrd_ptr, if size == PageSize::SZ1g { -(amount as int) } else { 0int }, pre.thrd_mp.spec_index(thrd_ptr).view().container_depth as int, 0int);
         };
     };
     assert(post.process_management_inv()) by {
