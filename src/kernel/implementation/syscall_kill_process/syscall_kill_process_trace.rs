@@ -1264,7 +1264,19 @@ pub(crate) proof fn kill_retire_step_from_u(
             ..retired
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_retire_step); }
+{
+    reveal(kill_process_retire_step);
+    let process = pre.process_map[target];
+    let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
+    let to_caller = pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_container == pre.process_map[caller_ptr].owning_container;
+    let quota_4k = if to_caller { post.process_map[caller_ptr].quota_4k } else { post.container_map[process.owning_container].quota_4k };
+    assert_maps_equal!(post.process_map, Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
+        let q = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..pre.process_map[p] } } else { pre.process_map[p] };
+        if process.uppertree_seq.contains(p) {
+            ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
+        } else { q }
+    }));
+}
 
 /// A middle step pushed after the partial trace that starts at `start` extends it.
 pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillTraceCtx)
