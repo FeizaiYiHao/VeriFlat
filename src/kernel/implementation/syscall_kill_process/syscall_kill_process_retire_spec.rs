@@ -54,6 +54,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
         &&& new_p.view_rodata() == old_p.view_rodata()
         &&& new_p.is_init() == old_p.is_init()
         &&& new_p.locking_thread() == old_p.locking_thread()
+        &&& new_p.control() == old_p.control()
         &&& new_p.being_killed() == old_p.being_killed()
         &&& new_p.killer_info() == old_p.killer_info()
         &&& post.prc_mp.view().spec_index(p).is_init() == pre.prc_mp.view().spec_index(p).is_init()
