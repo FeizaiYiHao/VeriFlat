@@ -160,7 +160,8 @@ pub(crate) fn kill_first_thread(
         ({
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init()
-            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == old(krnl).prc_mp.spec_index(prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == (Process { quota_4k: final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k, ..old(krnl).prc_mp.spec_index(prc_ptr).view() })
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k >= old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
@@ -309,7 +310,8 @@ pub(crate) fn kill_finish_marked_victim(
         ({
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init()
-            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == old(krnl).prc_mp.spec_index(prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == (Process { quota_4k: final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k, ..old(krnl).prc_mp.spec_index(prc_ptr).view() })
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k >= old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
@@ -589,6 +591,10 @@ pub(crate) fn kill_release_victim_caller(
         let ghost reclaim_lctx = *lctx;
         let ghost reclaim_before = steps.view();
         let tracked caller_perm = next_perm.tracked_unwrap();
+        proof {
+            process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+            process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
+        }
         let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
             Some(prc_ptr)
         } else { None };
@@ -794,6 +800,10 @@ pub(crate) fn kill_reclaim_victim(
     proof {
         assert(kernel_steps_prefix_unchanged(reclaim_before, reclaim_before)) by { reveal(kernel_steps_prefix_unchanged); };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+    }
+    proof {
+        process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
     }
     let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
         Some(prc_ptr)
