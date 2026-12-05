@@ -32,6 +32,7 @@ pub proof fn kernel_killed_descriptor_dropped_implies_u_step(before: &KernelK, a
         after.ep_mp.spec_index(ep_ptr).locking_thread() == before.ep_mp.spec_index(ep_ptr).locking_thread(),
         after.ep_mp.spec_index(ep_ptr).being_killed() == before.ep_mp.spec_index(ep_ptr).being_killed(),
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -85,6 +86,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
                 scheduler_shards_of(before.sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(before.sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
             } else { scheduler_shards_of(before.sched_mp.spec_index(s)) },
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_caller_woken(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -128,6 +130,7 @@ pub proof fn kernel_killed_caller_taken_over_implies_u_step(before: &KernelK, af
         after.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
         after.thrd_mp.spec_index(caller_ptr).being_killed() == before.thrd_mp.spec_index(caller_ptr).being_killed(),
     ensures
+        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -334,9 +337,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
             kernel_process_projection_at(before, caller);
             let owner = before.prc_mp.spec_index(caller).view_rodata().view().owning_container;
             kernel_container_projection_at(before, owner);
-            kernel_container_projection_at(after, owner);
         }
-        reveal(kernel_u_killed_thread_reclaim_step);
     };
 
 }

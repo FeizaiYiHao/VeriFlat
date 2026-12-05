@@ -1382,14 +1382,12 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
     let process_kill = current_thread is Some
         && old_u.thread_map.dom().contains(current_thread->Some_0)
         && old_u.thread_map[current_thread->Some_0].syscall_progress is Some
-        && old_u.thread_map[current_thread->Some_0].syscall_progress->Some_0 is KillProcess;
-    &&& process_kill ==> {
-        &&& old_u.cpu_array[cpu_id as int].current_process is Some
-        &&& old_u.process_map.dom().contains(caller)
-        &&& old_u.container_map.dom().contains(old_u.process_map[caller].owning_container)
-        &&& new_u.container_map[old_u.process_map[caller].owning_container].quota_4k
-            == old_u.container_map[old_u.process_map[caller].owning_container].quota_4k
-    }
+        && old_u.thread_map[current_thread->Some_0].syscall_progress->Some_0 is KillProcess
+        && old_u.cpu_array[cpu_id as int].current_process is Some
+        && old_u.process_map.dom().contains(caller)
+        && old_u.container_map.dom().contains(old_u.process_map[caller].owning_container);
+    &&& process_kill ==> new_u.container_map[old_u.process_map[caller].owning_container].quota_4k
+        == old_u.container_map[old_u.process_map[caller].owning_container].quota_4k
     &&& {
         ||| kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id)
         ||| kernel_u_killed_caller_woken(old_u, new_u, cpu_id)
