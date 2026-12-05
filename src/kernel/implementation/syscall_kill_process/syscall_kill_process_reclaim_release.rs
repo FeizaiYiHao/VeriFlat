@@ -426,7 +426,7 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
 
 /// Reclaim the page of every non-empty 4K leaf of the target's hidden page table, clearing each leaf. In a process kill
 /// (`same`), whose target shares the killer's container, the quota of each freed page accumulates as the killer's pending
-/// refund, refunded to the killer's container chain at the end; otherwise each freed page credits its owner's quota in its
+/// refund, refunded to the killer's process when owned by its container, and otherwise to the page's owner; otherwise each freed page credits its owner's quota in its
 /// own step. The table's PCI function array is already empty, so a hidden IO leaf is dropped like a RAM leaf, and the target's
 /// IOMMU table, write-held with `iommu_perm` if any, stays as it is.
 pub(crate) fn kill_reclaim_nonempty_leaves(
@@ -555,11 +555,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, &mut *lctx, &mut *steps);
                 kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert({
-                    &&& krnl.prc_mp.spec_index(target).view() == direct_k.prc_mp.spec_index(target).view()
-                    &&& krnl.prc_mp.spec_index(target).view_rodata() == direct_k.prc_mp.spec_index(target).view_rodata()
-                    &&& krnl.prc_mp.spec_index(target).control() == direct_k.prc_mp.spec_index(target).control()
-                }) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
                 assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
                     reveal(kill_refund_direct_quota_eof_transition_framing);
                 };
@@ -606,11 +601,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ2m, amount, &mut *lctx, &mut *steps);
                 kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert({
-                    &&& krnl.prc_mp.spec_index(target).view() == direct_k.prc_mp.spec_index(target).view()
-                    &&& krnl.prc_mp.spec_index(target).view_rodata() == direct_k.prc_mp.spec_index(target).view_rodata()
-                    &&& krnl.prc_mp.spec_index(target).control() == direct_k.prc_mp.spec_index(target).control()
-                }) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
                 assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
                     reveal(kill_refund_direct_quota_eof_transition_framing);
                 };
@@ -657,11 +647,6 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ1g, amount, &mut *lctx, &mut *steps);
                 kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert({
-                    &&& krnl.prc_mp.spec_index(target).view() == direct_k.prc_mp.spec_index(target).view()
-                    &&& krnl.prc_mp.spec_index(target).view_rodata() == direct_k.prc_mp.spec_index(target).view_rodata()
-                    &&& krnl.prc_mp.spec_index(target).control() == direct_k.prc_mp.spec_index(target).control()
-                }) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
                 assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_1g: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
                     reveal(kill_refund_direct_quota_eof_transition_framing);
                 };
@@ -695,7 +680,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
 /// Remove every 4K leaf of the target's write-locked IOMMU table, which lost its DID when the target's functions were
 /// released, so no domain caches it and no IOTLB flush is needed; one step per leaf. In a process kill (`same`), whose
 /// target shares the killer's container, each present leaf is removed directly and the quota of the freed pages is refunded
-/// to the killer's container chain at the end; otherwise each leaf is hidden in its own step and then unmapped, a freed
+/// to the killer's process when owned by its container, and otherwise to the page's owner; otherwise each leaf is hidden in its own step and then unmapped, a freed
 /// page crediting its owner's quota in its own step.
 pub(crate) fn kill_reclaim_iommu_leaves(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
@@ -902,11 +887,6 @@ pub(crate) fn kill_reclaim_iommu_leaves(
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, &mut *lctx, &mut *steps);
                 kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert({
-                    &&& krnl.prc_mp.spec_index(target).view() == direct_k.prc_mp.spec_index(target).view()
-                    &&& krnl.prc_mp.spec_index(target).view_rodata() == direct_k.prc_mp.spec_index(target).view_rodata()
-                    &&& krnl.prc_mp.spec_index(target).control() == direct_k.prc_mp.spec_index(target).control()
-                }) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
                 assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
                     reveal(kill_refund_direct_quota_eof_transition_framing);
                 };
