@@ -205,7 +205,7 @@ fn thread_exit_reclaim_dangling_caller(
 {
     let ghost reclaim_before = steps.view();
     proof { assert(kernel_steps_prefix_unchanged(reclaim_before, reclaim_before)) by { reveal(kernel_steps_prefix_unchanged); }; }
-    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, dangling_ptr, Tracked(dangling_lock_perm));
+    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, dangling_ptr, Tracked(dangling_lock_perm), None, Tracked(None));
     assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {
         thread_exit_drop_step_pre_from_k(old(krnl), old(lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, 0);
         thread_exit_trace_from_killed_thread_reclaim(&*steps, reclaim_before, start, pre, kernel_k_to_kernel_u(*old(krnl)), cpu_id, ctn_ptr, prc_ptr, old(krnl), root,

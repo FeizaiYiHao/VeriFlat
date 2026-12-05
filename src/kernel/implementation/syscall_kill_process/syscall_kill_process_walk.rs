@@ -588,7 +588,11 @@ pub(crate) fn kill_release_victim_caller(
         let ghost reclaim_lctx = *lctx;
         let ghost reclaim_before = steps.view();
         let tracked caller_perm = next_perm.tracked_unwrap();
-        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_perm));
+        let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
+            Some(prc_ptr)
+        } else { None };
+        let tracked refund_process_perm = if refund_prc.is_some() { Some(process_perm) } else { None };
+        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_perm), refund_prc, Tracked(refund_process_perm));
         proof {
             let victim_container = reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_container;
             kill_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thread: victim_ptr }, scope); kill_refund_pre_from_k(&reclaim_k, target, victim_container);
@@ -789,7 +793,11 @@ pub(crate) fn kill_reclaim_victim(
         assert(kernel_steps_prefix_unchanged(reclaim_before, reclaim_before)) by { reveal(kernel_steps_prefix_unchanged); };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
-    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, victim_ptr, Tracked(victim_perm));
+    let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_container == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container {
+        Some(prc_ptr)
+    } else { None };
+    let tracked refund_process_perm = if refund_prc.is_some() { Some(process_perm) } else { None };
+    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, victim_ptr, Tracked(victim_perm), refund_prc, Tracked(refund_process_perm));
     proof {
         let victim_container = reclaim_k.thrd_mp.spec_index(victim_ptr).view().owning_container;
         kill_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Walk, scope); kill_refund_pre_from_k(&reclaim_k, target, victim_container);

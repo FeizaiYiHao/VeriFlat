@@ -15,6 +15,7 @@ pub(super) fn reclaim_dangling_thread_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, pg_idx: PageIndex, owner: RwLockContainerPtr,
     allc_ptr: RwLockPageAllocatorPtr, Tracked(dangling_lock_perm): Tracked<LockPerm>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(cache_lock_perm): Tracked<&LockPerm>,
     Tracked(quota_lock_perm): Tracked<&LockPerm>,
+    refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
 ) -> (ret: (usize, Ghost<LocalContext>))
     requires
         old(krnl).inv(),

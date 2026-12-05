@@ -10,6 +10,7 @@ verus! {
 pub fn drop_endpoint_descriptor(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx,
     Tracked(thread_lock_perm): Tracked<&LockPerm>,
+    refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
 ) -> (released: bool)
     requires
         old(krnl).inv(),
@@ -94,7 +95,7 @@ pub fn drop_endpoint_descriptor(
         proof {
             assert(owning_threads =~= set![(thrd_ptr, index)]) by { vstd::set_lib::lemma_set_empty_equivalency_len(owning_threads.remove((thrd_ptr, index))); };
         }
-        release_endpoint_last_reference(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm));
+        release_endpoint_last_reference(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm), refund_prc, Tracked(refund_process_perm));
         proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
         return true;
     }

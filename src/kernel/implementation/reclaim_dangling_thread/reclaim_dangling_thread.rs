@@ -12,6 +12,7 @@ verus! {
 pub fn reclaim_dangling_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr,
     Tracked(dangling_lock_perm): Tracked<LockPerm>,
+    refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
 )
     requires
         old(krnl).inv(),
@@ -105,7 +106,7 @@ pub fn reclaim_dangling_thread(
     let ghost entry = *krnl;
     proof { assert(kernel_container_nonlock_fields_and_quotas_unchanged(&start, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; }; }
     let (cache_node_addr, _removed_lctx) = reclaim_dangling_thread_commit(krnl, Tracked(&mut *lctx), cpu_id, dangling_ptr, pg_idx, owner, allc_ptr, Tracked(dangling_lock_perm),
-        Tracked(&page_lock_perm), Tracked(&cache_lock_perm), Tracked(&quota_lock_perm));
+        Tracked(&page_lock_perm), Tracked(&cache_lock_perm), Tracked(&quota_lock_perm), refund_prc, Tracked(refund_process_perm));
     let ghost mid = *krnl;
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm));
     krnl.wunlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_lock_perm));
