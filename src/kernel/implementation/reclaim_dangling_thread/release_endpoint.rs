@@ -19,6 +19,7 @@ pub fn release_endpoint_last_reference(
         (refund_prc is Some) == (refund_process_perm is Some),
         refund_prc matches Some(caller) ==> {
             &&& old(krnl).prc_mp.dom().contains(caller)
+            &&& old(krnl).prc_mp.spec_index(caller).view().state.view() is Running
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
             &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
             &&& refund_process_perm->Some_0.state() is WriteLock
@@ -77,7 +78,7 @@ pub fn release_endpoint_last_reference(
             let a = old(krnl).prc_mp.spec_index(caller);
             let b = final(krnl).prc_mp.spec_index(caller);
             &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, caller)
-            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if old(krnl).pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == a.view_rodata().view().owning_container { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if old(krnl).ctn_mp.spec_index(a.view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }) as usize, ..a.view() })
             &&& b.view_rodata() == a.view_rodata()
             &&& b.view_ghost() == a.view_ghost()
             &&& b.locking_thread() == a.locking_thread()
@@ -118,6 +119,7 @@ pub fn release_endpoint_last_reference(
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
     let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_container;
     proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_perms_wf_at(krnl.ctn_mp, owner); }
+    proof { if let Some(caller) = refund_prc { process_perms_wf_at(krnl.prc_mp, caller); } }
     let to_process = match refund_prc { Some(caller) => krnl.prc_mp.borrow_rodata(caller).borrow().owning_container == owner, None => false };
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
@@ -139,15 +141,7 @@ pub fn release_endpoint_last_reference(
             let caller = refund_prc->Some_0;
             assert(krnl.prc_mp.spec_index(caller).view().quota_4k < usize::MAX) by {
                 container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, caller);
-                let processes = krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view();
-                let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
-                let indirect = krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view();
-                let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
-                nonneg_values_implies_set_fold_int_sum_ge_member(processes, process_value, caller);
-                nonneg_values_implies_set_fold_int_sum_nonneg(threads, |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)));
-                thread_direct_pending_4k_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
-                thread_indirect_pending_4k_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, krnl.ctn_mp.spec_index(owner).view_rodata().view().depth as int);
-                reveal(container_process_allocator_quota_4k_wf); reveal(container_thread_wf); reveal(thread_perms_wf);
+                container_process_quota_sums_bounded(&*krnl, owner, caller);
             };
         }
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(ep_ptr)) by {
