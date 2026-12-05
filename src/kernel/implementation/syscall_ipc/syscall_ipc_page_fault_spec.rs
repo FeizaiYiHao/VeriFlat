@@ -79,4 +79,27 @@ pub open spec fn page_fault_caller_at_entry(old_u: KernelU, cpu_id: CpuId) -> bo
     &&& old_u.process_map[thread.owning_proc].pagetable is Some
     &&& old_u.process_map[caller.owning_proc].pagetable is Some
 }
+
+/// The page-fault result and trace for the recorded flush choices.
+pub open spec fn page_fault_syscall_spec(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr,
+    flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
+) -> bool {
+    &&& page_fault_syscall_trace(trace, pre, post, cpu_id, error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret)
+    &&& ipc_rejection(ret) == page_fault_entry_result(pre, cpu_id)
+    &&& ret is CpuIdle || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorNoPager || ret is ErrorInvalidEndpoint
+        || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
+}
+
+/// The trap establishes the flush choices and leaves the CPU running unless it returns CpuIdle.
+pub open spec fn page_fault_syscall_post(
+    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType,
+) -> bool {
+    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let pager_slot = page_fault_pager_endpoint_index(*pre, cpu_id);
+    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, pager_slot));
+    &&& page_fault_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, error_code, addr, rip,
+        flushed_default_pcid, flushed_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
 } // verus!

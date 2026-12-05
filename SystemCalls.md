@@ -3,9 +3,9 @@
 This document defines each syscall as a sequence of transitions of the
 user-visible kernel state machine `KernelU`. It is the target for the Verus
 step specs (`*_step_pre`, `*_step`, `*_syscall_trace`) in the syscall
-`*_spec.rs` files. Each numbered syscall entry has a named `*_syscall_post`
-postcondition combining its result and trace with any physical-state
-guarantees that apply. The live code is authoritative for everything else.
+`*_spec.rs` files. The 58 numbered syscall entries and the page-fault trap
+adapter each have a named `*_syscall_post` postcondition combining the result
+and trace with any physical-state guarantees that apply. The live code is authoritative for everything else.
 Each section ends with the known differences between this target and the
 current specs; remove a section's differences list once that syscall conforms.
 The `noninterference/` paths cited below live on branch `proofs`.
