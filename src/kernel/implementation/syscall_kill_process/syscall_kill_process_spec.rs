@@ -511,7 +511,10 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.process_map[kill_target(old_u, cpu_id)].owning_container;
+    let caller_ctn = old_u.process_map[old_u.cpu_array[cpu_id as int].current_process->Some_0].owning_container;
+    let process_kill = old_u.thread_map[kill_killer(old_u, cpu_id)].syscall_progress->Some_0 is KillProcess;
     &&& kill_stage(old_u, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_stage(old_u, cpu_id) is Retire
+    &&& process_kill ==> new_u.container_map[caller_ctn] == old_u.container_map[caller_ctn]
     &&& (old_u.thread_map[kill_killer(old_u, cpu_id)].syscall_progress->Some_0 is KillProcess
         && ctn_ptr == old_u.process_map[old_u.cpu_array[cpu_id as int].current_process->Some_0].owning_container
         && (kernel_u_process_quota_increased(old_u, new_u, old_u.cpu_array[cpu_id as int].current_process->Some_0, PageSize::SZ4k)
