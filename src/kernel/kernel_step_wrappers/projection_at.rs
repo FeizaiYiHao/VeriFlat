@@ -446,9 +446,11 @@ pub proof fn kernel_process_projection_implies_pcid_owner_zombie_fields(krnl: &K
 { reveal(kernel_k_to_kernel_u); }
 
 /// The concrete holder count tests the projected last-holder condition at one live process.
-pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLockProcessPtr)
+pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &KernelK, prc_ptr: RwLockProcessPtr)
     requires
-        krnl.inv(),
+        pcid_counters_perms_wf(krnl.pcid_cnt_mp),
+        container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp),
+        pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_cnt_mp),
         process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp),
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
@@ -476,7 +478,7 @@ pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLock
         vstd::set::lemma_set_remove_len(holders, prc_ptr);
         holders.remove(prc_ptr).lemma_len0_is_empty();
         assert(process_sole_live_pcid_holder(u, prc_ptr)) by {
-            reveal(process_sole_live_pcid_holder); reveal(process_pcid_counter_wf);
+            reveal(process_pcid_counter_wf);
             kernel_process_projection_implies_pcid_owner_zombie_fields(krnl);
         };
     }
@@ -487,7 +489,7 @@ pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLock
     }
     if process_sole_live_pcid_holder(u, prc_ptr) {
         assert(holders.subset_of(set![prc_ptr])) by {
-            reveal(process_pcid_counter_wf); reveal(process_sole_live_pcid_holder);
+            reveal(process_pcid_counter_wf);
             kernel_process_projection_implies_pcid_owner_zombie_fields(krnl);
         };
         vstd::set_lib::lemma_len_subset(holders, set![prc_ptr]);

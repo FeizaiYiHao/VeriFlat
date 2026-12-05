@@ -209,6 +209,10 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     container_held: bool,
 )
     requires
+        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_cnt_mp),
+        pcid_counters_perms_wf(pre.pcid_cnt_mp),
+        container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
+        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_cnt_mp),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
@@ -236,6 +240,8 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
             }, kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, flushed_default_pcid)
         }),
 {
+    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie) by { reveal(kernel_thread_exit_fields); };
+    process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre);
     let old_u = kernel_k_to_kernel_u(*pre);
     let mode = LockStateU::Unlocked;
@@ -264,14 +270,11 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
             vstd::map::lemma_map_insert_same(old_u.process_map, prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] });
         };
         assert(process_sole_live_pcid_holder(pre_u, prc_ptr) == process_sole_live_pcid_holder(old_u, prc_ptr)) by {
-            if process_sole_live_pcid_holder(old_u, prc_ptr) {
-                assert(process_sole_live_pcid_holder(pre_u, prc_ptr)) by { reveal(process_sole_live_pcid_holder); };
-            }
             if process_sole_live_pcid_holder(pre_u, prc_ptr) {
                 assert_maps_equal!(old_u.process_map, pre_u.process_map.insert(prc_ptr, old_u.process_map[prc_ptr]));
-                assert(process_sole_live_pcid_holder(old_u, prc_ptr)) by { reveal(process_sole_live_pcid_holder); };
             }
         };
+
         reveal(kernel_thread_exit_fields); reveal(kernel_u_thread_exit_changed);
     };
 }
@@ -306,6 +309,10 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     container_held: bool,
 )
     requires
+        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_cnt_mp),
+        pcid_counters_perms_wf(pre.pcid_cnt_mp),
+        container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
+        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_cnt_mp),
         kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
@@ -336,6 +343,8 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
             })
         }),
 {
+    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie) by { reveal(kernel_thread_exit_fields); };
+    process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     reveal(kernel_thread_exit_fields);
     let old_u = kernel_k_to_kernel_u(*pre);

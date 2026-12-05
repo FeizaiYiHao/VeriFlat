@@ -746,13 +746,10 @@ pub(crate) fn kill_reclaim_zombify(
     let ghost locked = *krnl;
     proof {
         process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-        process_sole_live_pcid_holder_wf_at(&*krnl, target);
-        kernel_process_maps_unchanged_implies_u_process_map(&entry_k, &*krnl);
         pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
     }
     let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(target), Tracked(&*lctx), Tracked(&counter_perm));
     if last_holder {
-        proof { assert(remaining == 0); }
         let tracked lock_perm = allocator_perm.tracked_borrow();
         pcid_allocator_map_release_last_holder(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
     }
