@@ -87,8 +87,9 @@ impl PcidCountersUnLockedMap {
                 old(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
         proof {
+            let ghost inserted = table;
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+            pcid_counter_map_insert_eof(*old(self), *self, ptr, inserted);
         }
     }
 
@@ -105,11 +106,7 @@ impl PcidCountersUnLockedMap {
                 final(self).dom().contains(other) ==> final(self).spec_index(other) == old(self).spec_index(other),
     {
         let tracked table = self.tables.borrow_mut().tracked_remove(ptr);
-        proof {
-            assert(pcid_counters_perms_wf(*old(self)) ==> pcid_counters_perms_wf(*self) && table.addr() == ptr && table.inv()) by {
-                reveal(pcid_counters_perms_wf);
-            };
-        }
+        proof { pcid_counter_map_remove_eof(*old(self), *self, ptr); }
         Tracked(table)
     }
 
@@ -136,9 +133,7 @@ impl PcidCountersUnLockedMap {
                 pcid_counter_lock_id(pcid), final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(ptr, pcid)),
     {
-        proof {
-            assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
-        }
+        proof { pcid_counters_perms_wf_at(*self, ptr); }
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
         let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
@@ -146,7 +141,7 @@ impl PcidCountersUnLockedMap {
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+            pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
         }
         ret
     }
@@ -174,9 +169,7 @@ impl PcidCountersUnLockedMap {
             wunlock_ensures(old(self).spec_index(ptr).cells.spec_index(pcid).view(), final(self).spec_index(ptr).cells.spec_index(pcid).view()),
             unlock_ensures(old(lctx), final(lctx), KernelObjId::PcidCounter(ptr, pcid), pcid_counter_lock_id(pcid)),
     {
-        proof {
-            assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
-        }
+        proof { pcid_counters_perms_wf_at(*self, ptr); }
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
         let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
@@ -184,7 +177,7 @@ impl PcidCountersUnLockedMap {
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
             self.tables.borrow_mut().tracked_insert(ptr, table);
-            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+            pcid_counter_map_cell_lock_op_eof(*old(self), *self, ptr, pcid);
         }
     }
 
@@ -208,6 +201,37 @@ impl PcidCountersUnLockedMap {
                 && self.spec_index(ptr).cells.spec_index(pcid).view().wlocked_by_thread(thread_id))
     }
 }
+
+proof fn pcid_counter_map_insert_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, table: PcidCounters)
+    requires
+        pcid_counters_perms_wf(pre),
+        post.view() == pre.view().insert(ptr, table),
+        table.addr() == ptr,
+        table.inv(),
+    ensures pcid_counters_perms_wf(post),
+{ reveal(pcid_counters_perms_wf); }
+
+proof fn pcid_counter_map_remove_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr)
+    requires
+        pre.dom().contains(ptr),
+        post.view() == pre.view().remove(ptr),
+    ensures pcid_counters_perms_wf(pre) ==> pcid_counters_perms_wf(post) && pre.spec_index(ptr).addr() == ptr && pre.spec_index(ptr).inv(),
+{ reveal(pcid_counters_perms_wf); }
+
+proof fn pcid_counter_map_cell_lock_op_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, pcid: Pcid)
+    requires
+        pcid_counters_perms_wf(pre),
+        pre.dom().contains(ptr),
+        pcid_valid(pcid),
+        post.view() == pre.view().insert(ptr, post.spec_index(ptr)),
+        post.spec_index(ptr).backing_allocator() == pre.spec_index(ptr).backing_allocator(),
+        post.spec_index(ptr).cells.view() == pre.spec_index(ptr).cells.view().insert(pcid, post.spec_index(ptr).cells.view()[pcid]),
+        post.spec_index(ptr).cells.view()[pcid].addr() == pre.spec_index(ptr).cells.view()[pcid].addr(),
+        post.spec_index(ptr).cells.view()[pcid].is_init(),
+        post.spec_index(ptr).cells.spec_index(pcid).view().inv(),
+        post.spec_index(ptr).cells.spec_index(pcid).view().view() == pre.spec_index(ptr).cells.spec_index(pcid).view().view(),
+    ensures pcid_counters_perms_wf(post),
+{ reveal(pcid_counters_perms_wf); }
 
 #[verifier::opaque]
 pub open spec fn pcid_counters_perms_wf(map: PcidCountersUnLockedMap) -> bool {
