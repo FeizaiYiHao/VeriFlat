@@ -264,9 +264,29 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
             vstd::map::lemma_map_insert_same(old_u.process_map, prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] });
         };
         assert(process_sole_live_pcid_holder(pre_u, prc_ptr) == process_sole_live_pcid_holder(old_u, prc_ptr)) by {
+            reveal(process_sole_live_pcid_holder);
             assert(pre_u.process_map.dom() == old_u.process_map.dom());
-            assert forall|other: RwLockProcessPtr| other != prc_ptr && old_u.process_map.dom().contains(other)
-                implies #[trigger] pre_u.process_map[other] == old_u.process_map[other] by {};
+            let exiting = old_u.process_map[prc_ptr];
+            assert(pre_u.process_map[prc_ptr].owning_container == exiting.owning_container);
+            assert(pre_u.process_map[prc_ptr].pcid == exiting.pcid);
+            if process_sole_live_pcid_holder(old_u, prc_ptr) {
+                assert forall|other: RwLockProcessPtr| pre_u.process_map.dom().contains(other) && other != prc_ptr
+                    && (#[trigger] pre_u.process_map[other]).owning_container == exiting.owning_container
+                    && !pre_u.process_map[other].zombie
+                    implies pre_u.process_map[other].pcid != exiting.pcid by {
+                        assert(old_u.process_map[other] == pre_u.process_map[other]);
+                        assert(old_u.process_map[other].pcid != exiting.pcid);
+                    };
+            }
+            if process_sole_live_pcid_holder(pre_u, prc_ptr) {
+                assert forall|other: RwLockProcessPtr| old_u.process_map.dom().contains(other) && other != prc_ptr
+                    && (#[trigger] old_u.process_map[other]).owning_container == exiting.owning_container
+                    && !old_u.process_map[other].zombie
+                    implies old_u.process_map[other].pcid != exiting.pcid by {
+                        assert(pre_u.process_map[other] == old_u.process_map[other]);
+                        assert(pre_u.process_map[other].pcid != exiting.pcid);
+                    };
+            }
         };
         reveal(kernel_thread_exit_fields); reveal(kernel_u_thread_exit_changed);
     };
