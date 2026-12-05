@@ -367,6 +367,38 @@ proof fn thread_exit_destroy_eof_process_relations(
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(pcid_allocator_pcid_counters_partition_wf);
+        let released_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+        let released_pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
+        assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
+            post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID implies {
+                let table = pcid_counters_ptr(allocator);
+                let object = post.pcid_allc_mp.spec_index(allocator);
+                let cell = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+                &&& post.pcid_cnt_mp.dom().contains(table)
+                &&& #[trigger] object.view().free_stack.view().contains(pcid)
+                    == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
+            } by {
+                pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, pcid);
+                let before = pre.pcid_allc_mp.spec_index(allocator);
+                let after = post.pcid_allc_mp.spec_index(allocator);
+                let table = pcid_counters_ptr(allocator);
+                let old_count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
+                let new_count = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
+                if allocator == released_allocator && pcid == released_pcid && old_count != new_count {
+                    assert(new_count + 1 == old_count);
+                    if new_count == 0 {
+                        assert(after.view().free_stack.view() == before.view().free_stack.view().push(pcid));
+                        assert(!after.view_ghost().reserved.dom().contains(pcid));
+                    } else {
+                        assert(!before.view().free_stack.view().contains(pcid));
+                        assert(after == before);
+                    }
+                } else {
+                    assert(after.view().free_stack.view().contains(pcid) == before.view().free_stack.view().contains(pcid));
+                    assert(after.view_ghost().reserved.dom().contains(pcid) == before.view_ghost().reserved.dom().contains(pcid));
+                    assert(new_count == old_count);
+                }
+            };
     };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
         reveal(process_pcid_counter_wf);
@@ -446,7 +478,64 @@ proof fn thread_exit_destroy_eof_thread_relations(
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
+        reveal(thread_pcid_counter_reservation_wf);
+        let released_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+        let released_pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
+        assert forall|thread: RwLockThreadPtr|
+            post.thrd_mp.dom().contains(thread) && (#[trigger] post.thrd_mp.spec_index(thread).view().reserved_pcid).view() is Some implies {
+                let t = post.thrd_mp.spec_index(thread).view();
+                let pcid = t.reserved_pcid.view()->Some_0;
+                let allocator = post.ctn_mp.spec_index(t.owning_container).view_rodata().view().pcid_allocator;
+                let table = pcid_counters_ptr(allocator);
+                &&& post.ctn_mp.dom().contains(t.owning_container)
+                &&& post.pcid_allc_mp.dom().contains(allocator)
+                &&& post.pcid_cnt_mp.dom().contains(table)
+                &&& pcid_valid(pcid)
+                &&& pcid != KERNEL_DEFAULT_PCID
+                &&& post.pcid_allc_mp.spec_index(allocator).view_ghost().reserved.dom().contains(pcid)
+                &&& post.pcid_allc_mp.spec_index(allocator).view_ghost().reserved[pcid] == thread
+                &&& post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0
+            } by {
+                thread_pcid_counter_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, pre.pcid_cnt_mp, thread);
+                let t = pre.thrd_mp.spec_index(thread).view();
+                let pcid = t.reserved_pcid.view()->Some_0;
+                let allocator = pre.ctn_mp.spec_index(t.owning_container).view_rodata().view().pcid_allocator;
+                let table = pcid_counters_ptr(allocator);
+                assert(pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0);
+                if allocator == released_allocator && pcid == released_pcid {
+                    assert(post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0);
+                    assert(post.pcid_allc_mp == pre.pcid_allc_mp);
+                }
+            };
+        assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
+            post.pcid_allc_mp.dom().contains(allocator)
+                && #[trigger] post.pcid_allc_mp.spec_index(allocator).view_ghost().reserved.dom().contains(pcid) implies {
+                let object = post.pcid_allc_mp.spec_index(allocator);
+                let table = pcid_counters_ptr(allocator);
+                let thread = object.view_ghost().reserved[pcid];
+                &&& pcid_valid(pcid)
+                &&& pcid != KERNEL_DEFAULT_PCID
+                &&& post.pcid_cnt_mp.dom().contains(table)
+                &&& post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0 ==> {
+                    &&& post.thrd_mp.dom().contains(thread)
+                    &&& post.thrd_mp.spec_index(thread).view().reserved_pcid.view() == Some(pcid)
+                    &&& post.thrd_mp.spec_index(thread).view().owning_container == object.view().owning_container.view()
+                }
+            } by {
+                let old_object = pre.pcid_allc_mp.spec_index(allocator);
+                let new_object = post.pcid_allc_mp.spec_index(allocator);
+                let table = pcid_counters_ptr(allocator);
+                assert(old_object.view_ghost().reserved.dom().contains(pcid));
+                assert(new_object.view_ghost().reserved[pcid] == old_object.view_ghost().reserved[pcid]);
+                if post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0 {
+                    if allocator == released_allocator && pcid == released_pcid {
+                        assert(pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0);
+                    }
+                    assert(pre.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None);
+                }
+            };
+    };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
         thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, thrd_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(thrd_ptr).view().call_depth.view());
         reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
@@ -677,8 +766,14 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
         post.prc_mp.spec_index(prc_ptr).view_ghost() == mid.prc_mp.spec_index(prc_ptr).view_ghost(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == mid.prc_mp.spec_index(prc_ptr).being_killed(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..post }),
-        entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> post.pcid_allc_mp.unchanged_except(&mid.pcid_allc_mp, entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator),
-        entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> post.pcid_allc_mp == mid.pcid_allc_mp,
+        ({
+            let allc = entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+            let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
+            let cell = entry.pcid_cnt_mp.spec_index(pcid_counters_ptr(allc)).cells.spec_index(pcid).view().view();
+            if entry.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 && cell.count == 1 {
+                post.pcid_allc_mp.unchanged_except(&mid.pcid_allc_mp, allc)
+            } else { post.pcid_allc_mp == mid.pcid_allc_mp }
+        }),
         post.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view() == mid.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).view(),
     ensures kernel_thread_exit_fields(&start, &post, cpu_id, thrd_ptr, entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush),
 {

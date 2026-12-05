@@ -730,10 +730,10 @@ pub(crate) fn kill_reclaim_zombify(
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     proof {
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
-        pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allc_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, target);
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
+        pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
     }
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
     let Tracked(counter_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));

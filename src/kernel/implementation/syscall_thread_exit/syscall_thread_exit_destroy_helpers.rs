@@ -222,6 +222,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
         process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
         container_perms_wf_implies_map_perms_wf(krnl.ctn_mp);
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
@@ -260,6 +261,9 @@ pub(super) fn thread_exit_destroy_remove_thread(
     if last {
         proof {
             pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
+            assert(krnl.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().wlocked_by(lctx)) by {
+                reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
+            };
         }
         let tracked lock_perm = counter_lock_perm.tracked_borrow();
         let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(prc_ptr), Tracked(&*lctx), Tracked(lock_perm));

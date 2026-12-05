@@ -117,11 +117,17 @@ proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, table_ptr: RwLock
 {
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(post.process_management_inv()) by {
+    assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(pcid_allocator_pcid_counters_partition_wf);
-        reveal(process_pcid_counter_wf);
-        reveal(thread_pcid_counter_reservation_wf);
+        assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
+            post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
+            implies #[trigger] pcid_allocator_counter_partition_entry(post.pcid_allc_mp, post.pcid_cnt_mp, allocator, pcid) by {
+            pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, pcid);
+        }
     };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp))
+        by { reveal(thread_pcid_counter_reservation_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
 }
 
 }

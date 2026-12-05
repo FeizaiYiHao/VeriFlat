@@ -71,18 +71,23 @@ pub proof fn process_pcid_counter_wf_holder_at(
 
 /// A non-kernel PCID is free exactly when it has neither a live holder nor a pending
 /// reservation. The allocator may retain a stale reservation while the count is nonzero.
+pub open spec fn pcid_allocator_counter_partition_entry(
+    allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
+) -> bool {
+    let object = allocators.spec_index(allocator);
+    let table = pcid_counters_ptr(allocator);
+    let cell = counters.spec_index(table).cells.spec_index(pcid).view().view();
+    &&& counters.dom().contains(table)
+    &&& object.view().free_stack.view().contains(pcid)
+        == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
+}
+
 #[verifier::opaque]
 pub open spec fn pcid_allocator_pcid_counters_partition_wf(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap) -> bool {
     forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
-        #![trigger allocators.spec_index(allocator).view().free_stack.view().contains(pcid)]
-        allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> {
-            let object = allocators.spec_index(allocator);
-            let table = pcid_counters_ptr(allocator);
-            let cell = counters.spec_index(table).cells.spec_index(pcid).view().view();
-            &&& counters.dom().contains(table)
-            &&& object.view().free_stack.view().contains(pcid)
-                == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
-        }
+        #![trigger pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)]
+        allocators.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
+            ==> pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid)
 }
 
 pub proof fn pcid_allocator_pcid_counters_partition_wf_at(
@@ -94,6 +99,7 @@ pub proof fn pcid_allocator_pcid_counters_partition_wf_at(
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
     ensures
+        pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid),
         counters.dom().contains(pcid_counters_ptr(allocator)),
         allocators.spec_index(allocator).view().free_stack.view().contains(pcid)
             == (counters.spec_index(pcid_counters_ptr(allocator)).cells.spec_index(pcid).view().view().count == 0

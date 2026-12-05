@@ -71,16 +71,8 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
         assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
             reveal(pcid_allocator_pcid_counters_partition_wf);
             assert forall|allocator: RwLockPcidAllocatorPtr, key: Pcid|
-                #![trigger post.pcid_allc_mp.spec_index(allocator).view().free_stack.view().contains(key)]
                 post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(key) && key != KERNEL_DEFAULT_PCID
-                implies {
-                    let object = post.pcid_allc_mp.spec_index(allocator);
-                    let table = pcid_counters_ptr(allocator);
-                    &&& post.pcid_cnt_mp.dom().contains(table)
-                    &&& object.view().free_stack.view().contains(key)
-                        == (post.pcid_cnt_mp.spec_index(table).cells.spec_index(key).view().view().count == 0
-                            && !object.view_ghost().reserved.dom().contains(key))
-                } by {
+                implies #[trigger] pcid_allocator_counter_partition_entry(post.pcid_allc_mp, post.pcid_cnt_mp, allocator, key) by {
                 pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, key);
                 if allocator == pcid_allc_ptr && key != pcid {
                     let before = pre.pcid_allc_mp.spec_index(allocator);
