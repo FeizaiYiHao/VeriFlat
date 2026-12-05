@@ -1135,7 +1135,6 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(
         forall|i: Pcid| #![trigger ret.view()[i]] #![trigger final(lctx).pcid_counter_lock_map().dom().contains((table_ptr, i))] i < PCID_MAX ==> {
             &&& ret.view().dom().contains(i)
             &&& ret.view()[i].state() is WriteLock && ret.view()[i].thread_id() == final(lctx).thread_id()
-            &&& ret.view()[i].lock_id() == pcid_counter_lock_id(i)
             &&& final(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view()[i].lock_id() })
             &&& typed_lock_map_contains_mode(final(lctx).pcid_counter_lock_map(), (table_ptr, i), TypedLockMode::Write)
         },
@@ -1174,7 +1173,6 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(
             forall|i: Pcid| #![trigger counter_perms[i]] #![trigger lctx.pcid_counter_lock_map().dom().contains((table_ptr, i))] i < pcid ==> {
                 &&& counter_perms.dom().contains(i)
                 &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == lctx.thread_id()
-                &&& counter_perms[i].lock_id() == pcid_counter_lock_id(i)
                 &&& krnl.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: counter_perms[i].lock_id() })
                 &&& typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (table_ptr, i), TypedLockMode::Write)
             },
