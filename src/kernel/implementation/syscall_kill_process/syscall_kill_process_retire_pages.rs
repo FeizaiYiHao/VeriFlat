@@ -155,35 +155,26 @@ pub(crate) fn kill_retire_structure_pages(
     }
     let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
     if direct > 0 {
-            let amount = direct;
-            let ghost direct_k = *krnl;
-            let ghost direct_lctx = *lctx;
-            let ghost direct_steps = steps.view();
-            kill_refund_direct_quota(krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, &mut direct, Tracked(&mut *lctx), Tracked(process_perm), Tracked(thread_perm));
-            proof {
-                assert(*krnl == (KernelK { prc_mp: krnl.prc_mp, thrd_mp: krnl.thrd_mp, ..direct_k })) by {
-                    reveal(kill_refund_direct_quota_eof_transition_framing);
-                };
-                assert(krnl.prc_mp.dom() == direct_k.prc_mp.dom()
-                    && krnl.prc_mp.unchanged_except(&direct_k.prc_mp, prc_ptr)
-                    && krnl.prc_mp.spec_index(prc_ptr).view().children == direct_k.prc_mp.spec_index(prc_ptr).view().children
-                    && krnl.thrd_mp.spec_index(thrd_ptr).locking_thread() == direct_k.thrd_mp.spec_index(thrd_ptr).locking_thread()
-                    && krnl.prc_mp.spec_index(prc_ptr).locking_thread() == direct_k.prc_mp.spec_index(prc_ptr).locking_thread()) by {
-                    reveal(kill_refund_direct_quota_eof_transition_framing);
-                };
-                assert(kill_retire_held_state(*krnl, *lctx, prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm)
-                    && kill_chain_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Retire, *cpu_perm, *process_perm, *thread_perm, *chain_perms)) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
-                kill_direct_refund_step_from_k(&direct_k, &*krnl, &direct_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope, PageSize::SZ4k, amount);
-                let post_u = kernel_k_to_kernel_u(*krnl);
-                enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-                kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, &mut *lctx, &mut *steps);
-                kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
-                    reveal(kill_refund_direct_quota_eof_transition_framing);
-                };
-            }
+        let amount = direct;
+        let ghost direct_k = *krnl;
+        let ghost direct_lctx = *lctx;
+        kill_refund_direct_quota(krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, &mut direct, Tracked(&mut *lctx), Tracked(process_perm), Tracked(thread_perm));
+        proof {
+            assert(*krnl == (KernelK { prc_mp: krnl.prc_mp, thrd_mp: krnl.thrd_mp, ..direct_k })) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
+            assert(krnl.prc_mp.dom() == direct_k.prc_mp.dom()
+                && krnl.prc_mp.unchanged_except(&direct_k.prc_mp, prc_ptr)
+                && krnl.prc_mp.spec_index(prc_ptr).view().children == direct_k.prc_mp.spec_index(prc_ptr).view().children
+                && krnl.thrd_mp.spec_index(thrd_ptr).locking_thread() == direct_k.thrd_mp.spec_index(thrd_ptr).locking_thread()
+                && krnl.prc_mp.spec_index(prc_ptr).locking_thread() == direct_k.prc_mp.spec_index(prc_ptr).locking_thread()) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
+            assert(kill_retire_held_state(*krnl, *lctx, prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm)
+                && kill_chain_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Retire, *cpu_perm, *process_perm, *thread_perm, *chain_perms)) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, direct_lctx, cpu_id, target,
+                KillStage::Retire, scope, start, pre, ctx, &mut *lctx, &mut *steps);
+            assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
         }
-        let ghost refund_k = *krnl;
+    }
+    let ghost refund_k = *krnl;
     let ghost refund_lctx = *lctx;
     let ghost refund_before = steps.view();
     proof {

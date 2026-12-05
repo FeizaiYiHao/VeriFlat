@@ -156,6 +156,18 @@ pub open spec fn container_owned_pages_wf(ctn_mp: ContainerLockedMap, pg_arr: Pa
     &&& container_owned_pages_1g_region_wf(ctn_mp, pg_arr)
 }
 
+/// For one nonmerged page, the listed owner is its actual owner.
+pub proof fn container_owned_pages_wf_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, ctn_ptr: RwLockContainerPtr, pg_idx: PageIndex)
+    requires
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        ctn_mp.dom().contains(ctn_ptr),
+        index_valid(NUM_PAGES, pg_idx),
+        !pg_arr.spec_index(pg_idx).view().view().is_merged(),
+    ensures
+        ctn_mp.spec_index(ctn_ptr).view().owned_pages.view().contains(page_index2page_ptr(pg_idx))
+            == (pg_arr.spec_index(pg_idx).view().view().owning_container == ctn_ptr),
+{ reveal(container_owned_pages_wf); }
+
 pub proof fn container_owned_pages_wf_backward_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, pg_idx: PageIndex)
     requires
         container_owned_pages_wf(ctn_mp, pg_arr),
