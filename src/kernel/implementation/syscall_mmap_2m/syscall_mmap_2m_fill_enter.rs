@@ -101,6 +101,7 @@ pub(super) fn mmap_2m_fill_enter(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         ret == mmap_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
+        ret is Success ==> 0 < final(steps).view().len(),
         ret is Success ==> final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
         ret is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Fill),
         ret is Success ==> mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
