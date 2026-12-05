@@ -121,6 +121,8 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
             &&& old_u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
             &&& old_u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
             &&& old_u.thread_map[thrd_ptr].quota_4k == thread.quota_4k
+            &&& thread.direct_free_quota_pending_4k.view() == 0
+                ==> steps[j].new_u.container_map[thread.owning_container] == old_u.container_map[thread.owning_container]
             &&& steps[j].new_u.container_map[thread.owning_container] != old_u.container_map[thread.owning_container]
                 ==> 0 < thread.direct_free_quota_pending_4k.view() && steps[j].new_u.container_map[thread.owning_container].quota_4k == old_u.container_map[thread.owning_container].quota_4k + thread.direct_free_quota_pending_4k.view()
             &&& old_u.process_map.dom().contains(thread.owning_proc)
