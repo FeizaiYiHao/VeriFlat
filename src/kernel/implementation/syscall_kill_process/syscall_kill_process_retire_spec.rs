@@ -25,6 +25,9 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, parent: Option<RwLockProcessPtr>, ctn_ptr: RwLockContainerPtr,
     allc_ptr: RwLockPageAllocatorPtr,
 ) -> bool {
+    let caller = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
+    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
+        && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == ctn_ptr;
     let process = pre.prc_mp.spec_index(target);
     let pagetable = process.view().pagetable;
     let iommu_table = process.view().iommu_table;
@@ -42,7 +45,11 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] post.prc_mp.dom().contains(p) ==> {
         let old_p = pre.prc_mp.spec_index(p);
         let new_p = post.prc_mp.spec_index(p);
-        &&& new_p.view() == if parent == Some(p) { Process { children: new_p.view().children, ..old_p.view() } } else { old_p.view() }
+        &&& new_p.view() == (Process {
+            children: if parent == Some(p) { new_p.view().children } else { old_p.view().children },
+            quota_4k: if same && p == caller { (old_p.view().quota_4k + n) as usize } else { old_p.view().quota_4k },
+            ..old_p.view()
+        })
         &&& new_p.view_ghost() == if parent is Some && uppers.contains(p) { ProcessGhost { subtree_set: Ghost(old_p.view_ghost().subtree_set.view().remove(target)), ..old_p.view_ghost() } } else { old_p.view_ghost() }
         &&& new_p.view_rodata() == old_p.view_rodata()
         &&& new_p.is_init() == old_p.is_init()
@@ -109,7 +116,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
     &&& post_allocator.owning_container == pre_allocator.owning_container
-    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + n
+    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if same { 0 } else { n }
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
     &&& post_allocator.quota.view_rodata() == pre_allocator.quota.view_rodata()

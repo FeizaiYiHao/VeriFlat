@@ -21,6 +21,10 @@ pub(crate) proof fn kill_retire_eof(
         pre.inv(),
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, Some(parent_ptr), ctn_ptr, allc_ptr),
         index_valid(NUM_CPUS, cpu_id),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some,
+        pre.prc_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0 != target,
+        !pre.prc_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0).view().zombie,
         pre.prc_mp.dom().contains(target),
         pre.prc_mp.spec_index(target).locking_thread() is Write,
         pre.prc_mp.spec_index(target).being_killed(),
@@ -30,6 +34,10 @@ pub(crate) proof fn kill_retire_eof(
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
         pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
         pre.prc_mp.dom().contains(parent_ptr),
+        post.prc_mp.perms_wf(),
+        post.prc_mp.spec_index(parent_ptr).view().children.wf(),
+        post.prc_mp.spec_index(parent_ptr).view().children.view().no_duplicates(),
+        !post.prc_mp.spec_index(parent_ptr).view().children.view().contains(parent_ptr),
         parent_ptr != target,
         pre.prc_mp.spec_index(target).view().uppertree_seq.view().contains(parent_ptr),
         pre.prc_mp.spec_index(parent_ptr).view().children.map().dom().contains(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr()),
@@ -44,7 +52,6 @@ pub(crate) proof fn kill_retire_eof(
         kill_retire_pages(pre, target).no_duplicates(),
         page_array_wf(post.pg_arr),
         container_perms_wf(post.ctn_mp),
-        process_perms_wf(post.prc_mp),
         pagetable_perms_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
@@ -67,6 +74,12 @@ pub(crate) proof fn kill_retire_eof(
         post.inv(),
         !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
 {
+    assert(process_perms_wf(post.prc_mp)) by {
+        reveal(kill_retire_eof_transition_framing);
+        reveal(process_perms_wf);
+        reveal(process_tree_fields_wf);
+        process_perms_wf_at(pre.prc_mp, pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0);
+    };
     kernel_inv_implies_kill_retire_pages_held_allocated_4k_and_uncached(pre, target, kill_retire_pages(pre, target).to_set(), allc_ptr, cpu_id);
     kill_retire_eof_memory(pre, post, cpu_id, target, Some(parent_ptr), ctn_ptr, allc_ptr);
     kill_retire_eof_container_relations(pre, post, cpu_id, target, Some(parent_ptr), ctn_ptr, allc_ptr);

@@ -1617,8 +1617,8 @@ pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: 
     requires
         krnl.inv(),
         prc_ptr != other,
-        krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(other),
         krnl.ctn_mp.dom().contains(ctn_ptr),
+        krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(other),
         krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
     ensures
         krnl.prc_mp.spec_index(other).view().quota_4k + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
@@ -1639,6 +1639,9 @@ pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: 
             && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
         thread_direct_pending_4k_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
         thread_indirect_pending_4k_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, depth);
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_perms_wf_at(krnl.allc_4k_mp, allocator);
         reveal(container_process_allocator_quota_4k_wf);
     };
     assert(krnl.prc_mp.spec_index(other).view().quota_2m + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX) by {
@@ -1650,6 +1653,9 @@ pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: 
             && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
         thread_direct_pending_2m_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
         thread_indirect_pending_2m_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, depth);
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_perms_wf_at(krnl.allc_2m_mp, allocator);
         reveal(container_process_allocator_quota_2m_wf);
     };
     assert(krnl.prc_mp.spec_index(other).view().quota_1g + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX) by {
@@ -1665,88 +1671,10 @@ pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: 
             && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, direct_value); };
         assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth))
             && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_perms_wf_at(krnl.allc_1g_mp, allocator);
         reveal(container_process_allocator_quota_1g_wf);
     };
 }
-pub proof fn two_members_transfer_implies_process_effective_quota_4k_fold_sum_unchanged_forall(source: RwLockProcessPtr, target: RwLockProcessPtr, amount: int)
-    requires source != target,
-    ensures
-        forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-            #![trigger process_effective_quota_4k_fold_sum(s, pre), process_effective_quota_4k_fold_sum(s, post)]
-            s.contains(source) && s.contains(target)
-            && process_effective_quota_4k(post.spec_index(source)) == process_effective_quota_4k(pre.spec_index(source)) - amount
-            && process_effective_quota_4k(post.spec_index(target)) == process_effective_quota_4k(pre.spec_index(target)) + amount
-            && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_4k(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_4k(post.spec_index(p)) == process_effective_quota_4k(pre.spec_index(p)))
-            ==> process_effective_quota_4k_fold_sum(s, post) == process_effective_quota_4k_fold_sum(s, pre),
-{
-    assert forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-        s.contains(source) && s.contains(target)
-        && process_effective_quota_4k(post.spec_index(source)) == process_effective_quota_4k(pre.spec_index(source)) - amount
-        && process_effective_quota_4k(post.spec_index(target)) == process_effective_quota_4k(pre.spec_index(target)) + amount
-        && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_4k(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_4k(post.spec_index(p)) == process_effective_quota_4k(pre.spec_index(p)))
-        implies #[trigger] process_effective_quota_4k_fold_sum(s, post) == #[trigger] process_effective_quota_4k_fold_sum(s, pre) by {
-        let pre_value = |p: RwLockProcessPtr| process_effective_quota_4k(pre.spec_index(p));
-        let post_value = |p: RwLockProcessPtr| process_effective_quota_4k(post.spec_index(p));
-        assert((|sum: int, p: RwLockProcessPtr| sum + pre_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.spec_index(p)))
-            && (|sum: int, p: RwLockProcessPtr| sum + post_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.spec_index(p)))
-            && s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + pre_value(p)) == s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + post_value(p))) by {
-            two_values_transfer_implies_set_fold_int_sum_unchanged(s, pre_value, post_value, source, target, amount);
-        };
-    };
-}
-
-pub proof fn two_members_transfer_implies_process_effective_quota_2m_fold_sum_unchanged_forall(source: RwLockProcessPtr, target: RwLockProcessPtr, amount: int)
-    requires source != target,
-    ensures
-        forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-            #![trigger process_effective_quota_2m_fold_sum(s, pre), process_effective_quota_2m_fold_sum(s, post)]
-            s.contains(source) && s.contains(target)
-            && process_effective_quota_2m(post.spec_index(source)) == process_effective_quota_2m(pre.spec_index(source)) - amount
-            && process_effective_quota_2m(post.spec_index(target)) == process_effective_quota_2m(pre.spec_index(target)) + amount
-            && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_2m(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_2m(post.spec_index(p)) == process_effective_quota_2m(pre.spec_index(p)))
-            ==> process_effective_quota_2m_fold_sum(s, post) == process_effective_quota_2m_fold_sum(s, pre),
-{
-    assert forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-        s.contains(source) && s.contains(target)
-        && process_effective_quota_2m(post.spec_index(source)) == process_effective_quota_2m(pre.spec_index(source)) - amount
-        && process_effective_quota_2m(post.spec_index(target)) == process_effective_quota_2m(pre.spec_index(target)) + amount
-        && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_2m(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_2m(post.spec_index(p)) == process_effective_quota_2m(pre.spec_index(p)))
-        implies #[trigger] process_effective_quota_2m_fold_sum(s, post) == #[trigger] process_effective_quota_2m_fold_sum(s, pre) by {
-        let pre_value = |p: RwLockProcessPtr| process_effective_quota_2m(pre.spec_index(p));
-        let post_value = |p: RwLockProcessPtr| process_effective_quota_2m(post.spec_index(p));
-        assert((|sum: int, p: RwLockProcessPtr| sum + pre_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.spec_index(p)))
-            && (|sum: int, p: RwLockProcessPtr| sum + post_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.spec_index(p)))
-            && s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + pre_value(p)) == s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + post_value(p))) by {
-            two_values_transfer_implies_set_fold_int_sum_unchanged(s, pre_value, post_value, source, target, amount);
-        };
-    };
-}
-
-pub proof fn two_members_transfer_implies_process_effective_quota_1g_fold_sum_unchanged_forall(source: RwLockProcessPtr, target: RwLockProcessPtr, amount: int)
-    requires source != target,
-    ensures
-        forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-            #![trigger process_effective_quota_1g_fold_sum(s, pre), process_effective_quota_1g_fold_sum(s, post)]
-            s.contains(source) && s.contains(target)
-            && process_effective_quota_1g(post.spec_index(source)) == process_effective_quota_1g(pre.spec_index(source)) - amount
-            && process_effective_quota_1g(post.spec_index(target)) == process_effective_quota_1g(pre.spec_index(target)) + amount
-            && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_1g(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_1g(post.spec_index(p)) == process_effective_quota_1g(pre.spec_index(p)))
-            ==> process_effective_quota_1g_fold_sum(s, post) == process_effective_quota_1g_fold_sum(s, pre),
-{
-    assert forall|s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap|
-        s.contains(source) && s.contains(target)
-        && process_effective_quota_1g(post.spec_index(source)) == process_effective_quota_1g(pre.spec_index(source)) - amount
-        && process_effective_quota_1g(post.spec_index(target)) == process_effective_quota_1g(pre.spec_index(target)) + amount
-        && (forall|p: RwLockProcessPtr| #![trigger process_effective_quota_1g(pre.spec_index(p))] s.contains(p) && p != source && p != target ==> process_effective_quota_1g(post.spec_index(p)) == process_effective_quota_1g(pre.spec_index(p)))
-        implies #[trigger] process_effective_quota_1g_fold_sum(s, post) == #[trigger] process_effective_quota_1g_fold_sum(s, pre) by {
-        let pre_value = |p: RwLockProcessPtr| process_effective_quota_1g(pre.spec_index(p));
-        let post_value = |p: RwLockProcessPtr| process_effective_quota_1g(post.spec_index(p));
-        assert((|sum: int, p: RwLockProcessPtr| sum + pre_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.spec_index(p)))
-            && (|sum: int, p: RwLockProcessPtr| sum + post_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.spec_index(p)))
-            && s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + pre_value(p)) == s.fold(0int, |sum: int, p: RwLockProcessPtr| sum + post_value(p))) by {
-            two_values_transfer_implies_set_fold_int_sum_unchanged(s, pre_value, post_value, source, target, amount);
-        };
-    };
-}
-
 }

@@ -119,9 +119,14 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
 proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -144,7 +149,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_4k_fold_sum_unchanged_forall(prc_ptr, caller, -dp4k);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp4k);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(prc_ptr, dp4k);
         }
@@ -153,7 +165,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         reveal(container_process_allocator_quota_2m_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_2m_fold_sum_unchanged_forall(prc_ptr, caller, -dp2m);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp2m);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, dp2m);
         }
@@ -162,7 +181,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
         reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_1g_fold_sum_unchanged_forall(prc_ptr, caller, -dp1g);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp1g);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, dp1g);
         }
@@ -173,9 +199,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
 proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -213,9 +244,14 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
 proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
@@ -244,9 +280,14 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
 pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
+        !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
@@ -259,6 +300,8 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
     reveal(kill_quota_eof_transition_framing);
     process_perms_wf_at(pre.prc_mp, prc_ptr);
     process_perms_wf_at(pre.prc_mp, caller);
+    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(allocator_perms_wf(post.allc_4k_mp) && allocator_perms_wf(post.allc_2m_mp) && allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); reveal(allocator_perms_wf); };
     kill_quota_eof_memory(pre, post, caller, prc_ptr, allc_ptr, size);
     kill_quota_eof_process(pre, post, caller, prc_ptr, allc_ptr, size);
