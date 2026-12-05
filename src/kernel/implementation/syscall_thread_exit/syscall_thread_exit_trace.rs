@@ -313,10 +313,6 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
         krnl.ctn_mp.dom().contains(ctn_ptr),
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
-            let lock = krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator).lock_state_u();
-            lock is Unlocked || lock == (LockStateU::WriteLocked { writer: cpu_id })
-        },
         {
             let process = krnl.prc_mp.spec_index(prc_ptr).view();
             let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();

@@ -361,35 +361,38 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(pcid_allocator_pcid_counters_partition_wf);
         let released_allocator = pcid_allc_ptr;
+        let released_table = pcid_counters_ptr(released_allocator);
         let released_pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
+        let removed_holder = true;
+        let last_holder = removed_holder && pre.pcid_cnt_mp.spec_index(released_table).cells.spec_index(released_pcid).view().view().count == 1;
+        pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, released_allocator);
         assert forall|allocator: RwLockPcidAllocatorPtr, pcid: Pcid|
-            post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID implies {
-                let table = pcid_counters_ptr(allocator);
-                let object = post.pcid_allc_mp.spec_index(allocator);
-                let cell = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
-                &&& post.pcid_cnt_mp.dom().contains(table)
-                &&& #[trigger] post.pcid_allc_mp.spec_index(allocator).view().free_stack.view().contains(pcid)
-                    == (cell.count == 0 && !object.view_ghost().reserved.dom().contains(pcid))
-            } by {
+            post.pcid_allc_mp.dom().contains(allocator) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
+            implies #[trigger] pcid_allocator_counter_partition_entry(post.pcid_allc_mp, post.pcid_cnt_mp, allocator, pcid) by {
                 pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator, pcid);
+                pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator);
                 let before = pre.pcid_allc_mp.spec_index(allocator);
                 let after = post.pcid_allc_mp.spec_index(allocator);
                 let table = pcid_counters_ptr(allocator);
                 let old_count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
                 let new_count = post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
-                if allocator == released_allocator && pcid == released_pcid && old_count != new_count {
+                assert(table == released_table ==> allocator == released_allocator);
+                if allocator == released_allocator && pcid == released_pcid && removed_holder {
                     assert(new_count + 1 == old_count);
-                    if new_count == 0 {
-                        assert(after.view().free_stack.view() == before.view().free_stack.view().push(pcid));
+                    if last_holder {
+                        vstd::seq_lib::lemma_seq_contains_after_push(before.view().free_stack.view(), released_pcid, pcid);
                         assert(!after.view_ghost().reserved.dom().contains(pcid));
                     } else {
+                        assert(new_count > 0);
                         assert(!before.view().free_stack.view().contains(pcid));
-                        assert(after == before);
                     }
                 } else {
+                    assert(new_count == old_count);
+                    if allocator == released_allocator && last_holder {
+                        vstd::seq_lib::lemma_seq_contains_after_push(before.view().free_stack.view(), released_pcid, pcid);
+                    }
                     assert(after.view().free_stack.view().contains(pcid) == before.view().free_stack.view().contains(pcid));
                     assert(after.view_ghost().reserved.dom().contains(pcid) == before.view_ghost().reserved.dom().contains(pcid));
-                    assert(new_count == old_count);
                 }
             };
     };
@@ -452,10 +455,14 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
                 let table = pcid_counters_ptr(allocator);
                 assert(old_object.view_ghost().reserved.dom().contains(pcid));
                 assert(new_object.view_ghost().reserved[pcid] == old_object.view_ghost().reserved[pcid]);
+                pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, allocator);
+                pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, released_allocator);
+                assert(table == pcid_counters_ptr(released_allocator) ==> allocator == released_allocator);
                 if post.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0 {
-                    if allocator == released_allocator && pcid == released_pcid {
-                        assert(pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0);
-                    }
+                    assert(pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count == 0);
+                    let reserved_thread = old_object.view_ghost().reserved[pcid];
+                    assert(pre.thrd_mp.dom().contains(reserved_thread));
+                    assert(pre.thrd_mp.spec_index(reserved_thread).view().reserved_pcid.view() == Some(pcid));
                 }
             };
     };
