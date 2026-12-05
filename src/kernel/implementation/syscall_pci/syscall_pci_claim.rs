@@ -29,14 +29,11 @@ pub fn syscall_pci_claim(
         final(krnl).inv(),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        pci_claim_syscall_trace(
-            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
-            kernel_k_to_kernel_u(*final(krnl)), cpu_id, bus, device, function, ret,
-        ),
+        pci_claim_syscall_post(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, bus, device, function, ret),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        ret == pci_claim_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, bus, device, function),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);

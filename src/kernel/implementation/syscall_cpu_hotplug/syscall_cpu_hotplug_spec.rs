@@ -226,4 +226,30 @@ pub open spec fn cpu_online_child_syscall_trace(trace: Seq<KernelStep>, pre: Ker
         &&& post == pre
     }
 }
+
+pub open spec fn cpu_offline_request_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, target: CpuId, ret: RetValueType) -> bool {
+    &&& cpu_offline_request_syscall_trace(trace, pre, post, cpu_id, target, ret)
+    &&& ret == cpu_offline_request_syscall_result(pre, cpu_id, target)
+}
+
+pub open spec fn cpu_online_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, target: CpuId, ret: RetValueType) -> bool {
+    &&& cpu_online_syscall_trace(trace, pre, post, cpu_id, target, ret)
+    &&& ret == cpu_online_syscall_result(pre, cpu_id, target)
+}
+
+pub open spec fn cpu_offline_request_child_syscall_post(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
+    child: usize, target: CpuId, ret: RetValueType,
+) -> bool {
+    &&& cpu_offline_request_child_syscall_trace(trace, pre, post, cpu_id, target, ret)
+    &&& ret == cpu_offline_request_child_syscall_result(pre, cpu_id, child, target)
+}
+
+pub open spec fn cpu_online_child_syscall_post(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
+    child: usize, target: CpuId, ret: RetValueType,
+) -> bool {
+    &&& cpu_online_child_syscall_trace(trace, pre, post, cpu_id, target, ret)
+    &&& ret == cpu_online_child_syscall_result(pre, cpu_id, child, target)
+}
 } // verus!

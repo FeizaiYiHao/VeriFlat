@@ -302,4 +302,76 @@ pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
         &&& post == pre
     }
 }
+
+pub open spec fn new_process_syscall_post(
+    pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    va: VAddr, range: usize, regs: Registers, ret: RetValueType,
+) -> bool {
+    &&& new_process_syscall_trace(trace, pre, kernel_k_to_kernel_u(*post), cpu_id, va, range, regs, None, false, ret)
+    &&& ret is SuccessPairUsize ==> {
+        let child_ptr = ret->SuccessPairUsize_value1;
+        let thrd_ptr = ret->SuccessPairUsize_value2;
+        let source_range = spec_va_range_4k(va, range);
+        &&& range > 0
+        &&& source_range.wf()
+        &&& post.thrd_mp.dom().contains(thrd_ptr)
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
+    }
+    &&& (ret is SuccessPairUsize) == (new_process_syscall_result(pre, cpu_id, va, range, None, false) is Success)
+    &&& !(ret is SuccessPairUsize) ==> ret == new_process_syscall_result(pre, cpu_id, va, range, None, false)
+}
+
+pub open spec fn new_process_with_endpoint_syscall_post(
+    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    va: VAddr, range: usize, regs: Registers, ep_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    &&& new_process_syscall_trace(trace, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, va, range, regs, Some(ep_idx), false, ret)
+    &&& ret is SuccessPairUsize ==> {
+        let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+        let child_ptr = ret->SuccessPairUsize_value1;
+        let thrd_ptr = ret->SuccessPairUsize_value2;
+        let source_range = spec_va_range_4k(va, range);
+        &&& range > 0
+        &&& source_range.wf()
+        &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
+        &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) is Some
+        &&& post.thrd_mp.dom().contains(thrd_ptr)
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf()
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx)
+    }
+    &&& (ret is SuccessPairUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, Some(ep_idx), false) is Success)
+    &&& !(ret is SuccessPairUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, Some(ep_idx), false)
+}
+
+pub open spec fn new_process_with_iommu_and_endpoint_syscall_post(
+    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    va: VAddr, range: usize, regs: Registers, ep_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    &&& new_process_syscall_trace(trace, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, va, range, regs, Some(ep_idx), true, ret)
+    &&& ret is SuccessThreeUsize ==> {
+        let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+        let child_ptr = ret->SuccessThreeUsize_value1;
+        let iommu_table_ptr = ret->SuccessThreeUsize_value2;
+        let thrd_ptr = ret->SuccessThreeUsize_value3;
+        let source_range = spec_va_range_4k(va, range);
+        &&& range > 0
+        &&& source_range.wf()
+        &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
+        &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) is Some
+        &&& post.prc_mp.dom().contains(child_ptr)
+        &&& post.prc_mp.spec_index(child_ptr).view().iommu_table == Some(iommu_table_ptr)
+        &&& post.it_mp.dom().contains(iommu_table_ptr)
+        &&& post.it_mp.spec_index(iommu_table_ptr).view().is_empty()
+        &&& post.thrd_mp.dom().contains(thrd_ptr)
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf()
+        &&& post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx)
+    }
+    &&& (ret is SuccessThreeUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, Some(ep_idx), true) is Success)
+    &&& !(ret is SuccessThreeUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, Some(ep_idx), true)
+}
 }

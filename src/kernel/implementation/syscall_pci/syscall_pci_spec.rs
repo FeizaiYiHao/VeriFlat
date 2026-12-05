@@ -118,4 +118,20 @@ pub open spec fn pci_claim_syscall_trace(
         &&& post == pre
     }
 }
+
+pub open spec fn pci_claim_syscall_post(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
+    bus: usize, device: usize, function: usize, ret: RetValueType,
+) -> bool {
+    &&& pci_claim_syscall_trace( trace, pre, post, cpu_id, bus, device, function, ret)
+    &&& ret == pci_claim_syscall_result(pre, cpu_id, bus, device, function)
+}
+
+pub open spec fn pci_attach_dma_syscall_post(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
+    bus: usize, device: usize, function: usize, ret: RetValueType,
+) -> bool {
+    &&& pci_attach_dma_syscall_trace( trace, pre, post, cpu_id, bus, device, function, ret)
+    &&& ret == pci_attach_dma_syscall_result(pre, cpu_id, bus, device, function)
+}
 } // verus!
