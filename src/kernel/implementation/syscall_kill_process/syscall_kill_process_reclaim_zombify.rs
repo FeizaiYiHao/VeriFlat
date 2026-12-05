@@ -763,6 +763,10 @@ pub(crate) fn kill_reclaim_zombify(
         process.state = Ghost(ProcessState::Zombie);
     }
     proof {
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by {
+            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
+            reveal(LockedMap::typed_lock_map_aligned);
+        };
         assert(kill_zombify_eof_transition_framing(locked, *krnl, target, pcid_allc_ptr)) by { reveal(kill_zombify_eof_transition_framing); };
         kill_zombify_eof(locked, *krnl, target, pcid_allc_ptr);
     }

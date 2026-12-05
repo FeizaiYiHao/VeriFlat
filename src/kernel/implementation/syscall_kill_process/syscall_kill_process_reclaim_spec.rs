@@ -202,7 +202,7 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
         &&& post_allocator.view().owning_container == pre_allocator.view().owning_container
         &&& post_allocator.view().container_depth == pre_allocator.view().container_depth
         &&& post_allocator.view().free_stack.view() == pre_allocator.view().free_stack.view().push(pcid)
-        &&& post_allocator.view_ghost().release_ensures(&pre_allocator.view_ghost(), pcid)
+        &&& post_allocator.view_ghost().reserved == pre_allocator.view_ghost().reserved.remove(pcid)
         &&& post_allocator.locking_thread() == pre_allocator.locking_thread()
         &&& post_allocator.being_killed() == pre_allocator.being_killed()
     } else { post.pcid_allc_mp == pre.pcid_allc_mp }

@@ -279,6 +279,12 @@ pub(super) fn thread_exit_destroy_remove_thread(
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().index_of_first_ensures(thrd_ptr);
     }
+    proof {
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by {
+            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
+            reveal(LockedMap::typed_lock_map_aligned);
+        };
+    }
     if zombie && root {
         let tracked container_lock_perm = container_lock_perm.tracked_borrow();
         let container = krnl.ctn_mp.borrow_mut_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(container_lock_perm));

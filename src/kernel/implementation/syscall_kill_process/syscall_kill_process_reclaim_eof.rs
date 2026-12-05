@@ -360,7 +360,6 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
         reveal(pcid_allocator_pcid_counters_partition_wf);
-        reveal(PcidAllocatorGhost::release_ensures);
     };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
         reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
@@ -377,7 +376,6 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         let table = pcid_counters_ptr(pcid_allc_ptr);
         let count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
         if count == 1 {
-            reveal(PcidAllocatorGhost::release_ensures);
             assert(!post.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid));
         }
     };

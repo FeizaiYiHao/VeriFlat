@@ -150,7 +150,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& if zombie && pre_counter.count == 1 {
         &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
         &&& pcid_valid(pre_process.view().pcid)
-        &&& post_pcid_allocator.view_ghost().release_ensures(&pre_pcid_allocator.view_ghost(), pre_process.view().pcid)
+        &&& post_pcid_allocator.view_ghost().reserved == pre_pcid_allocator.view_ghost().reserved.remove(pcid)
         &&& post_pcid_allocator.view().owning_container == pre_pcid_allocator.view().owning_container
         &&& post_pcid_allocator.view().container_depth == pre_pcid_allocator.view().container_depth
         &&& post_pcid_allocator.view().free_stack.view() == pre_pcid_allocator.view().free_stack.view().push(pre_process.view().pcid)
