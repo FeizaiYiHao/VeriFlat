@@ -288,6 +288,8 @@ pub proof fn kernel_process_quota_returned_implies_u_process_map(pre: &KernelK, 
 /// free PCIDs in the container projection.
 pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPcidAllocatorPtr)
     requires
+        pre.inv(),
+        !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.dom().contains(prc_ptr),
         pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
@@ -299,7 +301,7 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
         post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
         post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == {
             let free = pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view();
-            if process_sole_live_pcid_holder(kernel_k_to_kernel_u(*pre), prc_ptr) {
+            if pre.pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 {
                 free.push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid)
             } else { free }
         },
@@ -311,6 +313,7 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
             kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container })
         }),
 {
+    process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);

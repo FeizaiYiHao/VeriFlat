@@ -323,21 +323,11 @@ proof fn pcid_counter_map_insert_eof(pre: PcidCountersUnLockedMap, post: PcidCou
     requires
         pcid_counters_perms_wf(pre),
         post.view() == pre.view().insert(ptr, table),
+        post.dom() == pre.dom().insert(ptr),
         table.addr() == ptr,
         table.inv(),
     ensures pcid_counters_perms_wf(post),
-{
-    reveal(pcid_counters_perms_wf);
-    assert forall|entry: RwLockPcidCountersPtr| #[trigger] post.dom().contains(entry) implies
-        post.spec_index(entry).addr() == entry && post.spec_index(entry).inv() by {
-        if entry == ptr {
-            assert(post.spec_index(entry) == table);
-        } else {
-            pcid_counters_perms_wf_at(pre, entry);
-            assert(post.spec_index(entry) == pre.spec_index(entry));
-        }
-    }
-}
+{ reveal(pcid_counters_perms_wf); }
 
 proof fn pcid_counter_map_remove_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr)
     requires

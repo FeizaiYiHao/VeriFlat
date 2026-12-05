@@ -126,10 +126,7 @@ pub proof fn pcid_counter_holders_bounded_wf_at(krnl: &KernelK, table: RwLockPci
     holders.lemma_to_seq_no_duplicates();
     holders.lemma_to_seq_to_set_id();
     ptrs.to_set_ensures();
-    assert forall|p: PagePtr| #[trigger] ptrs.contains(p) implies
-        krnl.prc_mp.dom().contains(p) || krnl.thrd_mp.dom().contains(p) by {
-        process_pcid_counter_wf_holder_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, table, pcid, p);
-    }
+    assert(ptrs.to_set().subset_of(krnl.prc_mp.dom())) by { reveal(process_pcid_counter_wf); };
     distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, ptrs);
 }
 

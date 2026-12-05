@@ -14,7 +14,10 @@ pub open spec fn update_pci_entry_eof_transition_framing(pre: KernelK, post: Ker
     &&& post == (KernelK { irt: post.irt, pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
-        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+        pre.pt_mp.dom().contains(r) ==> {
+            &&& post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+            &&& r != root ==> post.pt_mp.spec_index(r).view().higher.pci.view() == pre.pt_mp.spec_index(r).view().higher.pci.view()
+        }
     &&& after.is_init()
     &&& after.locking_thread() == before.locking_thread()
     &&& after.view_rodata() == before.view_rodata()
@@ -377,40 +380,7 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
         },
     }
     assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
-        reveal(pci_function_ownership_wf);
-        reveal(process_pagetable_wf);
-        let changed = pci_entry_update_bdf(pre.pt_mp.spec_index(root).view().higher.pci, index, update);
-        assert forall|bus: usize, device: usize, function: usize|
-            #![trigger post.irt.view().spec_index_owner(bus, device, function)]
-            pci_bdf_valid(bus, device, function) && post.irt.view().spec_index_owner(bus, device, function) is Some
-            implies {
-                let owner = post.irt.view().spec_index_owner(bus, device, function)->Some_0;
-                let pt = post.prc_mp.spec_index(owner).view().pagetable;
-                &&& post.prc_mp.dom().contains(owner)
-                &&& post.pt_mp.dom().contains(pt)
-                &&& post.pt_mp.spec_index(pt).view().higher.pci.view().dom().contains((bus, device, function))
-            } by {
-            if (bus, device, function) != changed {
-                pci_function_ownership_wf_function_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, bus, device, function);
-            }
-        }
-        assert forall|pt: RwLockPageTableRoot, f: PciBdf|
-            #![trigger post.pt_mp.spec_index(pt).view().higher.pci.view().dom().contains(f)]
-            post.pt_mp.dom().contains(pt) && post.pt_mp.spec_index(pt).view().higher.pci.view().dom().contains(f)
-            implies pci_bdf_valid(f.0, f.1, f.2)
-                && post.irt.view().spec_index_owner(f.0, f.1, f.2) == Some(post.pt_mp.spec_index(pt).view().higher.proc_ptr) by {
-            if pt != root || f != changed {
-                pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, pt, f);
-                if f == changed {
-                    let old_owner = pre.pt_mp.spec_index(pt).view().higher.proc_ptr;
-                    pci_function_ownership_wf_function_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, f.0, f.1, f.2);
-                    process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, pt);
-                    assert(pre.prc_mp.spec_index(old_owner).view().pagetable == pt);
-                }
-            }
-        }
-    };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(update_pci_entry_eof_transition_framing); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); };
 }
 

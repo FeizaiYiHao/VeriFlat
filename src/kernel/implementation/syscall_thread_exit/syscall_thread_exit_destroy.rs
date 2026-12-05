@@ -21,6 +21,12 @@ pub(super) fn thread_exit_destroy(
     Tracked(pcid_allocator_lock_perm): Tracked<Option<LockPerm>>, root: bool,
 )
     requires
+        ({
+            let p = old(krnl).prc_mp.spec_index(prc_ptr).view().pcid;
+            let owner = old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
+            let table = pcid_counters_ptr(old(krnl).ctn_mp.spec_index(owner).view_rodata().view().pcid_allocator);
+            old(krnl).pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count == start.pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count
+        }),
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
