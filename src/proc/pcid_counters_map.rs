@@ -142,7 +142,7 @@ impl PcidCountersUnLockedMap {
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
         let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
-        let ret = wlock_object_minor(&PPtr::from_usize(addr), Tracked(&mut perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        let ret = wlock_object_minor(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(&mut perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
             self.tables.borrow_mut().tracked_insert(ptr, table);
@@ -180,7 +180,7 @@ impl PcidCountersUnLockedMap {
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
         let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
         let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
-        wunlock_object_minor(&PPtr::from_usize(addr), Tracked(&mut perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        wunlock_object_minor(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(&mut perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
         proof {
             table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
             self.tables.borrow_mut().tracked_insert(ptr, table);

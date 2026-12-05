@@ -1363,7 +1363,7 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
             broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock;
         };
     }
-    let lock_perm = pcid_allc_mp.retype_region_and_insert(allc_ptr, allocator_value, (), Ghost(allocator_ghost), Tracked(header),
+    let lock_perm = pcid_allc_mp.retype_region_and_insert::<PCID_COUNTERS_OFFSET>(allc_ptr, allocator_value, (), Ghost(allocator_ghost), Tracked(header),
         Tracked(&mut *lctx), Ghost(KernelObjId::PcidAllocator(allc_ptr)));
     proof {
         pcid_allocator_map_insert_new_2m_eof_pcid_allocator_perms_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
