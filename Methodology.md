@@ -280,7 +280,7 @@ may change there.
   after the IPI as a premise, because the IPI runs inside the sender's
   section.
 
-### Reduction (Argued)
+### Reduction (Checked)
 
 By P1 and P2, an access of a section to an object it holds commutes with
 every step of every other section, since no other section can reach that
@@ -290,7 +290,35 @@ mover). By P3, a section is a run of acquires and accesses, one action that
 ends `Acquire`, and then accesses and releases. Hence any interleaving can be
 reordered, without changing what any section reads, until each section runs
 contiguously at the action that ends its `Acquire` phase. This is the
-two-phase-locking case of Lipton's reduction; it is not mechanized.
+two-phase-locking case of Lipton's reduction.
+
+The crate `atomicity/` on branch `proofs` checks this step on a model of the
+lock cells (`atomicity/src/model.rs`, `trace.rs`): a section state maps each
+object to its value, lock holder, and kill mark or dynamic owner, and the
+steps are the lock primitives, the accesses, and the CR3/PCID word
+accesses. `movers.rs` proves the mover class of each step kind, one
+commutation lemma per row of its table. A section commits at its first left
+mover or non-mover, and the serialization orders the steps stably by the
+commit position of their section.
+`well_phased_valid_trace_implies_serialization_valid_serial_and_equivalent`
+(`reduction.rs`) proves that the serialization is a valid serial trace that
+ends in the same state and in which every CPU observes the same values. It
+assumes that the trace is valid, that at its start every held 2M window has
+its table held by the same CPU, that each CPU's sections are two-phase (right
+or both movers before the commit step, left or both movers after it), and
+that no pair of steps the serialization reorders is a reported cell (O4).
+`refine.rs` proves that each primitive's contract is a model step, except for
+the primitives listed in its header (O1, O4).
+
+The mechanization found one place where the kernel's specs claimed more
+than any serialization gives. A `dynamic_wlock` refused with `DepthConflict`
+observes the owner of another CPU's write hold, and that CPU's section may
+not have committed yet, so no serialization explains the observation. The
+result specs now admit `ErrorContainerLockOrderConflict` without reference to
+the entry state (`SystemCalls.md` R9), and the model treats the refusal as a
+both mover that observes no state. That a shallower live holder existed at
+the instant of the attempt is Trusted, and the liveness crate takes it as a
+witness hypothesis.
 
 An atomic load that ends `Acquire` reads a word that other CPUs store
 concurrently, so it is not a mover, and P3 makes it the section's only
@@ -298,7 +326,12 @@ non-mover. For the hardware CR3/PCID words, the comments on
 `TrustedAtomicUsize::load` and `store` (`src/cpu/cpu_hw_cr3_pcid_cells_t.rs`)
 argue the ordering: every store that enters a flushable PCID runs inside the
 critical section of that PCID's needflush entry, which every flusher holds
-when it loads the word.
+when it loads the word. The model treats a word access covered by its
+needflush entry as an ordinary covered access, a both mover. A store that
+leaves a PCID (`block_current`, the running-to-idle IPI) is covered by no
+entry and stays a non-mover; a flusher's load reordered across it may see a
+stale word and flush once more. This pair is a reported cell, and the
+argument for it is Trusted.
 
 ### Coverage of `KernelK`
 
@@ -306,13 +339,13 @@ when it loads the word.
 |---|---|---|---|
 | `irt` | `TokenLock<IommuRootTable>` | root-table lock; the IOMMU reads context entries without it | Checked; hardware reads below |
 | `pt_mp` | `LockedMap` with per-CPU reader slots | each table's big lock | Checked |
-| `pt_lower` | tracked map of each table's L2 and L1 pages | writers in `subsystem_mutation_pagetable_map.rs` require the big lock and the 2M window lock; readers require no lock | Checked for writes; reads covered by convention only (O1) |
+| `pt_lower` | tracked map of each table's L2 and L1 pages | writers in `subsystem_mutation_pagetable_map.rs` require the big lock and the 2M window lock; readers require no lock | Checked for writes; reads covered by convention only (O1), reported by the refinement: no hold in their contracts |
 | `it_mp` | `LockedMap` | each IOMMU table's lock | Checked |
 | `pg_arr` | `LockedArray`, fixed domain | each page's lock | Checked |
 | `cpu_arr` | `LockedArray`, fixed domain | each CPU's lock; the ghost slot `Option<CpuId>` has none | Checked; ghost below |
 | `pcid_needflush` | `LockedArray2D` | each `(cpu, pcid)` entry's lock | Checked |
 | `cpu_offline_mp` | `UnLockedMap` of per-container flag tables | per-CPU flag locks; membership has no lock of its own, and removal requires that no other thread holds a flag lock | Checked; membership is ghost |
-| `cpu_hw_cr3_pcid` | one atomic word per CPU | no lock: the owner stores in `Release`, and a load ends `Acquire` | Argued (code comment) |
+| `cpu_hw_cr3_pcid` | one atomic word per CPU | no lock: the owner stores in `Release`, and a load ends `Acquire` | Checked for accesses covered by a needflush entry, up to the trace hypothesis on one word (O4); the leaving store is Trusted |
 | `cpu_op` | tracked ghost: running state and store buffers | written only by trusted step entry and exit, the IPIs, and events | Trusted; ghost |
 | `cpu_regs` | tracked ghost | written only by trap events | Trusted; ghost |
 | `cpu_trap_frame` | tracked map of trap-frame permissions | slot `c` moves only with CPU `c`'s own `LocalContext`; the kill IPI returns a remote slot | Checked; IPI Trusted |
@@ -342,6 +375,10 @@ P3 give for lock-covered state.
 Hardware runs concurrently with sections, not only between them. The model
 places each hardware event at a boundary (P4), which is sound if the event
 commutes with the section it actually lands in.
+
+This is the remaining Argued part of the reduction. The model of
+`atomicity/` has the events as steps with no footprint (`Env`), and giving
+them footprints (its Phase 4) is not done.
 
 - **Trap events and register writes** change only the CPU's own running
   state, registers, and trap-frame slot. Kernel code on other CPUs reaches
@@ -380,14 +417,37 @@ commutes with the section it actually lands in.
   `requires`. A hand audit of every call site (2026-12-04) found each one
   covered: it holds the big lock in Write mode, or it locks the windows it
   reads before reading. Verus does not check this, so a new caller that
-  skips the window lock would still verify.
+  skips the window lock would still verify. The refinement reports the gap:
+  `refine.rs` has no lemma for these readers, nor for `get_l2_entry_word` and
+  `get_l2_entry_word_write_held`, because their `requires` names no hold of
+  the window.
 - **O2 User memory.** No written argument yet that a section never reads or
   writes memory that a pending user store or DMA request can reach.
 - **O3 TLB facts inside a section.** The fill argument needs every TLB fact
   carried inside a section to be stable under fills of present entries. Only
   the flush contracts are known to have this form.
-- **O4 Mechanization.** The reduction step is prose; there is no mechanized
-  theorem.
+- **O4 Mechanization (closed for the reduction).** The reduction step is
+  Checked (see Reduction). Three things stay assumed. First, the trace
+  hypotheses for the cells that `movers.rs` reports: word steps on one word
+  by two CPUs with a store among them, since the model does not tie a
+  needflush entry to its word; id reuse, i.e., a remove and then an insert of
+  one id; an insert or a removal of an object against another CPU's refusal,
+  release, or covered access of it; and `unkill` against a refused acquire of
+  the marked CPU, which the IPI protocol orders. Second, that the model
+  matches the code: every exec access to shared state goes through a
+  primitive that refines to a step. The header of `refine.rs` lists the
+  primitives with no lemma (besides O1: `borrow_rodata`, `UnLockedMap::borrow`
+  and `insert_with_perm`, and the remote store of the running-to-idle IPI)
+  and two contract gaps (`LockedArray::unkill`, `LockedMap::mark_kill`).
+  Third, P1.
+- **O5 Connection to the boundary contract.** The rely and guarantee
+  corollaries in `reduction.rs`
+  (`serial_valid_trace_implies_held_cells_unchanged_across_other_sections`,
+  `every_section_preserves_implies_holds_at_every_section_start`) are proved
+  on the model only. They are not yet connected to the contract of
+  `kernel_step_boundary_raw`, which needs a projection of the whole `KernelK`
+  to a section state. The refinement stops at the cell level: `refine.rs`
+  defines `kernel_k_cell` but not `kernel_k_to_section_state`.
 
 ## Killing objects
 
