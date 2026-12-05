@@ -376,9 +376,9 @@ pub open spec fn mmap_2m_syscall_spec(
     let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
     if ret is Success {
         &&& {
-            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2MPhase::Read) && ret == mmap_2m_syscall_result(trace[0].old_u, cpu_id, va, range)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Read) && ret == mmap_2m_syscall_result(trace[0].old_u, cpu_id, va, range)
                 && (entry_error ==> trace[0].old_u == pre)
-            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2MPhase::Fill) && ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Fill) && ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range)
                 && (entry_error ==> trace[1].old_u == pre)
         }
     } else if trace.len() == 0 {
