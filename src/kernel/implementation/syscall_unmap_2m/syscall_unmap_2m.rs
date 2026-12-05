@@ -9,9 +9,9 @@ verus! {
 /// Unmap 2M pages from the running process. Success records an entering step that write-locks the cpu and thread, read-locks
 /// the pagetable and write-locks the 2M windows of the range; one step per cleared leaf, flushed cpu TLB, recorded flush, or
 /// quota refund; and an exiting step that releases them all. Failure records no step. The result is `unmap_2m_syscall_result`
-/// of the state at entry, which is returned as the ghost.
+/// of the state at entry.
 pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize)
-    -> (ret: (RetValueType, Ghost<KernelU>))
+    -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -32,30 +32,29 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        unmap_2m_syscall_post(old(krnl), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, len, ret.0),
+        unmap_2m_syscall_post(old(krnl), final(krnl), final(steps).view(), cpu_id, va, len, ret),
 {
-    let ghost entry_u = kernel_k_to_kernel_u(*krnl);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 0x200000usize || !va_2m_valid(va) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
-        return (RetValueType::Error, Ghost(entry_u));
+        return RetValueType::Error;
     }
     let span = len * 0x200000usize;
     if va >= usize::MAX - span || !va_2m_range_valid(va, len) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
-        return (RetValueType::Error, Ghost(entry_u));
+        return RetValueType::Error;
     }
     let locked = match unmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
         Ok(e) => e,
         Err(r) => {
             proof { unmap_2m_lock_rejected_result_from_k(&*old(krnl), cpu_id, va, len, r); }
-            return (r, Ghost(entry_u));
+            return r;
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
     let Tracked(thread_perm) = locked.thread_lock_perm;
     let ret = unmap_2m_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.process_ptr, locked.thread_ptr, Ghost(*old(lctx)), Tracked(cpu_perm),
         Tracked(thread_perm));
-    (ret, Ghost(entry_u))
+    ret
 }
 }

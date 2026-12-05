@@ -370,21 +370,31 @@ pub open spec fn mmap_2m_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, v
 
 /// The syscall result and recorded user-visible steps.
 pub open spec fn mmap_2m_syscall_spec(
-    pre: KernelU, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
+    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
 ) -> bool {
-    &&& ret == mmap_2m_syscall_result(decided, cpu_id, va, range)
-    &&& !(mmap_2m_syscall_result(pre, cpu_id, va, range) is Success)
-        && !(mmap_2m_syscall_result(pre, cpu_id, va, range) is ErrorVaInUse) ==> decided == pre
-    &&& ret is Success ==> mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Read) && decided == trace[0].old_u
-        || mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Fill) && decided == trace[1].old_u
-    &&& !(ret is Success) ==> trace.len() == 0 || mmap_2m_syscall_failure_trace(trace, cpu_id, va, range) && decided == trace[1].old_u
+    let entry_result = mmap_2m_syscall_result(pre, cpu_id, va, range);
+    let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
+    if ret is Success {
+        &&& {
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2MPhase::Read) && ret == mmap_2m_syscall_result(trace[0].old_u, cpu_id, va, range)
+                && (entry_error ==> trace[0].old_u == pre)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2MPhase::Fill) && ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range)
+                && (entry_error ==> trace[1].old_u == pre)
+        }
+    } else if trace.len() == 0 {
+        ret == entry_result
+    } else {
+        &&& mmap_2m_syscall_failure_trace(trace, cpu_id, va, range)
+        &&& ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range)
+        &&& entry_error ==> trace[1].old_u == pre
+    }
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
 pub open spec fn mmap_2m_syscall_post(
-    pre: KernelU, post: &KernelK, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
+    pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
 ) -> bool {
-    &&& mmap_2m_syscall_spec(pre, decided, trace, cpu_id, va, range, ret)
+    &&& mmap_2m_syscall_spec(pre, trace, cpu_id, va, range, ret)
     &&& ret is Success ==> mmap_2m_syscall_success_mapped(post, cpu_id, va, range)
 }
 } // verus!

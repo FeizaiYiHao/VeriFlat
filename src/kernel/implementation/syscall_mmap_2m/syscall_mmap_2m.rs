@@ -16,9 +16,9 @@ verus! {
     /// downgrade, at most one TLB flush step per cpu and one step recording the flush, one quota credit per reclaimed L1 table, one
     /// step per published leaf, and an exiting step. Failure records no step, or the hold step and a release step when the
     /// fill section rejected the range.
-    /// The result is `mmap_2m_syscall_result` of the state `ret.1` the section that decided it starts from: the entry state
-    /// for the read section, or the fill section's start, which other cpus may have changed since the hold step.
-    pub fn syscall_mmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize) -> (ret: (RetValueType, Ghost<KernelU>))
+    /// The result uses the entry state for an empty trace, the read step's entry state when reading, or the fill
+    /// section's start, which other cpus may have changed since the hold step.
+    pub fn syscall_mmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
@@ -38,19 +38,20 @@ verus! {
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
-            mmap_2m_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, range, ret.0),
+            mmap_2m_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), final(steps).view(), cpu_id, va, range, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         if range == 0 || range > usize::MAX / 0x200000usize || !va_2m_valid(va) {
             proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
-            return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
+            return RetValueType::Error;
         }
         let span = range * 0x200000usize;
         if va >= usize::MAX - span || !va_2m_range_valid(va, range) {
             proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
-            return (RetValueType::Error, Ghost(kernel_k_to_kernel_u(*old(krnl))));
+            return RetValueType::Error;
         }
         let va_range = VaRange2M::new(va, range);
-        mmap_2m_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range)
+        let (result, _) = mmap_2m_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range);
+        result
     }
 } // verus!

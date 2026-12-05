@@ -212,19 +212,18 @@ pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
 
 /// The syscall result and recorded user-visible steps.
 pub open spec fn unmap_2m_syscall_spec(
-    pre: KernelU, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
+    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
-    &&& decided == pre
-    &&& ret == unmap_2m_syscall_result(decided, cpu_id, va, len)
+    &&& ret == unmap_2m_syscall_result(pre, cpu_id, va, len)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> unmap_2m_syscall_trace(trace, cpu_id, va, len)
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
 pub open spec fn unmap_2m_syscall_post(
-    pre: &KernelK, post: &KernelK, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
+    pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
-    &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), decided, trace, cpu_id, va, len, ret)
+    &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
     &&& ret is Success ==> {
         let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
         let pt = pre.prc_mp.spec_index(process).view().pagetable;
