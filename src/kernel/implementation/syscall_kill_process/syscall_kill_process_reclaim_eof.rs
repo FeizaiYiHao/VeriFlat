@@ -148,7 +148,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_4k_fold_sum_unchanged_forall(prc_ptr, caller, -dp4k);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp4k);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(prc_ptr, dp4k);
         }
@@ -157,7 +164,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         reveal(container_process_allocator_quota_2m_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_2m_fold_sum_unchanged_forall(prc_ptr, caller, -dp2m);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp2m);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, dp2m);
         }
@@ -166,7 +180,14 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
         reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            two_members_transfer_implies_process_effective_quota_1g_fold_sum_unchanged_forall(prc_ptr, caller, -dp1g);
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+            let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.prc_mp.spec_index(p)))
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
+                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp1g);
+            };
         } else {
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, dp1g);
         }
