@@ -81,6 +81,7 @@ pub fn release_endpoint_last_reference(
             let b = final(krnl).prc_mp.spec_index(caller);
             &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, caller)
             &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if old(krnl).ctn_mp.spec_index(a.view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view().quota_4k >= a.view().quota_4k
             &&& b.view_lock() == a.view_lock()
             &&& b.is_init() == a.is_init()
             &&& b.control() == a.control()

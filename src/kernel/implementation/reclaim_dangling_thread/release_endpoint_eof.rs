@@ -305,6 +305,7 @@ pub(super) proof fn release_endpoint_eof_fields(
             let b = post.prc_mp.spec_index(caller);
             &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
             &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if start.ctn_mp.spec_index(a.view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view().quota_4k >= a.view().quota_4k
             &&& b.view_lock() == a.view_lock()
             &&& b.is_init() == a.is_init()
             &&& b.control() == a.control()
