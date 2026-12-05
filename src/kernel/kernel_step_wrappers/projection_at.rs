@@ -471,11 +471,19 @@ pub proof fn process_sole_live_pcid_holder_wf_at(krnl: &KernelK, prc_ptr: RwLock
             process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, other);
         }
     }
+    assert(krnl.pcid_cnt_mp.spec_index(table).owning_container.view() == ctn) by {
+        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp,
+            krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+    }
     if process_sole_live_pcid_holder(u, prc_ptr) {
         assert forall|other: RwLockProcessPtr| #[trigger] holders.contains(other) implies other == prc_ptr by {
             process_pcid_counter_wf_holder_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, table, pcid, other);
             process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, other);
             kernel_process_projection_at(krnl, other);
+            assert(u.process_map[other].owning_container == u.process_map[prc_ptr].owning_container);
+            assert(u.process_map[other].pcid == u.process_map[prc_ptr].pcid);
+            assert(!u.process_map[other].zombie);
         }
         assert(holders =~= set![prc_ptr]);
         broadcast use vstd::set::lemma_set_empty_len;
