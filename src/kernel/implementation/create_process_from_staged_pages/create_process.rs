@@ -193,7 +193,7 @@ pub fn create_process_from_staged_pages(
         assert(!parent_ancestors.contains(parent_ptr)) by { process_uppertree_seq_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, parent_ptr); };
         assert(!krnl.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by { process_children_parent_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, process_pg_ptr); };
         assert(parent_children.len() <= NUM_PAGES) by { process_children_parent_wf_implies_children_in_tree(root_process, process_tree_dom, krnl.prc_mp, parent_ptr); distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&*krnl, parent_children); };
-        thread_pcid_reservation_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, krnl.pcid_cnt_mp, staging_thrd_ptr);
+        thread_pcid_counter_reservation_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, krnl.pcid_cnt_mp, staging_thrd_ptr);
         let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
         assert(krnl.pcid_cnt_mp.dom().contains(table_ptr) && krnl.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pcid_allc_ptr)
             by { reveal(pcid_allocator_pcid_counters_wf); };

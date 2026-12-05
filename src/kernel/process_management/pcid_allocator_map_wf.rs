@@ -24,34 +24,26 @@ pub proof fn pcid_allocator_perms_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pc
         pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
 { reveal(pcid_allocator_perms_wf); }
 
-/// Each allocator's ghost part is well formed and its free stack holds exactly the nonzero PCIDs that have no holder and
-/// no reservation.
+/// A free PCID has no reservation. Holder/count consistency is checked separately
+/// against the matching counter table.
 #[verifier::opaque]
 pub open spec fn pcid_allocator_free_stack_wf(pcid_allc_mp: PcidAllocatorLockedMap) -> bool {
-    forall|pa: RwLockPcidAllocatorPtr|
-        #![trigger pcid_allc_mp.dom().contains(pa)]
+    forall|pa: RwLockPcidAllocatorPtr| #![trigger pcid_allc_mp.dom().contains(pa)]
         pcid_allc_mp.dom().contains(pa) ==> {
             &&& pcid_allc_mp.spec_index(pa).view_ghost().wf()
             &&& forall|pcid: Pcid| #![trigger pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
-                pcid_valid(pcid) ==> (pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid) <==> {
-                    &&& pcid != KERNEL_DEFAULT_PCID
-                    &&& pcid_allc_mp.spec_index(pa).view_ghost().holders[pcid as int].is_empty()
-                    &&& !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
-                })
+                pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)
+                    ==> !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
         }
 }
 
-/// Allocator `pcid_allc_ptr`'s ghost part is well formed and its free stack holds `pcid` exactly when `pcid` is free.
 pub proof fn pcid_allocator_free_stack_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_allocator_free_stack_wf(pcid_allc_mp),
         pcid_allc_mp.dom().contains(pcid_allc_ptr),
     ensures
         pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().wf(),
-        pcid_valid(pcid) ==> (pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid) <==> {
-            &&& pcid != KERNEL_DEFAULT_PCID
-            &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pcid as int].is_empty()
-            &&& !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid)
-        }),
+        pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
+            ==> !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
 { reveal(pcid_allocator_free_stack_wf); }
 }

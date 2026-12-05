@@ -733,7 +733,9 @@ pub fn pcid_allocator_map_claim(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
             let old_ghost = old(pcid_allc_mp).spec_index(allc_ptr).view_ghost();
             &&& pcid == old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().last()
             &&& pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
-            &&& old_ghost.holders[pcid as int].is_empty() && !old_ghost.reserved.dom().contains(pcid)
+            &&& old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(pcid)
+            &&& !final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(pcid)
+            &&& !old_ghost.reserved.dom().contains(pcid)
             &&& final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view() == old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().drop_last()
             &&& forall|q: Pcid| #![trigger final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q)] #![trigger old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q)]
                 old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q) <==> q == pcid || final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q)
@@ -755,104 +757,11 @@ pub fn pcid_allocator_map_claim(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
         let pcid = ret->Some_0;
         pcid_allocator_free_stack_wf_at(pre, allc_ptr, pcid);
         let old_ghost = pre.spec_index(allc_ptr).view_ghost();
-        pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { reserved: old_ghost.reserved.insert(pcid, thrd_ptr), ..old_ghost });
+        pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { reserved: old_ghost.reserved.insert(pcid, thrd_ptr) });
         pcid_allocator_map_claim_eof(pre, *pcid_allc_mp, allc_ptr, thrd_ptr, pcid);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     ret
-}
-
-/// The child `prc_ptr` takes over the PCID `pcid` its creator reserved in allocator `allc_ptr`, without the allocator's lock:
-/// it becomes the PCID's holder and the reservation ends. Only the allocator's ghost part changes.
-pub proof fn pcid_allocator_map_take_reservation(tracked pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid,
-    held_locks: Map<RwLockPcidAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId)
-    requires
-        pcid_allocator_perms_wf(*old(pcid_allc_mp)),
-        pcid_allocator_free_stack_wf(*old(pcid_allc_mp)),
-        old(pcid_allc_mp).dom().contains(allc_ptr),
-        old(pcid_allc_mp).spec_index(allc_ptr).view_ghost().reserved.dom().contains(pcid),
-    ensures
-        pcid_allocator_perms_wf(*final(pcid_allc_mp)),
-        pcid_allocator_free_stack_wf(*final(pcid_allc_mp)),
-        final(pcid_allc_mp).perms_wf(),
-        final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
-        final(pcid_allc_mp).dom() == old(pcid_allc_mp).dom(),
-        old(pcid_allc_mp).typed_lock_map_aligned(held_locks, thread_id) ==> final(pcid_allc_mp).typed_lock_map_aligned(held_locks, thread_id),
-        final(pcid_allc_mp).spec_index(allc_ptr).view() == old(pcid_allc_mp).spec_index(allc_ptr).view(),
-        final(pcid_allc_mp).spec_index(allc_ptr).inv(),
-        final(pcid_allc_mp).spec_index(allc_ptr).view_ghost().take_reservation_ensures(&old(pcid_allc_mp).spec_index(allc_ptr).view_ghost(), pcid, prc_ptr),
-        final(pcid_allc_mp).spec_index(allc_ptr).locking_thread() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread(),
-        final(pcid_allc_mp).spec_index(allc_ptr).being_killed() == old(pcid_allc_mp).spec_index(allc_ptr).being_killed(),
-        final(pcid_allc_mp).lock_id_by_key(allc_ptr) == old(pcid_allc_mp).lock_id_by_key(allc_ptr),
-        forall|ptr: RwLockPcidAllocatorPtr|
-            #![trigger final(pcid_allc_mp).view().spec_index(ptr).is_init()]
-            old(pcid_allc_mp).dom().contains(ptr) ==> {
-                &&& final(pcid_allc_mp).view().spec_index(ptr).is_init() == old(pcid_allc_mp).view().spec_index(ptr).is_init()
-                &&& final(pcid_allc_mp).view().spec_index(ptr).addr() == old(pcid_allc_mp).view().spec_index(ptr).addr()
-            },
-{
-    let ghost pre = *pcid_allc_mp;
-    assert(pcid_allc_mp.perms_wf() && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_perms_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_perms_wf_at(*pcid_allc_mp, allc_ptr); };
-    pcid_allocator_free_stack_wf_at(pre, allc_ptr, pcid);
-    let ghost old_ghost = pre.spec_index(allc_ptr).view_ghost();
-    pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { holders: old_ghost.holders.update(pcid as int, set![prc_ptr]), reserved: old_ghost.reserved.remove(pcid) });
-    pcid_allocator_map_take_reservation_eof(pre, *pcid_allc_mp, allc_ptr, prc_ptr, pcid);
-    assert(pre.typed_lock_map_aligned(held_locks, thread_id) ==> pcid_allc_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
-}
-
-/// Pushes the PCID `pcid` of `prc_ptr`, its holder in the write-held allocator `allc_ptr`, back on the free stack; `prc_ptr` stops
-/// holding it.
-pub fn pcid_allocator_map_release(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid, Tracked(lctx): Tracked<&LocalContext>,
-    Tracked(allocator_lock_perm): Tracked<&LockPerm>)
-    requires
-        pcid_allocator_perms_wf(*old(pcid_allc_mp)),
-        pcid_allocator_free_stack_wf(*old(pcid_allc_mp)),
-        old(pcid_allc_mp).dom().contains(allc_ptr),
-        old(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
-        typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
-        allocator_lock_perm.state() is WriteLock,
-        allocator_lock_perm.thread_id() == lctx.thread_id(),
-        allocator_lock_perm.lock_id() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread()->Write_lock_id,
-        pcid_valid(pcid),
-        old(pcid_allc_mp).spec_index(allc_ptr).view_ghost().holders[pcid as int].contains(prc_ptr),
-    ensures
-        pcid_allocator_perms_wf(*final(pcid_allc_mp)),
-        pcid_allocator_free_stack_wf(*final(pcid_allc_mp)),
-        final(pcid_allc_mp).perms_wf(),
-        final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
-        final(pcid_allc_mp).dom() == old(pcid_allc_mp).dom(),
-        final(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
-        final(pcid_allc_mp).spec_index(allc_ptr).locking_thread() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread(),
-        final(pcid_allc_mp).spec_index(allc_ptr).being_killed() == old(pcid_allc_mp).spec_index(allc_ptr).being_killed(),
-        final(pcid_allc_mp).lock_id_by_key(allc_ptr) == old(pcid_allc_mp).lock_id_by_key(allc_ptr),
-        final(pcid_allc_mp).spec_index(allc_ptr).view().owning_container == old(pcid_allc_mp).spec_index(allc_ptr).view().owning_container,
-        final(pcid_allc_mp).spec_index(allc_ptr).view().container_depth == old(pcid_allc_mp).spec_index(allc_ptr).view().container_depth,
-        final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view() == old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().push(pcid),
-        forall|q: Pcid| #![trigger final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q)] #![trigger old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q)]
-            final(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q) <==> q == pcid || old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(q),
-        final(pcid_allc_mp).spec_index(allc_ptr).view_ghost().release_ensures(&old(pcid_allc_mp).spec_index(allc_ptr).view_ghost(), pcid),
-        old(pcid_allc_mp).spec_index(allc_ptr).view_ghost().holders[pcid as int] == set![prc_ptr],
-        forall|ptr: RwLockPcidAllocatorPtr|
-            #![trigger final(pcid_allc_mp).view().spec_index(ptr).is_init()]
-            old(pcid_allc_mp).dom().contains(ptr) ==> {
-                &&& final(pcid_allc_mp).view().spec_index(ptr).is_init() == old(pcid_allc_mp).view().spec_index(ptr).is_init()
-                &&& final(pcid_allc_mp).view().spec_index(ptr).addr() == old(pcid_allc_mp).view().spec_index(ptr).addr()
-            },
-{
-    assert(pcid_allc_mp.perms_wf() && pcid_allc_mp.spec_index(allc_ptr).is_init()
-        && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_perms_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_perms_wf_at(*pcid_allc_mp, allc_ptr); };
-    let ghost pre = *pcid_allc_mp;
-    proof { pcid_allocator_free_stack_wf_at(pre, allc_ptr, pcid); }
-    {
-        let allocator = pcid_allc_mp.borrow_mut_typed(allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(lctx), Tracked(allocator_lock_perm));
-        allocator.push_free(pcid);
-    }
-    proof {
-        let old_ghost = pre.spec_index(allc_ptr).view_ghost();
-        pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { holders: old_ghost.holders.update(pcid as int, Set::empty()), ..old_ghost });
-        pcid_allocator_map_release_eof(pre, *pcid_allc_mp, allc_ptr, prc_ptr, pcid);
-        assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
-    }
 }
 
 /// Return an empty PCID cell to its allocator and remove its stale reservation.
@@ -862,6 +771,7 @@ pub fn pcid_allocator_map_release_last_holder(
     Tracked(allocator_lock_perm): Tracked<&LockPerm>)
     requires
         pcid_allocator_perms_wf(*old(pcid_allc_mp)),
+        pcid_allocator_free_stack_wf(*old(pcid_allc_mp)),
         old(pcid_allc_mp).dom().contains(allc_ptr),
         old(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
@@ -877,6 +787,7 @@ pub fn pcid_allocator_map_release_last_holder(
         typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (pcid_counters_ptr(allc_ptr), pcid), TypedLockMode::Write),
     ensures
         pcid_allocator_perms_wf(*final(pcid_allc_mp)),
+        pcid_allocator_free_stack_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).perms_wf(),
         final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
         final(pcid_allc_mp).dom() == old(pcid_allc_mp).dom(),
@@ -906,8 +817,8 @@ pub fn pcid_allocator_map_release_last_holder(
     }
     proof {
         let old_ghost = pre.spec_index(allc_ptr).view_ghost();
-        pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { reserved: old_ghost.reserved.remove(pcid), ..old_ghost });
-        pcid_allocator_map_release_last_holder_eof(pre, *pcid_allc_mp, allc_ptr);
+        pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { reserved: old_ghost.reserved.remove(pcid) });
+        pcid_allocator_map_release_last_holder_eof(pre, *pcid_allc_mp, allc_ptr, pcid);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }

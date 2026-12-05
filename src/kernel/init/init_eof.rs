@@ -530,7 +530,7 @@ pub(super) proof fn boot_process_management_inv_eof(
     assert(container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
-    assert(thread_pcid_reservation_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, krnl.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.pcid_allc_mp, krnl.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     boot_layout_implies_container_thread_scheduler_wf(krnl, layout, scheduler_node_addr);
     assert(container_thread_wf(krnl.ctn_mp, krnl.thrd_mp)) by { reveal(container_thread_wf); };
     assert(process_cpu_wf(krnl.prc_mp, krnl.cpu_arr)) by { reveal(process_cpu_wf); };
