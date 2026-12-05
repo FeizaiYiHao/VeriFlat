@@ -733,7 +733,6 @@ pub(crate) fn kill_reclaim_zombify(
         pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allc_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, target);
-        process_sole_live_pcid_holder_wf_at(&*krnl, target);
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
     }
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
@@ -745,7 +744,12 @@ pub(crate) fn kill_reclaim_zombify(
         proof { allocator_perm = Some(lock_perm); }
     }
     let ghost locked = *krnl;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); }
+    proof {
+        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
+        process_sole_live_pcid_holder_wf_at(&*krnl, target);
+        kernel_process_maps_unchanged_implies_u_process_map(&entry_k, &*krnl);
+        pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
+    }
     let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(target), Tracked(&*lctx), Tracked(&counter_perm));
     if last_holder {
         proof { assert(remaining == 0); }

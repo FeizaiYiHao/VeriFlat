@@ -14,7 +14,7 @@ verus! {
 pub(super) fn thread_exit_destroy_remove_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
-    table_ptr: RwLockPcidCountersPtr, pcid: Pcid, last_holder: bool,
+    table_ptr: RwLockPcidCountersPtr, pcid: Pcid, last: bool, last_holder: bool,
     Tracked(cpu_lock_perm): Tracked<&LockPerm>, Tracked(container_lock_perm): Tracked<&Option<LockPerm>>, Tracked(process_lock_perm): Tracked<&LockPerm>,
     Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(cache_lock_perm): Tracked<&LockPerm>,
     Tracked(quota_lock_perm): Tracked<&LockPerm>, Tracked(needflush_lock_perm): Tracked<&LockPerm>, Tracked(counter_lock_perm): Tracked<&Option<LockPerm>>,
@@ -99,7 +99,8 @@ pub(super) fn thread_exit_destroy_remove_thread(
         },
         pcid == old(krnl).prc_mp.spec_index(prc_ptr).view().pcid,
         table_ptr == pcid_counters_ptr(pcid_allc_ptr),
-        last_holder == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 && old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
+        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
+        last_holder == (last && old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
             &&& old(krnl).pcid_cnt_mp.dom().contains(table_ptr)
             &&& pcid_valid(pcid)
@@ -256,6 +257,18 @@ pub(super) fn thread_exit_destroy_remove_thread(
         let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
         (thread.proc_linkedlist_node.addr(), thread.quota_4k, thread.quota_2m, thread.quota_1g)
     };
+    if last {
+        proof {
+            pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
+        }
+        let tracked lock_perm = counter_lock_perm.tracked_borrow();
+        let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(prc_ptr), Tracked(&*lctx), Tracked(lock_perm));
+        if last_holder {
+            proof { assert(remaining == 0); }
+            let tracked lock_perm = pcid_allocator_lock_perm.tracked_borrow();
+            pcid_allocator_map_release(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
+        }
+    }
     let (proc_node_perm, zombie) = {
         let process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm));
         let node_perm = process.remove_exiting_thread(proc_node, quota_4k, quota_2m, quota_1g);
@@ -265,15 +278,6 @@ pub(super) fn thread_exit_destroy_remove_thread(
         remove_thread_from_container_sets(&mut krnl.ctn_mp, ctn_ptr, thrd_ptr, uppers, lctx.container_lock_map(), lctx.thread_id());
         container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().index_of_first_ensures(thrd_ptr);
-    }
-    if zombie {
-        let tracked lock_perm = counter_lock_perm.tracked_borrow();
-        let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(prc_ptr), Tracked(&*lctx), Tracked(lock_perm));
-        if last_holder {
-            proof { assert(remaining == 0); }
-            let tracked lock_perm = pcid_allocator_lock_perm.tracked_borrow();
-            pcid_allocator_map_release(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
-        }
     }
     if zombie && root {
         let tracked container_lock_perm = container_lock_perm.tracked_borrow();

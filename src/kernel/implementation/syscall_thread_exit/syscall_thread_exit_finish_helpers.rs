@@ -265,7 +265,6 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
         if last {
             process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
-            process_sole_live_pcid_holder_wf_at(&*krnl, prc_ptr);
         }
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
@@ -291,7 +290,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&quota_k, &KernelK { pcid_allc_mp: quota_k.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&finish_k, &KernelK { pcid_allc_mp: finish_k.pcid_allc_mp, ..*krnl })) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
-    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last_holder,
+    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last, last_holder,
         Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm), Tracked(cache_lock_perm),
         Tracked(quota_lock_perm), Tracked(needflush_lock_perm), Tracked(counter_lock_perm), Tracked(pcid_allocator_lock_perm), root);
     proof {
