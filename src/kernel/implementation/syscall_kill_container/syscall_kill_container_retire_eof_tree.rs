@@ -92,7 +92,7 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
-        thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp),
+        thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr);
@@ -104,8 +104,8 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
     };
     assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_scheduler_wf); reveal(container_thread_wf); reveal(container_scheduler_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-        reveal(thread_pcid_reservation_wf); reveal(container_thread_wf); reveal(container_pcid_allocator_wf);
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
+        reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(container_pcid_allocator_wf);
     };
 }
 

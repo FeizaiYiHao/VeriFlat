@@ -214,7 +214,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProc
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
 }
 
 /// Returning the target's whole `size` quota to its container's `size` allocator keeps the kernel invariant.
@@ -278,7 +278,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
 }
 
 /// Marking the write-held reclaimed target `prc_ptr`, whose tables map nothing and which owns no thread, as having
@@ -370,8 +370,8 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-        reveal(thread_pcid_reservation_wf);
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
+        reveal(thread_pcid_counter_reservation_wf);
         let pcid = pre.prc_mp.spec_index(prc_ptr).view().pcid;
         let table = pcid_counters_ptr(pcid_allc_ptr);
         let count = pre.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view().count;
