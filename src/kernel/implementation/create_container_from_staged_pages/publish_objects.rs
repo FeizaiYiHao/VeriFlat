@@ -579,7 +579,7 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
 ) -> (ret: (Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         pcid_allocator_perms_wf(old(krnl).pcid_allc_mp),
-        old(krnl).pcid_cnt_mp.perms_wf(),
+        pcid_counters_perms_wf(old(krnl).pcid_cnt_mp),
         container_perms_wf(old(krnl).ctn_mp),
         cpu_offline_flags_wf(old(krnl).cpu_offline_mp, old(krnl).cpu_arr),
         old(krnl).pcid_allc_mp.typed_lock_map_aligned(old(lctx).pcid_allocator_lock_map(), old(lctx).thread_id()),
@@ -681,9 +681,10 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
             },
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(krnl).pcid_allc_mp.perms_wf(),
-        final(krnl).pcid_cnt_mp.perms_wf(),
         final(krnl).pcid_cnt_mp.dom() =~= old(krnl).pcid_cnt_mp.dom().insert(pcid_counters_ptr(child_pcid_allc_ptr)),
         forall|ptr: usize| #![trigger final(krnl).pcid_cnt_mp.spec_index(ptr)] old(krnl).pcid_cnt_mp.dom().contains(ptr) ==> final(krnl).pcid_cnt_mp.spec_index(ptr) == old(krnl).pcid_cnt_mp.spec_index(ptr),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).addr() == pcid_counters_ptr(child_pcid_allc_ptr),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).inv(),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).initially_unlocked_with_root(child_prc_ptr),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).owning_container.view() == pcid_allocator_value.owning_container.view(),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).container_depth.view() == pcid_allocator_value.container_depth.view(),

@@ -161,7 +161,7 @@ pub(super) fn publish_staged_container_root_mutation(
         final(krnl).cpu_set_mp.spec_index(cpu_set_page).inv(),
         final(krnl).pcid_allc_mp.perms_wf(),
         final(krnl).pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
-        final(krnl).pcid_cnt_mp.perms_wf(),
+        final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
         final(krnl).allc_4k_mp.perms_wf(),
         final(krnl).allc_4k_mp.spec_index(allocator_4k_page).inv(),
         final(krnl).allc_2m_mp.perms_wf(),

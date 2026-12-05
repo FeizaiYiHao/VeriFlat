@@ -791,8 +791,9 @@ pub open spec fn boot_kernel_state(
         krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allocator).view_ghost() == pcid_allocator_ghost_with_root(layout.root_process)
     // PCID counter table.
-    &&& krnl.pcid_cnt_mp.perms_wf()
     &&& krnl.pcid_cnt_mp.dom() =~= set![pcid_counters_ptr(layout.pcid_allocator)]
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).addr() == pcid_counters_ptr(layout.pcid_allocator)
+    &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).inv()
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).initially_unlocked_with_root(layout.root_process)
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).owning_container.view() == layout.root_container
     &&& krnl.pcid_cnt_mp.spec_index(pcid_counters_ptr(layout.pcid_allocator)).container_depth.view() == 0

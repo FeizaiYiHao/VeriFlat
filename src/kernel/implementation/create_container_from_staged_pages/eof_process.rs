@@ -211,6 +211,7 @@ pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(
 )
     requires
         pre.inv(),
+        page_ptr_2m_valid(pcid_allocator_page),
         post.subsystems_inv(),
         publish_staged_container_root_eof_transition_framing(
             pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
@@ -277,6 +278,7 @@ pub(super) proof fn publish_staged_container_root_eof_process_management_inv(
 )
     requires
         pre.inv(),
+        page_ptr_2m_valid(pcid_allocator_page),
         post.subsystems_inv(),
         post.memory_management_inv(),
         publish_staged_container_root_eof_transition_framing(
