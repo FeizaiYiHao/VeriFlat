@@ -30,7 +30,6 @@ pub fn reclaim_dangling_thread(
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
         },
-
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
@@ -142,7 +141,12 @@ pub fn reclaim_dangling_thread(
         }
     }
     let to_process = match refund_prc { Some(caller) => krnl.prc_mp.borrow_rodata(caller).borrow().owning_container == owner, None => false };
-    let Tracked(quota_lock_perm) = if !to_process { let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx)); Tracked(Some(perm)) } else { Tracked(None) };
+    let Tracked(quota_lock_perm) = if !to_process {
+        let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
+        Tracked(Some(perm))
+    } else {
+        Tracked(None)
+    };
     let ghost start = steps.snapshot_k();
     let ghost entry = *krnl;
     proof {

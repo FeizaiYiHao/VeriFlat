@@ -2,10 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The killed dangling thread `dangling_ptr`, which no process or other thread refers to and which holds no quota, leaves the thread
-/// map and the thread sets of its container and that container's ancestors, and its page returns through its free-list
-/// node at `cache_node_addr` to shard `cpu_id` of the 4K allocator `allc_ptr` of its owner `owner`, whose quota
-/// grows by one.
+/// Reclaim the killed dangling thread and return its page to the owner's CPU cache.
+/// Credit the caller process when it owns that page's container; otherwise credit the owner's allocator.
 #[verifier::opaque]
 pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,

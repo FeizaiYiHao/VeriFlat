@@ -28,7 +28,6 @@ pub fn drop_endpoint_descriptor(
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
         },
-
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),
@@ -134,8 +133,7 @@ pub fn drop_endpoint_descriptor(
                 assert(krnl.ctn_mp.spec_index(krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr)
                     == (krnl.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container)) by {
                     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
-                    container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, page_ptr2page_index(ep_ptr));
-                    reveal(container_owned_pages_wf);
+                    container_owned_pages_wf_at(krnl.ctn_mp, krnl.pg_arr, krnl.prc_mp.spec_index(caller).view_rodata().view().owning_container, page_ptr2page_index(ep_ptr));
                 };
             }
         }

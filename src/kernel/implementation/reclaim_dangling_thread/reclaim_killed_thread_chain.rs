@@ -34,7 +34,6 @@ pub(super) fn release_killed_thread_descriptors(
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
         },
-
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),
@@ -203,9 +202,8 @@ pub(super) fn release_killed_thread_descriptors(
                         assert(drop_pre.ctn_mp.spec_index(drop_pre.prc_mp.spec_index(caller).view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr)
                             == (drop_pre.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == drop_pre.prc_mp.spec_index(caller).view_rodata().view().owning_container)) by {
                             page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
-                            container_owned_pages_wf_backward_at(drop_pre.ctn_mp, drop_pre.pg_arr, page_ptr2page_index(ep_ptr));
-                            reveal(container_owned_pages_wf);
-                        };
+                            container_owned_pages_wf_at(drop_pre.ctn_mp, drop_pre.pg_arr, drop_pre.prc_mp.spec_index(caller).view_rodata().view().owning_container, page_ptr2page_index(ep_ptr));
+                                };
                     }
                     kernel_killed_endpoint_released_implies_u_step(&drop_pre, &*krnl, cpu_id, thrd_ptr, ep_ptr, index, refund_prc);
                 } else {
@@ -391,7 +389,6 @@ pub fn reclaim_killed_thread_chain(
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
         },
-
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).kernel_view_locking_state() is Acquire,
         cpu_id == old(lctx).cpu_id(),
