@@ -32,11 +32,15 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
     let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
     let pcid_allc_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+    let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+    let pcid = pre_process.view().pcid;
+    let pre_counter = pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+    let post_counter = post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
     let pre_pcid_allocator = pre.pcid_allc_mp.spec_index(pcid_allc_ptr);
     let post_pcid_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame,
-        ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, ..pre
+        ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id)
@@ -136,12 +140,17 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& post_allocator.quota.view_ghost() == pre_allocator.quota.view_ghost()
     &&& post_allocator.quota.locking_thread() == pre_allocator.quota.locking_thread()
     &&& post_allocator.quota.being_killed() == pre_allocator.quota.being_killed()
-    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom()
     &&& if zombie {
+        &&& PcidCountersUnLockedMap::holder_change_frame(pre.pcid_cnt_mp, post.pcid_cnt_mp, table_ptr, pcid)
+        &&& pre_counter.holders.view().contains(prc_ptr)
+        &&& post_counter.holders.view() == pre_counter.holders.view().remove(prc_ptr)
+        &&& post_counter.count + 1 == pre_counter.count
+    } else { post.pcid_cnt_mp == pre.pcid_cnt_mp }
+    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom()
+    &&& if zombie && pre_counter.count == 1 {
         &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
         &&& pcid_valid(pre_process.view().pcid)
-        &&& pre_pcid_allocator.view_ghost().holders[pre_process.view().pcid as int] == set![prc_ptr]
-        &&& post_pcid_allocator.view_ghost().release_ensures(&pre_pcid_allocator.view_ghost(), pre_process.view().pcid)
+        &&& post_pcid_allocator.view_ghost().reserved == pre_pcid_allocator.view_ghost().reserved.remove(pcid)
         &&& post_pcid_allocator.view().owning_container == pre_pcid_allocator.view().owning_container
         &&& post_pcid_allocator.view().container_depth == pre_pcid_allocator.view().container_depth
         &&& post_pcid_allocator.view().free_stack.view() == pre_pcid_allocator.view().free_stack.view().push(pre_process.view().pcid)

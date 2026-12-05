@@ -295,15 +295,20 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
         pre.pcid_allc_mp.dom().contains(allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid != KERNEL_DEFAULT_PCID,
-        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, ..*pre }),
+        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..*pre }),
         post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
-        post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view().push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
+        post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == {
+            let free = pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view();
+            if process_sole_live_pcid_holder(kernel_k_to_kernel_u(*pre), prc_ptr) {
+                free.push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid)
+            } else { free }
+        },
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
             let process = a.process_map[prc_ptr];
             let container = a.container_map[process.owning_container];
-            kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(process.owning_container, ContainerU { free_pcids: container.free_pcids.push(process.pcid), ..container })
+            kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
@@ -314,7 +319,7 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
     kernel_container_projection_at(pre, ctn_ptr);
     let process = a.process_map[prc_ptr];
     let container = a.container_map[ctn_ptr];
-    assert_maps_equal!(b.container_map, a.container_map.insert(ctn_ptr, ContainerU { free_pcids: container.free_pcids.push(process.pcid), ..container }), c => {
+    assert_maps_equal!(b.container_map, a.container_map.insert(ctn_ptr, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }), c => {
         if pre.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c);
             if c != ctn_ptr {
@@ -329,7 +334,7 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
 pub proof fn kernel_process_zombified_implies_u_process_map(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr)
     requires
         pre.prc_mp.dom().contains(prc_ptr),
-        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, ..*pre }),
+        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom(),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] pre.prc_mp.dom().contains(p) && p != prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
         post.prc_mp.spec_index(prc_ptr).view() == (Process { zombie: true, state: post.prc_mp.spec_index(prc_ptr).view().state, ..pre.prc_mp.spec_index(prc_ptr).view() }),

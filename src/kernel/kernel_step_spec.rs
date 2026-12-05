@@ -1490,7 +1490,9 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
         pre.ctn_mp.dom().contains(c) ==> {
             let free = pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view();
             post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
-                == if zombie && c == ctn_ptr { free.push(pre_process.view_rodata().view().pcid) } else { free }
+                == if zombie && c == ctn_ptr && process_sole_live_pcid_holder(kernel_k_to_kernel_u(*pre), prc_ptr) {
+                    free.push(pre_process.view_rodata().view().pcid)
+                } else { free }
         }
     &&& post.cpu_set_mp == pre.cpu_set_mp
     &&& post.cpu_offline_mp == pre.cpu_offline_mp

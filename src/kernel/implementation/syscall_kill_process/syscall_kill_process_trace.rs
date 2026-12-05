@@ -943,7 +943,7 @@ pub(crate) proof fn kill_zombify_step_from_u(pre: KernelU, zombified: KernelU, p
             let process = pre.process_map[target];
             let container = pre.container_map[process.owning_container];
             zombified == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, ContainerU { free_pcids: container.free_pcids.push(process.pcid), ..container }),
+                container_map: pre.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(pre, target) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
                 process_map: pre.process_map.insert(target, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..process }),
                 ..pre
             })

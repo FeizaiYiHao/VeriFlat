@@ -1084,7 +1084,7 @@ pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cp
             new_u.container_map.spec_index(c) == if c == ctn_ptr {
                 ContainerU {
                     zombie: container.zombie || (zombie && container.root_process == prc_ptr), owned_threads: container.owned_threads.remove(thrd_ptr), quota_4k,
-                    free_pcids: if zombie { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container
+                    free_pcids: if zombie && process_sole_live_pcid_holder(old_u, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container
                 }
             } else { ContainerU { quota_4k, ..container } }
         }

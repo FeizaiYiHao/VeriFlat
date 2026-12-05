@@ -729,23 +729,33 @@ pub(crate) fn kill_reclaim_zombify(
     }
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     proof {
-        let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-        assert({
-            &&& krnl.pcid_allc_mp.dom().contains(pcid_allc_ptr)
-            &&& krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_container.view() == ctn_ptr
-            &&& ctn_ptr == cpu.owning_container || krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view().container_depth.view() > cpu.container_depth
-        }) by { container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); };
-        assert({
-            &&& krnl.prc_mp.spec_index(target).view().pcid == pcid
-            &&& pcid_valid(pcid)
-            &&& pcid != KERNEL_DEFAULT_PCID
-            &&& krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().holders[pcid as int].contains(target)
-        }) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, target); };
+        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
+        pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allc_ptr);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, target);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
     }
-    let Tracked(pcid_allocator_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
+    let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
+    let Tracked(counter_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
+    let last_holder = krnl.pcid_cnt_mp.counter_count(table_ptr, pcid, Tracked(&counter_perm)) == 1;
+    let tracked mut allocator_perm: Option<LockPerm> = None;
+    if last_holder {
+        let Tracked(lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
+        proof { allocator_perm = Some(lock_perm); }
+    }
     let ghost locked = *krnl;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); }
-    pcid_allocator_map_release(&mut krnl.pcid_allc_mp, pcid_allc_ptr, target, pcid, Tracked(&*lctx), Tracked(&pcid_allocator_perm));
+    proof {
+        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
+        process_sole_live_pcid_holder_wf_at(&*krnl, target);
+        kernel_process_maps_unchanged_implies_u_process_map(&entry_k, &*krnl);
+        pcid_allocator_pcid_counters_partition_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr, pcid);
+    }
+    let remaining = krnl.pcid_cnt_mp.remove_holder(table_ptr, pcid, Ghost(target), Tracked(&*lctx), Tracked(&counter_perm));
+    if last_holder {
+        proof { assert(remaining == 0); }
+        let tracked lock_perm = allocator_perm.tracked_borrow();
+        pcid_allocator_map_release_last_holder(&mut krnl.pcid_allc_mp, Ghost(krnl.pcid_cnt_mp), pcid_allc_ptr, pcid, Tracked(&*lctx), Tracked(lock_perm));
+    }
     {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         let process = krnl.prc_mp.borrow_mut_typed(target, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(target_perm));
@@ -753,10 +763,18 @@ pub(crate) fn kill_reclaim_zombify(
         process.state = Ghost(ProcessState::Zombie);
     }
     proof {
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by {
+            reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
+            reveal(LockedMap::typed_lock_map_aligned);
+        };
         assert(kill_zombify_eof_transition_framing(locked, *krnl, target, pcid_allc_ptr)) by { reveal(kill_zombify_eof_transition_framing); };
         kill_zombify_eof(locked, *krnl, target, pcid_allc_ptr);
     }
-    krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(pcid_allocator_perm));
+    if last_holder {
+        let tracked lock_perm = allocator_perm.tracked_unwrap();
+        krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(lock_perm));
+    }
+    krnl.wunlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx), Tracked(counter_perm));
     let ghost zombified_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_scope_progress(scope, target, KillStage::Retire)), Tracked(&*lctx), Tracked(thread_perm));
     proof {

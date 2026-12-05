@@ -3,7 +3,7 @@ verus! {
 use crate::*;
 
 /// PCID allocator payload: the free PCIDs of one container as a stack. Ownership and lock-ordering metadata are ghost
-/// state; the holders and reservations of the PCIDs live in the lock cell's ghost part (`PcidAllocatorGhost`).
+/// state; the reservations of the PCIDs live in the lock cell's ghost part (`PcidAllocatorGhost`).
 /// The allocator and its generic `LockCell` header are backed by one 2MiB page.
 #[repr(C)]
 pub struct PcidAllocator {
@@ -12,10 +12,9 @@ pub struct PcidAllocator {
     pub free_stack: ArrayVec<Pcid, PCID_MAX>,
 }
 
-/// The processes holding each PCID and the PCIDs a creating thread has reserved but not yet given to its child. Updated
-/// without the allocator's lock when a child takes over its creator's reservation.
+/// A pending reservation names its allocating thread. It may remain after the
+/// child becomes a holder and is removed when the last holder releases the PCID.
 pub ghost struct PcidAllocatorGhost {
-    pub holders: Seq<Set<RwLockProcessPtr>>,
     pub reserved: Map<Pcid, RwLockThreadPtr>,
 }
 
@@ -25,44 +24,23 @@ pub open spec fn pcid_initial_free_stack() -> Seq<Pcid> {
     Seq::new((PCID_MAX - 2) as nat, |i: int| (PCID_MAX - 1 - i) as usize)
 }
 
-/// The ghost part of a new allocator whose root process `root` holds PCID 1.
-pub open spec fn pcid_allocator_ghost_with_root(root: RwLockProcessPtr) -> PcidAllocatorGhost {
-    PcidAllocatorGhost {
-        holders: Seq::new(PCID_MAX as nat, |i: int| if i == 1 { set![root] } else { Set::<RwLockProcessPtr>::empty() }),
-        reserved: Map::empty(),
-    }
+/// The root already belongs to the new allocator's counter table.
+pub open spec fn pcid_allocator_ghost_with_root(_root: RwLockProcessPtr) -> PcidAllocatorGhost {
+    PcidAllocatorGhost { reserved: Map::empty() }
 }
 
 impl PcidAllocatorGhost {
-    /// Every PCID has at most one holder, PCID 0 none, and a reserved PCID is a valid nonzero PCID without a holder.
     pub open spec fn wf(&self) -> bool {
-        &&& self.holders.len() == PCID_MAX
-        &&& self.holders[KERNEL_DEFAULT_PCID as int].is_empty()
-        &&& forall|pcid: Pcid| #![trigger self.holders[pcid as int]] pcid_valid(pcid) ==> self.holders[pcid as int].len() <= 1
-        &&& forall|pcid: Pcid| #![trigger self.reserved.dom().contains(pcid)]
-            self.reserved.dom().contains(pcid) ==> pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && self.holders[pcid as int].is_empty()
+        forall|pcid: Pcid| #![trigger self.reserved.dom().contains(pcid)]
+            self.reserved.dom().contains(pcid) ==> pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
     }
 
-    /// `self` is `old` with `pcid` reserved by `thrd_ptr`.
     pub open spec fn reserve_ensures(&self, old: &Self, pcid: Pcid, thrd_ptr: RwLockThreadPtr) -> bool {
-        &&& self.holders == old.holders
-        &&& self.reserved == old.reserved.insert(pcid, thrd_ptr)
+        self.reserved == old.reserved.insert(pcid, thrd_ptr)
     }
 
-    /// `self` is `old` with the reservation of `pcid` ended and `prc_ptr` its only holder.
-    pub open spec fn take_reservation_ensures(&self, old: &Self, pcid: Pcid, prc_ptr: RwLockProcessPtr) -> bool {
-        &&& self.holders == old.holders.update(pcid as int, set![prc_ptr])
-        &&& self.reserved == old.reserved.remove(pcid)
-    }
-
-    /// `self` is `old` with `pcid` released by its holders.
     pub open spec fn release_ensures(&self, old: &Self, pcid: Pcid) -> bool {
-        &&& self.holders == old.holders.update(pcid as int, Set::empty())
-        &&& self.reserved == old.reserved
-    }
-
-    pub open spec fn process_is_unallocated(&self, prc_ptr: RwLockProcessPtr) -> bool {
-        forall|pcid: Pcid| #![trigger self.holders[pcid as int].contains(prc_ptr)] pcid_valid(pcid) ==> !self.holders[pcid as int].contains(prc_ptr)
+        self.reserved == old.reserved.remove(pcid)
     }
 }
 

@@ -14,9 +14,11 @@ verus! {
 pub(super) fn thread_exit_destroy(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(start): Ghost<KernelK>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
+    table_ptr: RwLockPcidCountersPtr, pcid: Pcid, last: bool, last_holder: bool,
     Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(container_lock_perm): Tracked<Option<LockPerm>>, Tracked(process_lock_perm): Tracked<LockPerm>,
     Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(page_lock_perm): Tracked<LockPerm>, Tracked(cache_lock_perm): Tracked<LockPerm>,
-    Tracked(quota_lock_perm): Tracked<LockPerm>, Tracked(needflush_lock_perm): Tracked<LockPerm>, Tracked(pcid_allocator_lock_perm): Tracked<Option<LockPerm>>, root: bool,
+    Tracked(quota_lock_perm): Tracked<LockPerm>, Tracked(needflush_lock_perm): Tracked<LockPerm>, Tracked(counter_lock_perm): Tracked<Option<LockPerm>>,
+    Tracked(pcid_allocator_lock_perm): Tracked<Option<LockPerm>>, root: bool,
 )
     requires
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
@@ -29,7 +31,7 @@ pub(super) fn thread_exit_destroy(
         page_ptr_valid(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
-        *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, ..start }),
+        *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, pcid_cnt_mp: old(krnl).pcid_cnt_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..*old(krnl) }),
         if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 {
             &&& old(krnl).pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, pcid_allc_ptr)
@@ -46,8 +48,8 @@ pub(super) fn thread_exit_destroy(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
-        old(lctx).pcid_counter_lock_map().dom().is_empty(),
-        old(lctx).pcid_allocator_lock_map().dom() =~= if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { set![pcid_allc_ptr] } else { Set::empty() },
+        old(lctx).pcid_counter_lock_map().dom() =~= if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { set![(table_ptr, pcid)] } else { Set::empty() },
+        old(lctx).pcid_allocator_lock_map().dom() =~= if last_holder { set![pcid_allc_ptr] } else { Set::empty() },
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         old(lctx).cpu_set_lock_map().dom().is_empty(),
@@ -101,7 +103,21 @@ pub(super) fn thread_exit_destroy(
             &&& old(krnl).prc_mp.spec_index(prc_ptr).view().quota_2m == 0
             &&& old(krnl).prc_mp.spec_index(prc_ptr).view().quota_1g == 0
         },
+        pcid == old(krnl).prc_mp.spec_index(prc_ptr).view().pcid,
+        table_ptr == pcid_counters_ptr(pcid_allc_ptr),
+        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
+        last_holder == (last && old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
+            &&& old(krnl).pcid_cnt_mp.dom().contains(table_ptr)
+            &&& pcid_valid(pcid)
+            &&& old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (table_ptr, pcid), TypedLockMode::Write)
+            &&& counter_lock_perm is Some
+            &&& counter_lock_perm->Some_0.state() is WriteLock
+            &&& counter_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& counter_lock_perm->Some_0.lock_id() == old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id
+        },
+        last_holder ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write)
             &&& pcid_allocator_lock_perm is Some
             &&& pcid_allocator_lock_perm->Some_0.state() is WriteLock
@@ -147,13 +163,17 @@ pub(super) fn thread_exit_destroy(
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let ghost proc_node_addr = krnl.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr();
     let ghost cache_node_addr = krnl.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr();
-    let zombie = thread_exit_destroy_remove_thread(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr,
+    let zombie = thread_exit_destroy_remove_thread(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last, last_holder,
         Tracked(&cpu_lock_perm), Tracked(&container_lock_perm), Tracked(&process_lock_perm), Tracked(thread_lock_perm), Tracked(&page_lock_perm), Tracked(&cache_lock_perm),
-        Tracked(&quota_lock_perm), Tracked(&needflush_lock_perm), Tracked(&pcid_allocator_lock_perm), root);
+        Tracked(&quota_lock_perm), Tracked(&needflush_lock_perm), Tracked(&counter_lock_perm), Tracked(&pcid_allocator_lock_perm), root);
     let ghost mid = *krnl;
-    if zombie {
+    if last_holder {
         let tracked pcid_allocator_lock_perm = pcid_allocator_lock_perm.tracked_unwrap();
         krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(pcid_allocator_lock_perm));
+    }
+    if zombie {
+        let tracked counter_lock_perm = counter_lock_perm.tracked_unwrap();
+        krnl.wunlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
     }
     let ghost unlocked_k = *krnl;
     krnl.wunlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx), Tracked(needflush_lock_perm));

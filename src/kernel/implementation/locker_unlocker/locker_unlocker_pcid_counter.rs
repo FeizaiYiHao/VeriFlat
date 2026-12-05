@@ -27,6 +27,7 @@ impl KernelK {
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).pcid_cnt_mp.spec_index(other)]
                 final(self).pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> final(self).pcid_cnt_mp.spec_index(other) == old(self).pcid_cnt_mp.spec_index(other),
             final(self).pcid_cnt_mp.spec_index(table_ptr).addr() == old(self).pcid_cnt_mp.spec_index(table_ptr).addr(),
+            final(self).pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == old(self).pcid_cnt_mp.spec_index(table_ptr).backing_allocator(),
             final(self).pcid_cnt_mp.spec_index(table_ptr).owning_container == old(self).pcid_cnt_mp.spec_index(table_ptr).owning_container,
             final(self).pcid_cnt_mp.spec_index(table_ptr).container_depth == old(self).pcid_cnt_mp.spec_index(table_ptr).container_depth,
             forall|other: Pcid| #![trigger final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
@@ -73,6 +74,7 @@ impl KernelK {
             forall|other: RwLockPcidCountersPtr| #![trigger final(self).pcid_cnt_mp.spec_index(other)]
                 final(self).pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> final(self).pcid_cnt_mp.spec_index(other) == old(self).pcid_cnt_mp.spec_index(other),
             final(self).pcid_cnt_mp.spec_index(table_ptr).addr() == old(self).pcid_cnt_mp.spec_index(table_ptr).addr(),
+            final(self).pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == old(self).pcid_cnt_mp.spec_index(table_ptr).backing_allocator(),
             final(self).pcid_cnt_mp.spec_index(table_ptr).owning_container == old(self).pcid_cnt_mp.spec_index(table_ptr).owning_container,
             final(self).pcid_cnt_mp.spec_index(table_ptr).container_depth == old(self).pcid_cnt_mp.spec_index(table_ptr).container_depth,
             forall|other: Pcid| #![trigger final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
@@ -108,10 +110,18 @@ proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, table_ptr: RwLock
         post.pcid_cnt_mp.spec_index(table_ptr).container_depth == pre.pcid_cnt_mp.spec_index(table_ptr).container_depth,
         forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
             post.pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other),
+        forall|pcid: Pcid| #![trigger post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid)]
+            pcid_valid(pcid) ==> post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view()
+                == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view(),
     ensures post.inv(),
 {
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
+    assert(post.process_management_inv()) by {
+        reveal(pcid_allocator_pcid_counters_partition_wf);
+        reveal(process_pcid_counter_wf);
+        reveal(thread_pcid_counter_reservation_wf);
+    };
 }
 
 }
