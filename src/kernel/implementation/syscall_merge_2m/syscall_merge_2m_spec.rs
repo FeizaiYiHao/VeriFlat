@@ -63,4 +63,32 @@ pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n
     } else { trace.len() == 0 }
 }
 
+
+/// The syscall result and recorded user-visible steps.
+pub open spec fn merge_2m_syscall_spec(
+    pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType,
+) -> bool {
+    &&& ret is SuccessUsize ==> ret->SuccessUsize_value <= n
+    &&& merge_2m_syscall_trace(trace, cpu_id, n, ret)
+    &&& merge_2m_syscall_result(pre, cpu_id, n, ret)
+}
+
+/// The user-visible behavior and the concrete kernel guarantees.
+pub open spec fn merge_2m_syscall_post(
+    pre: &KernelK, post: &KernelK, source_pages: Set<PagePtr>, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType,
+) -> bool {
+    &&& merge_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)
+    &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
+    &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0)
+    &&& ret is SuccessUsize ==> pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container)
+    &&& ret is SuccessUsize && n > 0 ==> {
+        let thread = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+        let owner = pre.thrd_mp.spec_index(thread).view().owning_container;
+        let allocator = pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k;
+        &&& post.allc_4k_mp.dom().contains(allocator)
+        &&& merge_2m_complete_heads(merge_2m_source_pages(post.allc_4k_mp.spec_index(allocator))).len() + ret->SuccessUsize_value
+            == merge_2m_complete_heads(source_pages).len()
+    }
+    &&& ret is SuccessUsize ==> ret->SuccessUsize_value == vstd::math::min(n as int, merge_2m_complete_heads(source_pages).len() as int)
+}
 }

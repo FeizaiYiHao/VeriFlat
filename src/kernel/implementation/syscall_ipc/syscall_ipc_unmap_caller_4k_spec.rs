@@ -117,4 +117,13 @@ pub open spec fn unmap_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: C
     &&& unmap_caller_4k_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_caller_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
-} // verus!
+
+/// The user-visible result and full trace.
+pub open spec fn unmap_caller_4k_syscall_post(pre_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize,
+    ret: RetValueType,
+) -> bool {
+    &&& ret == unmap_caller_4k_syscall_result(pre_u, cpu_id, va, range)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_caller_4k_syscall_trace(trace, cpu_id, va, range)
+}
+}

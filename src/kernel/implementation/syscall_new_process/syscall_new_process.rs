@@ -23,27 +23,13 @@ pub fn syscall_new_process(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
     ensures
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        new_process_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, None, false, ret),
+        new_process_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, range, *initial_regs, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        ret is SuccessPairUsize ==> {
-            let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-            let ctn_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container;
-            let child_ptr = ret->SuccessPairUsize_value1;
-            let thrd_ptr = ret->SuccessPairUsize_value2;
-            let source_range = spec_va_range_4k(va, range);
-            &&& range > 0
-            &&& source_range.wf()
-            &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
-        },
-        (ret is SuccessPairUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, None, false) is Success),
-        !(ret is SuccessPairUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, None, false),
 { syscall_new_process_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, None, false, initial_regs) }
 }

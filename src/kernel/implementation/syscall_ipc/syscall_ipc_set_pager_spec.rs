@@ -41,4 +41,23 @@ pub open spec fn set_pager_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, p
         &&& post == pre
     }
 }
-} // verus!
+
+/// The user-visible result and full trace, with the flush decisions supplied where needed.
+pub open spec fn set_pager_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
+    pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
+) -> bool {
+    &&& ret == set_pager_result(pre_u, cpu_id)
+    &&& set_pager_syscall_trace(trace, pre_u,
+        post_u, cpu_id, pager_endpoint, ret)
+}
+
+/// The trace and result together with the physical state facts at the syscall boundary.
+pub open spec fn set_pager_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    &&& set_pager_syscall_spec(pre_u, post_u, trace, cpu_id, pager_endpoint, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
+}

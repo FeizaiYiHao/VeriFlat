@@ -3,6 +3,25 @@ use crate::*;
 use super::syscall_mmap_4k_spec::*;
 
 verus! {
+/// Present writable and executable leaves of the current process are visible in its projected table.
+pub(super) proof fn mmap_4k_success_mapped_from_k(post: &KernelK, cpu_id: CpuId, va: VAddr, range: usize) -> (process: RwLockProcessPtr)
+    requires
+        post.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        mmap_4k_syscall_success_mapped(post, cpu_id, va, range),
+    ensures
+        kernel_k_to_kernel_u(*post).cpu_array[cpu_id as int].current_process == Some(process),
+        kernel_k_to_kernel_u(*post).process_map.dom().contains(process),
+        kernel_k_to_kernel_u(*post).process_map[process].pagetable is Some,
+        mmap_4k_mapping_range_mapped(kernel_k_to_kernel_u(*post).process_map[process].pagetable->Some_0.mapping_4k, va, range),
+{
+    let process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
+    process_cpu_wf_at(post.prc_mp, post.cpu_arr, cpu_id);
+    kernel_cpu_projection_at(post, cpu_id);
+    kernel_process_projection_at(post, process);
+    process
+}
+
 /// The entry state's K facts on the running thread, its process, and its pagetable decide the mmap result `ret`. A range result
 /// checked on `cur`, which has the entry pagetable's mappings, is exact: a range found in use under a read lock has every leaf it
 /// covers present, since its 2M windows are held with their leaves present and every 1G leaf is present, and `found` names a 4K
@@ -566,6 +585,7 @@ pub(super) proof fn mmap_4k_trace_release_step(steps: &KernelSteps, before: Seq<
         mmap_4k_release_step(pre, post, cpu_id),
     ensures
         mmap_4k_syscall_failure_trace(steps.view(), cpu_id, va, range),
+        steps.view().len() == 2,
         steps.view()[1].old_u == pre,
 { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(mmap_4k_trace_after_hold); reveal(mmap_4k_syscall_failure_trace); }
 

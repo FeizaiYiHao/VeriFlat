@@ -41,6 +41,7 @@ pub(super) fn mmap_2m_attempt(
             || mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
         ret.0 is Success ==> mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret.0 is Success) ==> final(steps).view().len() == 0 || mmap_2m_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && ret.1.view() == final(steps).view()[1].old_u,
+        final(steps).view().len() == 0 ==> ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
 {
     let ghost entry_lctx = *lctx;
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);

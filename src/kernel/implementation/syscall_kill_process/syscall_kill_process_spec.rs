@@ -610,4 +610,9 @@ pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
         &&& post == pre
     }
 }
+
+pub open spec fn kill_process_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_index: usize, ret: RetValueType) -> bool {
+    &&& ret == kill_process_syscall_result(pre, cpu_id, child_index)
+    &&& kill_process_syscall_trace(trace, pre, post, cpu_id, child_index, ret is Success)
+}
 } // verus!

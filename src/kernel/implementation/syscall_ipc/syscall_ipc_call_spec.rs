@@ -614,4 +614,70 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
 }
+
+/// The user-visible result and full trace, with the flush decisions supplied where needed.
+pub open spec fn call_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    payload: IPCPayLoad, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
+) -> bool {
+    &&& ipc_call_syscall_trace(trace, pre_u, post_u,
+        cpu_id, ep_idx, false, payload, flushed_default_pcid, flushed_pcid, ret)
+    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::CALLING { in_interrupt: false }, true)
+    &&& ret is CpuIdle || ret is Success || ret is SuccessUsize || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
+}
+
+/// The trace and result together with the physical state facts at the syscall boundary.
+pub open spec fn call_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    payload: IPCPayLoad, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, ep_idx));
+    &&& call_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, payload, flushed_default_pcid, flushed_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
+
+/// The user-visible result and full trace, with the flush decisions supplied where needed.
+pub open spec fn receive_call_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_receive_call_syscall_trace(trace, pre_u, post_u,
+        cpu_id, ep_idx, flushed_default_pcid, ret)
+    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, true)
+    &&& ret is CpuIdle || ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorInvalidEndpoint
+        || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
+}
+
+/// The trace and result together with the physical state facts at the syscall boundary.
+pub open spec fn receive_call_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    &&& receive_call_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, flushed_default_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
+
+/// The user-visible result and full trace, with the flush decisions supplied where needed.
+pub open spec fn reply_and_receive_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    payload: IPCPayLoad, flushed_pcid: Option<Pcid>, ret: RetValueType,
+) -> bool {
+    &&& ipc_reply_and_receive_syscall_trace(trace, pre_u, post_u,
+        cpu_id, ep_idx, payload, flushed_pcid, ret)
+    &&& ipc_rejection(ret) == ipc_reply_entry_result(pre_u, cpu_id, ep_idx)
+    &&& ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase
+        || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
+}
+
+/// The trace and result together with the physical state facts at the syscall boundary.
+pub open spec fn reply_and_receive_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx,
+    payload: IPCPayLoad, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_recorded_caller(*pre, cpu_id));
+    &&& reply_and_receive_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, payload, flushed_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
 }

@@ -192,4 +192,51 @@ pub open spec fn schedule_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, po
         &&& post == pre
     }
 }
+
+/// The observable scheduling result and trace, with the PCID flushed by the switch.
+pub open spec fn schedule_syscall_spec(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult, flushed_pcid: Option<Pcid>,
+) -> bool {
+    &&& schedule_syscall_trace(trace, pre, post, cpu_id, ret is Switched, flushed_pcid)
+    &&& ret == schedule_syscall_result(pre, cpu_id)
+}
+
+pub open spec fn schedule_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult) -> bool {
+    &&& schedule_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, ret,
+        if ret is Switched { context_switch_flushed_pcid(*pre, cpu_id, ret->Switched_thread_ptr) } else { None })
+    &&& (ret is Switched) == {
+        let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
+        let sched_ptr = pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler;
+        let queue = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr))[cpu_id as int];
+        &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
+        &&& (cpu.current_process is Some ==> !pre.prc_mp.spec_index(cpu.current_process.unwrap()).being_killed() && !pre.thrd_mp.spec_index(cpu.current_thread.unwrap()).being_killed())
+        &&& queue.len() > 0
+        &&& !pre.thrd_mp.spec_index(queue[0]).being_killed()
+    }
+    &&& ret is Idle ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Idle || pre.cpu_arr.spec_index(cpu_id).view().being_killed()
+    &&& ret is Continue ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+    &&& !(ret is Switched) ==> post.cpu_arr.spec_index(cpu_id).view().view().view() == pre.cpu_arr.spec_index(cpu_id).view().view().view()
+    &&& forall|other_cpu: CpuId| #![trigger post.cpu_arr.spec_index(other_cpu)]
+        index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> post.cpu_arr.spec_index(other_cpu).view().view().view() == pre.cpu_arr.spec_index(other_cpu).view().view().view()
+    &&& ret is Switched ==> {
+        let next = ret->Switched_thread_ptr;
+        let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
+        let sched_ptr = pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler;
+        let shards = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr));
+        let queue = shards[cpu_id as int];
+        &&& next == queue[0]
+        &&& post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+        &&& post.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(next)
+        &&& post.thrd_mp.spec_index(next).view().state == (ThreadState::RUNNING { cpu_id })
+        &&& post.cpu_trap_frame.view().view()[cpu_id].value() == pre.thrd_mp.spec_index(next).view().trap_frame.view()->Some_0
+        &&& ret->Switched_syscall_return == pre.thrd_mp.spec_index(next).view().error_code
+        &&& post.thrd_mp.spec_index(next).view().error_code is None
+        &&& scheduler_shards_of(post.sched_mp.spec_index(sched_ptr)) == shards.update(cpu_id as int, match cpu.current_thread { Some(ptr) => queue.skip(1).push(ptr), None => queue.skip(1) })
+        &&& (cpu.current_thread is Some ==> {
+            let prev = cpu.current_thread.unwrap();
+            &&& post.thrd_mp.spec_index(prev).view().state == (ThreadState::SCHEDULED { cpu_id })
+            &&& post.thrd_mp.spec_index(prev).view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
+        })
+    }
+}
 }
