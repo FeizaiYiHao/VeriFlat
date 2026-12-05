@@ -87,6 +87,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         old(lctx).kernel_view_locking_state() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
@@ -160,6 +161,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -210,6 +212,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             perms.dom() == lctx.page_lock_map().dom(),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             lctx.endpoint_lock_map().dom().is_empty(),
             lctx.scheduler_lock_map().dom().is_empty(),
             forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
@@ -240,6 +243,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             lctx.endpoint_lock_map() == old(lctx).endpoint_lock_map(),
             lctx.scheduler_lock_map() == old(lctx).scheduler_lock_map(),
             lctx.pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+            lctx.pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
             lctx.cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
             lctx.pagetable_lock_map() == old(lctx).pagetable_lock_map(),
             lctx.pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
