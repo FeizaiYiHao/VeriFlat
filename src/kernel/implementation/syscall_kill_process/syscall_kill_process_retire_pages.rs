@@ -29,7 +29,7 @@ use crate::kernel::implementation::free_4k_page::refund_unmap_4k_quota_trace::re
 verus! {
 /// Retire every table page below the root of the empty zombie target's write-held page table and, once a scan finds that
 /// root alone, of its write-held IOMMU table, one step per page, to the caches of their owner, the killer's container;
-/// then refund their quota to the killer's container chain. Both tables then hold only their roots: a zombie's tables map
+/// then refund their quota to the killer's process. Both tables then hold only their roots: a zombie's tables map
 /// nothing (`process_emptied_tables_wf`, `mapped_1g_page_pagetable_wf`), so no scan is Blocked.
 pub(crate) fn kill_retire_structure_pages(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
@@ -178,11 +178,6 @@ pub(crate) fn kill_retire_structure_pages(
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, &mut *lctx, &mut *steps);
                 kill_trace_push(&*steps, direct_steps, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx);
-                assert({
-                    &&& krnl.prc_mp.spec_index(target).view() == direct_k.prc_mp.spec_index(target).view()
-                    &&& krnl.prc_mp.spec_index(target).view_rodata() == direct_k.prc_mp.spec_index(target).view_rodata()
-                    &&& krnl.prc_mp.spec_index(target).control() == direct_k.prc_mp.spec_index(target).control()
-                }) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
                 assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by {
                     reveal(kill_refund_direct_quota_eof_transition_framing);
                 };
