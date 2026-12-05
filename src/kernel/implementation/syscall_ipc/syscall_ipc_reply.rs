@@ -352,11 +352,8 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            ipc_reply_wake_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
-                kernel_k_to_kernel_u(*final(krnl)), cpu_id, payload, ret),
-            ipc_rejection(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
-            ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
+            reply_syscall_post(old(krnl), final(krnl), final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
+                cpu_id, payload, ret),
     {
         let ghost entry_lctx = *lctx;
         let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
