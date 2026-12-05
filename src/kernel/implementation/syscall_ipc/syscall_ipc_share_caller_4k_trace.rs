@@ -208,6 +208,9 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
             if !checked.leaves_present() { va_range_2m_windows_contains_window_of_first_n_pages(target_range, target_range.len as int); }
         }
     }
+    assert(share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret) by {
+        reveal(share_caller_4k_tables_result);
+    };
 }
 
 /// The cpu, its running thread that shared every page of a caller share, the thread's recorded caller, all write-held, and both page
@@ -395,6 +398,9 @@ pub(super) proof fn share_caller_4k_result_from_k(
     kernel_thread_projection_at(pre, caller_ptr); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(pre, source_process); kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(pre, target_process);
     kernel_process_projection_at(krnl, target_process); kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
+    assert(ret == share_caller_4k_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, source_va, target_va, range, phase)) by {
+        reveal(share_caller_4k_tables_result);
+    };
 }
 
 /// The cpu running a live thread whose recorded caller, a live thread of another process of its container, is blocked by the
@@ -584,13 +590,16 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
-    if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
-        ==> checked.spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some {
-        kernel_l4_end_projection_at(pre, target_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
-        checked.range_pages_resolve_l1_implies_range_windows_exist(target_range);
-        table.range_windows_linked_implies_pagetable_range_windows_exist(target_range);
-    }
+    assert(share_caller_4k_enter_step_pre(kernel_k_to_kernel_u(*pre), cpu_id, source_range, target_range, phase)) by {
+        reveal(share_caller_4k_tables_result);
+        if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
+            ==> checked.spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some {
+            kernel_l4_end_projection_at(pre, target_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
+            pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
+            checked.range_pages_resolve_l1_implies_range_windows_exist(target_range);
+            table.range_windows_linked_implies_pagetable_range_windows_exist(target_range);
+        }
+    };
 }
 
 /// Write-locking the cpu, with the cpu inside its kernel step, and its running thread (`held`), then write-locking the thread's recorded

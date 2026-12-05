@@ -45,14 +45,13 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(steps).snapshot_k() == *final(krnl),
         share_caller_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, source_va, target_va, range, ret),
 {
-    proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(source_va) || !va_4k_valid(target_va) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
+        proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
     let span = range * 4096usize;
     if source_va >= usize::MAX - span || !va_4k_range_valid(source_va, range) || target_va >= usize::MAX - span || !va_4k_range_valid(target_va, range) {
-        proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
+        proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
     let locked = match lock_page_fault_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
@@ -74,7 +73,15 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     proof {
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-        pagetable_perms_wf_at(krnl.pt_mp, source_pagetable); pagetable_perms_wf_at(krnl.pt_mp, target_pagetable);
+        assert({
+            &&& krnl.pt_mp.spec_index(source_pagetable).locking_thread() is Read
+                ==> !krnl.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
+            &&& krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Read
+                ==> !krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map.dom().is_empty()
+        }) by {
+            pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
+            pagetable_perms_wf_at(krnl.pt_mp, target_pagetable);
+        };
         assert(held_k.pt_lower.view().insert(target_pagetable, held_k.pt_lower.view().spec_index(target_pagetable)) =~= held_k.pt_lower.view()) by {
             pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         };
@@ -113,8 +120,25 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             share_caller_4k_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(entered_k), cpu_id, source_range, target_range,
                 Mmap4kPhase::Read);
             va_range_2m_windows_contains_window_of_first_n_pages(source_range, range as int); va_range_2m_windows_contains_window_of_first_n_pages(target_range, range as int);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+            assert({
+                &&& krnl.prc_mp.dom().contains(prc_ptr)
+                &&& krnl.prc_mp.dom().contains(caller_process)
+                &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
+                &&& !krnl.prc_mp.spec_index(caller_process).view().zombie
+                &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == source_pagetable
+                &&& krnl.prc_mp.spec_index(caller_process).view().pagetable == target_pagetable
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr
+                &&& krnl.prc_mp.spec_index(caller_process).view_rodata().view().owning_container == ctn_ptr
+                &&& krnl.pt_mp.dom().contains(source_pagetable)
+                &&& krnl.pt_mp.dom().contains(target_pagetable)
+                &&& krnl.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == prc_ptr
+                &&& krnl.pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == caller_process
+            }) by {
+                process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+                process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
+            };
             assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, &source_range)) by {
                 container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
                 container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
@@ -167,8 +191,25 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             share_caller_4k_hold_step_from_u(&*old(krnl), &held_k, &locked_k, kernel_k_to_kernel_u(hold_k), cpu_id, thrd_ptr, caller_ptr, caller_process, target_pagetable);
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             share_caller_4k_trace_hold_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(hold_k), cpu_id, source_range, target_range);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+            assert({
+                &&& krnl.prc_mp.dom().contains(prc_ptr)
+                &&& krnl.prc_mp.dom().contains(caller_process)
+                &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
+                &&& !krnl.prc_mp.spec_index(caller_process).view().zombie
+                &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == source_pagetable
+                &&& krnl.prc_mp.spec_index(caller_process).view().pagetable == target_pagetable
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr
+                &&& krnl.prc_mp.spec_index(caller_process).view_rodata().view().owning_container == ctn_ptr
+                &&& krnl.pt_mp.dom().contains(source_pagetable)
+                &&& krnl.pt_mp.dom().contains(target_pagetable)
+                &&& krnl.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == prc_ptr
+                &&& krnl.pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == caller_process
+            }) by {
+                process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+                process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
+            };
             krnl.default_pagetable_wf_at(source_pagetable); krnl.default_pagetable_wf_at(target_pagetable);
         }
         return share_caller_4k_fill_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(source_va), Ghost(target_va), Ghost(range), &source_range,
