@@ -1493,9 +1493,10 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
 /// Refund steps, recorded after the partial trace that starts at `start` while the killer's cpu and the lock modes and
 /// kill marks of the killer's process and the target keep their projection at `entry` and the killer keeps its lock
 /// mode and its progress at `stage`, after the flush is recorded or while retiring, in `scope`, each growing the 4K, 2M, or 1G
-/// quota of the target's container `ctn_ptr`, the container of the killer's cpu, extend it.
+/// quota of the target's container `ctn_ptr`, the container of the killer's cpu, extend it. The entry user state is projected
+/// here from the caller's complete K snapshot.
 pub(crate) proof fn kill_trace_from_refund(
-    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry: KernelU, cpu_id: CpuId, ctx: KillTraceCtx, prc_ptr: RwLockProcessPtr,
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry_k: KernelK, cpu_id: CpuId, ctx: KillTraceCtx, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, ctn_ptr: RwLockContainerPtr, scope: KillScope,
 )
     requires
@@ -1503,31 +1504,31 @@ pub(crate) proof fn kill_trace_from_refund(
         0 <= start <= before.len() <= steps.view().len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        kill_process_step_pre(entry, cpu_id),
-        entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-        entry.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        entry.process_map[target].owning_container == ctn_ptr,
-        entry.process_map[prc_ptr].owning_container == ctn_ptr,
-        entry.cpu_array[cpu_id as int].owning_container == ctn_ptr,
-        kill_target(entry, cpu_id) == target,
+        kill_process_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id),
+        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
+        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
+        kernel_k_to_kernel_u(entry_k).process_map[target].owning_container == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].owning_container == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].owning_container == ctn_ptr,
+        kill_target(kernel_k_to_kernel_u(entry_k), cpu_id) == target,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& scope is Subtree ==> steps.view()[j].new_u.container_map[ctn_ptr] == old_u.container_map[ctn_ptr]
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
             &&& old_u.container_map.dom().contains(ctn_ptr)
-            &&& old_u.cpu_array[cpu_id as int] == entry.cpu_array[cpu_id as int]
+            &&& old_u.cpu_array[cpu_id as int] == kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int]
             &&& old_u.thread_map.dom().contains(thrd_ptr)
             &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
             &&& old_u.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage)
             &&& scope matches KillScope::Container { container } ==> old_u.container_map.dom().contains(container) && old_u.container_map[container].lock_state is WriteLocked
             &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].lock_state == entry.process_map[prc_ptr].lock_state
-            &&& old_u.process_map[prc_ptr].owning_container == entry.process_map[prc_ptr].owning_container
+            &&& old_u.process_map[prc_ptr].lock_state == kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].lock_state
+            &&& old_u.process_map[prc_ptr].owning_container == kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].owning_container
             &&& old_u.process_map.dom().contains(target)
-            &&& old_u.process_map[target].lock_state == entry.process_map[target].lock_state
-            &&& old_u.process_map[target].killed == entry.process_map[target].killed
-            &&& old_u.process_map[target].owning_container == entry.process_map[target].owning_container
+            &&& old_u.process_map[target].lock_state == kernel_k_to_kernel_u(entry_k).process_map[target].lock_state
+            &&& old_u.process_map[target].killed == kernel_k_to_kernel_u(entry_k).process_map[target].killed
+            &&& old_u.process_map[target].owning_container == kernel_k_to_kernel_u(entry_k).process_map[target].owning_container
         },
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {

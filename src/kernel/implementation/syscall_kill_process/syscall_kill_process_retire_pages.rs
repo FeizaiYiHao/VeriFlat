@@ -186,7 +186,7 @@ pub(crate) fn kill_retire_structure_pages(
         assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
             kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_container); kill_refund_pre_from_k(&refund_k, prc_ptr, entry_thread.owning_container);
             refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
-            kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire,
+            kill_trace_from_refund(&*steps, refund_before, start, pre, refund_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire,
                 entry_thread.owning_container, scope);
         };
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(refund_k.pt_mp, refund_k.pt_lower.view(), pagetable)) by {
