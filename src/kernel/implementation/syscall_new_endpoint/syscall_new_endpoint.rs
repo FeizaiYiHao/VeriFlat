@@ -8,8 +8,8 @@ verus! {
 /// Create an empty receive endpoint of the running thread's container at the caller's empty
 /// descriptor `ep_idx`, funded by one 4K quota of the caller. Success records an entering
 /// step that write-locks the cpu, container, process, and thread, and a finishing step that publishes
-/// the endpoint and unlocks all four. Failure records no step. The result is
-/// `new_endpoint_syscall_result` of the state at entry.
+/// the endpoint and unlocks all four. Failure records no step. The result satisfies
+/// `new_endpoint_syscall_result_ok` of the state at entry.
 pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -31,7 +31,7 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, ret is Success),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        ret == new_endpoint_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx),
+        new_endpoint_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);

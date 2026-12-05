@@ -18,7 +18,6 @@ pub(super) proof fn iommu_unmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let table = krnl.it_mp.spec_index(process.view().iommu_table->Some_0).view();
             let iova_range = spec_va_range_4k(iova, range);
             let unowned = container.lock_process_owner_u() is None;
-            let conflict = container.lock_process_owner_u() is Some && container.lock_process_owner_u()->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
             let live = !container.being_killed() && unowned && !container.view().zombie && !process.being_killed() && !thread.being_killed() && !process.view().zombie;
             let mapped = spec_v2l4index(iova) >= krnl.dflt_pt.view().kernel_l4_end && forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < range
                 ==> table.mapping_4k().dom().contains(iova_range.view()[j]) && table.mapping_4k()[iova_range.view()[j]].present;
@@ -26,7 +25,7 @@ pub(super) proof fn iommu_unmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thread is Some
             &&& !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_proc) && krnl.ctn_mp.dom().contains(thread.view().owning_container)
             &&& ret is ErrorContainerKilled ==> container.being_killed()
-            &&& ret is ErrorContainerLockOrderConflict ==> !container.being_killed() && conflict
+            &&& ret is ErrorContainerLockOrderConflict ==> !container.being_killed()
             &&& ret is ErrorContainerZombie ==> !container.being_killed() && unowned && container.view().zombie
             &&& ret is ErrorProcessKilled ==> !container.being_killed() && unowned && !container.view().zombie && process.being_killed()
             &&& ret is ErrorThreadKilled ==> !container.being_killed() && unowned && !container.view().zombie && !process.being_killed() && thread.being_killed()
@@ -38,7 +37,7 @@ pub(super) proof fn iommu_unmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
                 || ret is ErrorPciNoIommuTable || ret is Success || ret is ErrorIommuIovaNotMapped
         },
     ensures
-        iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, iova, range) == ret,
+        iommu_unmap_4k_syscall_result_ok(kernel_k_to_kernel_u(*krnl), cpu_id, iova, range, ret),
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).value.view().view();
     let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0).view();

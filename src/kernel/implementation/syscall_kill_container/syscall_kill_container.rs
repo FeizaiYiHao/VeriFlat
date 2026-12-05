@@ -14,7 +14,7 @@ verus! {
 /// write-locks the child; the steps of the walk, which descends into the first child of each marked container, kills
 /// the processes of a childless one, moves its cpus and free pages to the killer's container, and retires it; and a
 /// finishing step that unlocks the cpu, the container, the process, and the thread. Failure records no step. The result
-/// is `kill_container_syscall_result` of the state at entry.
+/// satisfies `kill_container_syscall_result_ok` of the state at entry.
 pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, child_index: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -37,7 +37,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        ret == kill_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_index),
+        kill_container_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_index, ret),
         kill_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
             kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_index, ret is Success),
 {

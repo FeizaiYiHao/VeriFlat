@@ -65,15 +65,14 @@ pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep
             let container = krnl.ctn_mp.spec_index(c.owning_container);
             let process = krnl.prc_mp.spec_index(c.current_process->Some_0);
             let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0);
-            let owner = container.lock_process_owner_u();
             &&& c.state is Running && !cpu.being_killed() ==> {
                 &&& krnl.ctn_mp.dom().contains(c.owning_container)
                 &&& krnl.prc_mp.dom().contains(c.current_process->Some_0)
                 &&& krnl.thrd_mp.dom().contains(c.current_thread->Some_0)
             }
-            &&& ret == if !(c.state is Running) || cpu.being_killed() { RetValueType::CpuIdle }
+            &&& ret is ErrorContainerLockOrderConflict ==> c.state is Running && !cpu.being_killed() && !container.being_killed()
+            &&& !(ret is ErrorContainerLockOrderConflict) ==> ret == if !(c.state is Running) || cpu.being_killed() { RetValueType::CpuIdle }
                 else if container.being_killed() { RetValueType::ErrorContainerKilled }
-                else if owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth) { RetValueType::ErrorContainerLockOrderConflict }
                 else if container.view().zombie { RetValueType::ErrorContainerZombie }
                 else if process.being_killed() { RetValueType::ErrorProcessKilled }
                 else if thread.being_killed() { RetValueType::ErrorThreadKilled }
@@ -82,7 +81,7 @@ pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep
                 else { RetValueType::Success }
         },
     ensures
-        new_endpoint_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx) == ret,
+        new_endpoint_syscall_result_ok(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, ret),
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);

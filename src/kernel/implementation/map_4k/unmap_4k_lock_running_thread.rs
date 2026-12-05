@@ -45,7 +45,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
             &&& !(r is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thread is Some
             &&& !(r is CpuIdle) ==> old(krnl).thrd_mp.dom().contains(thrd_ptr) && old(krnl).prc_mp.dom().contains(thread.view().owning_proc) && old(krnl).ctn_mp.dom().contains(thread.view().owning_container)
             &&& r is ErrorContainerKilled ==> container.being_killed()
-            &&& r is ErrorContainerLockOrderConflict ==> !container.being_killed() && container.lock_process_owner_u() is Some && container.lock_process_owner_u()->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth)
+            &&& r is ErrorContainerLockOrderConflict ==> !container.being_killed()
             &&& r is ErrorContainerZombie ==> !container.being_killed() && unowned && container.view().zombie
             &&& r is ErrorProcessKilled ==> !container.being_killed() && unowned && !container.view().zombie && process.being_killed()
             &&& r is ErrorThreadKilled ==> !container.being_killed() && unowned && !container.view().zombie && !process.being_killed() && thread.being_killed()

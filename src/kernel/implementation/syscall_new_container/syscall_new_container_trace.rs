@@ -334,7 +334,6 @@ pub(super) proof fn new_container_result_from_k(
             let process = krnl.prc_mp.spec_index(t.owning_proc);
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
             let transfer = krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view();
-            let owner = container.lock_process_owner_u();
             let va_range = spec_va_range_4k(va, range);
             let bad_args = range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 9) / 3 || !spec_va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS
                 || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || process_quota_4k > funding_page_count
@@ -345,10 +344,10 @@ pub(super) proof fn new_container_result_from_k(
                 && t.quota_4k >= 9 + funding_page_count + 3 * range && t.quota_2m >= 2;
             &&& live ==> krnl.thrd_mp.dom().contains(c.current_thread->Some_0) && krnl.ctn_mp.dom().contains(t.owning_container) && krnl.prc_mp.dom().contains(t.owning_proc)
             &&& funded ==> !process.view().zombie && krnl.pt_mp.dom().contains(process.view().pagetable)
-            &&& ret == if bad_args { RetValueType::Error }
+            &&& ret is ErrorContainerLockOrderConflict ==> live && !container.being_killed()
+            &&& !(ret is ErrorContainerLockOrderConflict) ==> ret == if bad_args { RetValueType::Error }
                 else if !(c.state is Running) || cpu.being_killed() { RetValueType::CpuIdle }
                 else if container.being_killed() { RetValueType::ErrorContainerKilled }
-                else if owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth) { RetValueType::ErrorContainerLockOrderConflict }
                 else if container.view().zombie { RetValueType::ErrorContainerZombie }
                 else if container.view_rodata().view().depth >= MAX_CONTAINER_TREE_DEPTH { RetValueType::Error }
                 else if process.being_killed() { RetValueType::ErrorProcessKilled }
@@ -364,7 +363,7 @@ pub(super) proof fn new_container_result_from_k(
                 else { RetValueType::Success }
         },
     ensures
-        new_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ep_idx) == ret,
+        new_container_syscall_result_ok(kernel_k_to_kernel_u(*krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ep_idx, ret),
 {
     let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
     let t = krnl.thrd_mp.spec_index(thrd_ptr).view();

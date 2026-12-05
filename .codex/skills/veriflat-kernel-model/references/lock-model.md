@@ -50,7 +50,11 @@
   reports the kill record first, returns `DepthConflict` at once for a live
   holder `h < r`, waits and rechecks for `h >= r`, and on a free lock records
   `r`; unlock clears it. Ordinary container locks request the current process
-  depth and stutter with `ErrorContainerLockOrderConflict`; marking a deeper
+  depth and stutter with `ErrorContainerLockOrderConflict`. The conflict
+  reports the holder at the instant of the attempt, which may have acquired
+  after syscall entry, so the `*_syscall_result_ok` relations admit it
+  whenever the caller is running and its container is unmarked; every other
+  result is a function of the entry state. Marking a deeper
   container requests `High`; a new child container is published with
   `Some(0)`. `ContainerU.lock_process_owner` projects the recorded owner.
 - Thread ownership metadata never disappears. Running, scheduled, and blocked

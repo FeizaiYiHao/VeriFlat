@@ -276,7 +276,8 @@ pub enum RetValueType {
     ErrorIommuIovaNotMapped,
     /// A source VA page of the requested range is not mapped in the caller's page table.
     ErrorIommuVaNotMapped,
-    /// The caller's container is write-held by a live dynamic owner below the caller's requested process owner.
+    /// At the instant of the attempt, the caller's container is write-held by a live dynamic owner below the caller's requested
+    /// process owner; that holder may have acquired after the syscall entered.
     ErrorContainerLockOrderConflict,
     /// A pages rendezvous range starts below the user-VA bound of its page table.
     ErrorIpcRangeNotUser,

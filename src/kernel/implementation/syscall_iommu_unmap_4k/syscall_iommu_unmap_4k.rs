@@ -12,7 +12,7 @@ verus! {
 /// Unmap the 4K pages `iova..iova + range * 4K` from the running process's IOMMU table. Success records an entering step that
 /// write-locks the cpu, container, process, thread, and IOMMU table; one step per hidden leaf; one IOTLB flush step; one step
 /// per quota refund to the thread or its container chain; and an exiting step that releases all five. Failure records no step.
-/// The result is `iommu_unmap_4k_syscall_result` of the state at entry.
+/// The result satisfies `iommu_unmap_4k_syscall_result_ok` of the state at entry.
 pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, iova: VAddr, range: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -34,7 +34,7 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret == iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range),
+        iommu_unmap_4k_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range, ret),
         ret is Success ==> final(steps).view()[0].old_u == kernel_k_to_kernel_u(*old(krnl)),
         ret is Success ==> iommu_unmap_4k_syscall_trace(final(steps).view(), cpu_id, iova, range),
         !(ret is Success) ==> final(steps).view().len() == 0,

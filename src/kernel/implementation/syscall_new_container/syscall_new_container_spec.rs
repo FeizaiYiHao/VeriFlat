@@ -8,9 +8,8 @@ use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
 verus! {
 /// The result of `syscall_new_container` from the state at entry, in the implementation's check order: malformed
-/// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, a parent write-held
-/// by a live dynamic owner below the caller's process, a zombie parent container, a parent at the maximum tree depth, a
-/// killed process or caller, an empty `ep_idx` descriptor, too little caller 4K or 2M quota, a source range
+/// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, a zombie parent
+/// container, a parent at the maximum tree depth, a killed process or caller, an empty `ep_idx` descriptor, too little caller 4K or 2M quota, a source range
 /// below the first user L4 index or with a page that has no present 4K RAM leaf, and a transfer cpu that the parent
 /// container does not own or that is not Off. `Success` stands for `SuccessThreeUsize`, whose fresh container, process,
 /// and thread pointers the state does not determine.
@@ -30,7 +29,6 @@ pub open spec fn new_container_syscall_result(
         RetValueType::Error
     } else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if parent.killed { RetValueType::ErrorContainerKilled }
-    else if parent.lock_process_owner is Some && parent.lock_process_owner->Some_0 < LockOwnerId::Some(pre.process_map[thread.owning_proc].depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if parent.zombie { RetValueType::ErrorContainerZombie }
     else if parent.depth >= MAX_CONTAINER_TREE_DEPTH { RetValueType::Error }
     else if pre.process_map[thread.owning_proc].killed { RetValueType::ErrorProcessKilled }
@@ -43,6 +41,19 @@ pub open spec fn new_container_syscall_result(
     else if transfer.owning_container != thread.owning_container { RetValueType::ErrorIpcCpuOwnerMismatch }
     else if !(transfer.state is Off) { RetValueType::ErrorIpcCpuNotOff }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_new_container` may return from the state at entry: that state's result, or, for a running unmarked
+/// cpu whose parent container is unmarked, a lock-order conflict with a shallower holder that may have acquired the parent after
+/// entry.
+pub open spec fn new_container_syscall_result_ok(
+    pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, funding: usize, process_quota: usize, transfer_cpu: CpuId, ep_idx: Option<EndpointIdx>,
+    ret: RetValueType,
+) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let parent = pre.container_map[pre.thread_map[cpu.current_thread->Some_0].owning_container];
+    ||| ret == new_container_syscall_result(pre, cpu_id, va, range, funding, process_quota, transfer_cpu, ep_idx)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !parent.killed
 }
 
 /// The cpu runs a live thread of a live process inside its live, non-zombie container, which is below the

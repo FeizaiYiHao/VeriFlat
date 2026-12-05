@@ -7,8 +7,8 @@ use super::syscall_iommu_unmap_4k_reject::{iommu_unmap_4k_unlock_rejected, iommu
 verus! {
 /// Validates the arguments, write-locks cpu `cpu_id`, its running thread's container, process, and thread, and the process's
 /// IOMMU table, and checks that every iova of the range is a present user 4K leaf of it. A rejected call releases every lock,
-/// records no step, and returns `iommu_unmap_4k_syscall_result` of the entry state; otherwise the five locks are held, nothing
-/// else changed, and the result is Success.
+/// records no step, and returns a result that `iommu_unmap_4k_syscall_result_ok` admits for the entry state; otherwise the five
+/// locks are held, nothing else changed, and the result is Success.
 pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, iova: VAddr, range: usize)
     -> (ret: Result<(Unmap4kLocked, RwLockPageTableRoot, Tracked<LockPerm>), RetValueType>)
     requires
@@ -28,7 +28,7 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ret is Err ==> ({
-            &&& ret->Err_0 == iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range)
+            &&& iommu_unmap_4k_syscall_result_ok(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range, ret->Err_0)
             &&& !(ret->Err_0 is Success)
             &&& final(lctx).kernel_view_locking_state() is Release
             &&& final(lctx).no_locks_held()

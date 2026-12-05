@@ -3,8 +3,8 @@ use crate::*;
 
 verus! {
 /// The result of `syscall_new_endpoint` from the state at entry, in the implementation's check order:
-/// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the
-/// running process's depth, a zombie container, a killed process or caller, an occupied descriptor, and a caller without 4K quota.
+/// a cpu no longer Running or marked by a killer, a killed container, a zombie container, a killed process or caller, an
+/// occupied descriptor, and a caller without 4K quota.
 pub open spec fn new_endpoint_syscall_result(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     let container = pre.container_map[cpu.owning_container];
@@ -12,13 +12,21 @@ pub open spec fn new_endpoint_syscall_result(pre: KernelU, cpu_id: CpuId, ep_idx
     let thread = pre.thread_map[cpu.current_thread->Some_0];
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
-    else if container.lock_process_owner is Some && container.lock_process_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if container.zombie { RetValueType::ErrorContainerZombie }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if thread.killed { RetValueType::ErrorThreadKilled }
     else if thread.endpoint_descriptors[ep_idx as int] is Some { RetValueType::ErrorIpcEndpointTargetInUse }
     else if thread.quota_4k == 0 { RetValueType::ErrorNoQuota }
     else { RetValueType::Success }
+}
+
+/// `ret` is a result `syscall_new_endpoint` may return from the state at entry: that state's result, or, for a running unmarked
+/// cpu whose container is unmarked, a lock-order conflict with a shallower holder that may have acquired the container after entry.
+pub open spec fn new_endpoint_syscall_result_ok(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, ret: RetValueType) -> bool {
+    let cpu = pre.cpu_array[cpu_id as int];
+    let container = pre.container_map[cpu.owning_container];
+    ||| ret == new_endpoint_syscall_result(pre, cpu_id, ep_idx)
+    ||| ret is ErrorContainerLockOrderConflict && cpu.state is Running && !cpu.killed && !container.killed
 }
 
 /// The cpu runs a live thread of a live process inside its live container; the thread has no syscall in

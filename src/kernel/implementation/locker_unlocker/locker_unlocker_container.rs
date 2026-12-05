@@ -6,7 +6,8 @@ use crate::*;
 verus! {
 impl KernelK {
     /// Dynamically write-lock the running context's container for the concrete process owner `requested`: the existing
-    /// kill record, or a shallower live dynamic holder, is reported without any change.
+    /// kill record, or a shallower live holder at the instant of the attempt, is reported without any change. A live dynamic
+    /// holder's recorded owner is never `High`, so a refusal never reports it.
     pub fn wlock_container_unless_killed(&mut self, ctn_ptr: RwLockContainerPtr, requested: LockOwnerId,
         Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: DynamicWLockResult)
         requires
@@ -72,8 +73,8 @@ impl KernelK {
             ret is Killed ==> old(self).ctn_mp.spec_index(ctn_ptr).killer_info() == Some(ret->Killed_0.view()),
             ret is DepthConflict ==> {
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).being_killed()
-                &&& old(self).ctn_mp.spec_index(ctn_ptr).lock_process_owner_u() == Some(ret->DepthConflict_observed_owner)
                 &&& ret->DepthConflict_observed_owner < requested
+                &&& !(ret->DepthConflict_observed_owner is High)
             },
             // ---- Success: container locked by us under the requested candidate id ----
             ret is Acquired ==> {
