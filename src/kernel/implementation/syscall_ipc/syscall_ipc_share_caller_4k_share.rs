@@ -173,16 +173,13 @@ pub(super) fn share_caller_4k_share_and_exit(
         target_range.wf(),
         range > 0,
         phase is Read || phase is Fill,
-        share_caller_4k_trace_after_enter(entered, cpu_id, *source_range, *target_range, phase),
+        entered.len() > 0,
         entered.len() <= old(steps).view().len(),
+        phase is Fill && !filled ==> entered.len() < old(steps).view().len(),
         forall|j: int| #![trigger old(steps).view()[j]] 0 <= j < entered.len() ==> old(steps).view()[j] == entered[j],
-        forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_range_step(old(steps).view()[j], cpu_id),
-        phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k),
         phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr)
             && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
             && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * range,
-        phase is Fill && !filled ==> entered.len() < old(steps).view().len() && share_caller_4k_downgrade_step_pre(old(steps).view()[entered.len() as int].old_u, cpu_id)
-            && share_caller_4k_downgrade_step(old(steps).view()[entered.len() as int].old_u, old(steps).view()[entered.len() as int].new_u, cpu_id),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).thread_lock_map().dom() =~= set![thrd_ptr, caller_ptr],
         old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable, target_pagetable],
@@ -327,7 +324,13 @@ pub(super) fn share_caller_4k_share_and_exit(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, phase),
+        ({
+            &&& share_caller_4k_trace_after_enter(entered, cpu_id, *source_range, *target_range, phase)
+            &&& forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_range_step(old(steps).view()[j], cpu_id)
+            &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
+            &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(old(steps).view()[entered.len() as int].old_u, cpu_id)
+                && share_caller_4k_downgrade_step(old(steps).view()[entered.len() as int].old_u, old(steps).view()[entered.len() as int].new_u, cpu_id)
+        }) ==> share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, phase),
         final(steps).view().len() >= 2,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entered.len() ==> final(steps).view()[j] == entered[j],
 {
