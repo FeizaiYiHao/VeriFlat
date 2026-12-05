@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_call_spec::*;
+#[cfg(verus_keep_ghost)]
 use super::syscall_ipc_spec::ipc_rejection;
 
 verus! {
