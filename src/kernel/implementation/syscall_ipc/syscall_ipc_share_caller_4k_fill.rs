@@ -1052,8 +1052,12 @@ pub(super) fn share_caller_4k_fill_attempt(
     proof {
         share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range, *target_range,
             tables, found);
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_perms_wf_at(krnl.prc_mp, caller_process);
-        process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
+        assert(!(krnl.prc_mp.spec_index(caller_process).view().state.view() is Zombie)
+            && !(krnl.prc_mp.spec_index(caller_process).view().state.view() is TablesEmptied)) by {
+            process_perms_wf_at(krnl.prc_mp, caller_process);
+            process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, caller_process, caller_ptr);
+        };
     }
     if !passed || short {
         let ret = if passed { RetValueType::ErrorNoQuota } else { tables };

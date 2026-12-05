@@ -9,6 +9,7 @@ verus! {
 /// The checks of a caller share under both locked page tables, in the implementation's order: both ranges lie above the user-VA
 /// bound, every source page is mapped in the running thread's process, no source page maps device memory, and no target page of
 /// the caller's process has a 4K, 2M, or 1G leaf.
+#[verifier::opaque]
 pub open spec fn share_caller_4k_tables_result(u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K) -> RetValueType {
     let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
     let source_table = u.process_map[thread.owning_proc].pagetable->Some_0;
