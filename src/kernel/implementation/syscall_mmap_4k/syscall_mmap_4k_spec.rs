@@ -326,6 +326,14 @@ pub open spec fn mmap_4k_syscall_spec(
     }
 }
 
+/// The user-visible syscall behavior and the physical success guarantee at return.
+pub open spec fn mmap_4k_syscall_post(
+    pre: KernelU, post: &KernelK, decided: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType,
+) -> bool {
+    &&& mmap_4k_syscall_spec(pre, kernel_k_to_kernel_u(*post), decided, trace, cpu_id, va, range, ret)
+    &&& ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, range)
+}
+
 /// A successful mmap maps every page of the requested range in the current process's pagetable.
 pub open spec fn mmap_4k_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, va: VAddr, range: usize) -> bool {
     let current_process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_process;

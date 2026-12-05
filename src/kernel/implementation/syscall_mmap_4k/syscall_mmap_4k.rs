@@ -37,8 +37,7 @@ verus! {
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
-            mmap_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), ret.1.view(), final(steps).view(), cpu_id, va, range, ret.0),
-            ret.0 is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
+            mmap_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), ret.1.view(), final(steps).view(), cpu_id, va, range, ret.0),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
