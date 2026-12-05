@@ -399,11 +399,11 @@ pub open spec fn pcid_allocator_pcid_counters_wf(allocators: PcidAllocatorLocked
 pub proof fn pcid_allocator_pcid_counters_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pcid_allocator_pcid_counters_wf(allocators, counters),
-        page_ptr_2m_valid(allc_ptr),
     ensures
-        counters.dom().contains(pcid_counters_ptr(allc_ptr)) <==> allocators.dom().contains(allc_ptr),
+        page_ptr_2m_valid(allc_ptr) ==> (counters.dom().contains(pcid_counters_ptr(allc_ptr)) <==> allocators.dom().contains(allc_ptr)),
         allocators.dom().contains(allc_ptr) ==> {
             let table_ptr = pcid_counters_ptr(allc_ptr);
+            &&& counters.dom().contains(table_ptr)
             &&& counters.spec_index(table_ptr).addr() == table_ptr
             &&& counters.spec_index(table_ptr).backing_allocator() == allc_ptr
             &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_container
