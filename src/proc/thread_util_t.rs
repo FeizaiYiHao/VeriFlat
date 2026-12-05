@@ -322,7 +322,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
         Tracked(lock_perm)
     }
 
-    /// `retype_4k_and_insert` for an owned region that starts the page `pg_ptr`; module-private, reached only through the thread and process entry points.
+    /// `retype_4k_and_insert` for an owned region that starts the page `pg_ptr`; used for typed thread, process, and allocator regions.
     pub(crate) fn retype_region_and_insert<const REGION: usize>(&mut self, pg_ptr: PagePtr, value: T, rodata: ROT, Ghost(ghost): Ghost<GhostT>, Tracked(page_perm): Tracked<PointsTo<[u8; REGION]>>,
         Tracked(lctx): Tracked<&mut LocalContext>, obj_id: Ghost<KernelObjId>) -> (ret: Tracked<LockPerm>)
         requires

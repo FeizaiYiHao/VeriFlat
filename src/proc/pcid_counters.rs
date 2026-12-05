@@ -61,51 +61,6 @@ pub fn pcid_counters_ptr_exec(allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockP
     allc_ptr + PCID_COUNTERS_OFFSET
 }
 
-/// Linear ownership of the original page's bytes outside the retyped objects.
-/// Only the split of a complete allocator page can mint this permission.
-pub(crate) tracked struct PcidBackingPerm {
-    allocator: RwLockPcidAllocatorPtr,
-}
-
-/// The table lives in place in its allocator's page. Every cell owns its own token because the
-/// other cells can be accessed concurrently. The table has no runtime header or whole-table token.
-pub struct PcidCounterCells {
-    pub(crate) backing: Tracked<PcidBackingPerm>,
-    pub(crate) perms: Tracked<Map<Pcid, PcidCounterPerm>>,
-}
-
-impl PcidCounterCells {
-    pub closed spec fn view(&self) -> Map<Pcid, PcidCounterPerm> { self.perms.view() }
-    pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().allocator }
-    pub open spec fn addr(&self) -> RwLockPcidCountersPtr { pcid_counters_ptr(self.backing_allocator()) }
-
-
-    pub open spec fn spec_index(&self, pcid: Pcid) -> LockedArrayElement<PcidCounter, (), (), NO_KILL_STATE>
-        recommends pcid_valid(pcid),
-    {
-        LockedArrayElement { value: self.view()[pcid].value(), lock_minor: pcid }
-    }
-
-    pub open spec fn lock_id_by_index(&self, pcid: Pcid) -> LockId
-        recommends pcid_valid(pcid),
-    {
-        self.spec_index(pcid).lock_id()
-    }
-
-    pub open spec fn inv(&self) -> bool {
-        &&& page_ptr_2m_valid(self.backing_allocator())
-        &&& forall|pcid: Pcid| #![trigger self.view().dom().contains(pcid)] #![trigger self.spec_index(pcid)] {
-            &&& self.view().dom().contains(pcid) <==> pcid_valid(pcid)
-            &&& pcid_valid(pcid) ==> {
-                &&& self.view()[pcid].is_init()
-                &&& self.view()[pcid].addr() == (self.addr() + pcid * PCID_COUNTER_CELL_BYTES) as usize
-                &&& self.spec_index(pcid).view().inv()
-                &&& self.spec_index(pcid).view().view().index.view() == (self.addr(), pcid)
-            }
-        }
-    }
-}
-
 pub struct PcidCounters {
     pub owning_container: Ghost<RwLockContainerPtr>,
     pub container_depth: Ghost<usize>,

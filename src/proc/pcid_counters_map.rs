@@ -4,6 +4,51 @@ use vstd::simple_pptr::PPtr;
 
 verus! {
 
+/// Linear ownership of the original page's bytes outside the retyped objects.
+/// Only the split of a complete allocator page can mint this permission.
+tracked struct PcidBackingPerm {
+    allocator: RwLockPcidAllocatorPtr,
+}
+
+/// The table lives in place in its allocator's page. Every cell owns its own token because the
+/// other cells can be accessed concurrently. The table has no runtime header or whole-table token.
+pub struct PcidCounterCells {
+    backing: Tracked<PcidBackingPerm>,
+    perms: Tracked<Map<Pcid, PcidCounterPerm>>,
+}
+
+impl PcidCounterCells {
+    pub closed spec fn view(&self) -> Map<Pcid, PcidCounterPerm> { self.perms.view() }
+    pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().allocator }
+    pub open spec fn addr(&self) -> RwLockPcidCountersPtr { pcid_counters_ptr(self.backing_allocator()) }
+
+
+    pub open spec fn spec_index(&self, pcid: Pcid) -> LockedArrayElement<PcidCounter, (), (), NO_KILL_STATE>
+        recommends pcid_valid(pcid),
+    {
+        LockedArrayElement { value: self.view()[pcid].value(), lock_minor: pcid }
+    }
+
+    pub open spec fn lock_id_by_index(&self, pcid: Pcid) -> LockId
+        recommends pcid_valid(pcid),
+    {
+        self.spec_index(pcid).lock_id()
+    }
+
+    pub open spec fn inv(&self) -> bool {
+        &&& page_ptr_2m_valid(self.backing_allocator())
+        &&& forall|pcid: Pcid| #![trigger self.view().dom().contains(pcid)] #![trigger self.spec_index(pcid)] {
+            &&& self.view().dom().contains(pcid) <==> pcid_valid(pcid)
+            &&& pcid_valid(pcid) ==> {
+                &&& self.view()[pcid].is_init()
+                &&& self.view()[pcid].addr() == (self.addr() + pcid * PCID_COUNTER_CELL_BYTES) as usize
+                &&& self.spec_index(pcid).view().inv()
+                &&& self.spec_index(pcid).view().view().index.view() == (self.addr(), pcid)
+            }
+        }
+    }
+}
+
 /// The map owns each table's independently transferable cell permissions.
 pub struct PcidCountersUnLockedMap {
     tables: Tracked<Map<RwLockPcidCountersPtr, PcidCounters>>,
@@ -95,10 +140,14 @@ impl PcidCountersUnLockedMap {
             assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
         }
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
-        let tracked table = self.tables.borrow_mut().tracked_borrow_mut(ptr);
-        let tracked perm = table.cells.perms.borrow_mut().tracked_borrow_mut(pcid);
-        let ret = wlock_object_minor(&PPtr::from_usize(addr), Tracked(perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
-        proof { assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
+        let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
+        let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
+        let ret = wlock_object_minor(&PPtr::from_usize(addr), Tracked(&mut perm), Tracked(lctx), Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        proof {
+            table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
+            self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+        }
         ret
     }
 
@@ -129,10 +178,14 @@ impl PcidCountersUnLockedMap {
             assert(self.spec_index(ptr).addr() == ptr && self.spec_index(ptr).inv()) by { reveal(pcid_counters_perms_wf); };
         }
         let addr = ptr + pcid * PCID_COUNTER_CELL_BYTES;
-        let tracked table = self.tables.borrow_mut().tracked_borrow_mut(ptr);
-        let tracked perm = table.cells.perms.borrow_mut().tracked_borrow_mut(pcid);
-        wunlock_object_minor(&PPtr::from_usize(addr), Tracked(perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
-        proof { assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); }; }
+        let tracked mut table = self.tables.borrow_mut().tracked_remove(ptr);
+        let tracked mut perm = table.cells.perms.borrow_mut().tracked_remove(pcid);
+        wunlock_object_minor(&PPtr::from_usize(addr), Tracked(&mut perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::PcidCounter(ptr, pcid)));
+        proof {
+            table.cells.perms.borrow_mut().tracked_insert(pcid, perm);
+            self.tables.borrow_mut().tracked_insert(ptr, table);
+            assert(pcid_counters_perms_wf(*self)) by { reveal(pcid_counters_perms_wf); };
+        }
     }
 
     #[verifier::opaque]
@@ -163,6 +216,15 @@ pub open spec fn pcid_counters_perms_wf(map: PcidCountersUnLockedMap) -> bool {
         &&& map.spec_index(ptr).inv()
     }
 }
+
+pub proof fn pcid_counters_perms_wf_at(map: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr)
+    requires
+        pcid_counters_perms_wf(map),
+        map.dom().contains(ptr),
+    ensures
+        map.spec_index(ptr).addr() == ptr,
+        map.spec_index(ptr).inv(),
+{ reveal(pcid_counters_perms_wf); }
 
 /// A counter table occupies the fixed tail area of its PCID allocator's backing page.
 #[verifier::opaque]
