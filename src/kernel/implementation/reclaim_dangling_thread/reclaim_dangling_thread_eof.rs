@@ -348,6 +348,7 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
 )
     requires
         entry.inv(),
+        refund_prc matches Some(caller) ==> entry.prc_mp.dom().contains(caller) && entry.prc_mp.spec_index(caller).view().quota_4k < usize::MAX,
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &entry),
         reclaim_dangling_thread_eof_transition_framing(entry, mid, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
@@ -377,9 +378,21 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
         post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..mid }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &post),
     ensures
-        kernel_dangling_thread_reclaimed_fields(&start, &post, dangling_ptr),
+        kernel_dangling_thread_reclaimed_fields(&start, &post, dangling_ptr, refund_prc),
         post.cpu_arr == start.cpu_arr,
-        post.prc_mp == start.prc_mp,
+        post.prc_mp.dom() == start.prc_mp.dom(),
+        refund_prc is None ==> post.prc_mp == start.prc_mp,
+        refund_prc matches Some(caller) ==> {
+            let a = start.prc_mp.spec_index(caller);
+            let b = post.prc_mp.spec_index(caller);
+            &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if owner == a.view_rodata().view().owning_container { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost() == a.view_ghost()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+            &&& b.killer_info() == a.killer_info()
+        },
         post.thrd_mp.dom() == start.thrd_mp.dom().remove(dangling_ptr),
         forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == start.thrd_mp.spec_index(t),
         post.ctn_mp.dom() == start.ctn_mp.dom(),

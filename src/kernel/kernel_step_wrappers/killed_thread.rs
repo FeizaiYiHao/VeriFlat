@@ -237,15 +237,26 @@ pub proof fn kernel_cpu_and_thread_unlocked_implies_u_step(before: &KernelK, aft
 /// Reclaiming a killed dangling thread that holds no descriptor projects to `kernel_u_dangling_thread_reclaimed`, where no
 /// process lists the thread because every listed thread stays in `after`, and changes or removes no thread outside its
 /// container.
-pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr)
+pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>)
     requires
-        kernel_dangling_thread_reclaimed_fields(before, after, dangling_ptr),
+        index_valid(NUM_CPUS, cpu_id),
+        refund_prc matches Some(caller) ==> {
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(caller)
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
+            &&& before.thrd_mp.dom().contains(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0)
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+            &&& before.prc_mp.spec_index(caller).wlocked_by_thread(cpu_id)
+            &&& before.ctn_mp.dom().contains(before.prc_mp.spec_index(caller).view_rodata().view().owning_container)
+        },
+        kernel_dangling_thread_reclaimed_fields(before, after, dangling_ptr, refund_prc),
         before.thrd_mp.spec_index(dangling_ptr).wlocked_by_thread(cpu_id),
         process_thread_wf(after.prc_mp, after.thrd_mp),
         forall|j: int| #![trigger before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> before.thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view()[j] is None,
     ensures
-        kernel_u_dangling_thread_reclaimed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_dangling_thread_reclaimed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
+            || kernel_u_dangling_thread_reclaimed_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -264,18 +275,34 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
     let dangling = pre.thread_map[dangling_ptr];
+    let to_process = refund_prc is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container).view().owned_pages.view().contains(dangling_ptr);
     assert_maps_equal!(post.container_map, Map::new(pre.container_map.dom(), |c: RwLockContainerPtr| {
         let container = pre.container_map[c];
         ContainerU {
             owned_threads: if c == dangling.owning_container { container.owned_threads.remove(dangling_ptr) } else { container.owned_threads },
-            quota_4k: if container.owned_pages.contains(dangling_ptr) { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+            quota_4k: if container.owned_pages.contains(dangling_ptr) && !to_process { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
         }
     }), c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
     });
-    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
+    if to_process {
+        let caller = refund_prc->Some_0;
+        kernel_cpu_projection_at(before, cpu_id); kernel_process_projection_at(before, caller); kernel_process_projection_at(after, caller);
+        kernel_thread_projection_at(before, before.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
+        kernel_container_projection_at(before, before.prc_mp.spec_index(caller).view_rodata().view().owning_container);
+        assert_maps_equal!(post.process_map, pre.process_map.insert(caller, ProcessU { quota_4k: (pre.process_map[caller].quota_4k + 1) as usize, ..pre.process_map[caller] }), p => {
+            if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
+        });
+    } else { kernel_process_maps_unchanged_implies_u_process_map(before, after); }
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
-    assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
+    if to_process {
+        assert(kernel_u_dangling_thread_reclaimed_to_process(pre, post, cpu_id)) by {
+            reveal(kernel_u_dangling_thread_reclaimed_to_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf);
+        };
+    } else {
+        assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
+    }
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest

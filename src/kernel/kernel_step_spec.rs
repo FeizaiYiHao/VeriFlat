@@ -1581,14 +1581,29 @@ pub open spec fn kernel_thread_exit_quota_returned(pre: &KernelK, post: &KernelK
 /// The killed dangling thread `dangling_ptr`, write-held and linked to no thread, leaves the thread map and its container's
 /// thread set, and its page returns to a 4K allocator: the allocator of the container owning the page regains one quota.
 #[verifier::opaque]
-pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_ptr: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>) -> bool {
+    let to_process = refund_prc is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container).view().owned_pages.view().contains(dangling_ptr);
     let dangling = pre.thrd_mp.spec_index(dangling_ptr);
     &&& pre.thrd_mp.dom().contains(dangling_ptr)
     &&& dangling.view().state is KILLED
     &&& dangling.locking_thread() is Write
     &&& dangling.view().caller is None
     &&& dangling.view().callee is None
-    &&& *post == (KernelK { cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
+    &&& *post == (KernelK { prc_mp: post.prc_mp, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
+    &&& refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller)
+    &&& if to_process {
+        let caller = refund_prc->Some_0;
+        let a = pre.prc_mp.spec_index(caller);
+        let b = post.prc_mp.spec_index(caller);
+        &&& post.prc_mp.dom() == pre.prc_mp.dom()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
+        &&& b.view() == (Process { quota_4k: (a.view().quota_4k + 1) as usize, ..a.view() })
+        &&& a.view().quota_4k < usize::MAX
+        &&& b.view_rodata() == a.view_rodata()
+        &&& b.view_ghost() == a.view_ghost()
+        &&& b.locking_thread() == a.locking_thread()
+        &&& b.being_killed() == a.being_killed()
+    } else { post.prc_mp == pre.prc_mp }
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
@@ -1604,7 +1619,7 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
             &&& b.locking_thread() == a.locking_thread()
             &&& b.being_killed() == a.being_killed()
             &&& b.control() == a.control()
-            &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int == pre.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(dangling_ptr) { 1int } else { 0int }
+            &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int == pre.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(dangling_ptr) && !to_process { 1int } else { 0int }
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)

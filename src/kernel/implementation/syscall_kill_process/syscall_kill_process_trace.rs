@@ -1227,6 +1227,7 @@ pub(crate) proof fn kill_retire_step_from_u(
 )
     requires
         kill_process_step_pre(pre, cpu_id),
+        (scope is Subtree) == (pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container),
         pre.process_map.dom().contains(pre.cpu_array[cpu_id as int].current_process->Some_0),
         pre.cpu_array[cpu_id as int].current_process->Some_0 != target,
         kill_killer(pre, cpu_id) == thrd_ptr,
@@ -1238,13 +1239,13 @@ pub(crate) proof fn kill_retire_step_from_u(
         pre.process_map[target].zombie,
         pre.process_map[target].parent == Some(parent_ptr),
         pre.container_map.dom().contains(pre.process_map[target].owning_container),
-        (if scope is Subtree && pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container {
+        (if pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container {
             pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].quota_4k
         } else { pre.container_map[pre.process_map[target].owning_container].quota_4k }) < quota,
         ({
             let process = pre.process_map[target];
             let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
-            let to_caller = scope is Subtree && process.owning_container == pre.process_map[caller_ptr].owning_container;
+            let to_caller = process.owning_container == pre.process_map[caller_ptr].owning_container;
             let container = pre.container_map[process.owning_container];
             retired == (KernelU {
                 container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: if to_caller { container.quota_4k } else { quota }, ..container }),
