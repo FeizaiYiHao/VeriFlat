@@ -4,7 +4,8 @@ use crate::*;
 verus! {
 /// Descriptor `index` of `thrd_ptr`, the last reference to the endpoint `ep_ptr`, is cleared; the endpoint leaves the
 /// endpoint map and its owner's endpoint set, its page returns through its free-list node at `node_addr` to the global pool
-/// of the 4K allocator `allc_ptr` of the page's owner, and that allocator's quota grows by one.
+/// of the 4K allocator `allc_ptr` of the page's owner. The quota goes to the optional caller process when its container
+/// owns the page, and otherwise to that allocator.
 #[verifier::opaque]
 pub open spec fn release_endpoint_eof_transition_framing(
     pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,

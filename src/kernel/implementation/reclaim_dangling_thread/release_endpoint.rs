@@ -7,9 +7,9 @@ use super::release_endpoint_eof::{release_endpoint_eof, release_endpoint_eof_fie
 
 verus! {
 /// Release the write-held endpoint `ep_ptr` whose only reference is descriptor `index` of the write-held thread
-/// `thrd_ptr`: take its page and the global 4K pool and quota of the page owner's allocator; then clear the descriptor,
-/// remove the endpoint from the endpoint map and its owner's endpoint set, return its page to the pool, grow the quota by
-/// one, and release those locks.
+/// `thrd_ptr`: clear the descriptor, remove the endpoint, and return its page to the page owner's global 4K pool.
+/// A kill caller in the page owner's container receives the recovered quota in its process; otherwise the owner's
+/// allocator receives it. Only the allocator refund path takes the allocator quota lock.
 pub fn release_endpoint_last_reference(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx,
     Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>, refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
