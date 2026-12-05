@@ -153,6 +153,7 @@ pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: Ke
         &&& new_caller.view_ghost() == old_caller.view_ghost()
         &&& new_caller.locking_thread() == old_caller.locking_thread()
         &&& new_caller.control() == old_caller.control()
+        &&& new_caller.view_lock() == old_caller.view_lock()
         &&& new_caller.being_killed() == old_caller.being_killed()
         &&& new_caller.killer_info() == old_caller.killer_info()
     }
@@ -166,6 +167,7 @@ pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: Ke
     &&& post.prc_mp.spec_index(prc_ptr).view_ghost() == process.view_ghost()
     &&& post.prc_mp.spec_index(prc_ptr).locking_thread() == process.locking_thread()
     &&& post.prc_mp.spec_index(prc_ptr).control() == process.control()
+    &&& post.prc_mp.spec_index(prc_ptr).view_lock() == process.view_lock()
     &&& post.prc_mp.spec_index(prc_ptr).being_killed() == process.being_killed()
     &&& post.prc_mp.spec_index(prc_ptr).killer_info() == process.killer_info()
 }

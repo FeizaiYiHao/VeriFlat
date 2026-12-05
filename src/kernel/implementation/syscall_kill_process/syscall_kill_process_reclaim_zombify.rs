@@ -11,7 +11,7 @@ use super::syscall_kill_process_reclaim_spec::*;
 use super::syscall_kill_process_reclaim_eof::{kill_quota_eof, kill_tables_emptied_eof, kill_zombify_eof};
 
 verus! {
-/// Return the emptied target's quota to its container, unlock its tables, and make it a zombie.
+/// Return the emptied target's quota to the caller process for the same owner, otherwise its container; then unlock its tables and zombify it.
 pub(crate) fn kill_reclaim_return_quota_and_zombify(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>, Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>,
@@ -91,7 +91,7 @@ pub(crate) fn kill_reclaim_return_quota_and_zombify(
         Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
 }
 
-/// Return the target's quota of every size to its container, one size per step.
+/// Return the target's quota to the caller process for the same owner, otherwise its container, one size per step.
 pub(crate) fn kill_reclaim_return_quota(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>, Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>,
@@ -162,8 +162,8 @@ pub(crate) fn kill_reclaim_return_quota(
             Ghost(KillStage::Quota { returned: PageSize::SZ2m }), PageSize::SZ1g, Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
 }
 
-/// Return the whole `size` quota of the target to its container's `size` allocator under that allocator's quota lock, and
-/// record the return as the killer's progress.
+/// Return the target's whole `size` quota to the caller process for the same owner, otherwise its container allocator.
+/// Only the foreign-owner branch takes the allocator quota lock; record the return as the killer's progress.
 pub(crate) fn kill_reclaim_return_quota_size(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>, Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>,
@@ -257,8 +257,8 @@ pub(crate) fn kill_reclaim_return_quota_size(
     }
 }
 
-/// Under the `size` quota lock of the `size` allocator of the target's container, move the target's whole `size` quota to
-/// that allocator.
+/// Move the target's whole `size` quota to the held caller process for the same owner, otherwise to its allocator under
+/// that allocator's quota lock.
 pub(crate) fn kill_reclaim_return_quota_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>, size: PageSize,
 )
@@ -301,6 +301,7 @@ pub(crate) fn kill_reclaim_return_quota_under_lock(
         final(krnl).prc_mp.spec_index(prc_ptr).view_ghost() == old(krnl).prc_mp.spec_index(prc_ptr).view_ghost(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
+        final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock(),
         final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init(),
         final(krnl).prc_mp.spec_index(prc_ptr).being_killed() == old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(prc_ptr).killer_info() == old(krnl).prc_mp.spec_index(prc_ptr).killer_info(),
@@ -318,6 +319,7 @@ pub(crate) fn kill_reclaim_return_quota_under_lock(
         final(krnl).prc_mp.spec_index(target).view_ghost() == old(krnl).prc_mp.spec_index(target).view_ghost(),
         final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread(),
         final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control(),
+        final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock(),
         final(krnl).prc_mp.spec_index(target).is_init() == old(krnl).prc_mp.spec_index(target).is_init(),
         final(krnl).prc_mp.spec_index(target).being_killed() == old(krnl).prc_mp.spec_index(target).being_killed(),
         final(krnl).prc_mp.spec_index(target).killer_info() == old(krnl).prc_mp.spec_index(target).killer_info(),
@@ -345,7 +347,7 @@ pub(crate) fn kill_reclaim_return_quota_under_lock(
     }
 }
 
-/// Under the quota lock of the 4K allocator of the target's container, move the target's whole 4K quota to that allocator.
+/// Return the target's 4K quota to the held caller process for the same owner; otherwise lock and credit its 4K allocator.
 pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )
@@ -388,15 +390,19 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         final(krnl).prc_mp.spec_index(prc_ptr).view_ghost() == old(krnl).prc_mp.spec_index(prc_ptr).view_ghost(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
+        final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock(),
         final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init(),
         final(krnl).prc_mp.spec_index(prc_ptr).being_killed() == old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(prc_ptr).killer_info() == old(krnl).prc_mp.spec_index(prc_ptr).killer_info(),
-        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container { Process { quota_4k: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k + old(krnl).prc_mp.spec_index(target).view().quota_4k) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() } } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
+        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container {
+            Process { quota_4k: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k + old(krnl).prc_mp.spec_index(target).view().quota_4k) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() }
+        } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
         final(krnl).prc_mp.spec_index(target).view() == (Process { quota_4k: 0, ..old(krnl).prc_mp.spec_index(target).view() }),
         final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata(),
         final(krnl).prc_mp.spec_index(target).view_ghost() == old(krnl).prc_mp.spec_index(target).view_ghost(),
         final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread(),
         final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control(),
+        final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock(),
         final(krnl).prc_mp.spec_index(target).is_init() == old(krnl).prc_mp.spec_index(target).is_init(),
         final(krnl).prc_mp.spec_index(target).being_killed() == old(krnl).prc_mp.spec_index(target).being_killed(),
         final(krnl).prc_mp.spec_index(target).killer_info() == old(krnl).prc_mp.spec_index(target).killer_info(),
@@ -472,7 +478,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
 
-/// Under the quota lock of the 2M allocator of the target's container, move the target's whole 2M quota to that allocator.
+/// Return the target's 2M quota to the held caller process for the same owner; otherwise lock and credit its 2M allocator.
 pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )
@@ -515,15 +521,19 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         final(krnl).prc_mp.spec_index(prc_ptr).view_ghost() == old(krnl).prc_mp.spec_index(prc_ptr).view_ghost(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
+        final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock(),
         final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init(),
         final(krnl).prc_mp.spec_index(prc_ptr).being_killed() == old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(prc_ptr).killer_info() == old(krnl).prc_mp.spec_index(prc_ptr).killer_info(),
-        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container { Process { quota_2m: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_2m + old(krnl).prc_mp.spec_index(target).view().quota_2m) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() } } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
+        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container {
+            Process { quota_2m: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_2m + old(krnl).prc_mp.spec_index(target).view().quota_2m) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() }
+        } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
         final(krnl).prc_mp.spec_index(target).view() == (Process { quota_2m: 0, ..old(krnl).prc_mp.spec_index(target).view() }),
         final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata(),
         final(krnl).prc_mp.spec_index(target).view_ghost() == old(krnl).prc_mp.spec_index(target).view_ghost(),
         final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread(),
         final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control(),
+        final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock(),
         final(krnl).prc_mp.spec_index(target).is_init() == old(krnl).prc_mp.spec_index(target).is_init(),
         final(krnl).prc_mp.spec_index(target).being_killed() == old(krnl).prc_mp.spec_index(target).being_killed(),
         final(krnl).prc_mp.spec_index(target).killer_info() == old(krnl).prc_mp.spec_index(target).killer_info(),
@@ -599,7 +609,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     krnl.wunlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
 
-/// Under the quota lock of the 1G allocator of the target's container, move the target's whole 1G quota to that allocator.
+/// Return the target's 1G quota to the held caller process for the same owner; otherwise lock and credit its 1G allocator.
 pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )
@@ -642,15 +652,19 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         final(krnl).prc_mp.spec_index(prc_ptr).view_ghost() == old(krnl).prc_mp.spec_index(prc_ptr).view_ghost(),
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread(),
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
+        final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock(),
         final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init(),
         final(krnl).prc_mp.spec_index(prc_ptr).being_killed() == old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(prc_ptr).killer_info() == old(krnl).prc_mp.spec_index(prc_ptr).killer_info(),
-        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container { Process { quota_1g: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_1g + old(krnl).prc_mp.spec_index(target).view().quota_1g) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() } } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
+        final(krnl).prc_mp.spec_index(prc_ptr).view() == (if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container {
+            Process { quota_1g: (old(krnl).prc_mp.spec_index(prc_ptr).view().quota_1g + old(krnl).prc_mp.spec_index(target).view().quota_1g) as usize, ..old(krnl).prc_mp.spec_index(prc_ptr).view() }
+        } else { old(krnl).prc_mp.spec_index(prc_ptr).view() }),
         final(krnl).prc_mp.spec_index(target).view() == (Process { quota_1g: 0, ..old(krnl).prc_mp.spec_index(target).view() }),
         final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata(),
         final(krnl).prc_mp.spec_index(target).view_ghost() == old(krnl).prc_mp.spec_index(target).view_ghost(),
         final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread(),
         final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control(),
+        final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock(),
         final(krnl).prc_mp.spec_index(target).is_init() == old(krnl).prc_mp.spec_index(target).is_init(),
         final(krnl).prc_mp.spec_index(target).being_killed() == old(krnl).prc_mp.spec_index(target).being_killed(),
         final(krnl).prc_mp.spec_index(target).killer_info() == old(krnl).prc_mp.spec_index(target).killer_info(),

@@ -276,7 +276,7 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
 }
 
-/// Returning the target's whole `size` quota to its container's `size` allocator keeps the kernel invariant.
+/// Returning the target's whole `size` quota to the same-owner caller process, or otherwise its container allocator, keeps the kernel invariant.
 pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),

@@ -123,6 +123,7 @@ pub(crate) fn kill_retire_hold_tables(
             &&& final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata()
             &&& final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread()
             &&& final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control()
+            &&& final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock()
         }),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).leaves_present(),
         ({
@@ -156,6 +157,7 @@ pub(crate) fn kill_retire_hold_tables(
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
@@ -392,6 +394,7 @@ pub(crate) fn kill_retire_end_step(
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.locking_thread() == old_p.locking_thread()
             &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
             &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
         },
@@ -623,6 +626,7 @@ pub(crate) fn kill_retire_commit(
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.locking_thread() == old_p.locking_thread()
             &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
             &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
             &&& new_p.killer_info() == old_p.killer_info()
@@ -757,6 +761,7 @@ pub(crate) fn kill_retire_unlink_process(
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.locking_thread() == old_p.locking_thread()
             &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
             &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
             &&& new_p.killer_info() == old_p.killer_info()
