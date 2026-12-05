@@ -908,14 +908,24 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
         assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
         thread_pcid_counter_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, pre.pcid_cnt_mp, staging_thrd_ptr);
+        let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+        let old_cell = pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+        assert(old_cell.count == 0 && old_cell.holders.view() =~= Set::empty()) by {
+            pcid_counters_perms_wf_at(pre.pcid_cnt_mp, table_ptr);
+            broadcast use vstd::set::lemma_set_contains_len;
+        };
         assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by {
+            pcid_allocator_pcid_counters_partition_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, pcid_allc_ptr, pcid);
             reveal(pcid_allocator_pcid_counters_partition_wf);
+            reveal(pcid_allocator_pcid_counters_wf);
         };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by {
             reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
         };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-            reveal(thread_pcid_counter_reservation_wf); reveal(container_pcid_allocator_wf);
+            reveal(thread_pcid_counter_reservation_wf);
+            reveal(container_pcid_allocator_wf);
+            reveal(pcid_allocator_pcid_counters_wf);
         };
         assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
