@@ -113,7 +113,6 @@ pub(crate) open spec fn kill_unown_detach_eof_transition_framing(pre: KernelK, p
 /// The write-held allocator `allc_ptr` regains `returned` quota; nothing else in its map changes.
 pub(crate) open spec fn kill_quota_eof_allocator_returned<const SIZE: usize>(pre_allocators: PageAllocatorUnLockedMap<SIZE>, post_allocators: PageAllocatorUnLockedMap<SIZE>, allc_ptr: RwLockPageAllocatorPtr, returned: int) -> bool {
     let allocator = pre_allocators.spec_index(allc_ptr);
-    &&& post_allocators.perms_wf()
     &&& post_allocators.unchanged_except(&pre_allocators, allc_ptr)
     &&& post_allocators.spec_index(allc_ptr).quota.view() == (AllocatorQuota { value: (allocator.quota.view().value + returned) as usize, ..allocator.quota.view() })
     &&& post_allocators.spec_index(allc_ptr).quota.is_init()
@@ -124,9 +123,8 @@ pub(crate) open spec fn kill_quota_eof_allocator_returned<const SIZE: usize>(pre
     &&& post_allocators.spec_index(allc_ptr) == (PageAllocator { quota: post_allocators.spec_index(allc_ptr).quota, ..allocator })
 }
 
-/// Returning the whole `size` quota of the target `prc_ptr` to the write-held `size` allocator `allc_ptr` of its
-/// container, which has room for it: the target drops its `size` quota, which the allocator regains. Lock owners, lock
-/// ids, and every other object stay.
+/// Return the target's selected quota to the caller in the same container, or to the target container's allocator.
+/// The target loses that quota; every other field and lock owner stays unchanged.
 #[verifier::opaque]
 pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize) -> bool {
     let same = pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
@@ -139,7 +137,6 @@ pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: Ke
     &&& !same && size is SZ4k ==> kill_quota_eof_allocator_returned(pre.allc_4k_mp, post.allc_4k_mp, allc_ptr, returned as int)
     &&& !same && size is SZ2m ==> kill_quota_eof_allocator_returned(pre.allc_2m_mp, post.allc_2m_mp, allc_ptr, returned as int)
     &&& !same && size is SZ1g ==> kill_quota_eof_allocator_returned(pre.allc_1g_mp, post.allc_1g_mp, allc_ptr, returned as int)
-    &&& post.prc_mp.perms_wf()
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
         pre.prc_mp.dom().contains(p) && p != prc_ptr && (!same || p != caller) ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p)

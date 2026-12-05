@@ -119,6 +119,10 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
 proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
@@ -173,6 +177,10 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
 proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
@@ -213,6 +221,10 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
 proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
@@ -244,6 +256,10 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
 pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
+        post.prc_mp.perms_wf(),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_2m_mp.perms_wf(),
+        post.allc_1g_mp.perms_wf(),
         kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(caller),
