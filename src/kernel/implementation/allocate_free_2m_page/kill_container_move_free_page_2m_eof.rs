@@ -391,4 +391,3 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
     kill_container_move_free_page_2m_eof_process_management(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
 }
 } // verus!
-
