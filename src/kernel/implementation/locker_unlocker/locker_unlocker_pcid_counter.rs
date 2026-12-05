@@ -13,6 +13,7 @@ impl KernelK {
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            !old(lctx).pcid_counter_lock_map().dom().contains((table_ptr, pcid)),
             typed_lock_map_ids_lt(old(lctx).pcid_counter_lock_map(), pcid_counter_lock_id(pcid)),
             forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)]
                 old(lctx).cpu_lock_map().dom().contains(cpu) ==> !(old(self).cpu_arr.spec_index(cpu).view().view().view().state is Off),
@@ -44,10 +45,6 @@ impl KernelK {
             assert(wlock_requires(self.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view(), &*lctx)) by {
                 pcid_counters_perms_wf_at(self.pcid_cnt_mp, table_ptr);
                 reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
-                if lctx.pcid_counter_lock_map().dom().contains((table_ptr, pcid)) {
-                    let id = pcid_counter_lock_id(pcid);
-                    assert(!id.spec_gt(id)) by (compute_only);
-                }
             };
         }
         let ret = self.pcid_cnt_mp.wlock_counter(table_ptr, pcid, Tracked(&mut *lctx));
