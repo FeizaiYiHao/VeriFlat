@@ -96,6 +96,59 @@ pub(super) fn share_caller_4k_check(
     (RetValueType::Success, Ghost(None))
 }
 
+/// The entry attempt uses the complete check result as one K fact; its success facts also supply the immediate sharing path.
+#[inline(always)]
+pub(super) fn share_caller_4k_check_entry(
+    krnl: &KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
+    Ghost(ctn_ptr): Ghost<RwLockContainerPtr>, Tracked(lctx): Tracked<&LocalContext>, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>,
+    Tracked(target_pagetable_lock_perm): Tracked<&LockPerm>,
+) -> (ret: (RetValueType, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>))
+    requires
+        krnl.inv(),
+        typed_lock_maps_aligned(krnl, lctx),
+        krnl.pt_mp.dom().contains(source_pagetable),
+        krnl.pt_mp.dom().contains(target_pagetable),
+        krnl.ctn_mp.dom().contains(ctn_ptr),
+        krnl.prc_mp.spec_index(krnl.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), source_pagetable, TypedLockMode::Read),
+        source_pagetable_lock_perm.state() is ReadLock,
+        source_pagetable_lock_perm.thread_id() == lctx.thread_id(),
+        krnl.pt_mp.spec_index(source_pagetable).read_lock_perm_match(&source_pagetable_lock_perm),
+        target_pagetable_lock_perm.thread_id() == lctx.thread_id(),
+        target_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
+        target_pagetable_lock_perm.state() is WriteLock ==> target_pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
+        target_pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
+        source_range.wf(),
+        source_range.len > 0,
+        target_range.wf(),
+        target_range.len > 0,
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(source_range.start).0,
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)] va_range_2m_windows(*source_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((source_pagetable, w)),
+    ensures
+        share_caller_4k_check_result_k(krnl, lctx, source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, ret.0, ret.1.view()),
+        ret.0 is Success ==> share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range),
+        ret.0 is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+            &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
+            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
+            &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
+        },
+        ret.0 is Success ==> forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len
+            ==> !whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_4k().dom().contains(target_range.view().spec_index(j)),
+{
+    let ret = share_caller_4k_check(krnl, source_range, target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(lctx), Tracked(source_pagetable_lock_perm),
+        Tracked(target_pagetable_lock_perm));
+    proof {
+        assert(share_caller_4k_check_result_k(krnl, lctx, source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, ret.0, ret.1.view())) by {
+            reveal(share_caller_4k_check_result_k);
+        };
+    }
+    ret
+}
+
 /// After entering a caller share in `phase` (and, to fill, after building any missing target directories and the downgrade): shares every source page into
 /// the read-held page table of the caller's process under the held windows, then releases the windows, both page tables, the caller,
 /// the running thread, and the cpu in one exit step, which clears the running thread's progress.

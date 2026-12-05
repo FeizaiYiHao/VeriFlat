@@ -10,7 +10,7 @@ use super::syscall_ipc_spec::*;
 use super::syscall_ipc_share_caller_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_trace::*;
-use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check, share_caller_4k_share_and_exit};
+use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check_entry, share_caller_4k_share_and_exit};
 use super::syscall_ipc_share_caller_4k_fill::share_caller_4k_fill_attempt;
 use super::syscall_ipc_share_caller_4k_lock::share_caller_4k_release_tables;
 
@@ -95,12 +95,12 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let ghost tables_k = *krnl;
     let user = source_user && target_user;
     let (tables, Ghost(found)) = if user {
-        share_caller_4k_check(&*krnl, &source_range, &target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(&*lctx), Tracked(&source_perm), Tracked(&target_perm))
+        share_caller_4k_check_entry(&*krnl, &source_range, &target_range, source_pagetable, target_pagetable, Ghost(ctn_ptr), Tracked(&*lctx), Tracked(&source_perm), Tracked(&target_perm))
     } else { (RetValueType::ErrorIpcRangeNotUser, Ghost(None)) };
     let passed = match tables { RetValueType::Success => true, _ => false };
     let present = passed && ipc_pages_target_l2_present(&*krnl, &target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_perm));
     proof {
-        share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range,
+        share_caller_4k_checked_tables_result_from_k(&*krnl, &*lctx, ctn_ptr, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range,
             tables, found);
         krnl.default_pagetable_wf_at(source_pagetable); krnl.default_pagetable_wf_at(target_pagetable);
     }

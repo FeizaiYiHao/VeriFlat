@@ -6,6 +6,48 @@ use super::syscall_ipc_spec::*;
 use super::syscall_ipc_page_fault_spec::*;
 
 verus! {
+/// The caller-share table checks and their concrete conflict witness on one K state.
+#[verifier::opaque]
+pub open spec fn share_caller_4k_check_result_k(
+    krnl: &KernelK, lctx: &LocalContext, source_range: &VaRange4K, target_range: &VaRange4K, source_pagetable: RwLockPageTableRoot,
+    target_pagetable: RwLockPageTableRoot, ctn_ptr: RwLockContainerPtr, ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
+) -> bool {
+    &&& ({
+        let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+        let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+        let target_start = spec_va2index(target_range.start);
+        let target_end = spec_va2index(target_range.view().spec_index(target_range.len - 1));
+        let target_clear = target_table.spec_mapping_4k_range_empty(target_start, target_end) && forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < target_range.len ==> {
+            let indices = spec_va2index(target_range.view().spec_index(j));
+            &&& !target_table.mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
+            &&& !target_table.mapping_2m().dom().contains(spec_index2va((indices.0, indices.1, indices.2, 0)))
+            &&& !target_table.mapping_4k().dom().contains(target_range.view().spec_index(j))
+        };
+        &&& ret == if !(forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+                &&& source_table.mapping_4k().dom().contains(source_range.view().spec_index(j))
+                &&& source_table.mapping_4k().spec_index(source_range.view().spec_index(j)).present
+            }) { RetValueType::ErrorIpcSourceUnmapped }
+            else if !source_table.spec_mapping_4k_va_range_ram(source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
+            else if !target_clear { RetValueType::ErrorVaInUse }
+            else { RetValueType::Success }
+        &&& ret is ErrorVaInUse && found is Some ==> {
+            let f = found->Some_0;
+            &&& pei_valid(f.0) && pei_valid(f.1) && pei_valid(f.2) && pei_valid(f.3)
+            &&& spec_l4_index_path_le(target_start, f)
+            &&& spec_l4_index_path_le(f, target_end)
+            &&& target_table.mapping_4k().dom().contains(spec_index2va(f))
+        }
+        &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_range_empty(target_start, target_end)
+        &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
+        &&& ret is Success ==> share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range)
+    })
+    &&& ret is Success ==> forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
+        &&& lctx.pagetable_window_lock_map().dom().contains((source_pagetable, window_of(source_range.view().spec_index(j))))
+        &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(source_range.view().spec_index(j))
+        &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
+    }
+}
+
 /// The checks of a caller share under both locked page tables, in the implementation's order: both ranges lie above the user-VA
 /// bound, every source page is mapped in the running thread's process, no source page maps device memory, and no target page of
 /// the caller's process has a 4K, 2M, or 1G leaf.

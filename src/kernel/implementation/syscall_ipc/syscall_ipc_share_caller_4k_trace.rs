@@ -108,6 +108,51 @@ pub(super) proof fn share_caller_4k_trace_exit_step(steps: &KernelSteps, before:
         steps.view().len() >= 2,
 { reveal(share_caller_4k_trace_after_range); reveal(share_caller_4k_syscall_trace); }
 
+/// The complete locked check result proves the same user table result at the entry attempt.
+pub(super) proof fn share_caller_4k_checked_tables_result_from_k(
+    krnl: &KernelK, lctx: &LocalContext, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
+    source_range: VaRange4K, target_range: VaRange4K, ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
+)
+    requires
+        krnl.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        krnl.thrd_mp.dom().contains(thrd_ptr),
+        krnl.thrd_mp.dom().contains(caller_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
+        krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        krnl.prc_mp.dom().contains(source_process),
+        krnl.prc_mp.dom().contains(target_process),
+        !krnl.prc_mp.spec_index(source_process).view().zombie,
+        !krnl.prc_mp.spec_index(target_process).view().zombie,
+        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.pt_mp.dom().contains(source_pagetable),
+        krnl.pt_mp.dom().contains(target_pagetable),
+        source_range.wf(),
+        target_range.wf(),
+        target_range.len > 0,
+        ({
+            let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+            let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+            &&& if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
+                ret == RetValueType::ErrorIpcRangeNotUser
+            } else { share_caller_4k_check_result_k(krnl, lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
+            &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
+                &&& !(krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
+                &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
+                    va_range_2m_windows(target_range).contains(w) && target_table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_table.window_leaves_present(w)
+            }
+        }),
+    ensures share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
+{
+    reveal(share_caller_4k_check_result_k);
+    share_caller_4k_tables_result_from_k(krnl, cpu_id, thrd_ptr, caller_ptr, source_process, target_process, source_pagetable, target_pagetable, source_range, target_range,
+        ret, found);
+}
+
 /// The checks of a caller share on `krnl`, in the implementation's order on the running thread's page table and that of its recorded
 /// caller, give `ret` as the table checks on its user projection. A target leaf the free check meets is visible: the target page table
 /// has every leaf present, or it is not write-locked and every existing 2M window of the target range has its leaves present.
