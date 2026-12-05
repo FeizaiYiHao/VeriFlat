@@ -383,12 +383,15 @@ pub open spec fn kill_process_quota_stage_after(stage: KillStage) -> Option<Kill
 }
 
 /// The target, whose page table keeps no PCI function and whose IOMMU table keeps no 4K mapping, returns the next size of
-/// quota after the kill's stage: the target's whole quota of that size moves to its container.
+/// quota after the kill's stage. A process kill returns same-container quota to its caller process; other quota returns to the target's container.
 #[verifier::opaque]
 pub open spec fn kill_process_quota_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_target(old_u, cpu_id);
     let target = old_u.process_map[prc_ptr];
     let container = old_u.container_map[target.owning_container];
+    let caller_ptr = old_u.cpu_array[cpu_id as int].current_process->Some_0;
+    let caller = old_u.process_map[caller_ptr];
+    let to_caller = old_u.thread_map[kill_killer(old_u, cpu_id)].syscall_progress->Some_0 is KillProcess && target.owning_container == caller.owning_container;
     let stage = kill_stage(old_u, cpu_id);
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
     &&& old_u.container_map.dom().contains(target.owning_container)
@@ -398,12 +401,16 @@ pub open spec fn kill_process_quota_step(old_u: KernelU, new_u: KernelU, cpu_id:
     &&& target.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
     &&& target.iommu_table is Some ==> process_iommu_4k_unmapped(target.iommu_table->Some_0)
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(target.owning_container, match size {
+        container_map: if to_caller { old_u.container_map } else { old_u.container_map.insert(target.owning_container, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + target.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + target.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + target.quota_1g) as usize, ..container },
-        }),
-        process_map: old_u.process_map.insert(prc_ptr, match size {
+        }) },
+        process_map: (if to_caller { old_u.process_map.insert(caller_ptr, match size {
+            PageSize::SZ4k => ProcessU { quota_4k: (caller.quota_4k + target.quota_4k) as usize, ..caller },
+            PageSize::SZ2m => ProcessU { quota_2m: (caller.quota_2m + target.quota_2m) as usize, ..caller },
+            PageSize::SZ1g => ProcessU { quota_1g: (caller.quota_1g + target.quota_1g) as usize, ..caller },
+        }) } else { old_u.process_map }).insert(prc_ptr, match size {
             PageSize::SZ4k => ProcessU { quota_4k: 0, ..target },
             PageSize::SZ2m => ProcessU { quota_2m: 0, ..target },
             PageSize::SZ1g => ProcessU { quota_1g: 0, ..target },
@@ -502,7 +509,12 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.process_map[kill_target(old_u, cpu_id)].owning_container;
     &&& kill_stage(old_u, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_stage(old_u, cpu_id) is Retire
-    &&& kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
+    &&& (old_u.thread_map[kill_killer(old_u, cpu_id)].syscall_progress->Some_0 is KillProcess
+        && ctn_ptr == old_u.process_map[old_u.cpu_array[cpu_id as int].current_process->Some_0].owning_container
+        && (kernel_u_process_quota_increased(old_u, new_u, old_u.cpu_array[cpu_id as int].current_process->Some_0, PageSize::SZ4k)
+            || kernel_u_process_quota_increased(old_u, new_u, old_u.cpu_array[cpu_id as int].current_process->Some_0, PageSize::SZ2m)
+            || kernel_u_process_quota_increased(old_u, new_u, old_u.cpu_array[cpu_id as int].current_process->Some_0, PageSize::SZ1g)))
+        || kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
 }
 
 /// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread,
