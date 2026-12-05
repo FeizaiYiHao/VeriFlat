@@ -424,7 +424,7 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
     flushed
 }
 
-/// Finish the original 2M and 1G pending refunds after the 4K Reclaim refund.
+/// Finish the 2M and 1G pending refunds after the 4K Reclaim refund.
 #[inline(always)]
 fn kill_reclaim_nonempty_refund_large_tail(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
