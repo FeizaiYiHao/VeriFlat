@@ -1151,6 +1151,7 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(
             lctx.cpu_id() == old(lctx).cpu_id() && lctx.thread_id() == old(lctx).thread_id(),
             *krnl == (KernelK { pcid_cnt_mp: krnl.pcid_cnt_mp, ..*old(krnl) }),
             krnl.pcid_cnt_mp.dom() == old(krnl).pcid_cnt_mp.dom(),
+            krnl.pcid_cnt_mp.dom().contains(table_ptr),
             counter_perms.dom() =~= Set::range(0usize, pcid),
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
