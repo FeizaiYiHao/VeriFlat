@@ -164,6 +164,7 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
+    endpoint_pages_wf_page_at(before.ep_mp, before.pg_arr, ep_ptr);
     let to_process = refund_prc is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_container).view().owned_pages.view().contains(ep_ptr);
     if to_process {
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
