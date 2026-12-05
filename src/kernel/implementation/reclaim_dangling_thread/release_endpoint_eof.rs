@@ -137,14 +137,22 @@ proof fn release_endpoint_eof_allocator_quota_wf(
 {
     reveal(release_endpoint_eof_transition_framing);
     assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
+        if let Some(caller) = refund_prc {
+            one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(caller,
+                if pre.pg_arr.spec_index(page_ptr2page_index(ep_ptr)).view().view().owning_container == pre.prc_mp.spec_index(caller).view_rodata().view().owning_container { 1int } else { 0int });
+        }
+        reveal(container_process_wf);
         container_process_allocator_quota_4k_wf_preserved_for_thread_4k_fields(pre.ctn_mp, pre.prc_mp, pre.thrd_mp, post.thrd_mp, pre.allc_4k_mp);
         reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf);
     };
     assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
+        unchanged_members_implies_process_effective_quota_2m_fold_sum_eq_forall();
+        reveal(container_process_allocator_quota_2m_wf);
         container_process_allocator_quota_2m_wf_preserved_for_thread_2m_fields(pre.ctn_mp, pre.prc_mp, pre.thrd_mp, post.thrd_mp, pre.allc_2m_mp);
         container_process_allocator_quota_2m_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, post.prc_mp, post.thrd_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_4k_mp, pre.allc_1g_mp);
     };
     assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
+        unchanged_members_implies_process_effective_quota_1g_fold_sum_eq_forall();
         reveal(container_process_allocator_quota_1g_wf); reveal(container_thread_wf);
         unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
         unchanged_thread_pending_1g_implies_per_container_pending_1g_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp);

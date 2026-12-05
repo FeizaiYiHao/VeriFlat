@@ -135,6 +135,21 @@ pub fn release_endpoint_last_reference(
         assert(krnl.ctn_mp.dom().contains(endpoint_owner)) by { container_endpoint_wf_endpoint_at(krnl.ctn_mp, krnl.ep_mp, ep_ptr); };
         allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
+        if to_process {
+            let caller = refund_prc->Some_0;
+            assert(krnl.prc_mp.spec_index(caller).view().quota_4k < usize::MAX) by {
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, caller);
+                let processes = krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view();
+                let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
+                let indirect = krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view();
+                let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
+                nonneg_values_implies_set_fold_int_sum_ge_member(processes, process_value, caller);
+                nonneg_values_implies_set_fold_int_sum_nonneg(threads, |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)));
+                thread_direct_pending_4k_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
+                thread_indirect_pending_4k_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, krnl.ctn_mp.spec_index(owner).view_rodata().view().depth as int);
+                reveal(container_process_allocator_quota_4k_wf); reveal(container_thread_wf); reveal(thread_perms_wf);
+            };
+        }
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(ep_ptr)) by {
             allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, ep_ptr); page_ptr_roundtrip();
         };
@@ -158,11 +173,11 @@ pub fn release_endpoint_last_reference(
         Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&pool_lock_perm));
     if to_process {
         let caller = refund_prc.unwrap();
-        let process = krnl.prc_mp.borrow_mut_typed(caller, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(refund_process_perm.unwrap()));
+        let process = krnl.prc_mp.borrow_mut_typed(caller, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(refund_process_perm.tracked_unwrap()));
         process.quota_4k = process.quota_4k + 1;
     } else {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
-            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.as_ref().unwrap()));
+            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.tracked_borrow()));
         quota.value = quota.value + 1;
     }
     {
@@ -178,7 +193,7 @@ pub fn release_endpoint_last_reference(
         assert(release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, ep_ptr, index, allc_ptr, node_addr, refund_prc)) by { reveal(release_endpoint_eof_transition_framing); };
         release_endpoint_eof(entry, mid, thrd_ptr, ep_ptr, index, owner, allc_ptr, node_addr, refund_prc);
     }
-    if !to_process { krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm.unwrap())); }
+    if !to_process { krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm.tracked_unwrap())); }
     krnl.wunlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx), Tracked(pool_lock_perm));
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
     proof {
