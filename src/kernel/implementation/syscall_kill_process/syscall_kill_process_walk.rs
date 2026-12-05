@@ -548,7 +548,8 @@ pub(crate) fn kill_release_victim_caller(
         ({
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init()
-            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == old(krnl).prc_mp.spec_index(prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == (Process { quota_4k: final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k, ..old(krnl).prc_mp.spec_index(prc_ptr).view() })
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k >= old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
@@ -759,7 +760,8 @@ pub(crate) fn kill_reclaim_victim(
         ({
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init()
-            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == old(krnl).prc_mp.spec_index(prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == (Process { quota_4k: final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k, ..old(krnl).prc_mp.spec_index(prc_ptr).view() })
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k >= old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
