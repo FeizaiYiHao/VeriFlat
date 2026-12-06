@@ -8,6 +8,7 @@ pub mod scheduler_lock_t;
 pub mod pcid_allocator;
 pub mod pcid_counters;
 pub mod pcid_counters_map;
+mod pcid_counters_map_eof;
 pub mod trap_frame_def;
 pub mod trap_frame_perm;
 pub mod thread_util_t;

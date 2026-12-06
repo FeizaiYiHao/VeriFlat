@@ -3,6 +3,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use vstd::simple_pptr::PPtr;
+#[cfg(verus_keep_ghost)]
+use super::pcid_counters_map_eof::*;
 
 verus! {
 /// Linear ownership of the original page's bytes outside the retyped objects.
@@ -319,43 +321,6 @@ impl PcidCountersUnLockedMap {
     }
 }
 
-proof fn pcid_counter_map_new_empty_eof(post: PcidCountersUnLockedMap)
-    requires post.dom().is_empty(),
-    ensures pcid_counters_perms_wf(post),
-{ reveal(pcid_counters_perms_wf); }
-
-proof fn pcid_counter_map_insert_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, table: PcidCounters)
-    requires
-        pcid_counters_perms_wf(pre),
-        post.view() == pre.view().insert(ptr, table),
-        post.dom() == pre.dom().insert(ptr),
-        table.addr() == ptr,
-        table.inv(),
-    ensures pcid_counters_perms_wf(post),
-{ reveal(pcid_counters_perms_wf); }
-
-proof fn pcid_counter_map_remove_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr)
-    requires
-        pre.dom().contains(ptr),
-        post.view() == pre.view().remove(ptr),
-    ensures pcid_counters_perms_wf(pre) ==> pcid_counters_perms_wf(post) && pre.spec_index(ptr).addr() == ptr && pre.spec_index(ptr).inv(),
-{ reveal(pcid_counters_perms_wf); }
-
-proof fn pcid_counter_map_cell_op_eof(pre: PcidCountersUnLockedMap, post: PcidCountersUnLockedMap, ptr: RwLockPcidCountersPtr, pcid: Pcid)
-    requires
-        pcid_counters_perms_wf(pre),
-        pre.dom().contains(ptr),
-        pcid_valid(pcid),
-        post.view() == pre.view().insert(ptr, post.spec_index(ptr)),
-        post.spec_index(ptr).backing_allocator() == pre.spec_index(ptr).backing_allocator(),
-        post.spec_index(ptr).cells.view() == pre.spec_index(ptr).cells.view().insert(pcid, post.spec_index(ptr).cells.view()[pcid]),
-        post.spec_index(ptr).cells.view()[pcid].addr() == pre.spec_index(ptr).cells.view()[pcid].addr(),
-        post.spec_index(ptr).cells.view()[pcid].is_init(),
-        post.spec_index(ptr).cells.spec_index(pcid).view().inv(),
-        post.spec_index(ptr).cells.spec_index(pcid).view().view().index == pre.spec_index(ptr).cells.spec_index(pcid).view().view().index,
-    ensures pcid_counters_perms_wf(post),
-{ reveal(pcid_counters_perms_wf); }
-
 #[verifier::opaque]
 pub open spec fn pcid_counters_perms_wf(map: PcidCountersUnLockedMap) -> bool {
     forall|ptr: RwLockPcidCountersPtr| #![trigger map.dom().contains(ptr)] map.dom().contains(ptr) ==> {
@@ -394,15 +359,21 @@ pub open spec fn pcid_allocator_pcid_counters_wf(allocators: PcidAllocatorLocked
 pub proof fn pcid_allocator_pcid_counters_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pcid_allocator_pcid_counters_wf(allocators, counters),
+        allocators.dom().contains(allc_ptr),
     ensures
-        page_ptr_2m_valid(allc_ptr) ==> (counters.dom().contains(pcid_counters_ptr(allc_ptr)) <==> allocators.dom().contains(allc_ptr)),
-        allocators.dom().contains(allc_ptr) ==> {
-            let table_ptr = pcid_counters_ptr(allc_ptr);
-            &&& counters.dom().contains(table_ptr)
-            &&& counters.spec_index(table_ptr).addr() == table_ptr
-            &&& counters.spec_index(table_ptr).backing_allocator() == allc_ptr
-            &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_container
-            &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().container_depth
-        },
+        counters.dom().contains(pcid_counters_ptr(allc_ptr)),
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).addr() == pcid_counters_ptr(allc_ptr),
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).backing_allocator() == allc_ptr,
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).owning_container == allocators.spec_index(allc_ptr).view().owning_container,
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).container_depth == allocators.spec_index(allc_ptr).view().container_depth,
+{ reveal(pcid_allocator_pcid_counters_wf); }
+
+pub proof fn pcid_allocator_pcid_counters_wf_table_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, table_ptr: RwLockPcidCountersPtr)
+    requires
+        pcid_allocator_pcid_counters_wf(allocators, counters),
+        counters.dom().contains(table_ptr),
+    ensures
+        PCID_COUNTERS_OFFSET <= table_ptr,
+        allocators.dom().contains(((table_ptr as int) - PCID_COUNTERS_OFFSET) as usize),
 { reveal(pcid_allocator_pcid_counters_wf); }
 }
