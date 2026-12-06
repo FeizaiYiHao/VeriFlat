@@ -235,8 +235,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
 }
 
 /// Returning the whole `size` quota of the process `prc_ptr` to `caller` when both share an owner, otherwise to the `size`
-/// allocator of its container, moves that quota between the two in the complete projection; the caller's projected owner is
-/// its concrete one.
+/// allocator of its container, moves that quota between the two in the complete projection.
 pub proof fn kernel_process_quota_returned_to_caller_or_container_implies_u_step(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.prc_mp.dom().contains(caller),
@@ -294,7 +293,6 @@ pub proof fn kernel_process_quota_returned_to_caller_or_container_implies_u_step
             &&& a.process_map.dom().contains(prc_ptr)
             &&& process.owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
             &&& a.process_map.dom().contains(caller)
-            &&& caller_process.owning_container == pre.prc_mp.spec_index(caller).view_rodata().view().owning_container
             &&& a.container_map.dom().contains(process.owning_container)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
                 container_map: if same { a.container_map } else { a.container_map.insert(process.owning_container, match size {

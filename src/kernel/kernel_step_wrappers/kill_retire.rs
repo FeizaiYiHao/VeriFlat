@@ -5,8 +5,8 @@ verus! {
 /// Retiring the zombie process `prc_ptr`, whose parent is `parent_ptr`, drops it from the process projection, from
 /// its parent's children, and from its ancestors' subtrees, drops it from the processes of its container `ctn_ptr`,
 /// and credits the same-owner caller's 4K quota, otherwise that container's 4K allocator `allc_ptr`. Its tables leave
-/// their maps and the pages it frees are not projected; every remaining process keeps its tables. The caller's projected owner
-/// and 4K quota are its concrete ones.
+/// their maps and the pages it frees are not projected; every remaining process keeps its tables. The caller's projected 4K
+/// quota is its concrete one.
 pub proof fn kernel_zombie_process_retired_implies_u_step(
     pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )
@@ -63,7 +63,6 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
             &&& a.process_map.dom().contains(prc_ptr)
             &&& process.owning_container == ctn_ptr
             &&& a.process_map.dom().contains(caller)
-            &&& a.process_map[caller].owning_container == pre.prc_mp.spec_index(caller).view_rodata().view().owning_container
             &&& a.process_map[caller].quota_4k == pre.prc_mp.spec_index(caller).view().quota_4k
             &&& a.container_map.dom().contains(ctn_ptr)
             &&& container.quota_4k == pre.allc_4k_mp.spec_index(allc_ptr).quota.view().view()
