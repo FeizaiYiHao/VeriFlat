@@ -193,7 +193,7 @@ pub(super) proof fn new_process_publish_step_pre_from_k(
 }
 
 /// Publishing the staged child while releasing the parent is the publish step on `pre`/`post`.
-pub(super) proof fn new_process_publish_step_from_u(
+pub(crate) proof fn new_process_publish_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )

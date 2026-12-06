@@ -13,4 +13,4 @@ mod syscall_new_process_common;
 mod syscall_new_process_lock_helpers;
 mod syscall_new_process_with_iommu_helpers;
 pub mod syscall_new_process_spec;
-mod syscall_new_process_trace;
+pub(crate) mod syscall_new_process_trace;

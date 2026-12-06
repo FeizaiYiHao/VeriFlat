@@ -145,6 +145,8 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
                 &&& old_u.container_map[c].depth == post.ctn_mp.spec_index(c).view_rodata().view().depth
                 &&& old_u.container_map[c].free_pcids == post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
             }
+            &&& pcid_claimed matches Some(c)
+                ==> old_u.container_map[c].free_pcids == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
             &&& old_u.process_map.spec_index(prc_ptr).pagetable is Some
             &&& old_u.process_map.spec_index(prc_ptr).pagetable->Some_0.lock_state == pre.pt_mp.spec_index(table).lock_state_u()
             &&& old_u.process_map.spec_index(prc_ptr).pagetable->Some_0.mapping_4k == whole_pagetable(post.pt_mp, post.pt_lower.view(), table).user_view(LockStateU::Unlocked).mapping_4k
@@ -192,6 +194,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
     if let Some(c) = container { if pre.ctn_mp.dom().contains(c) { kernel_container_projection_at(pre, c); } }
+    if let Some(c) = pcid_claimed { kernel_container_projection_at(pre, c); }
     if pre.ep_mp.dom().contains(ep_ptr->Some_0) { kernel_endpoint_projection_at(pre, ep_ptr->Some_0); }
     assert(old_u.process_map.spec_index(prc_ptr).pagetable->Some_0.mapping_4k == whole_pagetable(post.pt_mp, post.pt_lower.view(), table).user_view(LockStateU::Unlocked).mapping_4k
         && old_u.process_map.spec_index(prc_ptr).pagetable->Some_0.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).lower.pagetable_window_locks) by { reveal(kernel_pagetable_nonlock_fields_unchanged); reveal(process_pagetable_wf); };

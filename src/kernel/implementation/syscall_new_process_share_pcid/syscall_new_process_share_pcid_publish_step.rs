@@ -3,7 +3,9 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_share_pcid_spec::{new_process_share_pcid_publish_step, new_process_share_pcid_publish_step_pre};
 #[cfg(verus_keep_ghost)]
-use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_publish_step_from_k;
+use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_publish_step_pre_from_k;
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_new_process::syscall_new_process_trace::new_process_publish_step_from_u;
 
 verus! {
 /// Records the sharing progress on the caller thread and ends the publish step that added `child_ptr` and released its parent.
@@ -184,7 +186,8 @@ pub(super) fn end_new_process_share_pcid_publish_step(
             reveal(kernel_thread_quota_4k_changed);
             kernel_process_published_and_parent_unlocked_implies_u_step(&old(steps).snapshot_k(), &published_k, &published_lctx, parent_ptr, child_ptr, current_thrd_ptr,
                 ctn_ptr, target_pagetable_ptr, iommu_table, pcid_allc_ptr, pcid, sharing);
-            new_process_share_pcid_publish_step_from_k(&old(steps).snapshot_k(), kernel_k_to_kernel_u(published_k), cpu_id, parent_ptr, child_ptr, current_thrd_ptr,
+            new_process_share_pcid_publish_step_pre_from_k(&old(steps).snapshot_k(), cpu_id, parent_ptr, current_thrd_ptr);
+            new_process_publish_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(published_k), cpu_id, parent_ptr, child_ptr, current_thrd_ptr,
                 ctn_ptr, *source_range, regs, ep_idx, iommu_table is Some, pcid);
         };
     }
