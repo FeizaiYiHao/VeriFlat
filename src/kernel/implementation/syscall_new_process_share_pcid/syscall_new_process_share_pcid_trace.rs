@@ -181,8 +181,7 @@ pub(super) proof fn new_process_share_pcid_enter_step_from_u(
             }),
             ..locked
         }),
-    ensures
-        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, ep_idx, with_iommu),
+    ensures new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, ep_idx, with_iommu),
 {
     reveal(new_process_share_pcid_enter_step);
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU {
