@@ -454,8 +454,6 @@ pub(crate) fn kill_retire_end_step(
         kill_step_pre_from_k(&base, &base_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope); kill_retire_pre_from_k(&base, target, parent_ptr);
         process_cpu_wf_at(base.prc_mp, base.cpu_arr, cpu_id);
         kernel_zombie_process_retired_implies_u_step(&base, &retired, prc_ptr, target, parent_ptr, ctn_ptr, allc_ptr);
-        kernel_process_projection_at(&base, prc_ptr);
-        kernel_cpu_projection_at(&base, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&retired, &*krnl, thrd_ptr);
         kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, retired.prc_mp.spec_index(prc_ptr).view().quota_4k, retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };

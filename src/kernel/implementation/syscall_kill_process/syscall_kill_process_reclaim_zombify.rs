@@ -243,10 +243,8 @@ pub(crate) fn kill_reclaim_return_quota_size(
             PageSize::SZ2m => entry_k.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m,
             PageSize::SZ1g => entry_k.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g,
         };
-        kill_quota_returned_projection_from_k(&entry_k, &returned_k, prc_ptr, target, allc, size);
+        kernel_process_quota_returned_to_caller_or_container_implies_u_step(&entry_k, &returned_k, prc_ptr, target, allc, size);
         process_cpu_wf_at(entry_k.prc_mp, entry_k.cpu_arr, cpu_id);
-        kernel_process_projection_at(&entry_k, prc_ptr);
-        kernel_cpu_projection_at(&entry_k, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&returned_k, &*krnl, thrd_ptr);
         kill_step_pre_from_k(&entry_k, &entry_lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope);
         kill_reclaim_pre_from_k(&entry_k, &entry_lctx, cpu_id, thrd_ptr, target, stage, pagetable, iommu_table);

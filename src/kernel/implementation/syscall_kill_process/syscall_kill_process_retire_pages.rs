@@ -1,7 +1,5 @@
 use vstd::prelude::*;
 use super::syscall_kill_process_refund_quota::kill_refund_direct_quota;
-#[cfg(verus_keep_ghost)]
-use super::syscall_kill_process_refund_quota_eof::kill_refund_direct_quota_eof_transition_framing;
 use crate::*;
 #[cfg(feature = "split-crates")]
 use veriflat_alloc_page::free_4k_page::drain_4k_cache_batch;
@@ -159,18 +157,15 @@ pub(crate) fn kill_retire_structure_pages(
         let ghost direct_lctx = *lctx;
         kill_refund_direct_quota(krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, &mut direct, Tracked(&mut *lctx), Tracked(process_perm), Tracked(thread_perm));
         proof {
-            assert(*krnl == (KernelK { prc_mp: krnl.prc_mp, thrd_mp: krnl.thrd_mp, ..direct_k })) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
-            assert(krnl.prc_mp.dom() == direct_k.prc_mp.dom()
-                && krnl.prc_mp.unchanged_except(&direct_k.prc_mp, prc_ptr)
-                && krnl.prc_mp.spec_index(prc_ptr).view().children == direct_k.prc_mp.spec_index(prc_ptr).view().children
-                && krnl.thrd_mp.spec_index(thrd_ptr).locking_thread() == direct_k.thrd_mp.spec_index(thrd_ptr).locking_thread()
-                && krnl.prc_mp.spec_index(prc_ptr).locking_thread() == direct_k.prc_mp.spec_index(prc_ptr).locking_thread()) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
-            assert(kill_retire_held_state(*krnl, *lctx, prc_ptr, thrd_ptr, target, *page_perms, *pt_perm, *it_perm)
-                && kill_chain_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Retire, *cpu_perm, *process_perm, *thread_perm, *chain_perms)) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-            kill_record_direct_refund(&mut *krnl, direct_k, prc_ptr, thrd_ptr, PageSize::SZ4k, amount, direct_lctx, cpu_id, target,
-                KillStage::Retire, scope, start, pre, ctx, &mut *lctx, &mut *steps);
-            assert(krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: Ghost(0usize), ..direct_k.thrd_mp.spec_index(thrd_ptr).view() })) by { reveal(kill_refund_direct_quota_eof_transition_framing); };
+            let before = steps.view();
+            let post_u = kernel_k_to_kernel_u(*krnl);
+            kill_step_pre_from_k(&direct_k, &direct_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope);
+            kill_refund_pre_from_k(&direct_k, target, direct_k.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+            kernel_process_quota_raised_and_thread_pending_cleared_implies_u_process_quota_increased(&direct_k, &*krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, amount);
+            kill_direct_refund_step_from_u(kernel_k_to_kernel_u(direct_k), post_u, cpu_id, prc_ptr, PageSize::SZ4k);
+            krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+            if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) { kill_trace_push(&*steps, before, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx); }
         }
     }
     let ghost refund_k = *krnl;
