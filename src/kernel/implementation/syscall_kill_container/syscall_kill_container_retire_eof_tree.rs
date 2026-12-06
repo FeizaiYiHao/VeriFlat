@@ -64,6 +64,7 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
     assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
     assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
+    assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     let retired_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
     pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, retired_allocator);
