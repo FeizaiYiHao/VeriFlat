@@ -91,9 +91,10 @@ impl PageTableHigher {
     /// that holds no L1 page, else an L3 page that holds no L2 page, else report that only the root is left. Every user root entry
     /// no longer resolves, no window is locked, and no hidden L1 page sits outside a locked window, so each L2 word tells whether
     /// it holds an L1 page.
-    pub fn next_structure_page(&self, Tracked(lower): Tracked<&PageTableLower>) -> (ret: StructureScan)
+    pub fn next_structure_page(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>) -> (ret: StructureScan)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             forall|l4i: L4Index| #![trigger self.spec_resolve_mapping_l4(l4i)] self.kernel_l4_end <= l4i && pei_valid(l4i) ==> self.spec_resolve_mapping_l4(l4i) is None,
             forall|l4i: L4Index, l3i: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, l3i)] self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> self.spec_nonempty_1g_l3(l4i, l3i) is None,
             lower.hidden_l1_tables_in_locked_windows(),
@@ -107,6 +108,7 @@ impl PageTableHigher {
         while l4i < 512
             invariant
                 (WholePageTable { higher: *self, lower: *lower }).wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 forall|j: L4Index| #![trigger self.spec_resolve_mapping_l4(j)] self.kernel_l4_end <= j && pei_valid(j) ==> self.spec_resolve_mapping_l4(j) is None,
                 forall|l4i: L4Index, l3i: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, l3i)] self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> self.spec_nonempty_1g_l3(l4i, l3i) is None,
                 lower.hidden_l1_tables_in_locked_windows(),
@@ -116,7 +118,7 @@ impl PageTableHigher {
                 forall|j: L4Index| #![trigger self.spec_nonempty_l4(j)] self.kernel_l4_end <= j < l4i ==> self.spec_nonempty_l4(j) is None,
             decreases 512 - l4i,
         {
-            if let Some(l4_entry) = self.get_nonempty_entry_l4(l4i) { return self.scan_l3_table(Tracked(lower), l4i, &l4_entry); }
+            if let Some(l4_entry) = self.get_nonempty_entry_l4(l4i) { return self.scan_l3_table(Tracked(lower), Ghost(root), Tracked(lctx), l4i, &l4_entry); }
             l4i = l4i + 1;
         }
         proof { (WholePageTable { higher: *self, lower: *lower }).next_structure_page_eof_empty(); }
@@ -196,9 +198,11 @@ impl PageTableHigher {
         }
     }
 
-    fn scan_l3_table(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l4_entry: &PageEntry) -> (ret: StructureScan)
+    fn scan_l3_table(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index,
+        l4_entry: &PageEntry) -> (ret: StructureScan)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
             self.spec_resolve_mapping_l4(l4i) is None,
@@ -215,6 +219,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
                 self.spec_resolve_mapping_l4(l4i) is None,
@@ -225,16 +230,18 @@ impl PageTableHigher {
                 forall|j: L3Index| #![trigger self.spec_nonempty_l3(l4i, j)] j < l3i ==> self.spec_nonempty_l3(l4i, j) is None,
             decreases 512 - l3i,
         {
-            if let Some(l3_entry) = self.get_nonempty_entry_l3(l4i, l3i, l4_entry) { return self.scan_l2_table(Tracked(lower), l4i, l3i, l4_entry, &l3_entry); }
+            if let Some(l3_entry) = self.get_nonempty_entry_l3(l4i, l3i, l4_entry) { return self.scan_l2_table(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l4_entry, &l3_entry); }
             l3i = l3i + 1;
         }
         proof { assert(c.page_closure().contains(l4_entry.addr) && l4_entry.addr != self.cr3) by { self.wf_l4_at(l4i); self.wf_l4_cr3_at(); self.table_pages_wf_l3_at(l4_entry.addr); }; }
         StructureScan::L3 { l4i, l3_p: l4_entry.addr }
     }
 
-    fn scan_l2_table(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l4_entry: &PageEntry, l3_entry: &PageEntry) -> (ret: StructureScan)
+    fn scan_l2_table(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l4_entry: &PageEntry, l3_entry: &PageEntry) -> (ret: StructureScan)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
@@ -256,6 +263,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
@@ -268,7 +276,7 @@ impl PageTableHigher {
                 forall|j: L2Index| #![trigger lower.l2_page(l3_entry.addr).entry_lock(j).l1()] j < l2i ==> lower.l2_page(l3_entry.addr).entry_lock(j).l1() is None,
             decreases 512 - l2i,
         {
-            let l2_entry = self.get_l2_entry_word(Tracked(lower), l4i, l3i, l2i, l3_entry);
+            let l2_entry = self.get_l2_entry_word(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry);
             if l2_entry.perm.present && !l2_entry.perm.ps {
                 proof { assert(c.page_closure().contains(l2_entry.addr) && l2_entry.addr != self.cr3) by { c.wf_l2_at(l3_entry.addr, l2i); self.wf_l4_cr3_at(); c.table_pages_wf_l1_at(l2_entry.addr); }; }
                 return StructureScan::L1 { l4i, l3i, l2i, l2_p: l3_entry.addr, l1_p: l2_entry.addr };

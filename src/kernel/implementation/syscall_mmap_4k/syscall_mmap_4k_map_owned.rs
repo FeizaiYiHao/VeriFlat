@@ -57,6 +57,7 @@ use super::syscall_mmap_4k_map_owned_eof::{map_owned_4k_page_eof, map_owned_4k_p
             old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), pagetable_lock_perm.view().lock_id()),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k().dom().contains(va) == false,
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_va2index(va).0, spec_va2index(va).1, spec_va2index(va).2) is Some,
+            old(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va))),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_locked_by_thread(spec_va2index(va).0, spec_va2index(va).1, spec_va2index(va).2, old(lctx).thread_id()),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_owner(
                 whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_va2index(va).0, spec_va2index(va).1), spec_va2index(va).2) == (RwLockState::Write { thread_id: window_perm.view().thread_id(), lock_id: window_perm.view().lock_id() }),
@@ -146,7 +147,7 @@ use super::syscall_mmap_4k_map_owned_eof::{map_owned_4k_page_eof, map_owned_4k_p
             let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
             let l3_entry = pagetable.higher.resolve_mapping_4k_l3(indices.0, indices.1).0.unwrap();
             target_l2_ptr = l3_entry.addr;
-            target_l1_ptr = pagetable.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3_entry).unwrap().addr;
+            target_l1_ptr = pagetable.higher.get_entry_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(&*lctx), indices.0, indices.1, indices.2, &l3_entry).unwrap().addr;
         }
 
         let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);

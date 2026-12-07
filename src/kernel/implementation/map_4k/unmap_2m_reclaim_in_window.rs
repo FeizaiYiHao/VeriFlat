@@ -19,6 +19,7 @@ fn reclaim_unmapped_2m_page_and_l2_ptr(
         krnl.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= indices.0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_2m().dom().contains(va),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read),
+        lctx.pagetable_window_lock_map().dom().contains((pagetable, window_of(va))),
         pagetable_perm.view().state() is ReadLock,
         pagetable_perm.view().thread_id() == lctx.thread_id(),
         krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
@@ -36,7 +37,7 @@ fn reclaim_unmapped_2m_page_and_l2_ptr(
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    let l2 = pt.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).unwrap();
+    let l2 = pt.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable), Tracked(lctx), indices.0, indices.1, indices.2, &l3).unwrap();
     (l2.addr, l3.addr)
 }
 

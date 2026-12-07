@@ -378,7 +378,8 @@ pub(crate) fn kill_retire_table_pages(
                 pagetable_perms_wf_at(krnl.pt_mp, table);
                 pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), table);
             }
-            krnl.pt_mp.borrow_typed(table, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(table_perm)).higher.next_structure_page(Tracked(krnl.pt_lower.borrow().tracked_borrow(table)))
+            krnl.pt_mp.borrow_typed(table, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx),
+                Tracked(table_perm)).higher.next_structure_page(Tracked(krnl.pt_lower.borrow().tracked_borrow(table)), Ghost(table), Tracked(&*lctx))
         };
         if scan.table_page().is_none() {
             proof {

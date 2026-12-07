@@ -187,7 +187,7 @@ pub(super) fn map_pci_bar_4k_map_and_finish(
             None => (false, false, false),
             Some(l4) => match pt.higher.get_entry_l3(indices.0, indices.1, &l4) {
                 None => (true, false, false),
-                Some(l3) => (true, true, pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).is_some()),
+                Some(l3) => (true, true, pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable), Tracked(&*lctx), indices.0, indices.1, indices.2, &l3).is_some()),
             },
         }
     };

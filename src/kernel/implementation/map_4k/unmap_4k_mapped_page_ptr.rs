@@ -49,6 +49,7 @@ pub(super) fn unmap_4k_mapped_page_ptr(
         pagetable_perm.view().state() is WriteLock ==> pagetable_perm.view().lock_id() == krnl.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         pagetable_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read),
         pagetable_perm.view().state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
+        pagetable_perm.view().state() is ReadLock ==> lctx.pagetable_window_lock_map().dom().contains((pagetable, window_of(va))),
     ensures
         ret.0 == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_4k().spec_index(va).addr,
         ret.1 == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_4k().spec_index(va).is_io,
@@ -63,8 +64,8 @@ pub(super) fn unmap_4k_mapped_page_ptr(
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    let l2 = pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).unwrap();
-    let leaf = pt.higher.get_entry_l1(Tracked(lower), indices.0, indices.1, indices.2, indices.3, &l3, &l2).unwrap();
+    let l2 = pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable), Tracked(lctx), indices.0, indices.1, indices.2, &l3).unwrap();
+    let leaf = pt.higher.get_entry_l1(Tracked(lower), Ghost(pagetable), Tracked(lctx), indices.0, indices.1, indices.2, indices.3, &l3, &l2).unwrap();
     (leaf.addr, leaf.perm.is_io)
 }
 
@@ -85,6 +86,7 @@ pub(super) fn unmap_4k_leaf_table_ptrs(
         pagetable_perm.view().state() is WriteLock ==> pagetable_perm.view().lock_id() == krnl.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         pagetable_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read),
         pagetable_perm.view().state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
+        pagetable_perm.view().state() is ReadLock ==> lctx.pagetable_window_lock_map().dom().contains((pagetable, window_of(va))),
     ensures
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_resolve_mapping_l3(indices.0, indices.1) is Some,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_resolve_mapping_l3(indices.0, indices.1)->0.addr == ret.0,
@@ -100,7 +102,7 @@ pub(super) fn unmap_4k_leaf_table_ptrs(
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    let l2 = pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).unwrap();
+    let l2 = pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable), Tracked(lctx), indices.0, indices.1, indices.2, &l3).unwrap();
     (l3.addr, l2.addr)
 }
 }

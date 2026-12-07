@@ -14,10 +14,12 @@ pub enum NonemptyLeaf {
 impl PageTableHigher {
     /// The first non-empty 4K leaf of the L1 page that the non-empty L2 entry `l2_entry` holds, at or after `start_l1i`; `start_l1i == 512`
     /// scans nothing.
-    fn next_nonempty_4k_l1_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
+    fn next_nonempty_4k_l1_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
         start_l1i: L1Index) -> (ret: Option<(L1Index, PageEntry)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(l2i),
@@ -40,6 +42,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(l2i),
@@ -49,7 +52,7 @@ impl PageTableHigher {
                 forall|done_l1i: L1Index| #![trigger c.spec_nonempty_4k_l1(l4i, l3i, l2i, done_l1i)] start_l1i <= done_l1i < l1i ==> c.spec_nonempty_4k_l1(l4i, l3i, l2i, done_l1i) is None,
             decreases 512 - l1i,
         {
-            if let Some(entry) = self.get_nonempty_entry_l1(Tracked(lower), l4i, l3i, l2i, l1i, l3_entry, l2_entry) { return Some((l1i, entry)); }
+            if let Some(entry) = self.get_nonempty_entry_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i, l3_entry, l2_entry) { return Some((l1i, entry)); }
             l1i = l1i + 1;
         }
         None
@@ -57,10 +60,12 @@ impl PageTableHigher {
 
     /// The first non-empty 4K or 2M leaf under the non-empty L3 entry `l3_entry` at or after `start` in (L2, L1) order; a 2M leaf sits at L1
     /// index 0. No entry of the L2 page is locked.
-    fn next_nonempty_leaf_l2_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l3_entry: &PageEntry, start: (L2Index, L1Index))
+    fn next_nonempty_leaf_l2_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l3_entry: &PageEntry, start: (L2Index, L1Index))
         -> (ret: Option<((L2Index, L1Index), NonemptyLeaf, PageEntry)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(start.0),
@@ -89,6 +94,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(start.0),
@@ -102,11 +108,11 @@ impl PageTableHigher {
                 forall|done_l2i: L2Index| #![trigger c.spec_nonempty_2m_l2(l4i, l3i, done_l2i)] pei_valid(done_l2i) && spec_l2_index_path_le(start, (done_l2i, 0)) && done_l2i < l2i ==> c.spec_nonempty_2m_l2(l4i, l3i, done_l2i) is None,
             decreases 512 - l2i,
         {
-            let l2_entry = self.get_l2_entry_word(Tracked(lower), l4i, l3i, l2i, l3_entry);
+            let l2_entry = self.get_l2_entry_word(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry);
             if l2_entry.perm.kernel_present && l2_entry.perm.ps {
                 if l2i != start.0 || start.1 == 0 { return Some(((l2i, 0), NonemptyLeaf::L2m, l2_entry)); }
             } else if l2_entry.perm.present && !l2_entry.perm.ps {
-                if let Some((l1i, entry)) = self.next_nonempty_4k_l1_from(Tracked(lower), l4i, l3i, l2i, l3_entry, &l2_entry, if l2i == start.0 { start.1 } else { 0 }) {
+                if let Some((l1i, entry)) = self.next_nonempty_4k_l1_from(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry, &l2_entry, if l2i == start.0 { start.1 } else { 0 }) {
                     return Some(((l2i, l1i), NonemptyLeaf::L4k, entry));
                 }
             }
@@ -117,10 +123,12 @@ impl PageTableHigher {
 
     /// The first non-empty 4K, 2M or 1G leaf under the non-empty root entry `l4_entry` at or after `start` in (L3, L2, L1) order; a 1G leaf sits at
     /// L2 and L1 index 0.
-    fn next_nonempty_leaf_l3_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index))
+    fn next_nonempty_leaf_l3_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index,
+        l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index))
         -> (ret: Option<((L3Index, L2Index, L1Index), NonemptyLeaf, PageEntry)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(start.0),
             pei_valid(start.1),
@@ -152,6 +160,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(start.0),
                 pei_valid(start.1),
@@ -174,7 +183,8 @@ impl PageTableHigher {
                     self.wf_l4_at(l4i);
                     c.l3_links_l2_wf_at(l4_entry.addr, l3i);
                 }
-                if let Some((found, kind, entry)) = self.next_nonempty_leaf_l2_from(Tracked(lower), l4i, l3i, &l3_entry, if l3i == start.0 { (start.1, start.2) } else { (0, 0) }) {
+                if let Some((found, kind, entry)) = self.next_nonempty_leaf_l2_from(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, &l3_entry,
+                    if l3i == start.0 { (start.1, start.2) } else { (0, 0) }) {
                     return Some(((l3i, found.0, found.1), kind, entry));
                 }
             } else if l3_entry.perm.kernel_present && l3_entry.perm.ps {
@@ -190,10 +200,12 @@ impl PageTableHigher {
     /// steps past a found 4K leaf `f` with `(f.0, f.1, f.2, f.3 + 1)`, past a found 2M leaf with `(f.0, f.1, f.2, 512)` and past a found
     /// 1G leaf with `(f.0, f.1, 511, 512)`. The walk follows the non-empty chain, placeholders included, and skips every absent subtree whole.
     /// No window is locked and no hidden L1 page sits outside a locked window, so each L2 word tells whether it holds an L1 page.
-    pub fn next_nonempty_leaf_from(&self, Tracked(lower): Tracked<&PageTableLower>, cursor: (L4Index, L3Index, L2Index, L1Index))
+    pub fn next_nonempty_leaf_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        cursor: (L4Index, L3Index, L2Index, L1Index))
         -> (ret: Option<((L4Index, L3Index, L2Index, L1Index), NonemptyLeaf, PageEntry)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.kernel_l4_end <= cursor.0,
             pei_valid(cursor.0),
             pei_valid(cursor.1),
@@ -230,6 +242,7 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
                 self.kernel_l4_end <= cursor.0 <= l4i <= 512,
                 pei_valid(cursor.0),
                 pei_valid(cursor.1),
@@ -246,7 +259,8 @@ impl PageTableHigher {
             decreases 512 - l4i,
         {
             if let Some(l4_entry) = self.get_nonempty_entry_l4(l4i) {
-                if let Some((found, kind, entry)) = self.next_nonempty_leaf_l3_from(Tracked(lower), l4i, &l4_entry, if l4i == cursor.0 { (cursor.1, cursor.2, cursor.3) } else { (0, 0, 0) }) {
+                if let Some((found, kind, entry)) = self.next_nonempty_leaf_l3_from(Tracked(lower), Ghost(root), Tracked(lctx), l4i, &l4_entry,
+                    if l4i == cursor.0 { (cursor.1, cursor.2, cursor.3) } else { (0, 0, 0) }) {
                     return Some(((l4i, found.0, found.1, found.2), kind, entry));
                 }
             }

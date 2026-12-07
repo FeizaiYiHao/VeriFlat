@@ -59,6 +59,7 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
             range.wf(),
             i <= range.len,
             pagetable.higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             forall|j: int| #![trigger range.view()[j]] 0 <= j < i ==> {
                 let idx = spec_va2index(range.view()[j]);
                 &&& !table.mapping_1g().dom().contains(range.view()[j])
@@ -90,6 +91,7 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
                 spec_va2index(va) == (l4i, l3i, 0usize, 0usize),
                 KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i),
                 pagetable.higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
                 l3_entry == pagetable.higher.spec_resolve_mapping_l3(l4i, l3i),
                 l2i <= 512,
                 forall|k: L2Index| #![trigger table.mapping_2m().dom().contains(spec_index2va((l4i, l3i, k, 0)))] pei_valid(k) && k < l2i ==> !table.mapping_2m().dom().contains(spec_index2va((l4i, l3i, k, 0))),
@@ -97,7 +99,8 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
         {
             proof { table.wf_mapping_2m_at(l4i, l3i, l2i); }
             if let Some(l3e) = &l3_entry {
-                if pagetable.higher.get_entry_2m_l2(Tracked(lower), l4i, l3i, l2i, l3e).is_some() { return (false, Ghost(i as int), Ghost(Some(l2i)), Ghost(None)); }
+                if pagetable.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), l4i, l3i, l2i,
+                    l3e).is_some() { return (false, Ghost(i as int), Ghost(Some(l2i)), Ghost(None)); }
             }
             l2i = l2i + 1;
         }
@@ -107,8 +110,8 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
             assert(((l4i as usize) << 39 | (l3i as usize) << 30 | (0usize) << 21 | (0usize) << 12) <= ((l4i as usize) << 39 | (l3i as usize) << 30 | (511usize) << 21 | (511usize) << 12))
                 by (bit_vector) requires l4i < 512, l3i < 512;
         }
-        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), va, end_va) {
-            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), (l4i, l3i, 0, 0));
+        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), va, end_va) {
+            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), Ghost(spec_va2index(end_va)), (l4i, l3i, 0, 0));
             return (false, Ghost(i as int), Ghost(None), Ghost(found));
         }
         i = i + 1;

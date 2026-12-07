@@ -116,7 +116,8 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
     {
         let source = krnl.pt_mp.borrow_typed(source_pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(source_pagetable_lock_perm));
         let tracked source_lower = krnl.pt_lower.borrow().tracked_borrow(source_pagetable);
-        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), source_indices.0, source_indices.1, source_indices.2, source_indices.3).2.unwrap();
+        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), Ghost(source_pagetable), Tracked(&*lctx), source_indices.0, source_indices.1, source_indices.2,
+            source_indices.3).2.unwrap();
     }
     let page_compatible = if source_entry.is_io {
         proof {

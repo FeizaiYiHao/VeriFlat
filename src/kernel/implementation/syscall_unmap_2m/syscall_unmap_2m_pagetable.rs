@@ -282,6 +282,9 @@ fn unmap_2m_range_mapped_ram(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4
         pagetable_lock_perm.state() is ReadLock,
         pagetable_lock_perm.thread_id() == lctx.thread_id(),
         krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.lock_id()),
+        forall|w: WindowVa| #![trigger va_range_2m_windows(*cover).contains(w)] va_range_2m_windows(*cover).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
     ensures
         ret == forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> {
             &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(range.view()[j])
@@ -318,6 +321,10 @@ fn unmap_2m_range_mapped_ram(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4
             table == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr),
             table == (WholePageTable { higher: pagetable.higher, lower: *lower }),
             table.wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
+            forall|w: WindowVa| #![trigger va_range_2m_windows(*cover).contains(w)] va_range_2m_windows(*cover).contains(w)
+                && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
             pagetable.higher.kernel_l4_end <= spec_v2l4index(range.start),
             forall|j: int| #![trigger cover.view()[j]] 0 <= j < cover.len ==> va_range_2m_windows(*cover).contains(window_of(cover.view()[j])),
             forall|k: usize| 0 <= k < cover.len ==> cover.view().spec_index(k as int) == spec_va_add_range(cover.start, k),
@@ -345,7 +352,7 @@ fn unmap_2m_range_mapped_ram(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4
         match l3_entry {
             None => { return false; },
             Some(l3_entry) => {
-                match pagetable.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3_entry) {
+                match pagetable.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3_entry) {
                     None => { return false; },
                     Some(l2_entry) => { if !l2_entry.perm.present || l2_entry.perm.is_io { return false; } },
                 }

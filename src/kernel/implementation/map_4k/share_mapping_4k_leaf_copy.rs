@@ -112,7 +112,8 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
     {
         let source = krnl.pt_mp.borrow_typed(source_pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(source_pagetable_lock_perm));
         let tracked source_lower = krnl.pt_lower.borrow().tracked_borrow(source_pagetable);
-        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), source_indices.0, source_indices.1, source_indices.2, source_indices.3).2.unwrap();
+        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), Ghost(source_pagetable), Tracked(&*lctx), source_indices.0, source_indices.1, source_indices.2,
+            source_indices.3).2.unwrap();
     }
     proof {
         assert(KERNEL_MEM_END_L4INDEX <= target_indices.0 && spec_index2va(target_indices) == target_va) by { spec_va_4k_index_roundtrip_at(target_va, target_indices.0, target_indices.1, target_indices.2, target_indices.3); };
@@ -129,7 +130,8 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
         let tracked target_lower = krnl.pt_lower.borrow().tracked_borrow(target_pagetable);
         let target_l3_entry = target.higher.resolve_mapping_4k_l3(target_indices.0, target_indices.1).0.unwrap();
         target_l2_ptr = target_l3_entry.addr;
-        target_l1_ptr = target.higher.get_entry_l2(Tracked(target_lower), target_indices.0, target_indices.1, target_indices.2, &target_l3_entry).unwrap().addr;
+        target_l1_ptr = target.higher.get_entry_l2(Tracked(target_lower), Ghost(target_pagetable), Tracked(&*lctx), target_indices.0, target_indices.1, target_indices.2,
+            &target_l3_entry).unwrap().addr;
     }
     proof {
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_nonempty_4k_l1(target_indices.0, target_indices.1, target_indices.2, target_indices.3) is None) by {

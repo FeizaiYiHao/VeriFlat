@@ -135,7 +135,7 @@ fn unmap_pci_bar_2m_io_leaf(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, 
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
     let l4 = match pt.higher.get_entry_l4(indices.0) { Some(e) => e, None => { return None; } };
     let l3 = match pt.higher.get_entry_l3(indices.0, indices.1, &l4) { Some(e) => e, None => { return None; } };
-    let leaf = match pt.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return None; } };
+    let leaf = match pt.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return None; } };
     if leaf.perm.present && leaf.perm.is_io { Some((leaf.addr, l3.addr)) } else { None }
 }
 } // verus!

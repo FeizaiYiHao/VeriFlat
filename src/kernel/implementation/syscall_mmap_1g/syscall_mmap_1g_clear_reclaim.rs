@@ -449,7 +449,7 @@ fn mmap_1g_reclaim_slot(
         }
         let table = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), pagetable_perm);
         let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
-        let word = table.higher.get_l2_entry_word(Tracked(lower), l4i, l3i, l2i, l3_entry);
+        let word = table.higher.get_l2_entry_word(Tracked(lower), Ghost(pagetable), Tracked(&*lctx), l4i, l3i, l2i, l3_entry);
         if word.perm.present && !word.perm.ps {
             proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); }
             let ghost before = steps.view();
