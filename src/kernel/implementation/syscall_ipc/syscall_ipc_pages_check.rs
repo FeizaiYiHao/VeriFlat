@@ -383,8 +383,9 @@ fn ipc_pages_check_source_owners(
     owners
 }
 
-/// Runs the pages checks of a rendezvous under both held page tables and their held 2M windows: source range, source leaves, target
-/// quota, target range, source owners, and target leaves, returning the result in the specification's priority. The owner check runs
+/// Runs the pages checks of a rendezvous under both held page tables and their held 2M windows: both ranges, source leaves, target
+/// quota, source owners, and target leaves, returning the result in the specification's priority. The source leaves are read only
+/// when both ranges are user ranges, so only while their windows are held. The owner check runs
 /// before the target leaf check, so a target range in use may cost one owner check.
 pub(super) fn ipc_pages_check_tables(
     krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
@@ -685,10 +686,10 @@ pub(super) fn ipc_pages_check_tables(
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, source_thread); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
         };
     }
-    let (source_present, source_ram) = if source_user {
+    let (source_present, source_ram) = if source_user && target_user {
         share_mapping_4k_source_precheck(&*krnl, source_range, source_pagetable, Tracked(&*lctx), Tracked(source_pagetable_lock_perm))
     } else { (false, false) };
-    let result = if !source_user {
+    let result = if !(source_user && target_user) {
         RetValueType::ErrorIpcRangeNotUser
     } else if !source_present {
         RetValueType::ErrorIpcSourceUnmapped
@@ -697,8 +698,6 @@ pub(super) fn ipc_pages_check_tables(
         if krnl.thrd_mp.borrow_typed(target_thread, Ghost(lctx.thread_lock_map()), Tracked(&*lctx),
             Tracked(if target_thread == current_thrd_ptr { current_thread_lock_perm } else { peer_thread_lock_perm })).quota_4k < 3usize * target_range.len {
             RetValueType::ErrorNoQuota
-        } else if !target_user {
-            RetValueType::ErrorIpcRangeNotUser
         } else {
             let containers_compatible = if source_container == target_container { true }
                 else { container_tree_check_is_ancestor(krnl.rt_ctn, &krnl.ctn_mp, source_container, target_container) };

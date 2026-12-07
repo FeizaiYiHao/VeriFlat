@@ -397,9 +397,9 @@ pub open spec fn ipc_pages_owners_compatible(u: KernelU, table: PageTableU, cont
 }
 
 /// The checks a pages rendezvous makes under both locked page tables, in the implementation's order:
-/// the source range lies above the user-VA bound, every source page is mapped, the receiver has 4K quota for
-/// the worst-case target directories, the target range lies above the user-VA bound and is free, and every
-/// source page is a RAM page owned by the receiver's container or one of its ancestors.
+/// both ranges lie above the user-VA bound, every source page is mapped, the receiver has 4K quota for
+/// the worst-case target directories, the target range is free, and every source page is a RAM page owned
+/// by the receiver's container or one of its ancestors.
 pub open spec fn ipc_pages_check_result(u: KernelU, cpu_id: CpuId) -> RetValueType {
     let progress = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
     let source = progress->IpcPages_source_range;
@@ -407,10 +407,9 @@ pub open spec fn ipc_pages_check_result(u: KernelU, cpu_id: CpuId) -> RetValueTy
     let receiver = u.thread_map[ipc_pages_receiver(u, cpu_id)];
     let source_table = u.process_map[u.thread_map[ipc_pages_sender(u, cpu_id)].owning_proc].pagetable->Some_0;
     let target_table = u.process_map[receiver.owning_proc].pagetable->Some_0;
-    if !user_va_range(u, source) { RetValueType::ErrorIpcRangeNotUser }
+    if !user_va_range(u, source) || !user_va_range(u, target) { RetValueType::ErrorIpcRangeNotUser }
     else if !ipc_pages_source_mapped(source_table, source) { RetValueType::ErrorIpcSourceUnmapped }
     else if receiver.quota_4k < 3 * target.len { RetValueType::ErrorNoQuota }
-    else if !user_va_range(u, target) { RetValueType::ErrorIpcRangeNotUser }
     else if !ipc_pages_target_free(target_table, target) { RetValueType::ErrorVaInUse }
     else if !ipc_pages_owners_compatible(u, source_table, receiver.owning_container, source) { RetValueType::ErrorIpcPageOwnerMismatch }
     else { RetValueType::Success }
