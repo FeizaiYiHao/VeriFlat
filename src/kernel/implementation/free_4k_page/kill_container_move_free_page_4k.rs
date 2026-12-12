@@ -19,7 +19,7 @@ pub fn kill_container_move_free_page_4k(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         src != dst,
         page_ptr_valid(pg_ptr),
         old(krnl).ctn_mp.dom().contains(src),
@@ -33,31 +33,31 @@ pub fn kill_container_move_free_page_4k(
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), src, TypedLockMode::Write),
         src_perm.state() is WriteLock,
         src_perm.thread_id() == old(lctx).thread_id(),
-        src_perm.lock_id() == old(krnl).ctn_mp.spec_index(src).locking_thread()->Write_lock_id,
+        src_perm.token() == old(krnl).ctn_mp.spec_index(src).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), dst, TypedLockMode::Write),
         dst_perm.state() is WriteLock,
         dst_perm.thread_id() == old(lctx).thread_id(),
-        dst_perm.lock_id() == old(krnl).ctn_mp.spec_index(dst).locking_thread()->Write_lock_id,
+        dst_perm.token() == old(krnl).ctn_mp.spec_index(dst).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), src_allocator, TypedLockMode::Write),
         src_pool_perm.state() is WriteLock,
         src_pool_perm.thread_id() == old(lctx).thread_id(),
-        src_pool_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.locking_thread()->Write_lock_id,
+        src_pool_perm.token() == old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), dst_allocator, TypedLockMode::Write),
         dst_pool_perm.state() is WriteLock,
         dst_pool_perm.thread_id() == old(lctx).thread_id(),
-        dst_pool_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.locking_thread()->Write_lock_id,
+        dst_pool_perm.token() == old(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), src_allocator, TypedLockMode::Write),
         src_quota_perm.state() is WriteLock,
         src_quota_perm.thread_id() == old(lctx).thread_id(),
-        src_quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(src_allocator).quota.locking_thread()->Write_lock_id,
+        src_quota_perm.token() == old(krnl).allc_4k_mp.spec_index(src_allocator).quota.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), dst_allocator, TypedLockMode::Write),
         dst_quota_perm.state() is WriteLock,
         dst_quota_perm.thread_id() == old(lctx).thread_id(),
-        dst_quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(dst_allocator).quota.locking_thread()->Write_lock_id,
+        dst_quota_perm.token() == old(krnl).allc_4k_mp.spec_index(dst_allocator).quota.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
         page_perm.state() is WriteLock,
         page_perm.thread_id() == old(lctx).thread_id(),
-        page_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view().len() > 0,
         old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
     ensures
@@ -66,7 +66,7 @@ pub fn kill_container_move_free_page_4k(
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ctn_mp: final(krnl).ctn_mp, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(pg_ptr)),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread(),
@@ -107,9 +107,9 @@ pub fn kill_container_move_free_page_4k(
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, dst);
         allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, src_allocator); allocator_perms_wf_at(krnl.allc_4k_mp, dst_allocator);
         container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, src); container_perms_wf_at(krnl.ctn_mp, dst);
-        allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, src_allocator, pg_ptr);
-        allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, dst_allocator, pg_ptr);
-        allocator_free_4k_pages_wf_at(krnl.allc_4k_mp, krnl.pg_arr, pg_idx);
+        allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, src_allocator, pg_ptr);
+        allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, dst_allocator, pg_ptr);
+        allocator_4k_free_lists_wf_at(krnl.allc_4k_mp, krnl.pg_arr, pg_idx);
         container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx);
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(*krnl, src);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, dst);

@@ -70,11 +70,11 @@ impl IommuTable {
             old(self).wf(),
             old(self).structure_scan_wf(scan),
             scan.spec_table_page() is Some,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             final(self).page_closure() =~= old(self).page_closure().remove(scan.spec_table_page()->Some_0),

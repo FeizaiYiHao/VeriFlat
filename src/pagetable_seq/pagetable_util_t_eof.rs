@@ -203,7 +203,7 @@ pub(super) proof fn remove_iommu_table_and_reclaim_4k_page_perms_eof(pre: IommuT
         post.dom() =~= pre.dom().remove(iommu_table_ptr),
         forall|p: RwLockPageTableRoot| #![trigger post.spec_index(p)] post.dom().contains(p) ==> post.spec_index(p) == pre.spec_index(p),
     ensures iommu_table_perms_wf(pre) ==> iommu_table_perms_wf(post),
-{ reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+{ reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// EOF closure of `KernelK::remove_pagetable_and_reclaim_4k_page_perms`: the removed table owned no window page, so
 /// this thread held none of its windows and the page-table invariants and lock alignment carry over.

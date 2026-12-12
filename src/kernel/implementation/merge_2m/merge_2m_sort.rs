@@ -14,20 +14,20 @@ pub fn merge_2m_sort_sources(krnl: &mut KernelK, allocator: RwLockPageAllocatorP
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), lctx),
         old(krnl).allc_4k_mp.dom().contains(allocator),
-        lctx.kernel_view_locking_state() is Acquire,
+        lctx.lock_phase() is Acquire,
         forall|cpu: CpuId| #![trigger locks.cache.dom().contains(cpu)] cpu < NUM_CPUS ==> locks.cache.dom().contains(cpu),
         forall|cpu: CpuId| #![trigger locks.cache[cpu]] cpu < NUM_CPUS ==> {
             &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allocator, cpu), TypedLockMode::Write)
             &&& locks.cache[cpu].state() is WriteLock
             &&& locks.cache[cpu].thread_id() == lctx.thread_id()
             &&& old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-            &&& locks.cache[cpu].lock_id() == old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+            &&& locks.cache[cpu].token() == old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
         },
         typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
         locks.pool4k.state() is WriteLock,
         locks.pool4k.thread_id() == lctx.thread_id(),
         old(krnl).allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-        locks.pool4k.lock_id() == old(krnl).allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+        locks.pool4k.token() == old(krnl).allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -54,13 +54,13 @@ pub fn merge_2m_sort_sources(krnl: &mut KernelK, allocator: RwLockPageAllocatorP
                 &&& locks.cache[cpu].state() is WriteLock
                 &&& locks.cache[cpu].thread_id() == lctx.thread_id()
                 &&& krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                &&& locks.cache[cpu].lock_id() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                &&& locks.cache[cpu].token() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
             },
             typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
             locks.pool4k.state() is WriteLock,
             locks.pool4k.thread_id() == lctx.thread_id(),
             krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-            locks.pool4k.lock_id() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            locks.pool4k.token() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
             merge_2m_sort_eof_transition_framing(*old(krnl), *krnl, allocator, source),
             krnl.allc_4k_mp.dom().contains(allocator),
             krnl.allc_4k_mp.perms_wf(),

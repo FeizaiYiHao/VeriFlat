@@ -8,14 +8,14 @@ use super::syscall_mmap_1g_helpers::mmap_1g_map_and_finish;
 
 verus! {
 /// Write-locks `cpu_id` while it runs a live thread, then that thread, and with one 1G quota and one 4K quota per page maps `va_range` through `mmap_1g_lock_pagetable_and_map`. Every failure releases the locks it took and records no step.
-pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, va_range: &VaRange1G)
+pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, va_range: &VaRange1g)
     -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
@@ -27,7 +27,7 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -64,7 +64,7 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
 /// With cpu `cpu_id` and its running thread write-held since the entry snapshot `entry_lctx` was aligned with: write-locks the pagetable of the thread's process and maps the range when no leaf maps inside a 1G slot of it; otherwise releases every lock with no step and returns
 /// ErrorVaInUse.
 fn mmap_1g_lock_pagetable_and_map(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, va_range: &VaRange1G,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, va_range: &VaRange1g,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, Ghost(entry_lctx): Ghost<LocalContext>,
     Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>,
 ) -> (ret: RetValueType)
@@ -72,7 +72,7 @@ fn mmap_1g_lock_pagetable_and_map(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
         *va_range == spec_va_range_1g(va, len),
@@ -104,7 +104,7 @@ fn mmap_1g_lock_pagetable_and_map(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.lock_id() })
+            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.view().kernel_call_perm() is None
             &&& post.being_killed() == pre.being_killed()
@@ -133,8 +133,8 @@ fn mmap_1g_lock_pagetable_and_map(
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
@@ -144,7 +144,7 @@ fn mmap_1g_lock_pagetable_and_map(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -212,7 +212,7 @@ fn mmap_1g_unlock_all_rejected(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.lock_id() })
+            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
@@ -221,7 +221,7 @@ fn mmap_1g_unlock_all_rejected(
         }),
         wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), old(krnl).thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), old(lctx), thread_perm),
         !old(steps).snapshot_k().pt_mp.spec_index(pagetable).locked(),
-        old(krnl).pt_mp.spec_index(pagetable).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: pagetable_perm.lock_id() }),
+        old(krnl).pt_mp.spec_index(pagetable).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: pagetable_perm.token() }),
         old(krnl).pt_mp.spec_index(pagetable).view().higher == old(steps).snapshot_k().pt_mp.spec_index(pagetable).view().higher,
         old(krnl).pt_mp.spec_index(pagetable).being_killed() == old(steps).snapshot_k().pt_mp.spec_index(pagetable).being_killed(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
@@ -238,8 +238,8 @@ fn mmap_1g_unlock_all_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).pt_mp.dom().contains(pagetable),
@@ -268,7 +268,7 @@ fn mmap_1g_unlock_all_rejected(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),

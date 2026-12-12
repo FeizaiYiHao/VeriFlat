@@ -5,7 +5,7 @@ use super::syscall_cpu_offline_check::OfflineCheckResult;
 
 verus! {
 /// Each return path's entry-state K facts give its value as the user-view result.
-pub(super) proof fn cpu_offline_check_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: OfflineCheckResult)
+pub(super) proof fn cpu_offline_check_syscall_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: OfflineCheckResult)
     requires
         index_valid(NUM_CPUS, cpu_id),
         {
@@ -22,7 +22,7 @@ pub(super) proof fn cpu_offline_check_result_from_k(krnl: &KernelK, cpu_id: CpuI
             &&& (ret is Continue) == (cpu.being_killed() || !requested || set_killed || dead)
         },
     ensures
-        cpu_offline_check_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
+        cpu_offline_check_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
@@ -105,9 +105,9 @@ pub(super) proof fn cpu_offline_check_release_step_from_u(before: &KernelK, afte
 
 /// The went-off wrapper's user-view facts from the decision snapshot `snap`, which write-holds the cpu since the hold step,
 /// are exactly the offline step from `snap` to `post`.
-pub(super) proof fn cpu_offline_check_step_from_u(snap: &KernelK, post: KernelU, cpu_id: CpuId, flushed_default_pcid: bool)
+pub(super) proof fn cpu_offline_check_go_off_step_from_u(snap: &KernelK, post: KernelU, cpu_id: CpuId, flushed_default_pcid: bool)
     requires
-        kernel_u_cpu_went_off_changed(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
+        kernel_u_cpu_went_off(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
         {
             let old_u = kernel_k_to_kernel_u(*snap);
             let cpu = old_u.cpu_array[cpu_id as int];
@@ -116,9 +116,9 @@ pub(super) proof fn cpu_offline_check_step_from_u(snap: &KernelK, post: KernelU,
             &&& (cpu.current_thread is Some ==> old_u.thread_map[cpu.current_thread.unwrap()].lock_state is Unlocked && old_u.process_map[cpu.current_process.unwrap()].lock_state is Unlocked)
         },
     ensures
-        cpu_offline_check_step_pre(kernel_k_to_kernel_u(*snap), cpu_id),
-        cpu_offline_check_step(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
-{ reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed); reveal(cpu_offline_check_step); }
+        cpu_offline_check_go_off_step_pre(kernel_k_to_kernel_u(*snap), cpu_id),
+        cpu_offline_check_go_off_step(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
+{ reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off); reveal(cpu_offline_check_go_off_step); }
 
 /// The hold step recorded at the boundary after `before` is the one step pushed onto it and the partial trace after
 /// holding.
@@ -143,9 +143,9 @@ pub(super) proof fn cpu_offline_check_trace_release_step(
         steps.view() == record_user_view_change(before, pre, post),
         cpu_offline_check_release_step_pre(pre, cpu_id),
         cpu_offline_check_release_step(pre, post, cpu_id),
-    ensures cpu_offline_check_entry_trace(steps.view().subrange(start, steps.view().len() as int), entry, post, cpu_id, false, false),
+    ensures cpu_offline_check_syscall_trace(steps.view().subrange(start, steps.view().len() as int), entry, post, cpu_id, false, false),
 {
-    reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step); reveal(cpu_offline_check_trace_after_hold); reveal(cpu_offline_check_entry_trace);
+    reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step); reveal(cpu_offline_check_trace_after_hold); reveal(cpu_offline_check_syscall_trace);
 }
 
 /// The offline step pushed after the partial trace after holding from `entry`, which starts at `start`, completes the
@@ -157,10 +157,10 @@ pub(super) proof fn cpu_offline_check_trace_went_off_step(
         0 <= start <= before.len(),
         cpu_offline_check_trace_after_hold(before.subrange(start, before.len() as int), entry, cpu_id),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        cpu_offline_check_step_pre(pre, cpu_id),
-        cpu_offline_check_step(pre, post, cpu_id, flushed_default_pcid),
-    ensures cpu_offline_check_entry_trace(steps.view().subrange(start, steps.view().len() as int), entry, post, cpu_id, true, flushed_default_pcid),
-{ reveal(cpu_offline_check_trace_after_hold); reveal(cpu_offline_check_entry_trace); }
+        cpu_offline_check_go_off_step_pre(pre, cpu_id),
+        cpu_offline_check_go_off_step(pre, post, cpu_id, flushed_default_pcid),
+    ensures cpu_offline_check_syscall_trace(steps.view().subrange(start, steps.view().len() as int), entry, post, cpu_id, true, flushed_default_pcid),
+{ reveal(cpu_offline_check_trace_after_hold); reveal(cpu_offline_check_syscall_trace); }
 
 /// A check whose entry cpu is killed or not requested continues before holding and records no step.
 pub(super) proof fn cpu_offline_check_trace_stutter(trace: Seq<KernelStep>, krnl: &KernelK, cpu_id: CpuId)
@@ -174,12 +174,12 @@ pub(super) proof fn cpu_offline_check_trace_stutter(trace: Seq<KernelStep>, krnl
             &&& !cpu.being_killed() ==> krnl.ctn_mp.dom().contains(c.owning_container)
             &&& cpu.being_killed() || !requested
         },
-    ensures cpu_offline_check_entry_trace(trace, kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, false, false),
+    ensures cpu_offline_check_syscall_trace(trace, kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, false, false),
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
     if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
-    reveal(cpu_offline_requests_of); reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_entry_trace);
+    reveal(cpu_offline_requests_of); reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_syscall_trace);
 }
 
 /// A check that reads a clear request bit and releases the cpu `cpu_id` it locked, back in the running state it entered
@@ -205,7 +205,7 @@ pub(super) proof fn cpu_offline_check_trace_stutter_released(
             &&& entry.ctn_mp.dom().contains(c.owning_container)
             &&& !entry.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(c.owning_container)).flags.spec_index(cpu_id).view().view().requested
         },
-    ensures cpu_offline_check_entry_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*entry), kernel_k_to_kernel_u(*post), cpu_id, false, false),
+    ensures cpu_offline_check_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*entry), kernel_k_to_kernel_u(*post), cpu_id, false, false),
 {
     kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(entry, post);
     cpu_offline_check_trace_stutter(steps.view().subrange(before.len() as int, steps.view().len() as int), entry, cpu_id);

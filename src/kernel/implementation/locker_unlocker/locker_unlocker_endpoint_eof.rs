@@ -19,7 +19,7 @@ pub(super) proof fn endpoint_lock_op_eof(pre: KernelK, post: KernelK, ep_ptr: Rw
     assert(post.memory_management_inv()) by { endpoint_invariant_fields_unchanged_implies_endpoint_pages_wf_preserved_forall(); };
     assert(post.process_management_inv()) by {
         endpoint_invariant_fields_unchanged_implies_container_endpoint_wf_preserved_forall();
-        thread_endpoint_ref_counter_wf_preserved_for_endpoint_fields();
+        thread_endpoint_descriptors_wf_preserved_for_endpoint_fields();
         endpoint_invariant_fields_unchanged_implies_thread_endpoint_queue_wf_preserved_forall();
         container_thread_endpoint_wf_preserved_for_endpoint_fields();
     };

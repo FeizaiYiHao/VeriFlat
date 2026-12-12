@@ -44,7 +44,7 @@ threaded through every kernel call. It records the thread and CPU ids, one
 typed held-lock map per object family (`thread_lock_map()`,
 `pagetable_lock_map()`, `iommu_root_table_lock_map()`, …; each entry is a
 `TypedHeldLock { lock_id, mode }`, read through `typed_lock_entry` and
-`lock_entry_contains`), and `kernel_view_locking_state ∈ {Acquire, Release}`.
+`lock_entry_contains`), and `lock_phase ∈ {Acquire, Release}`.
 
 State machine:
 
@@ -61,7 +61,7 @@ State machine:
 
 `LockId` order is concrete: structural equality and lexicographic comparison
 of container owner, process owner, major, then minor, with owners ordered
-`High < Some(depth) < None` and no wildcard. Each owner component has an
+`Min < Some(depth) < None` and no wildcard. Each owner component has an
 `OwnerSource` (`Payload`, `Fixed`, or `Dynamic`); `None` is an intentional
 ownerless component. `Dynamic` (only a container's process component) is an
 acquisition policy: the acquirer requests a concrete owner, a shallower live
@@ -240,7 +240,7 @@ A kill spans several kernel-view atomic sections (see `SystemCalls.md`
    write-holds. From this point, every other thread's `*_unless_killed` lock
    on this object fails.
 2. **Sink the id.** A marked object reports the minimal lock id
-   `(High, High, KILLED_LOCK_MAJOR = 0, minor)` (`src/define/lock_id.rs`);
+   `(Min, Min, KILLED_LOCK_MAJOR = 0, minor)` (`src/define/lock_id.rs`);
    the caller moves its typed-map entry with `update_lock_id`. The killer can
    therefore keep it held across sections and still acquire every ordinary
    lock afterwards.
@@ -290,8 +290,8 @@ ensures (success):
   new.being_killed(), new.killer_info() == Some(killer_info)
   new.locking_thread() is Write{thread_id, lock_id}
   view, view_rodata, view_ghost unchanged
-  lock_id_by_key(key) == (High, High, KILLED_LOCK_MAJOR, [key])
-  new(lctx).kernel_view_locking_state() is Release   // mark IS the release
+  lock_id_by_key(key) == (Min, Min, KILLED_LOCK_MAJOR, [key])
+  new(lctx).lock_phase() is Release   // mark IS the release
   typed map gains (old lock id, Write)               // caller then update_lock_id
   lock_perm minted
 ```
@@ -306,13 +306,13 @@ the phase further:
 ```text
 requires:
   object write-held by lctx, lock_perm matches the wlock
-  old(lctx).kernel_view_locking_state() is Release
+  old(lctx).lock_phase() is Release
 
 ensures:
   the RwLock<T> storage is consumed
   a raw page perm is produced
   the held entry is removed from lctx
-  new(lctx).kernel_view_locking_state() unchanged
+  new(lctx).lock_phase() unchanged
 ```
 
 ### Temporal safety of pointers

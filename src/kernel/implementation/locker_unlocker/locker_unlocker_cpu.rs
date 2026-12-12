@@ -13,7 +13,7 @@ impl KernelK {
             old(self).inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             !old(lctx).cpu_lock_map().dom().contains(cpu_id),
             old(lctx).no_locks_held(),
             typed_lock_maps_aligned(old(self), old(lctx)),
@@ -33,14 +33,14 @@ impl KernelK {
             final(self).cpu_arr.spec_index(cpu_id).view().view().view() == old(self).cpu_arr.spec_index(cpu_id).view().view().view(),
             final(self).cpu_arr.inv(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is Some ==> final(lctx).kernel_call_perm() == Some(cpu_id),
             ret is Some ==> {
                 let pre = old(self).cpu_arr.spec_index(cpu_id).view();
                 let post = final(self).cpu_arr.spec_index(cpu_id).view();
                 let perm = ret->Some_0.view();
                 &&& post.wlocked_by(final(lctx))
-                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.lock_id() }
+                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.token() }
                 &&& post.inv()
                 &&& post.view().kernel_call_perm() is None
                 &&& post.view_rodata() == pre.view_rodata()
@@ -50,8 +50,8 @@ impl KernelK {
                 &&& post.control() == pre.control()
                 &&& pre.locked() == false
                 &&& perm.state() is WriteLock
-                &&& post.locking_thread()->Write_lock_id == perm.lock_id()
-                &&& perm.ordering_lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
+                &&& post.locking_thread()->Write_lock_id == perm.token()
+                &&& perm.lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
                 &&& perm.thread_id() == final(lctx).thread_id()
             },
             ret is Some ==> typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id), TypedHeldLock { lock_id: final(self).cpu_arr.lock_id_by_index(cpu_id), mode: TypedLockMode::Write }),
@@ -95,7 +95,7 @@ impl KernelK {
             index_valid(NUM_CPUS, cpu_id),
             cpu_id != old(lctx).cpu_id(),
             !(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             !old(lctx).cpu_lock_map().dom().contains(cpu_id),
             old(lctx).no_locks_held() || {
                 let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
@@ -128,14 +128,14 @@ impl KernelK {
             final(self).cpu_arr.inv(),
             // ---- LocalContext: phases preserved ----
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             // ---- The lock: `wlock_ensures` with this cpu recorded as holder ----
             ret is Some ==> {
                 let pre = old(self).cpu_arr.spec_index(cpu_id).view();
                 let post = final(self).cpu_arr.spec_index(cpu_id).view();
                 let perm = ret->Some_0.view();
                 &&& post.wlocked_by(final(lctx))
-                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.lock_id() }
+                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.token() }
                 &&& post.inv()
                 &&& post.view() == pre.view()
                 &&& post.view_rodata() == pre.view_rodata()
@@ -145,8 +145,8 @@ impl KernelK {
                 &&& post.control() == pre.control()
                 &&& pre.locked() == false
                 &&& perm.state() is WriteLock
-                &&& post.locking_thread()->Write_lock_id == perm.lock_id()
-                &&& perm.ordering_lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
+                &&& post.locking_thread()->Write_lock_id == perm.token()
+                &&& perm.lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
                 &&& perm.thread_id() == final(lctx).thread_id()
             },
             ret is Some ==> typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id), TypedHeldLock { lock_id: final(self).cpu_arr.lock_id_by_index(cpu_id), mode: TypedLockMode::Write }),
@@ -201,9 +201,9 @@ impl KernelK {
             index_valid(NUM_CPUS, cpu_id),
             old(self).cpu_set_mp.dom().contains(cpu_set_ptr),
             typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Write),
-            old(self).cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.closed_view().contains(cpu_id),
+            old(self).cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(cpu_id),
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             !old(lctx).cpu_lock_map().dom().contains(cpu_id),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -222,7 +222,7 @@ impl KernelK {
                 let pre = old(self).cpu_arr.spec_index(cpu_id).view();
                 let post = final(self).cpu_arr.spec_index(cpu_id).view();
                 &&& post.wlocked_by(final(lctx))
-                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view().lock_id() }
+                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view().token() }
                 &&& post.inv()
                 &&& post.view() == pre.view()
                 &&& post.view_rodata() == pre.view_rodata()
@@ -232,8 +232,8 @@ impl KernelK {
                 &&& post.control() == pre.control()
                 &&& pre.locked() == false
                 &&& ret.view().state() is WriteLock
-                &&& post.locking_thread()->Write_lock_id == ret.view().lock_id()
-                &&& ret.view().ordering_lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
+                &&& post.locking_thread()->Write_lock_id == ret.view().token()
+                &&& ret.view().lock_id() == old(self).cpu_arr.lock_id_by_index(cpu_id)
                 &&& ret.view().thread_id() == final(lctx).thread_id()
             }),
             lock_ensures(old(lctx), final(lctx), final(self).cpu_arr.lock_id_by_index(cpu_id), KernelObjId::Cpu(cpu_id)),
@@ -282,7 +282,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         ensures
@@ -312,7 +312,7 @@ impl KernelK {
                 &&& post.control() == pre.control()
             }),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id)),
             final(lctx).no_locks_held() ==> final(self).all_objects_unlocked(final(lctx)),
             final(lctx).kernel_call_perm() is None,
@@ -348,7 +348,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         ensures
@@ -381,9 +381,9 @@ impl KernelK {
                 &&& post.control() == pre.control()
             }),
             // ---- LocalContext: lock dropped; thread preserved ----
-            // Do not restate `kernel_view_locking_state() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
+            // Do not restate `lock_phase() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id)),
             final(lctx).no_locks_held() ==> final(self).all_objects_unlocked(final(lctx)),
             final(lctx).kernel_call_perm() == old(lctx).kernel_call_perm(),

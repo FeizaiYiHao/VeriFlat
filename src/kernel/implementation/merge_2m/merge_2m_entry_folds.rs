@@ -13,7 +13,7 @@ pub proof fn container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(
         containers.dom().contains(container),
         containers.spec_index(container).view_ghost().owned_threads.view().contains(thread),
         threads.dom().contains(thread),
-        threads.spec_index(thread).view().temp_alloc_clean(),
+        threads.spec_index(thread).view().temp_alloc_empty(),
     ensures
         ({
             let owned_processes = containers.spec_index(container).view_ghost().owned_processes.view();
@@ -50,7 +50,7 @@ pub proof fn container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(
         containers.dom().contains(container),
         containers.spec_index(container).view_ghost().owned_threads.view().contains(thread),
         threads.dom().contains(thread),
-        threads.spec_index(thread).view().temp_alloc_clean(),
+        threads.spec_index(thread).view().temp_alloc_empty(),
     ensures
         ({
             let owned_processes = containers.spec_index(container).view_ghost().owned_processes.view();

@@ -78,7 +78,7 @@ pub(crate) proof fn kill_container_move_cpu_pre_from_k(krnl: &KernelK, moved: Cp
 
 /// Marking and write-locking the cpu set of the marked target `ctn_ptr`, which has no child containers and no
 /// processes, and moving the kill on to its cpus is a middle step of the container kill.
-pub(crate) proof fn kill_container_cpus_step_from_u(pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
+pub(crate) proof fn kill_container_mark_cpu_set_step_from_u(pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
         kill_container_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
@@ -95,7 +95,7 @@ pub(crate) proof fn kill_container_cpus_step_from_u(pre: KernelU, marked: Kernel
             ..marked
         }),
     ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_container_cpus_step); }
+{ reveal(kill_container_mark_cpu_set_step); }
 
 /// Moving the unlocked Idle or Off cpu `moved` of the marked target `ctn_ptr` to the killer's container
 /// `owner_ptr` and dropping the target's offline request for it is a middle step of the container kill.
@@ -133,7 +133,7 @@ pub(crate) proof fn kill_container_move_cpu_step_from_u(pre: KernelU, post: Kern
 
 /// The marked target `ctn_ptr` owning no cpu moving the kill on to its free pages is a middle step of the
 /// container kill.
-pub(crate) proof fn kill_container_pages_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
+pub(crate) proof fn kill_container_start_pages_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
         kill_container_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
@@ -146,5 +146,5 @@ pub(crate) proof fn kill_container_pages_step_from_u(pre: KernelU, post: KernelU
             ..pre
         }),
     ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_container_pages_step); }
+{ reveal(kill_container_start_pages_step); }
 } // verus!

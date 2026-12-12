@@ -7,7 +7,7 @@ use crate::define::*;
 use crate::pagetable_concurrent::WindowVa;
 verus! {
 // -------------------- Begin of const ------------------------
-// A being-killed object (any kill-state type) reports the minimal id (High, High, KILLED_LOCK_MAJOR,
+// A being-killed object (any kill-state type) reports the minimal id (Min, Min, KILLED_LOCK_MAJOR,
 // minor): the killer keeps it held across sections and may still acquire every ordinary lock afterwards.
 pub const KILLED_LOCK_MAJOR: LockMajorId = 0;
 pub const CPU_LOCK_MAJOR_RUNNING: LockMajorId = 1;
@@ -103,21 +103,21 @@ pub type LockThreadId = CpuId;
 // -------------------- Begin of lock id  ---------------------
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum LockOwnerId {
-    High,
+    Min,
     Some(usize),
     None,
 }
 impl LockOwnerId {
     pub open spec fn none() -> Self { LockOwnerId::None }
     pub open spec fn spec_gt(self, other: Self) -> bool {
-        // Owner-id order (low → high): High < Some(small) < … < Some(big) < None.
-        //   - `High` is the MIN: a killed object sinks below every live owner, so its killer may still acquire every
+        // Owner-id order (low → high): Min < Some(small) < … < Some(big) < None.
+        //   - `Min` is the MIN: a killed object sinks below every live owner, so its killer may still acquire every
         //     ordinary lock afterwards.
         //   - `None` is the MAX: an object without a concrete owner is locked after every owned object of a section.
         match (self, other) {
             (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x > y,
-            (LockOwnerId::Some(_), LockOwnerId::High) => true,
-            (LockOwnerId::None, LockOwnerId::High) => true,
+            (LockOwnerId::Some(_), LockOwnerId::Min) => true,
+            (LockOwnerId::None, LockOwnerId::Min) => true,
             (LockOwnerId::None, LockOwnerId::Some(_)) => true,
             _ => false,
         }
@@ -130,8 +130,8 @@ impl LockOwnerId {
     pub open spec fn spec_lt(self, other: Self) -> bool {
         match (self, other) {
             (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x < y,
-            (LockOwnerId::High, LockOwnerId::Some(_)) => true,
-            (LockOwnerId::High, LockOwnerId::None) => true,
+            (LockOwnerId::Min, LockOwnerId::Some(_)) => true,
+            (LockOwnerId::Min, LockOwnerId::None) => true,
             (LockOwnerId::Some(_), LockOwnerId::None) => true,
             _ => false,
         }
@@ -148,8 +148,8 @@ pub fn lock_owner_lt(lhs: LockOwnerId, rhs: LockOwnerId) -> (ret: bool)
         ret == (lhs < rhs),
 {
     match (lhs, rhs) {
-        (LockOwnerId::High, LockOwnerId::High) => false,
-        (LockOwnerId::High, _) => true,
+        (LockOwnerId::Min, LockOwnerId::Min) => false,
+        (LockOwnerId::Min, _) => true,
         (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x < y,
         (LockOwnerId::Some(_), LockOwnerId::None) => true,
         _ => false,

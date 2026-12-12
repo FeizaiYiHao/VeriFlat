@@ -10,7 +10,7 @@ pub fn move_cache_page_to_pool_2m(krnl: &mut KernelK, allocator: RwLockPageAlloc
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(krnl).allc_2m_mp.dom().contains(allocator),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(pg_ptr),
@@ -21,20 +21,20 @@ pub fn move_cache_page_to_pool_2m(krnl: &mut KernelK, allocator: RwLockPageAlloc
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
         cache_perm.view().state() is WriteLock,
         cache_perm.view().thread_id() == old(lctx).thread_id(),
-        cache_perm.view().lock_id() == old(krnl).allc_2m_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cache_perm.view().token() == old(krnl).allc_2m_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         pool_perm.view().state() is WriteLock,
         pool_perm.view().thread_id() == old(lctx).thread_id(),
-        pool_perm.view().lock_id() == old(krnl).allc_2m_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+        pool_perm.view().token() == old(krnl).allc_2m_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         page_perm.view().state() is WriteLock,
         page_perm.view().thread_id() == old(lctx).thread_id(),
-        page_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) }),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(pg_ptr)),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList }, ..old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() }),
@@ -57,13 +57,13 @@ pub fn move_cache_page_to_pool_2m(krnl: &mut KernelK, allocator: RwLockPageAlloc
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
         allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, allocator);
     };
-    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PreCpuCache { cpu_id } })
+    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
         && !krnl.allc_2m_mp.spec_index(allocator).global_pool.view().view().contains(pg_ptr)) by {
-        allocator_free_2m_pages_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, cpu_id, pg_ptr); allocator_free_2m_pages_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, pg_ptr);
+        allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, cpu_id, pg_ptr); allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, pg_ptr);
     };
     let (node_addr, Tracked(node_perm)) = krnl.allc_2m_mp.pop_cache_page_typed(allocator, cpu_id, Ghost(lctx.allocator_quota_2m_lock_map()), Ghost(lctx.allocator_cache_2m_lock_map()), Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), cache_perm);
     assert(node_addr == krnl.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr()) by {
-        allocator_free_2m_pages_wf_at(old(krnl).allc_2m_mp, old(krnl).pg_arr, pg_idx);
+        allocator_2m_free_lists_wf_at(old(krnl).allc_2m_mp, old(krnl).pg_arr, pg_idx);
         old(krnl).allc_2m_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().view().linked_list.wf_and_equal_values_implies_equal_addrs(node_addr, krnl.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr());
     };
     krnl.allc_2m_mp.push_global_pool_page_typed(allocator, node_addr, Tracked(node_perm), Ghost(lctx.allocator_quota_2m_lock_map()), Ghost(lctx.allocator_cache_2m_lock_map()), Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), pool_perm);

@@ -21,15 +21,15 @@ pub(crate) fn kill_leave_process(
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == lctx.thread_id(),
-        process_lock_perm.lock_id() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(victim_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == lctx.thread_id(),
-        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY || old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> old(krnl).thrd_mp.spec_index(victim_ptr).being_killed() && old(krnl).thrd_mp.spec_index(victim_ptr).view().caller is None,
-        old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_empty(),
         forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
             lctx.thread_lock_map().dom().contains(t) ==> !(old(krnl).thrd_mp.spec_index(t).view().state is KILLED) || old(krnl).thrd_mp.spec_index(t).being_killed(),
     ensures
@@ -91,14 +91,14 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(krnl).thrd_mp.dom().contains(victim_ptr),
         old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is SCHEDULED,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
-        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -112,7 +112,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -140,7 +140,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
         thread_perms_wf_at(krnl.thrd_mp, victim_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, victim_ptr);
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_container);
         container_perms_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_container);
-        assert(index_valid(NUM_CPUS, krnl.thrd_mp.spec_index(victim_ptr).view().state->SCHEDULED_cpu_id)) by { container_thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
+        assert(index_valid(NUM_CPUS, krnl.thrd_mp.spec_index(victim_ptr).view().state->SCHEDULED_cpu_id)) by { thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
     }
     let (ctn_ptr, shard, node_addr) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
@@ -152,7 +152,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     let ghost pre = *krnl;
     proof {
         assert(krnl.sched_mp.spec_index(sched_ptr).shard(shard).queue.map().dom().contains(node_addr) && krnl.sched_mp.spec_index(sched_ptr).shard(shard).queue.map().spec_index(node_addr) == victim_ptr)
-            by { container_thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
+            by { thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
         assert(krnl.sched_mp.spec_index(sched_ptr).shard(shard).queue.dom().contains(node_addr)) by { scheduler_perms_wf_at(krnl.sched_mp, sched_ptr); krnl.sched_mp.spec_index(sched_ptr).shard(shard).queue.wf_map_at(node_addr); };
     }
     let node_perm = scheduler_map_remove_scheduled_thread(&mut krnl.sched_mp, sched_ptr, shard, node_addr, Tracked(&*lctx), Tracked(&shard_lock_perm));
@@ -174,7 +174,7 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             killer_held_context(*old(krnl), *old(lctx), cpu.current_process->Some_0, cpu.current_thread->Some_0, old(lctx).container_lock_map().dom())
@@ -185,11 +185,11 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
-        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -251,18 +251,18 @@ pub(crate) fn kill_zombie_victim(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(krnl).thrd_mp.dom().contains(victim_ptr),
         old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is ZOMBIE,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
-        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -296,7 +296,7 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             let victim = old(krnl).thrd_mp.spec_index(victim_ptr).view();
@@ -310,11 +310,11 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == old(lctx).thread_id(),
-        victim_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),

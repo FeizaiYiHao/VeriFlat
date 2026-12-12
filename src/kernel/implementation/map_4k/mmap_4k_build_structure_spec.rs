@@ -4,30 +4,30 @@ use super::mmap_4k_build_structure::MissingPageTableLevel;
 
 verus! {
 /// Directory levels are installed from L4 toward L2 for one 4K page.
-pub open spec fn mmap_4k_directory_rank(directory: Mmap4kDirectory) -> nat {
+pub open spec fn map_4k_directory_rank(directory: Map4kDirectory) -> nat {
     match directory {
-        Mmap4kDirectory::None => 0,
-        Mmap4kDirectory::L4 => 1,
-        Mmap4kDirectory::L3 => 2,
-        Mmap4kDirectory::L2 => 3,
+        Map4kDirectory::None => 0,
+        Map4kDirectory::L4 => 1,
+        Map4kDirectory::L3 => 2,
+        Map4kDirectory::L2 => 3,
     }
 }
 
 /// The directory level recorded in mmap or share progress once the page for `level`, the first absent entry of a 4K walk,
 /// is installed.
-pub open spec fn mmap_4k_installed_directory(level: MissingPageTableLevel) -> Mmap4kDirectory {
+pub open spec fn map_4k_installed_directory(level: MissingPageTableLevel) -> Map4kDirectory {
     match level {
-        MissingPageTableLevel::L4 => Mmap4kDirectory::L4,
-        MissingPageTableLevel::L3 => Mmap4kDirectory::L3,
-        MissingPageTableLevel::L2 => Mmap4kDirectory::L2,
+        MissingPageTableLevel::L4 => Map4kDirectory::L4,
+        MissingPageTableLevel::L3 => Map4kDirectory::L3,
+        MissingPageTableLevel::L2 => Map4kDirectory::L2,
     }
 }
 
 /// Installing a directory records its level in mmap or BAR mapping progress and leaves other progress unchanged.
 pub open spec fn mmap_4k_progress_after_directory(progress: Option<SyscallProgress>, level: MissingPageTableLevel) -> Option<SyscallProgress> {
     match progress {
-        Some(SyscallProgress::Mmap4k { range, mapped, directory: _, phase }) => Some(SyscallProgress::Mmap4k { range, mapped, directory: mmap_4k_installed_directory(level), phase }),
-        Some(SyscallProgress::MapPciBar4k { va, directory: _ }) => Some(SyscallProgress::MapPciBar4k { va, directory: mmap_4k_installed_directory(level) }),
+        Some(SyscallProgress::Mmap4k { range, mapped, directory: _, phase }) => Some(SyscallProgress::Mmap4k { range, mapped, directory: map_4k_installed_directory(level), phase }),
+        Some(SyscallProgress::MapPciBar4k { va, directory: _ }) => Some(SyscallProgress::MapPciBar4k { va, directory: map_4k_installed_directory(level) }),
         _ => progress,
     }
 }
@@ -72,7 +72,7 @@ pub open spec fn mmap_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     let old_windows = table.pagetable_window_locks;
     let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
     &&& progress->Mmap4k_phase is Fill ==> dir is L3 || (dir is L4 && !(progress->Mmap4k_directory is L4))
-    &&& !(progress->Mmap4k_phase is Fill) ==> mmap_4k_directory_rank(progress->Mmap4k_directory) < mmap_4k_directory_rank(dir)
+    &&& !(progress->Mmap4k_phase is Fill) ==> map_4k_directory_rank(progress->Mmap4k_directory) < map_4k_directory_rank(dir)
     &&& dir is L3 ==> !new_windows.dom().filter(|w: WindowVa| va_range_2m_windows(progress->Mmap4k_range).contains(w)).subset_of(old_windows.dom())
     &&& dir is L3 ==> forall|w: WindowVa| #![trigger new_windows.dom().contains(w)] new_windows.dom().contains(w) && !old_windows.dom().contains(w)
         ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, spec_v2l4index(w.va), spec_v2l3index(w.va), progress->Mmap4k_range, cpu_id)
@@ -163,7 +163,7 @@ pub open spec fn map_pci_bar_4k_directory_step(old_u: KernelU, new_u: KernelU, c
     let table = process.pagetable->Some_0;
     let old_windows = table.pagetable_window_locks;
     let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
-    &&& mmap_4k_directory_rank(progress->MapPciBar4k_directory) < mmap_4k_directory_rank(dir)
+    &&& map_4k_directory_rank(progress->MapPciBar4k_directory) < map_4k_directory_rank(dir)
     &&& dir is L3 ==> new_windows == pagetable_window_locks_after_new_l2_page_of(old_windows, progress->MapPciBar4k_va, cpu_id)
     &&& !(dir is L3) ==> new_windows == old_windows
     &&& new_u == (KernelU {
@@ -210,7 +210,7 @@ pub open spec fn map_pci_bar_2m_directory_step(old_u: KernelU, new_u: KernelU, c
 /// nothing else, when reading found a 2M window of the range missing and the call keeps both locks to
 /// fill.
 #[verifier::opaque]
-pub open spec fn mmap_4k_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn mmap_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     new_u == (KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
@@ -221,7 +221,7 @@ pub open spec fn mmap_4k_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 
 /// Releasing happens with the cpu and its running thread write-locked by this cpu and no mmap progress recorded.
 #[verifier::opaque]
-pub open spec fn mmap_4k_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn mmap_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -235,7 +235,7 @@ pub open spec fn mmap_4k_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
 /// Releasing unlocks the cpu and its running thread, returns the cpu to its trap path, and changes
 /// nothing else, when the fill section rejected the range.
 #[verifier::opaque]
-pub open spec fn mmap_4k_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn mmap_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     new_u == (KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),

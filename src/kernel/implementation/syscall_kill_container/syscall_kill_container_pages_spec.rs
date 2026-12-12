@@ -53,11 +53,11 @@ pub open spec fn kill_container_pages_killer_state(
     &&& lctx.pcid_allocator_lock_map().dom().is_empty()
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()
     &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
-    &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.lock_id() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
-    &&& process_perm.state() is WriteLock && process_perm.thread_id() == lctx.thread_id() && process_perm.lock_id() == k.prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
-    &&& thread_perm.state() is WriteLock && thread_perm.thread_id() == lctx.thread_id() && thread_perm.lock_id() == k.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
-    &&& container_perm.state() is WriteLock && container_perm.thread_id() == lctx.thread_id() && container_perm.lock_id() == target.locking_thread()->Write_lock_id
-    &&& owner_perm.state() is WriteLock && owner_perm.thread_id() == lctx.thread_id() && owner_perm.lock_id() == k.ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id
+    &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.token() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+    &&& process_perm.state() is WriteLock && process_perm.thread_id() == lctx.thread_id() && process_perm.token() == k.prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
+    &&& thread_perm.state() is WriteLock && thread_perm.thread_id() == lctx.thread_id() && thread_perm.token() == k.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
+    &&& container_perm.state() is WriteLock && container_perm.thread_id() == lctx.thread_id() && container_perm.token() == target.locking_thread()->Write_lock_id
+    &&& owner_perm.state() is WriteLock && owner_perm.thread_id() == lctx.thread_id() && owner_perm.token() == k.ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id
 }
 
 /// The killer write-holds, with the permissions given, the 4K and 2M allocator caches on every cpu of the marked
@@ -95,7 +95,7 @@ pub open spec fn kill_container_pages_allocator_locks(
         &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, c), TypedLockMode::Write)
         &&& caches_4k[c].state() is WriteLock
         &&& caches_4k[c].thread_id() == lctx.thread_id()
-        &&& caches_4k[c].lock_id() == k.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
+        &&& caches_4k[c].token() == k.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
     }
     &&& forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(x)]
         lctx.allocator_cache_2m_lock_map().dom().contains(x) ==> x.0 == a2 && index_valid(NUM_CPUS, x.1)
@@ -105,38 +105,38 @@ pub open spec fn kill_container_pages_allocator_locks(
         &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (a2, c), TypedLockMode::Write)
         &&& caches_2m[c].state() is WriteLock
         &&& caches_2m[c].thread_id() == lctx.thread_id()
-        &&& caches_2m[c].lock_id() == k.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
+        &&& caches_2m[c].token() == k.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
     }
     &&& lctx.allocator_global_pool_4k_lock_map().dom() == set![a4, o4]
     &&& pools_4k.dom() == set![a4, o4]
     &&& typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), a4, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), o4, TypedLockMode::Write)
-    &&& pools_4k[a4].state() is WriteLock && pools_4k[a4].thread_id() == lctx.thread_id() && pools_4k[a4].lock_id() == k.allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id
-    &&& pools_4k[o4].state() is WriteLock && pools_4k[o4].thread_id() == lctx.thread_id() && pools_4k[o4].lock_id() == k.allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id
+    &&& pools_4k[a4].state() is WriteLock && pools_4k[a4].thread_id() == lctx.thread_id() && pools_4k[a4].token() == k.allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id
+    &&& pools_4k[o4].state() is WriteLock && pools_4k[o4].thread_id() == lctx.thread_id() && pools_4k[o4].token() == k.allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id
     &&& lctx.allocator_global_pool_2m_lock_map().dom() == set![a2, o2]
     &&& pools_2m.dom() == set![a2, o2]
     &&& typed_lock_map_contains_mode(lctx.allocator_global_pool_2m_lock_map(), a2, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_global_pool_2m_lock_map(), o2, TypedLockMode::Write)
-    &&& pools_2m[a2].state() is WriteLock && pools_2m[a2].thread_id() == lctx.thread_id() && pools_2m[a2].lock_id() == k.allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id
-    &&& pools_2m[o2].state() is WriteLock && pools_2m[o2].thread_id() == lctx.thread_id() && pools_2m[o2].lock_id() == k.allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id
+    &&& pools_2m[a2].state() is WriteLock && pools_2m[a2].thread_id() == lctx.thread_id() && pools_2m[a2].token() == k.allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id
+    &&& pools_2m[o2].state() is WriteLock && pools_2m[o2].thread_id() == lctx.thread_id() && pools_2m[o2].token() == k.allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id
     &&& lctx.allocator_quota_4k_lock_map().dom() == set![a4, o4]
     &&& quotas_4k.dom() == set![a4, o4]
     &&& typed_lock_map_contains_mode(lctx.allocator_quota_4k_lock_map(), a4, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_quota_4k_lock_map(), o4, TypedLockMode::Write)
-    &&& quotas_4k[a4].state() is WriteLock && quotas_4k[a4].thread_id() == lctx.thread_id() && quotas_4k[a4].lock_id() == k.allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id
-    &&& quotas_4k[o4].state() is WriteLock && quotas_4k[o4].thread_id() == lctx.thread_id() && quotas_4k[o4].lock_id() == k.allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id
+    &&& quotas_4k[a4].state() is WriteLock && quotas_4k[a4].thread_id() == lctx.thread_id() && quotas_4k[a4].token() == k.allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id
+    &&& quotas_4k[o4].state() is WriteLock && quotas_4k[o4].thread_id() == lctx.thread_id() && quotas_4k[o4].token() == k.allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id
     &&& lctx.allocator_quota_2m_lock_map().dom() == set![a2, o2]
     &&& quotas_2m.dom() == set![a2, o2]
     &&& typed_lock_map_contains_mode(lctx.allocator_quota_2m_lock_map(), a2, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_quota_2m_lock_map(), o2, TypedLockMode::Write)
-    &&& quotas_2m[a2].state() is WriteLock && quotas_2m[a2].thread_id() == lctx.thread_id() && quotas_2m[a2].lock_id() == k.allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id
-    &&& quotas_2m[o2].state() is WriteLock && quotas_2m[o2].thread_id() == lctx.thread_id() && quotas_2m[o2].lock_id() == k.allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id
+    &&& quotas_2m[a2].state() is WriteLock && quotas_2m[a2].thread_id() == lctx.thread_id() && quotas_2m[a2].token() == k.allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id
+    &&& quotas_2m[o2].state() is WriteLock && quotas_2m[o2].thread_id() == lctx.thread_id() && quotas_2m[o2].token() == k.allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id
     &&& lctx.allocator_cache_1g_lock_map().dom().is_empty()
     &&& lctx.allocator_global_pool_1g_lock_map().dom() == set![a1, o1]
     &&& pools_1g.dom() == set![a1, o1]
     &&& typed_lock_map_contains_mode(lctx.allocator_global_pool_1g_lock_map(), a1, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_global_pool_1g_lock_map(), o1, TypedLockMode::Write)
-    &&& pools_1g[a1].state() is WriteLock && pools_1g[a1].thread_id() == lctx.thread_id() && pools_1g[a1].lock_id() == k.allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id
-    &&& pools_1g[o1].state() is WriteLock && pools_1g[o1].thread_id() == lctx.thread_id() && pools_1g[o1].lock_id() == k.allc_1g_mp.spec_index(o1).global_pool.locking_thread()->Write_lock_id
+    &&& pools_1g[a1].state() is WriteLock && pools_1g[a1].thread_id() == lctx.thread_id() && pools_1g[a1].token() == k.allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id
+    &&& pools_1g[o1].state() is WriteLock && pools_1g[o1].thread_id() == lctx.thread_id() && pools_1g[o1].token() == k.allc_1g_mp.spec_index(o1).global_pool.locking_thread()->Write_lock_id
     &&& lctx.allocator_quota_1g_lock_map().dom() == set![a1, o1]
     &&& quotas_1g.dom() == set![a1, o1]
     &&& typed_lock_map_contains_mode(lctx.allocator_quota_1g_lock_map(), a1, TypedLockMode::Write) && typed_lock_map_contains_mode(lctx.allocator_quota_1g_lock_map(), o1, TypedLockMode::Write)
-    &&& quotas_1g[a1].state() is WriteLock && quotas_1g[a1].thread_id() == lctx.thread_id() && quotas_1g[a1].lock_id() == k.allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id
-    &&& quotas_1g[o1].state() is WriteLock && quotas_1g[o1].thread_id() == lctx.thread_id() && quotas_1g[o1].lock_id() == k.allc_1g_mp.spec_index(o1).quota.locking_thread()->Write_lock_id
+    &&& quotas_1g[a1].state() is WriteLock && quotas_1g[a1].thread_id() == lctx.thread_id() && quotas_1g[a1].token() == k.allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id
+    &&& quotas_1g[o1].state() is WriteLock && quotas_1g[o1].thread_id() == lctx.thread_id() && quotas_1g[o1].token() == k.allc_1g_mp.spec_index(o1).quota.locking_thread()->Write_lock_id
 }
 } // verus!

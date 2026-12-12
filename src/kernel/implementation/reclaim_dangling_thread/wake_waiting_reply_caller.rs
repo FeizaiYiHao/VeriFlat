@@ -15,7 +15,7 @@ pub fn wake_waiting_reply_caller(
     requires
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -24,19 +24,19 @@ pub fn wake_waiting_reply_caller(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).being_killed() == false,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
         caller_lock_perm.state() is WriteLock,
         caller_lock_perm.thread_id() == old(lctx).thread_id(),
-        caller_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
+        caller_lock_perm.token() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
         forall|held_thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)]
             old(lctx).thread_lock_map().dom().contains(held_thread) ==> !(old(krnl).thrd_mp.spec_index(held_thread).view().state is SCHEDULED) || old(krnl).thrd_mp.spec_index(held_thread).being_killed(),
         forall|held_thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)]
@@ -52,7 +52,7 @@ pub fn wake_waiting_reply_caller(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Thread(caller_ptr)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -86,7 +86,7 @@ pub fn wake_waiting_reply_caller(
     let Tracked(scheduler_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
     let ghost pre = *krnl;
     proof {
-        container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, caller_ptr);
+        thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, caller_ptr);
         scheduler_queue_len_bounded(&*krnl, sched_ptr, cpu_id);
     }
     {

@@ -23,30 +23,30 @@ pub fn create_thread_from_staged_page_merged(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == old(lctx).thread_id(),
-        process_lock_perm.lock_id() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.state() is WriteLock,
         scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
-        scheduler_lock_perm.lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k >= 1,
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
         staging_thread_lock_perm.state() is WriteLock,
         staging_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        staging_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
+        staging_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed() == false,
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == old(lctx).thread_id(),
-        page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -56,14 +56,14 @@ pub fn create_thread_from_staged_page_merged(
         ret.0 != staging_thrd_ptr,
         ret.1.view().state() is WriteLock,
         ret.1.view().thread_id() == final(lctx).thread_id(),
-        ret.1.view().lock_id() == final(krnl).thrd_mp.spec_index(pg_ptr).locking_thread()->Write_lock_id,
+        ret.1.view().token() == final(krnl).thrd_mp.spec_index(pg_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(pg_ptr).is_init(),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), pg_ptr, TypedLockMode::Write),
         final(krnl).thrd_mp.dom() =~= old(krnl).thrd_mp.dom().insert(pg_ptr),
         forall|t: RwLockThreadPtr| #![trigger final(krnl).thrd_mp.spec_index(t)]
             old(krnl).thrd_mp.dom().contains(t) && t != staging_thrd_ptr ==> final(krnl).thrd_mp.spec_index(t) == old(krnl).thrd_mp.spec_index(t),
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(pg_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(pg_ptr).view().exited.view(),
         final(krnl).thrd_mp.spec_index(pg_ptr).view().state == (ThreadState::SCHEDULED { cpu_id }),
@@ -96,8 +96,8 @@ pub fn create_thread_from_staged_page_merged(
         forall|p: RwLockProcessPtr|
             #![trigger final(krnl).prc_mp.spec_index(p).view().owned_threads]
             old(krnl).prc_mp.dom().contains(p) && p != prc_ptr ==> final(krnl).prc_mp.spec_index(p).view().owned_threads == old(krnl).prc_mp.spec_index(p).view().owned_threads,
-        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_clean(),
-        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_clean(),
+        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 1,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state,
@@ -107,19 +107,19 @@ pub fn create_thread_from_staged_page_merged(
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost(),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
-        staging_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
+        staging_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.lock_id_by_key(staging_thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(staging_thrd_ptr),
         kernel_new_thread_fields(old(krnl), final(krnl), prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, pg_ptr, *initial_regs, None,
             old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view()),
-        process_lock_perm.lock_id() == final(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == final(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         final(krnl).prc_mp.lock_id_by_key(prc_ptr) == old(krnl).prc_mp.lock_id_by_key(prc_ptr),
         final(krnl).sched_mp.dom().contains(sched_ptr),
         typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
-        scheduler_lock_perm.lock_id() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         final(krnl).sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id) == old(krnl).sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed() == false,
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
-        page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(pg_ptr)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map().insert(page_ptr2page_index(pg_ptr), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(pg_ptr)), mode: TypedLockMode::Write }),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map().insert(pg_ptr, TypedHeldLock { lock_id: final(krnl).thrd_mp.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
@@ -141,7 +141,7 @@ pub fn create_thread_from_staged_page_merged(
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ctn_mp: final(krnl).ctn_mp, sched_mp: final(krnl).sched_mp, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) }),
         final(krnl).ctn_mp.dom() == old(krnl).ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(c)]
@@ -182,7 +182,7 @@ pub fn create_thread_from_staged_page_merged(
         assert({
             &&& !krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(pg_ptr)
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.length != usize::MAX
-        }) by { container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, pg_ptr); scheduler_queue_len_bounded(&*krnl, sched_ptr, cpu_id); };
+        }) by { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, pg_ptr); scheduler_queue_len_bounded(&*krnl, sched_ptr, cpu_id); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         page_array_wf_at(krnl.pg_arr, pg_idx);
     }
@@ -195,7 +195,7 @@ pub fn create_thread_from_staged_page_merged(
     let proc_pagetable = process_ro.pagetable;
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost page_locks = lctx.page_lock_map();
-    let Tracked(page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pg_idx, PageState::Allocated4k { state: Allocated4KPageState::AsThread }, Ghost(page_locks), Tracked(&*lctx), Tracked(page_lock_perm));
+    let Tracked(page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsThread }, Ghost(page_locks), Tracked(&*lctx), Tracked(page_lock_perm));
     let (Tracked(thread_region_perm), sched_node, proc_node, endpoint_node, trap_frame, frame) = split_thread_page_node_slots(pg_ptr, Tracked(page_perm));
     let thread_value = Thread::new_fresh(ctn_ptr, container_depth, prc_ptr, process_depth, proc_pagetable, Ghost(uppers), sched_node, proc_node, endpoint_node, trap_frame);
     let (Tracked(thread_perm), sched_node_addr, node_addr) = process_subsystem_create_scheduled_thread(

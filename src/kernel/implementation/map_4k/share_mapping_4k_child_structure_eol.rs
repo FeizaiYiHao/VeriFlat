@@ -7,7 +7,7 @@ verus! {
 /// `pagetable_ptr` and held windows are unchanged; only windows of the child table join the window lock map, and held windows keep
 /// their entries; every range page before `i` has its source window held in `entry_lctx`, its child window held and an L1 table.
 #[verifier::opaque]
-pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4K,
+pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4k,
     source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize) -> bool
 {
     &&& held_pages_unchanged(pre.pg_arr, cur.pg_arr, pre_lctx)
@@ -34,7 +34,7 @@ pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK,
 
 /// The loop state after the directories of the range page `range[i]` were built from `mid` to `post`.
 pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, post_lctx: &LocalContext,
-    range: VaRange4K, source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize)
+    range: VaRange4k, source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize)
     requires
         build_new_child_structure_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, range, source_pagetable_ptr, pagetable_ptr, entry_lctx, i),
         nonwindow_typed_lock_maps_unchanged(pre_lctx, mid_lctx),
@@ -93,7 +93,7 @@ pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: Kernel
 }
 
 /// The loop state after the last range page gives the framing guarantees of `build_new_child_structure`.
-pub(super) proof fn build_new_child_structure_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4K,
+pub(super) proof fn build_new_child_structure_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4k,
     source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext)
     requires
         build_new_child_structure_eol_loop_framing(pre, cur, pre_lctx, cur_lctx, range, source_pagetable_ptr, pagetable_ptr, entry_lctx, range.len),

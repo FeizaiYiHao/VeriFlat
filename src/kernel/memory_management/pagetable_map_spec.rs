@@ -91,7 +91,7 @@ pub open spec fn pagetable_window_stale_cpus_only_when_locked(pt_mp: PageTableLo
                 whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, i)) ==> {
                     &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_perms.dom().contains(p)
                     &&& pei_valid(i)
-                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_owner(p, i) is Write
+                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_locking_thread(p, i) is Write
                 }
 }
 
@@ -105,14 +105,14 @@ pub proof fn pagetable_window_stale_cpus_only_when_locked_at(pt_mp: PageTableLoc
             ==> {
                 &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_perms.dom().contains(p)
                 &&& pei_valid(i)
-                &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_owner(p, i) is Write
+                &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_locking_thread(p, i) is Write
             },
 { reveal(pagetable_window_stale_cpus_only_when_locked); }
 
 /// A page table that is not write-locked lists no CPU as stale for the whole table: kill and thread_exit list every CPU
 /// under the write lock and drop each one, by a flush or by the drop obligation, before they release it.
 #[verifier::opaque]
-pub open spec fn pagetable_table_stale_cpus_only_when_write_locked(pt_mp: PageTableLockedMap) -> bool {
+pub open spec fn pagetable_table_stale_cpus_only_when_wlocked(pt_mp: PageTableLockedMap) -> bool {
     forall|pt: RwLockPageTableRoot|
         #![trigger pt_mp.spec_index(pt).locking_thread()]
         pt_mp.dom().contains(pt)
@@ -121,19 +121,19 @@ pub open spec fn pagetable_table_stale_cpus_only_when_write_locked(pt_mp: PageTa
             pt_mp.spec_index(pt).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
 }
 
-pub proof fn pagetable_table_stale_cpus_only_when_write_locked_at(pt_mp: PageTableLockedMap, pt_ptr: RwLockPageTableRoot)
+pub proof fn pagetable_table_stale_cpus_only_when_wlocked_at(pt_mp: PageTableLockedMap, pt_ptr: RwLockPageTableRoot)
     requires
-        pagetable_table_stale_cpus_only_when_write_locked(pt_mp),
+        pagetable_table_stale_cpus_only_when_wlocked(pt_mp),
         pt_mp.dom().contains(pt_ptr),
     ensures
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write) ==> pt_mp.spec_index(pt_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-{ reveal(pagetable_table_stale_cpus_only_when_write_locked); }
+{ reveal(pagetable_table_stale_cpus_only_when_wlocked); }
 
 /// A page table that is not write-locked hides no user L4 entry, and no L3 entry under one, unless its process has
 /// emptied its tables: every such entry with the present or kernel_present bit set has its present bit set. Kill and
 /// thread_exit hide these entries under the write lock.
 #[verifier::opaque]
-pub open spec fn pagetable_hidden_roots_only_when_write_locked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {
+pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {
     forall|pt: RwLockPageTableRoot| #![trigger pt_mp.spec_index(pt).locking_thread()]
         pt_mp.dom().contains(pt) && !(pt_mp.spec_index(pt).locking_thread() is Write)
             && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.proc_ptr).view().state.view() is TablesEmptied)
@@ -141,16 +141,16 @@ pub open spec fn pagetable_hidden_roots_only_when_write_locked_or_emptied(pt_mp:
             ==> pt_mp.spec_index(pt).view().higher.no_hidden_user_l4_l3_entries()
 }
 
-pub proof fn pagetable_hidden_roots_only_when_write_locked_or_emptied_at(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap, pt_ptr: RwLockPageTableRoot)
+pub proof fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied_at(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap, pt_ptr: RwLockPageTableRoot)
     requires
-        pagetable_hidden_roots_only_when_write_locked_or_emptied(pt_mp, prc_mp),
+        pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp, prc_mp),
         pt_mp.dom().contains(pt_ptr),
     ensures
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write)
             && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr).view().state.view() is TablesEmptied)
             && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr).view().state.view() is Zombie)
             ==> pt_mp.spec_index(pt_ptr).view().higher.no_hidden_user_l4_l3_entries(),
-{ reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); }
+{ reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); }
 
 /// Every page table has its L2/L1 part, and the two parts together form a well-formed table.
 #[verifier::opaque]

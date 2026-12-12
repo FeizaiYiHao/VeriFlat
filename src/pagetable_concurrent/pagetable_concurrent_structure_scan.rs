@@ -24,9 +24,9 @@ impl WholePageTable {
             StructureScan::L1 { l4i, l3i, l2i, l2_p, l1_p } => {
                 &&& self.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 &&& self.spec_nonempty_l3(l4i, l3i) is Some && self.spec_nonempty_l3(l4i, l3i)->0.addr == l2_p
-                &&& self.lower.l2_page(l2_p).entry_lock(l2i).l1() is Some && self.lower.l2_entry(l2_p, l2i).addr == l1_p
+                &&& self.lower.l2_page_map(l2_p).entry_lock(l2i).l1_table() is Some && self.lower.l2_entry(l2_p, l2i).addr == l1_p
                 &&& self.spec_resolve_mapping_l2(l4i, l3i, l2i) is None
-                &&& self.lower.l2_owner(l2_p, l2i) is None
+                &&& self.lower.l2_locking_thread(l2_p, l2i) is None
                 &&& self.page_closure().contains(l1_p) && l1_p != self.cr3()
             },
             StructureScan::L2 { l4i, l3i, l3_p, l2_p } => {
@@ -34,11 +34,11 @@ impl WholePageTable {
                 &&& self.spec_nonempty_l4(l4i) is Some && self.spec_nonempty_l4(l4i)->0.addr == l3_p
                 &&& self.spec_nonempty_l3(l4i, l3i) is Some && self.spec_nonempty_l3(l4i, l3i)->0.addr == l2_p
                 &&& forall|i: L2Index|
-                    #![trigger self.lower.l2_page(l2_p).entry_lock(i).l1()]
+                    #![trigger self.lower.l2_page_map(l2_p).entry_lock(i).l1_table()]
                     #![trigger self.lower.l2_entry(l2_p, i)]
-                    pei_valid(i) ==> self.lower.l2_page(l2_p).entry_lock(i).l1() is None
+                    pei_valid(i) ==> self.lower.l2_page_map(l2_p).entry_lock(i).l1_table() is None
                 &&& forall|i: L2Index| #![trigger self.spec_resolve_mapping_2m_l2(l4i, l3i, i)] pei_valid(i) ==> self.spec_resolve_mapping_2m_l2(l4i, l3i, i) is None
-                &&& forall|i: L2Index| #![trigger self.lower.l2_owner(l2_p, i)] pei_valid(i) ==> self.lower.l2_owner(l2_p, i) is None
+                &&& forall|i: L2Index| #![trigger self.lower.l2_locking_thread(l2_p, i)] pei_valid(i) ==> self.lower.l2_locking_thread(l2_p, i) is None
                 &&& self.page_closure().contains(l2_p) && l2_p != self.cr3()
             },
             StructureScan::L3 { l4i, l3_p } => {
@@ -98,7 +98,7 @@ impl PageTableHigher {
             forall|l4i: L4Index| #![trigger self.spec_resolve_mapping_l4(l4i)] self.kernel_l4_end <= l4i && pei_valid(l4i) ==> self.spec_resolve_mapping_l4(l4i) is None,
             forall|l4i: L4Index, l3i: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, l3i)] self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> self.spec_nonempty_1g_l3(l4i, l3i) is None,
             lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
         ensures
             (WholePageTable { higher: *self, lower: *lower }).structure_scan_wf(ret),
             !(ret is Blocked),
@@ -112,7 +112,7 @@ impl PageTableHigher {
                 forall|j: L4Index| #![trigger self.spec_resolve_mapping_l4(j)] self.kernel_l4_end <= j && pei_valid(j) ==> self.spec_resolve_mapping_l4(j) is None,
                 forall|l4i: L4Index, l3i: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, l3i)] self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> self.spec_nonempty_1g_l3(l4i, l3i) is None,
                 lower.hidden_l1_tables_in_locked_windows(),
-                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
                 pei_valid(self.kernel_l4_end),
                 self.kernel_l4_end <= l4i <= 512,
                 forall|j: L4Index| #![trigger self.spec_nonempty_l4(j)] self.kernel_l4_end <= j < l4i ==> self.spec_nonempty_l4(j) is None,
@@ -137,11 +137,11 @@ impl PageTableHigher {
             scan is L1 ==> !old(lower).window_stale_cpus.dom().contains((scan->L1_l2_p, scan->L1_l2i)),
             scan is L2 ==> old(lower).hidden_l1_tables_in_locked_windows(),
             table_page_unreferenced_by_structure_caches(*cpu_tlb, *cpu_arr, *needflush, scan.spec_table_page()->Some_0),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             (WholePageTable { higher: *final(self), lower: *final(lower) }).wf(),
             (WholePageTable { higher: *final(self), lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *old(self), lower: *old(lower) }).page_closure().remove(scan.spec_table_page()->Some_0),
@@ -162,7 +162,7 @@ impl PageTableHigher {
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             scan is L1 ==> *final(self) == *old(self),
             final(lower).l2_perms.dom().subset_of(old(lower).l2_perms.dom()),
-            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_owner(p, i)] final(lower).l2_perms.dom().contains(p) ==> final(lower).l2_owner(p, i) == old(lower).l2_owner(p, i),
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_perms.dom().contains(p) ==> final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             forall|l4i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(l4i)]
                 old(self).kernel_l4_end <= l4i && pei_valid(l4i) && old(self).spec_resolve_mapping_l4(l4i) is None ==> final(self).spec_resolve_mapping_l4(l4i) is None,
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
@@ -208,7 +208,7 @@ impl PageTableHigher {
             self.spec_resolve_mapping_l4(l4i) is None,
             forall|j: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, j)] pei_valid(j) ==> self.spec_nonempty_1g_l3(l4i, j) is None,
             lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
         ensures
             (WholePageTable { higher: *self, lower: *lower }).structure_scan_wf(ret),
             !(ret is Empty),
@@ -225,7 +225,7 @@ impl PageTableHigher {
                 self.spec_resolve_mapping_l4(l4i) is None,
                 forall|j: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, j)] pei_valid(j) ==> self.spec_nonempty_1g_l3(l4i, j) is None,
                 lower.hidden_l1_tables_in_locked_windows(),
-                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
                 l3i <= 512,
                 forall|j: L3Index| #![trigger self.spec_nonempty_l3(l4i, j)] j < l3i ==> self.spec_nonempty_l3(l4i, j) is None,
             decreases 512 - l3i,
@@ -248,7 +248,7 @@ impl PageTableHigher {
             self.spec_nonempty_l3(l4i, l3i) =~= Some(*l3_entry),
             self.spec_resolve_mapping_l4(l4i) is None,
             lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
         ensures
             (WholePageTable { higher: *self, lower: *lower }).structure_scan_wf(ret),
             !(ret is Empty),
@@ -270,10 +270,10 @@ impl PageTableHigher {
                 self.spec_nonempty_l3(l4i, l3i) =~= Some(*l3_entry),
                 self.spec_resolve_mapping_l4(l4i) is None,
                 lower.hidden_l1_tables_in_locked_windows(),
-                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_owner(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_owner(p, i) is None,
+                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
                 lower.l2_perms.dom().contains(l3_entry.addr),
                 l2i <= 512,
-                forall|j: L2Index| #![trigger lower.l2_page(l3_entry.addr).entry_lock(j).l1()] j < l2i ==> lower.l2_page(l3_entry.addr).entry_lock(j).l1() is None,
+                forall|j: L2Index| #![trigger lower.l2_page_map(l3_entry.addr).entry_lock(j).l1_table()] j < l2i ==> lower.l2_page_map(l3_entry.addr).entry_lock(j).l1_table() is None,
             decreases 512 - l2i,
         {
             let l2_entry = self.get_l2_entry_word(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry);

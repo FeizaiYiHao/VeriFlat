@@ -15,7 +15,7 @@ pub(super) fn pci_bar_va_4k_free(krnl: &KernelK, pagetable_ptr: RwLockPageTableR
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == lctx.thread_id(),
-        pagetable_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         ({
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -52,7 +52,7 @@ pub(super) fn pci_bar_owner_entry(krnl: &KernelK, pagetable_ptr: RwLockPageTable
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == lctx.thread_id(),
-        pagetable_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         (ret is Some) == krnl.pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom().contains(bdf),
         ret matches Some(i) ==> i < PCI_FUNCTIONS_PER_PROCESS && krnl.pt_mp.spec_index(pagetable_ptr).view().higher.pci.spec_entry(i as int).used
@@ -78,7 +78,7 @@ pub(super) fn pci_bar_va_2m_free(krnl: &KernelK, pagetable_ptr: RwLockPageTableR
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == lctx.thread_id(),
-        pagetable_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         ({
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);

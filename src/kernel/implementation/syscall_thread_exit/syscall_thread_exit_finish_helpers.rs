@@ -17,7 +17,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -58,7 +58,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
@@ -94,8 +94,8 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(thrd_ptr), TypedLockMode::Write),
         ret.3.view().state() is WriteLock,
         ret.3.view().thread_id() == old(lctx).thread_id(),
-        ret.3.view().lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().locking_thread()->Write_lock_id,
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }),
+        ret.3.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().locking_thread()->Write_lock_id,
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_container == ret.0,
         final(krnl).ctn_mp.dom().contains(ret.0),
         final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allocator_ptr_4k == ret.1,
@@ -103,7 +103,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
         typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (ret.1, cpu_id), TypedLockMode::Write),
         ret.4.view().state() is WriteLock,
         ret.4.view().thread_id() == old(lctx).thread_id(),
-        ret.4.view().lock_id() == final(krnl).allc_4k_mp.spec_index(ret.1).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        ret.4.view().token() == final(krnl).allc_4k_mp.spec_index(ret.1).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         final(krnl).allc_4k_mp.spec_index(ret.1).cpu_caches.spec_index(cpu_id).view().view().view().len() <= ALLOCATOR_MAX_WATERMARK,
         ret.6 == (final(krnl).allc_4k_mp.spec_index(ret.1).cpu_caches.spec_index(cpu_id).view().view().view().len() == ALLOCATOR_MAX_WATERMARK),
         ret.2 == final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator,
@@ -113,7 +113,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
             &&& ret.5.view() is Some
             &&& ret.5.view()->Some_0.state() is WriteLock
             &&& ret.5.view()->Some_0.thread_id() == old(lctx).thread_id()
-            &&& ret.5.view()->Some_0.lock_id() == final(krnl).pcid_allc_mp.spec_index(ret.2).locking_thread()->Write_lock_id
+            &&& ret.5.view()->Some_0.token() == final(krnl).pcid_allc_mp.spec_index(ret.2).locking_thread()->Write_lock_id
         },
 {
     proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
@@ -140,7 +140,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     let ghost pcid_k = *krnl;
     proof {
         thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); page_ptr_valid_implies_page_index_valid();
-        assert(page_ptr_valid(thrd_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread })) by {
+        assert(page_ptr_valid(thrd_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })) by {
             thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, thrd_ptr);
         };
     }
@@ -176,7 +176,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
@@ -215,29 +215,29 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         root ==> {
             &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write)
             &&& container_lock_perm is Some && container_lock_perm->Some_0.state() is WriteLock && container_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& container_lock_perm->Some_0.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id
+            &&& container_lock_perm->Some_0.token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id
         },
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == old(lctx).thread_id(),
-        process_lock_perm.lock_id() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(thrd_ptr), TypedLockMode::Write),
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == old(lctx).thread_id(),
-        page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().locking_thread()->Write_lock_id,
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }),
+        page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().locking_thread()->Write_lock_id,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }),
         typed_lock_map_contains_mode(old(lctx).allocator_cache_4k_lock_map(), (allc_ptr, cpu_id), TypedLockMode::Write),
         cache_lock_perm.state() is WriteLock,
         cache_lock_perm.thread_id() == old(lctx).thread_id(),
-        cache_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cache_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> pcid_allc_ptr == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> old(krnl).pcid_allc_mp == old(steps).snapshot_k().pcid_allc_mp,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
@@ -252,7 +252,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
             &&& pcid_allocator_lock_perm is Some
             &&& pcid_allocator_lock_perm->Some_0.state() is WriteLock
             &&& pcid_allocator_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& pcid_allocator_lock_perm->Some_0.lock_id() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id
+            &&& pcid_allocator_lock_perm->Some_0.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id
         },
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -269,8 +269,8 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().callee is None,
         forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 {
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::ThreadExitTablesEmptied)
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0
@@ -291,7 +291,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),

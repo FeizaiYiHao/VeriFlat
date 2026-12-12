@@ -19,7 +19,7 @@ pub fn syscall_pci_attach_dma(
         pci_bdf_valid(bus, device, function),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
@@ -103,7 +103,7 @@ pub fn syscall_pci_attach_dma(
     proof {
         pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp); pagetable_perms_wf_at(old(krnl).pt_mp, pagetable_ptr);
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread() is Read {
-            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id())
+            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.token()).remove(lctx.thread_id())
                 =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map);
         }
     }

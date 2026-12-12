@@ -14,19 +14,19 @@ impl WholePageTable {
         &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
         &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
         &&& post.lower.l2_perms.spec_index(l2_p).addr() == l2_p && post.lower.l2_perms.spec_index(l2_p).is_init()
-        &&& post.lower.l2_page(l2_p).addr() == l2_p
-        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page(p).entry_lock(i)]
-            p == l2_p && i != target_l2i ==> post.lower.l2_page(p).entry_lock(i) == pre.lower.l2_page(p).entry_lock(i)
+        &&& post.lower.l2_page_map(l2_p).addr() == l2_p
+        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
+            p == l2_p && i != target_l2i ==> post.lower.l2_page_map(p).entry_lock(i) == pre.lower.l2_page_map(p).entry_lock(i)
         &&& post.lower.l2_entry(l2_p, target_l2i) == pre.lower.l2_entry(l2_p, target_l2i)
-        &&& post.lower.l2_owner(l2_p, target_l2i) == pre.lower.l2_owner(l2_p, target_l2i)
-        &&& pre.lower.l2_page(l2_p).entry_lock(target_l2i).l1() is Some && pre.lower.l1_perm(l2_p, target_l2i).addr() == target_l1_p
-        &&& post.lower.l2_page(l2_p).entry_lock(target_l2i).l1() is Some
-        &&& post.lower.l1_perm(l2_p, target_l2i).addr() == target_l1_p
-        &&& post.lower.l1_perm(l2_p, target_l2i).is_init()
-        &&& post.lower.l1_page(l2_p, target_l2i).wf()
-        &&& forall|p: PageMapPtr, i: L2Index, j: L1Index| #![trigger post.lower.l1_page(p, i).spec_index(j)]
-            p == l2_p && i == target_l2i && pei_valid(j) && j != target_l1i ==> post.lower.l1_page(p, i).spec_index(j) =~= pre.lower.l1_page(p, i).spec_index(j)
-        &&& post.lower.l1_page(l2_p, target_l2i).spec_index(target_l1i).is_empty()
+        &&& post.lower.l2_locking_thread(l2_p, target_l2i) == pre.lower.l2_locking_thread(l2_p, target_l2i)
+        &&& pre.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table() is Some && pre.lower.l1_table(l2_p, target_l2i).addr() == target_l1_p
+        &&& post.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table() is Some
+        &&& post.lower.l1_table(l2_p, target_l2i).addr() == target_l1_p
+        &&& post.lower.l1_table(l2_p, target_l2i).is_init()
+        &&& post.lower.l1_page_map(l2_p, target_l2i).wf()
+        &&& forall|p: PageMapPtr, i: L2Index, j: L1Index| #![trigger post.lower.l1_page_map(p, i).spec_index(j)]
+            p == l2_p && i == target_l2i && pei_valid(j) && j != target_l1i ==> post.lower.l1_page_map(p, i).spec_index(j) =~= pre.lower.l1_page_map(p, i).spec_index(j)
+        &&& post.lower.l1_page_map(l2_p, target_l2i).spec_index(target_l1i).is_empty()
         &&& post.lower.mapping_4k == pre.lower.mapping_4k.remove(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i)))
     }
 
@@ -195,19 +195,19 @@ impl WholePageTable {
         &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
         &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
         &&& post.lower.l2_perms.spec_index(l2_p).addr() == l2_p && post.lower.l2_perms.spec_index(l2_p).is_init()
-        &&& post.lower.l2_page(l2_p).addr() == l2_p
-        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page(p).entry_lock(i)]
-            p == l2_p && i != target_l2i ==> post.lower.l2_page(p).entry_lock(i) == pre.lower.l2_page(p).entry_lock(i)
+        &&& post.lower.l2_page_map(l2_p).addr() == l2_p
+        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
+            p == l2_p && i != target_l2i ==> post.lower.l2_page_map(p).entry_lock(i) == pre.lower.l2_page_map(p).entry_lock(i)
         &&& post.lower.l2_entry(l2_p, target_l2i) == pre.lower.l2_entry(l2_p, target_l2i)
-        &&& post.lower.l2_owner(l2_p, target_l2i) == pre.lower.l2_owner(l2_p, target_l2i)
-        &&& pre.lower.l2_page(l2_p).entry_lock(target_l2i).l1() is Some
-        &&& post.lower.l2_page(l2_p).entry_lock(target_l2i).l1() is Some
-        &&& post.lower.l1_perm(l2_p, target_l2i).addr() == pre.lower.l1_perm(l2_p, target_l2i).addr()
-        &&& post.lower.l1_perm(l2_p, target_l2i).is_init()
-        &&& post.lower.l1_page(l2_p, target_l2i).wf()
-        &&& forall|p: PageMapPtr, i: L2Index, j: L1Index| #![trigger post.lower.l1_page(p, i).spec_index(j)]
-            p == l2_p && i == target_l2i && pei_valid(j) && j != target_l1i ==> post.lower.l1_page(p, i).spec_index(j) =~= pre.lower.l1_page(p, i).spec_index(j)
-        &&& post.lower.l1_page(l2_p, target_l2i).spec_index(target_l1i).is_empty()
+        &&& post.lower.l2_locking_thread(l2_p, target_l2i) == pre.lower.l2_locking_thread(l2_p, target_l2i)
+        &&& pre.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table() is Some
+        &&& post.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table() is Some
+        &&& post.lower.l1_table(l2_p, target_l2i).addr() == pre.lower.l1_table(l2_p, target_l2i).addr()
+        &&& post.lower.l1_table(l2_p, target_l2i).is_init()
+        &&& post.lower.l1_page_map(l2_p, target_l2i).wf()
+        &&& forall|p: PageMapPtr, i: L2Index, j: L1Index| #![trigger post.lower.l1_page_map(p, i).spec_index(j)]
+            p == l2_p && i == target_l2i && pei_valid(j) && j != target_l1i ==> post.lower.l1_page_map(p, i).spec_index(j) =~= pre.lower.l1_page_map(p, i).spec_index(j)
+        &&& post.lower.l1_page_map(l2_p, target_l2i).spec_index(target_l1i).is_empty()
     }
 
     /// EOF closure of `clear_nonempty_4k_leaf`: every page-table invariant leaf and the unchanged page closure. No path to the leaf

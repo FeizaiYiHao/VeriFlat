@@ -14,7 +14,7 @@ impl KernelK {
             old(lctx).allocator_global_pool_2m_lock_map().dom().contains(allocator_2m),
             forall|cpu: CpuId| #![trigger old(lctx).allocator_cache_4k_lock_map().dom().contains((allocator_4k, cpu))] cpu < NUM_CPUS ==>
                 old(lctx).allocator_cache_4k_lock_map().dom().contains((allocator_4k, cpu)),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(steps).snapshot_k().thrd_mp.dom().contains(thread),
             old(self).thrd_mp.dom().contains(thread),
@@ -27,7 +27,7 @@ impl KernelK {
                 ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             final(steps).view() == old(steps).view().push(KernelStep { old_u: old(steps).snapshot_u(), new_u: kernel_k_to_kernel_u(*old(self)) }),
@@ -79,7 +79,7 @@ impl KernelK {
         };
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);
-        reveal(allocator_free_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf);
+        reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
         assert(self.allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container) by {
@@ -106,7 +106,7 @@ impl KernelK {
             old(lctx).allocator_global_pool_4k_lock_map().dom().contains(allocator_4k),
             forall|cpu: CpuId| #![trigger old(lctx).allocator_cache_2m_lock_map().dom().contains((allocator_2m, cpu))] cpu < NUM_CPUS ==>
                 old(lctx).allocator_cache_2m_lock_map().dom().contains((allocator_2m, cpu)),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(steps).snapshot_k().thrd_mp.dom().contains(thread),
             old(self).thrd_mp.dom().contains(thread),
@@ -119,7 +119,7 @@ impl KernelK {
                 ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             final(steps).view() == old(steps).view().push(KernelStep { old_u: old(steps).snapshot_u(), new_u: kernel_k_to_kernel_u(*old(self)) }),
@@ -171,7 +171,7 @@ impl KernelK {
         };
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);
-        reveal(allocator_free_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf);
+        reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
         assert(self.allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container) by {
@@ -194,7 +194,7 @@ impl KernelSteps {
     pub proof fn end_kernel_step_thread_quota_4k_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thread: RwLockThreadPtr)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             old(self).snapshot_k().thrd_mp.dom().contains(thread),
             krnl.thrd_mp.dom().contains(thread),
             krnl.thrd_mp.spec_index(thread).view().quota_4k != old(self).snapshot_k().thrd_mp.spec_index(thread).view().quota_4k,

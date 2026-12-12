@@ -4,7 +4,7 @@ verus! {
 use crate::*;
 
 /// The global IOTLB is indexed by DID and the context cache by B/D/F.  Ownership,
-/// root/table/DID agreement, and DID anchoring live in `iommu_root_table_process_wf`;
+/// root/table/DID agreement, and DID anchoring live in `process_iommu_root_table_wf`;
 /// this predicate only constrains cached state.  A cached context entry equals the
 /// current present entry's root and DID (`CAP.CM = 0`).  A present entry's DID
 /// domain is its owner table's DID domain.  A candidate DID whose anchor
@@ -14,7 +14,7 @@ use crate::*;
 /// table's write lock is the dirty marker: an attached domain of a table that is
 /// not write-locked caches only present leaves.  The write holder may hide leaves
 /// while attached and re-establishes this with an IOTLB flush before unlocking.
-// Proof dependency (confirmed): iommu_root_table_process_wf.
+// Proof dependency (confirmed): process_iommu_root_table_wf.
 #[verifier::opaque]
 pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, root_table: IommuRootTable, process_map: ProcessLockedMap, iommu_table_map: IommuTableLockedMap) -> bool {
     &&& iommu_tlb.inv()
@@ -25,8 +25,8 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, root_table: IommuRootTable, p
             let proc_ptr = root_table.spec_index_owner(bus, device, function)->Some_0;
             let iommu_table = iommu_table_map.spec_index(process_map.spec_index(proc_ptr).view().iommu_table.unwrap());
             let domain_tlb = iommu_tlb.spec_index(iommu_table.view().did->Some_0);
-            &&& single_tlb_subset_of_pagetable(domain_tlb, iommu_table.view())
-            &&& !(iommu_table.locking_thread() is Write) ==> single_tlb_subset_of_present_pagetable(domain_tlb, iommu_table.view())
+            &&& single_iotlb_subset_of_iommu_table(domain_tlb, iommu_table.view())
+            &&& !(iommu_table.locking_thread() is Write) ==> single_iotlb_subset_of_present_iommu_table(domain_tlb, iommu_table.view())
         }
     &&& forall|did: VtdDomainId|
         #![trigger iommu_tlb.spec_index(did)]
@@ -44,7 +44,7 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, root_table: IommuRootTable, p
 
 /// Each domain's paging-structure caches keep only present non-leaf entries of the IOMMU table that carries its DID, and a
 /// DID its anchor does not carry caches none. An attached table never clears a present non-leaf entry, so no lock exemption.
-// Proof dependency (confirmed): iommu_root_table_process_wf, process_iommu_table_wf.
+// Proof dependency (confirmed): process_iommu_root_table_wf, process_iommu_table_wf.
 #[verifier::opaque]
 pub open spec fn iommu_structure_cache_wf(iommu_tlb: IommuTLB, root_table: IommuRootTable, iommu_table_map: IommuTableLockedMap) -> bool {
     &&& forall|it: RwLockPageTableRoot| #![trigger iommu_table_map.spec_index(it).view().did]
@@ -93,7 +93,7 @@ pub proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(k
     ensures iommu_page_unreferenced_by_iommu_caches(k.iommu_tlb, page),
 {
     broadcast use iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at;
-    reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf);
+    reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf);
 }
 
 /// The root of an IOMMU table without a DID is named by no present context entry: such an entry names the root of a table
@@ -109,7 +109,7 @@ pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: K
 {
     assert(k.it_mp.spec_index(it).view().page_closure().contains(k.it_mp.spec_index(it).view().cr3)) by { iommu_table_perms_wf_at(k.it_mp, it); reveal(IommuTable::wf_l4); };
     broadcast use iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at;
-    reveal(iommu_root_table_process_wf);
+    reveal(process_iommu_root_table_wf);
 }
 
 /// Point form of `iommu_table_without_did_implies_page_unreferenced_by_iommu_caches` at one DID: its paging-structure caches
@@ -139,7 +139,7 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
     if vtd_domain_id_valid(did) && irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
         let other = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
         let table = k.it_mp.spec_index(other).view();
-        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); iommu_root_table_process_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
         iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, other, did);
         iommu_table_perms_wf_at(k.it_mp, other);
         reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::wf_l2);
@@ -152,7 +152,7 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
 /// Opaque: callers forward it unchanged; only the flush producer and the EOF closures that relate it to `iommu_tlb_wf` reveal it.
 #[verifier::opaque]
 pub open spec fn iommu_table_tlb_entries_present(iommu_tlb: IommuTLB, root_table: IommuRootTable, iommu_table_map: IommuTableLockedMap, it: RwLockPageTableRoot) -> bool {
-    iommu_table_map.spec_index(it).view().did matches Some(did) ==> single_tlb_subset_of_present_pagetable(iommu_tlb.spec_index(did), iommu_table_map.spec_index(it).view())
+    iommu_table_map.spec_index(it).view().did matches Some(did) ==> single_iotlb_subset_of_present_iommu_table(iommu_tlb.spec_index(did), iommu_table_map.spec_index(it).view())
 }
 
 /// Every pending DMA request names a valid domain and is still translated by the 4K IOTLB entry of that domain at its IOVA,

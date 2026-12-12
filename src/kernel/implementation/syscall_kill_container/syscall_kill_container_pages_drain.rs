@@ -27,7 +27,7 @@ fn kill_container_pages_drain_4k_cache(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -40,7 +40,7 @@ fn kill_container_pages_drain_4k_cache(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -116,7 +116,7 @@ fn kill_container_pages_drain_4k_cache(
             krnl.ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
             steps.snapshot_k() == *krnl,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -141,7 +141,7 @@ fn kill_container_pages_drain_4k_cache(
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_cache_at(krnl.allc_4k_mp, a4, c, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
-            allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, a4, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
+            allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, a4, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
         };
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
@@ -179,7 +179,7 @@ fn kill_container_pages_drain_2m_cache(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -192,7 +192,7 @@ fn kill_container_pages_drain_2m_cache(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -268,7 +268,7 @@ fn kill_container_pages_drain_2m_cache(
             krnl.ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
             steps.snapshot_k() == *krnl,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -293,7 +293,7 @@ fn kill_container_pages_drain_2m_cache(
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_cache_at(krnl.allc_2m_mp, a2, c, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
-            allocator_free_2m_pages_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, a2, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
+            allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, a2, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
         };
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
@@ -331,7 +331,7 @@ pub(crate) fn kill_container_pages_drain(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
         kill_container_pages_killer_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -343,7 +343,7 @@ pub(crate) fn kill_container_pages_drain(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -417,7 +417,7 @@ pub(crate) fn kill_container_pages_drain(
             krnl.ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
             steps.snapshot_k() == *krnl,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
@@ -469,7 +469,7 @@ pub(crate) fn kill_container_pages_drain(
             krnl.ctn_mp.spec_index(ctn_ptr).view().children.view().len() == 0,
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), lctx),
             steps.snapshot_k() == *krnl,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,

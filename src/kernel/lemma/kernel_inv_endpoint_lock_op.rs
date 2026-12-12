@@ -28,18 +28,18 @@ pub proof fn endpoint_invariant_fields_unchanged_implies_container_endpoint_wf_p
             container_endpoint_wf(container_map, pre) && endpoint_invariant_fields_unchanged(pre, post) ==> container_endpoint_wf(container_map, post),
 { reveal(container_endpoint_wf); }
 
-pub proof fn thread_endpoint_ref_counter_wf_preserved_for_endpoint_fields()
+pub proof fn thread_endpoint_descriptors_wf_preserved_for_endpoint_fields()
     ensures
         forall|thread_map: ThreadLockedMap, pre: EndpointLockedMap, post: EndpointLockedMap|
-            #![trigger thread_endpoint_ref_counter_wf(thread_map, pre), thread_endpoint_ref_counter_wf(thread_map, post)]
-            thread_endpoint_ref_counter_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post) ==> thread_endpoint_ref_counter_wf(thread_map, post),
-{ reveal(thread_endpoint_ref_counter_wf); }
+            #![trigger thread_endpoint_descriptors_wf(thread_map, pre), thread_endpoint_descriptors_wf(thread_map, post)]
+            thread_endpoint_descriptors_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post) ==> thread_endpoint_descriptors_wf(thread_map, post),
+{ reveal(thread_endpoint_descriptors_wf); }
 
 pub proof fn endpoint_invariant_fields_unchanged_implies_thread_endpoint_queue_wf_preserved_forall()
     ensures
         forall|thread_map: ThreadLockedMap, pre: EndpointLockedMap, post: EndpointLockedMap|
             #![trigger thread_endpoint_queue_wf(thread_map, pre), thread_endpoint_queue_wf(thread_map, post)]
-            thread_perms_wf(thread_map) && endpoint_perms_wf(pre) && endpoint_perms_wf(post) && thread_endpoint_ref_counter_wf(thread_map, pre) && thread_endpoint_ref_counter_wf(thread_map, post) && thread_endpoint_queue_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post)
+            thread_perms_wf(thread_map) && endpoint_perms_wf(pre) && endpoint_perms_wf(post) && thread_endpoint_descriptors_wf(thread_map, pre) && thread_endpoint_descriptors_wf(thread_map, post) && thread_endpoint_queue_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post)
                 ==> thread_endpoint_queue_wf(thread_map, post),
 { reveal(thread_endpoint_queue_wf); }
 
@@ -47,10 +47,10 @@ pub proof fn container_thread_endpoint_wf_preserved_for_endpoint_fields()
     ensures
         forall|container_map: ContainerLockedMap, thread_map: ThreadLockedMap, pre: EndpointLockedMap, post: EndpointLockedMap|
             #![trigger container_thread_endpoint_wf(container_map, thread_map, pre), container_thread_endpoint_wf(container_map, thread_map, post)]
-            thread_perms_wf(thread_map) && thread_endpoint_ref_counter_wf(thread_map, pre) && thread_endpoint_ref_counter_wf(thread_map, post) && container_endpoint_wf(container_map, pre) && container_endpoint_wf(container_map, post)
+            thread_perms_wf(thread_map) && thread_endpoint_descriptors_wf(thread_map, pre) && thread_endpoint_descriptors_wf(thread_map, post) && container_endpoint_wf(container_map, pre) && container_endpoint_wf(container_map, post)
                 && container_thread_endpoint_wf(container_map, thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post)
                 ==> container_thread_endpoint_wf(container_map, thread_map, post),
-{ reveal(container_thread_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); }
+{ reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); }
 
 pub proof fn thread_endpoint_queue_wf_preserved_for_queue_fields(pre_thread_map: ThreadLockedMap, post_thread_map: ThreadLockedMap, pre_endpoint_map: EndpointLockedMap, post_endpoint_map: EndpointLockedMap)
     requires
@@ -58,8 +58,8 @@ pub proof fn thread_endpoint_queue_wf_preserved_for_queue_fields(pre_thread_map:
         thread_perms_wf(post_thread_map),
         endpoint_perms_wf(pre_endpoint_map),
         endpoint_perms_wf(post_endpoint_map),
-        thread_endpoint_ref_counter_wf(pre_thread_map, pre_endpoint_map),
-        thread_endpoint_ref_counter_wf(post_thread_map, post_endpoint_map),
+        thread_endpoint_descriptors_wf(pre_thread_map, pre_endpoint_map),
+        thread_endpoint_descriptors_wf(post_thread_map, post_endpoint_map),
         thread_endpoint_queue_wf(pre_thread_map, pre_endpoint_map),
         pre_thread_map.dom() =~= post_thread_map.dom(),
         forall|t_ptr: RwLockThreadPtr|

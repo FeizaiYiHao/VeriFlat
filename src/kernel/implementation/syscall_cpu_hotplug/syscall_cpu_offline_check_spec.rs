@@ -6,7 +6,7 @@ verus! {
 /// The result of `cpu_offline_check` from the state where it decides, the entry for an early Continue and otherwise the
 /// snapshot after the hold under the held cpu lock: a cpu a killer marked, a clear request bit, a cpu set a killer
 /// marked, or a killed running process or thread continue to the scheduler; otherwise the cpu goes Off.
-pub open spec fn cpu_offline_check_result(pre: KernelU, cpu_id: CpuId) -> OfflineCheckResult {
+pub open spec fn cpu_offline_check_syscall_result(pre: KernelU, cpu_id: CpuId) -> OfflineCheckResult {
     let cpu = pre.cpu_array[cpu_id as int];
     if cpu.killed || !pre.container_map[cpu.owning_container].cpu_offline_requests[cpu_id as int] || pre.container_map[cpu.owning_container].cpu_set_killed
         || (cpu.current_process is Some && (pre.process_map[cpu.current_process->Some_0].killed || pre.thread_map[cpu.current_thread->Some_0].killed)) {
@@ -131,7 +131,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     &&& cpu_set_after.locking_thread() == cpu_set_before.locking_thread()
     &&& cpu_set_after.view() == (CpuSet { owned_cpus: cpu_set_after.view().owned_cpus, ..cpu_set_before.view() })
     &&& cpu_set_after.view().owned_cpus.view() == cpu_set_before.view().owned_cpus.view()
-    &&& cpu_set_after.view().owned_cpus.closed_view() == cpu_set_before.view().owned_cpus.closed_view().insert(cpu_id)
+    &&& cpu_set_after.view().owned_cpus.off_view() == cpu_set_before.view().owned_cpus.off_view().insert(cpu_id)
     &&& post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr)
     &&& table_after.owning_container == table_before.owning_container
     &&& table_after.container_depth == table_before.container_depth
@@ -194,7 +194,7 @@ pub open spec fn cpu_offline_check_release_step(old_u: KernelU, new_u: KernelU, 
 /// container's cpu-set lock is unlocked, the container's request bit for the cpu is set, and the running thread and
 /// process, if any, are live and unlocked.
 #[verifier::opaque]
-pub open spec fn cpu_offline_check_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn cpu_offline_check_go_off_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let container = old_u.container_map.spec_index(cpu.owning_container);
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -220,8 +220,8 @@ pub open spec fn cpu_offline_check_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 /// User-visible offline step: `cpu_id` goes Off, its running thread is requeued at the tail, its
 /// container's request bit is cleared, and its TLB entries are flushed.
 #[verifier::opaque]
-pub open spec fn cpu_offline_check_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_default_pcid: bool) -> bool {
-    kernel_u_cpu_went_off_changed(old_u, new_u, cpu_id, flushed_default_pcid)
+pub open spec fn cpu_offline_check_go_off_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_default_pcid: bool) -> bool {
+    kernel_u_cpu_went_off(old_u, new_u, cpu_id, flushed_default_pcid)
 }
 
 /// The partial trace after holding from the entry state `pre`: the single hold step.
@@ -237,14 +237,14 @@ pub open spec fn cpu_offline_check_trace_after_hold(trace: Seq<KernelStep>, pre:
 /// not requested continues without a step. Otherwise it records the hold step from `pre` and, from the decision state
 /// after the boundary, where unheld objects may have changed, either the release step or the offline step to `post`.
 #[verifier::opaque]
-pub open spec fn cpu_offline_check_entry_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, went_off: bool, flushed_default_pcid: bool) -> bool {
+pub open spec fn cpu_offline_check_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, went_off: bool, flushed_default_pcid: bool) -> bool {
     // The live, non-Off, requested cpu takes the hold step; any other entry cpu continues without a step.
     if cpu_offline_check_hold_step_pre(pre, cpu_id) {
         &&& trace.len() == 2
         &&& trace[0].old_u == pre
         &&& cpu_offline_check_hold_step(pre, trace[0].new_u, cpu_id)
         &&& trace[1].new_u == post
-        &&& went_off ==> cpu_offline_check_step_pre(trace[1].old_u, cpu_id) && cpu_offline_check_step(trace[1].old_u, post, cpu_id, flushed_default_pcid)
+        &&& went_off ==> cpu_offline_check_go_off_step_pre(trace[1].old_u, cpu_id) && cpu_offline_check_go_off_step(trace[1].old_u, post, cpu_id, flushed_default_pcid)
         &&& !went_off ==> cpu_offline_check_release_step_pre(trace[1].old_u, cpu_id) && cpu_offline_check_release_step(trace[1].old_u, post, cpu_id)
     } else {
         &&& !went_off

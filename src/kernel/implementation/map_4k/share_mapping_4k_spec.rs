@@ -8,7 +8,7 @@ verus! {
 pub open spec fn share_4k_progress_after_leaf(progress: Option<SyscallProgress>) -> Option<SyscallProgress> {
     match progress {
         Some(SyscallProgress::Share4k { source_range, target_range, shared, directory: _, origin }) =>
-            Some(SyscallProgress::Share4k { source_range, target_range, shared: (shared + 1) as usize, directory: Mmap4kDirectory::None, origin }),
+            Some(SyscallProgress::Share4k { source_range, target_range, shared: (shared + 1) as usize, directory: Map4kDirectory::None, origin }),
         _ => progress,
     }
 }
@@ -17,7 +17,7 @@ pub open spec fn share_4k_progress_after_leaf(progress: Option<SyscallProgress>)
 pub open spec fn share_4k_progress_after_directory(progress: Option<SyscallProgress>, level: MissingPageTableLevel) -> Option<SyscallProgress> {
     match progress {
         Some(SyscallProgress::Share4k { source_range, target_range, shared, directory: _, origin }) =>
-            Some(SyscallProgress::Share4k { source_range, target_range, shared, directory: mmap_4k_installed_directory(level), origin }),
+            Some(SyscallProgress::Share4k { source_range, target_range, shared, directory: map_4k_installed_directory(level), origin }),
         _ => progress,
     }
 }

@@ -406,7 +406,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thread_value: Thread, process_node_addr: usize, sched_node_addr: usize,
 )
     requires
-        container_thread_scheduler_wf(ctn_mp, pre_thread, pre_scheduler),
+        thread_scheduler_wf(ctn_mp, pre_thread, pre_scheduler),
         container_thread_wf(ctn_mp, pre_thread),
         container_scheduler_wf(ctn_mp, pre_scheduler),
         ctn_mp.dom().contains(ctn_ptr),
@@ -424,12 +424,12 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
         thread_value.owning_container == ctn_ptr,
         thread_value.scheduler_linkedlist_node.addr() == sched_node_addr,
     ensures
-        container_thread_scheduler_wf(ctn_mp, post_thread, post_scheduler),
+        thread_scheduler_wf(ctn_mp, post_thread, post_scheduler),
         forall|t_ptr: RwLockThreadPtr| #![trigger post_thread.dom().contains(t_ptr)] post_thread.dom().contains(t_ptr) ==> ctn_mp.dom().contains(post_thread.spec_index(t_ptr).view().owning_container),
         forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().scheduler),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
-    reveal(container_thread_scheduler_wf);
+    reveal(thread_scheduler_wf);
     reveal(container_thread_wf);
     reveal(container_scheduler_wf);
     seq_push_implies_contains::<RwLockThreadPtr>();

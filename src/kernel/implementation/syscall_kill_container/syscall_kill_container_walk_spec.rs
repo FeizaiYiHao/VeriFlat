@@ -52,8 +52,8 @@ pub open spec fn kill_container_walk_state(
     &&& !thread.being_killed()
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
     &&& thread.view().owning_proc == prc_ptr
-    &&& thread.view().temp_alloc_clean()
-    &&& thread.view().free_quota_pending_clean()
+    &&& thread.view().temp_alloc_empty()
+    &&& thread.view().free_quota_pending_empty()
     &&& thread.view().syscall_progress.view() == kill_container_progress(if chain.len() == 0 { owner_ptr } else { chain[chain.len() - 1] }, ContainerKillStage::Walk)
     &&& !thread.view().exited.view()
     &&& killer_info.process == prc_ptr
@@ -61,10 +61,10 @@ pub open spec fn kill_container_walk_state(
     &&& !owner.being_killed()
     &&& owner.view_rodata().view().depth == cpu.container_depth
     &&& typed_lock_map_contains_mode(lctx.container_lock_map(), owner_ptr, TypedLockMode::Write)
-    &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.lock_id() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
-    &&& process_perm.state() is WriteLock && process_perm.thread_id() == lctx.thread_id() && process_perm.lock_id() == process.locking_thread()->Write_lock_id
-    &&& thread_perm.state() is WriteLock && thread_perm.thread_id() == lctx.thread_id() && thread_perm.lock_id() == thread.locking_thread()->Write_lock_id
-    &&& owner_perm.state() is WriteLock && owner_perm.thread_id() == lctx.thread_id() && owner_perm.lock_id() == owner.locking_thread()->Write_lock_id
+    &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.token() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+    &&& process_perm.state() is WriteLock && process_perm.thread_id() == lctx.thread_id() && process_perm.token() == process.locking_thread()->Write_lock_id
+    &&& thread_perm.state() is WriteLock && thread_perm.thread_id() == lctx.thread_id() && thread_perm.token() == thread.locking_thread()->Write_lock_id
+    &&& owner_perm.state() is WriteLock && owner_perm.thread_id() == lctx.thread_id() && owner_perm.token() == owner.locking_thread()->Write_lock_id
     &&& forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) && c != owner_ptr ==> {
         let index = k.ctn_mp.spec_index(c).view_rodata().view().depth - base;
         &&& 0 <= index < chain.len()
@@ -82,7 +82,7 @@ pub open spec fn kill_container_walk_state(
         &&& chain_perms.dom().contains(chain[i])
         &&& chain_perms[chain[i]].state() is WriteLock
         &&& chain_perms[chain[i]].thread_id() == lctx.thread_id()
-        &&& chain_perms[chain[i]].lock_id() == c.locking_thread()->Write_lock_id
+        &&& chain_perms[chain[i]].token() == c.locking_thread()->Write_lock_id
     }
     &&& forall|i: int, j: int| #![trigger chain[i], chain[j]] 0 <= i && j == i + 1 && j < chain.len() ==> k.ctn_mp.spec_index(chain[j]).view_rodata().view().parent == Some(chain[i])
 }

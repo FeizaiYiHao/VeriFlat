@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// A thread's endpoint descriptor names an endpoint of the thread's own container or of one of its ancestors.
-// Proof dependencies (confirmed): thread_perms_wf, thread_endpoint_ref_counter_wf, container_endpoint_wf.
+// Proof dependencies (confirmed): thread_perms_wf, thread_endpoint_descriptors_wf, container_endpoint_wf.
 #[verifier::opaque]
 pub open spec fn container_thread_endpoint_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap) -> bool {
     &&& forall|t: RwLockThreadPtr, ep_idx: EndpointIdx|

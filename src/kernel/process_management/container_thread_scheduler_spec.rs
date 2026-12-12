@@ -35,7 +35,7 @@ pub proof fn container_scheduler_wf_container_at(ctn_mp: ContainerLockedMap, sch
 /// A thread is `SCHEDULED { cpu_id }` exactly when it is queued on shard `cpu_id` of its container's scheduler.
 // Proof dependencies (confirmed): container_thread_wf, container_scheduler_wf.
 #[verifier::opaque]
-pub open spec fn container_thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap) -> bool {
+pub open spec fn thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap) -> bool {
     // Scheduled thread -> its shard's queue.
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
@@ -63,9 +63,9 @@ pub open spec fn container_thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_
             }
 }
 
-pub proof fn container_thread_scheduler_wf_shard_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr)
+pub proof fn thread_scheduler_wf_shard_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr)
     requires
-        container_thread_scheduler_wf(ctn_mp, thrd_mp, sched_mp),
+        thread_scheduler_wf(ctn_mp, thrd_mp, sched_mp),
         sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
     ensures
@@ -74,11 +74,11 @@ pub proof fn container_thread_scheduler_wf_shard_at(ctn_mp: ContainerLockedMap, 
             &&& thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& thrd_mp.spec_index(thrd_ptr).view().owning_container == sched_mp.spec_index(sched_ptr).owning_container
         },
-{ reveal(container_thread_scheduler_wf); }
+{ reveal(thread_scheduler_wf); }
 
-pub proof fn container_thread_scheduler_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap, thrd_ptr: RwLockThreadPtr)
+pub proof fn thread_scheduler_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        container_thread_scheduler_wf(ctn_mp, thrd_mp, sched_mp),
+        thread_scheduler_wf(ctn_mp, thrd_mp, sched_mp),
     ensures
         thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED ==> {
             let thread = thrd_mp.spec_index(thrd_ptr).view();
@@ -88,5 +88,5 @@ pub proof fn container_thread_scheduler_wf_thread_at(ctn_mp: ContainerLockedMap,
             &&& queue.map().dom().contains(thread.scheduler_linkedlist_node.addr())
             &&& queue.map().spec_index(thread.scheduler_linkedlist_node.addr()) == thrd_ptr
         },
-{ reveal(container_thread_scheduler_wf); }
+{ reveal(thread_scheduler_wf); }
 }

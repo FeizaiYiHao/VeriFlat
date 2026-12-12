@@ -32,7 +32,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     let node_addr = process.view().parent_linkedlist_node.addr();
     let pages = kill_retire_pages(pre, target);
     let n = pages.len();
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
@@ -146,14 +146,14 @@ pub open spec fn kill_retire_held_state(
         &&& typed_lock_map_contains_mode(lctx.page_lock_map(), p, TypedLockMode::Write)
         &&& page_perms[p].state() is WriteLock
         &&& page_perms[p].thread_id() == lctx.thread_id()
-        &&& page_perms[p].lock_id() == k.pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
+        &&& page_perms[p].token() == k.pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
     }
     &&& lctx.pagetable_lock_map().dom() == set![process.pagetable]
     &&& lctx.pagetable_window_lock_map().dom().is_empty()
     &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), process.pagetable, TypedLockMode::Write)
     &&& pt_perm.state() is WriteLock
     &&& pt_perm.thread_id() == lctx.thread_id()
-    &&& pt_perm.lock_id() == k.pt_mp.spec_index(process.pagetable).locking_thread()->Write_lock_id
+    &&& pt_perm.token() == k.pt_mp.spec_index(process.pagetable).locking_thread()->Write_lock_id
     &&& lctx.iommu_table_lock_map().dom() == match process.iommu_table { Some(it) => set![it], None => Set::<RwLockPageTableRoot>::empty() }
     &&& it_perm is Some == process.iommu_table is Some
     &&& process.iommu_table is Some ==> {
@@ -161,7 +161,7 @@ pub open spec fn kill_retire_held_state(
         &&& typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write)
         &&& it_perm->Some_0.state() is WriteLock
         &&& it_perm->Some_0.thread_id() == lctx.thread_id()
-        &&& it_perm->Some_0.lock_id() == k.it_mp.spec_index(it).locking_thread()->Write_lock_id
+        &&& it_perm->Some_0.token() == k.it_mp.spec_index(it).locking_thread()->Write_lock_id
     }
 }
 

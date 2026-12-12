@@ -54,9 +54,9 @@ pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k
     pending_dma_covered_by_iotlb_at(k.iommu_tlb, r);
     assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
     assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(r.iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(r.iova).addr == r.frame) by {
-        reveal(iommu_root_table_process_wf); k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(iommu_tlb_wf);
     };
-    page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, r.iova);
+    page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, r.iova);
     iommu_table_perms_wf_at(k.it_mp, it);
     page_ptr_valid_implies_page_index_valid();
 }

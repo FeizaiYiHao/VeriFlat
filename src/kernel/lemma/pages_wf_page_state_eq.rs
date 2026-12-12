@@ -14,7 +14,7 @@ pub proof fn container_pages_wf_preserved_for_page_state_eq(old_container_map: C
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         container_pages_wf(new_container_map, new_page_array),
@@ -28,7 +28,7 @@ pub proof fn process_pages_wf_preserved_for_page_state_eq(old_process_map: Proce
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsProcess }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsProcess }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsProcess }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         process_pages_wf(new_process_map, new_page_array),
@@ -42,7 +42,7 @@ pub proof fn thread_pages_wf_preserved_for_page_state_eq(old_thread_map: ThreadL
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsThread }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsThread }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         thread_pages_wf(new_thread_map, new_page_array),
@@ -56,7 +56,7 @@ pub proof fn scheduler_pages_wf_preserved_for_page_state_eq(old_scheduler_map: S
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         scheduler_pages_wf(new_scheduler_map, new_page_array),
@@ -70,7 +70,7 @@ pub proof fn endpoint_pages_wf_preserved_for_page_state_eq(old_endpoint_map: End
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         endpoint_pages_wf(new_endpoint_map, new_page_array),
@@ -84,7 +84,7 @@ pub proof fn cpu_set_pages_wf_preserved_for_page_state_eq(old_cpu_set_map: CpuSe
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         cpu_set_pages_wf(new_cpu_set_map, new_page_array),
@@ -101,10 +101,10 @@ pub proof fn pagetable_pages_wf_preserved_for_page_state_eq(old_pagetable_map: P
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-            && ((old_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
-                || ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && old_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE)
-                || (new_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
-                || ((new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && new_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE))
+            && ((old_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
+                || ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && old_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE)
+                || (new_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
+                || ((new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && new_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE))
             ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         pagetable_pages_wf(new_pagetable_map, new_pt_lower, new_page_array),
@@ -120,16 +120,16 @@ pub proof fn iommu_table_pages_wf_preserved_for_page_state_eq(old_iommu_table_ma
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-            && ((old_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
-                || ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && old_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE)
-                || (new_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
-                || ((new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && new_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE))
+            && ((old_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+                || ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && old_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE)
+                || (new_page_array.spec_index(p_i).view().view().state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+                || ((new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && new_page_array.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE))
             ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         iommu_table_pages_wf(new_iommu_table_map, new_page_array),
 { reveal(iommu_table_pages_wf); }
 
-// allocator_4k_pages_wf: Allocated4k{As4KAllocator} <-> allocator_4k_map.dom().
+// allocator_4k_pages_wf: Allocated4k{As4kAllocator} <-> allocator_4k_map.dom().
 pub proof fn allocator_4k_pages_wf_preserved_for_page_state_eq(old_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, new_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         allocator_4k_pages_wf(old_allocator_map, old_page_array),
@@ -137,13 +137,13 @@ pub proof fn allocator_4k_pages_wf_preserved_for_page_state_eq(old_allocator_map
         forall|p_i: PageIndex|
             #![trigger old_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         allocator_4k_pages_wf(new_allocator_map, new_page_array),
 { reveal(allocator_4k_pages_wf); }
 
-// allocator_2m_pages_wf: Allocated4k{As2MAllocator} <-> allocator_2m_map.dom().
+// allocator_2m_pages_wf: Allocated4k{As2mAllocator} <-> allocator_2m_map.dom().
 pub proof fn allocator_2m_pages_wf_preserved_for_page_state_eq(old_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, new_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         allocator_2m_pages_wf(old_allocator_map, old_page_array),
@@ -152,13 +152,13 @@ pub proof fn allocator_2m_pages_wf_preserved_for_page_state_eq(old_allocator_map
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             #![trigger old_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         allocator_2m_pages_wf(new_allocator_map, new_page_array),
 { reveal(allocator_2m_pages_wf); }
 
-// allocator_1g_pages_wf: Allocated4k{As1GAllocator} <-> allocator_1g_map.dom().
+// allocator_1g_pages_wf: Allocated4k{As1gAllocator} <-> allocator_1g_map.dom().
 pub proof fn allocator_1g_pages_wf_preserved_for_page_state_eq(old_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, new_allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         allocator_1g_pages_wf(old_allocator_map, old_page_array),
@@ -166,7 +166,7 @@ pub proof fn allocator_1g_pages_wf_preserved_for_page_state_eq(old_allocator_map
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i)
-                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }))
+                && ((old_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) || (new_page_array.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }))
                 ==> new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state,
     ensures
         allocator_1g_pages_wf(new_allocator_map, new_page_array),

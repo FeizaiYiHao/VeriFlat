@@ -18,11 +18,11 @@ pub fn retype_page_to_whole_pagetable_and_insert(pt_mp: &mut PageTableHigherLock
         page_ptr_valid(pg_ptr),
         (WholePageTable { higher: higher_value, lower: lower_value }).wf(),
         old(pt_mp).typed_lock_map_aligned(old(lctx).pagetable_lock_map(), old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         final(pt_mp).perms_wf(),
         final(pt_mp).dom() =~= old(pt_mp).dom().insert(pg_ptr),
         forall|ptr: RwLockPageTableRoot|
@@ -43,7 +43,7 @@ pub fn retype_page_to_whole_pagetable_and_insert(pt_mp: &mut PageTableHigherLock
         typed_lock_map_contains_mode(final(lctx).pagetable_lock_map(), pg_ptr, TypedLockMode::Write),
         ret.view().state() is WriteLock,
         ret.view().thread_id() == final(lctx).thread_id(),
-        ret.view().ordering_lock_id() == final(pt_mp).lock_id_by_key(pg_ptr),
+        ret.view().lock_id() == final(pt_mp).lock_id_by_key(pg_ptr),
         final(pt_mp).lock_id_by_key(pg_ptr) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_LOCK_MAJOR, minor: seq![pg_ptr] }),
         final(pt_mp).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PageTable(pg_ptr), TypedHeldLock { lock_id: final(pt_mp).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),

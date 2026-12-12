@@ -56,7 +56,7 @@ pub open spec fn iommu_unmap_4k_table_locked(u: KernelU, cpu_id: CpuId) -> bool 
 /// thread, its process, and container are unlocked; the process has an unlocked IOMMU table; and every iova of the
 /// valid, non-empty user range is mapped in it.
 #[verifier::opaque]
-pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, iova_range: VaRange4K) -> bool {
+pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -82,7 +82,7 @@ pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, io
 /// Entering write-locks the cpu, its running thread, the thread's process and container, recording the process depth as
 /// the container's lock owner, and the process's IOMMU table, and starts progress at the first iova.
 #[verifier::opaque]
-pub open spec fn iommu_unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4K) -> bool {
+pub open spec fn iommu_unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -157,7 +157,7 @@ pub open spec fn iommu_unmap_4k_flush_step(old_u: KernelU, new_u: KernelU, cpu_i
     let flushed = SyscallProgress::IommuUnmap4k { iova_range: progress->IommuUnmap4k_iova_range, unmapped: progress->IommuUnmap4k_unmapped, flushed: true };
     let iommu_tlb = match did { Some(d) => old_u.iommu_tlb.insert(d, new_u.iommu_tlb[d]), None => old_u.iommu_tlb };
     &&& new_u == (KernelU { iommu_tlb, thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(flushed), ..thread }), ..old_u })
-    &&& did matches Some(d) ==> iommu_tlb_within_may_cache_u(new_u, d, new_u.iommu_tlb[d])
+    &&& did matches Some(d) ==> iommu_tlb_subset_of_cacheable_u(new_u, d, new_u.iommu_tlb[d])
 }
 
 /// A refund step runs under the cpu, container, process, and thread locks after the flush has been recorded.
@@ -232,7 +232,7 @@ pub open spec fn iommu_unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// partial traces it bounds only the length from below; the exec contracts count the appended steps, and
 /// `iommu_unmap_4k_syscall_trace` states the bound of the finished trace.
 #[verifier::opaque]
-pub open spec fn iommu_unmap_4k_partial_trace(trace: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4K) -> bool {
+pub open spec fn iommu_unmap_4k_partial_trace(trace: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     &&& 1 <= trace.len()
     &&& iommu_unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, iova_range)
     &&& iommu_unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, iova_range)

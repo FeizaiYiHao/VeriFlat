@@ -18,7 +18,7 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
     let new_thread = post.thrd_mp.spec_index(thrd_ptr);
     let old_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let new_allocator = post.allc_4k_mp.spec_index(allc_ptr);
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, allc_4k_mp: post.allc_4k_mp, ..pre })
     &&& if iommu {
         let old_table = pre.it_mp.spec_index(table);

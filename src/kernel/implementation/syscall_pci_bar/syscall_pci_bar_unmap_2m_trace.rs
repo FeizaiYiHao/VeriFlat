@@ -3,9 +3,9 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_pci_bar_spec::*;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_map_4k::map_4k::unmap_4k_spec::unmap_4k_tlb_flush_step;
+use veriflat_map_4k::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::map_4k::unmap_4k_spec::unmap_4k_tlb_flush_step;
+use crate::kernel::implementation::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
 
 verus! {
 /// The entry state's K facts on the running thread's cpu, process, and pagetable decide the BAR unmap result `ret`.
@@ -215,7 +215,7 @@ pub(super) proof fn unmap_pci_bar_2m_tlb_flush_steps_from_k(
             let entry_u = kernel_k_to_kernel_u(*entry);
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr,
                 ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
-            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
@@ -232,7 +232,7 @@ pub(super) proof fn unmap_pci_bar_2m_tlb_flush_steps_from_k(
         steps.view()[0] == before[0],
 {
     unmap_pci_bar_2m_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va);
-    reveal(unmap_pci_bar_2m_trace_after_flush); reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step);
+    reveal(unmap_pci_bar_2m_trace_after_flush); reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container, from the step's
@@ -328,13 +328,13 @@ pub(super) proof fn unmap_pci_bar_2m_exit_step_from_k(
             })
         }),
     ensures
-        unmap_pci_bar_2m_flushed_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        unmap_pci_bar_2m_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         unmap_pci_bar_2m_exit_step(kernel_k_to_kernel_u(*krnl), post, cpu_id, f),
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr);
     kernel_pagetable_mappings_projection_at(krnl, prc_ptr); kernel_process_projection_at(krnl, prc_ptr);
-    reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step);
+    reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step);
     let pre = kernel_k_to_kernel_u(*krnl);
     let t = pre.process_map[prc_ptr].pagetable->Some_0;
     assert_maps_equal!(post.process_map, pre.process_map.insert(prc_ptr, ProcessU {
@@ -354,7 +354,7 @@ pub(super) proof fn unmap_pci_bar_2m_trace_exit_steps(
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_pci_bar_2m_flush_step_pre(flushed_pre, cpu_id),
         unmap_pci_bar_2m_flushed_step(flushed_pre, flushed_post, cpu_id),
-        unmap_pci_bar_2m_flushed_step_pre(pre, cpu_id),
+        unmap_pci_bar_2m_exit_step_pre(pre, cpu_id),
         unmap_pci_bar_2m_exit_step(pre, post, cpu_id, f),
         f == unmap_pci_bar_2m_function(flushed[0].old_u, cpu_id, va),
     ensures unmap_pci_bar_2m_syscall_trace(steps.view(), cpu_id, va),

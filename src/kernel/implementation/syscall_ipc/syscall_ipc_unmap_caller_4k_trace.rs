@@ -52,7 +52,7 @@ pub(super) proof fn unmap_caller_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId,
 /// syscall succeeds there.
 pub(super) proof fn unmap_caller_4k_enter_step_from_u(
     krnl: &KernelK, held: &KernelK, entered: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, thrd_prc: RwLockProcessPtr, caller_ptr: RwLockThreadPtr,
-    prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange4K,
+    prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange4k,
 )
     requires
         krnl.inv(),
@@ -138,7 +138,7 @@ pub(super) proof fn unmap_caller_4k_enter_step_from_u(
 /// path, and the running thread (`exit_k`), after the flushed range is the exit step from `krnl`'s projection.
 pub(super) proof fn unmap_caller_4k_exit_step_from_u(
     krnl: &KernelK, unlocked: &KernelK, exit_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
-    pagetable_ptr: RwLockPageTableRoot, range: VaRange4K,
+    pagetable_ptr: RwLockPageTableRoot, range: VaRange4k,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -201,7 +201,7 @@ pub(super) proof fn unmap_caller_4k_exit_step_from_u(
 }
 
 /// The enter step pushed onto an empty trace is the partial trace after entering.
-pub(super) proof fn unmap_caller_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4K)
+pub(super) proof fn unmap_caller_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k)
     requires
         before.len() == 0,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
@@ -211,7 +211,7 @@ pub(super) proof fn unmap_caller_4k_trace_enter_step(steps: &KernelSteps, before
 { reveal(unmap_caller_4k_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after unmapping the range.
-pub(super) proof fn unmap_caller_4k_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K)
+pub(super) proof fn unmap_caller_4k_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k)
     requires
         unmap_caller_4k_trace_after_enter(before, cpu_id, range),
         before.len() + range.len + 1 <= steps.view().len(),

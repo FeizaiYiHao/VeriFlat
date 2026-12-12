@@ -16,7 +16,7 @@ pub fn reclaim_dangling_thread(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         old(steps).snapshot_k() == *old(krnl),
         killed_thread_reclaim_lock_context(*old(krnl), *old(lctx)),
@@ -28,19 +28,19 @@ pub fn reclaim_dangling_thread(
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().callee is None,
         forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j)]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(dangling_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
-        old(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
-        old(krnl).thrd_mp.spec_index(dangling_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().free_quota_pending_empty(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), dangling_ptr, TypedLockMode::Write),
         dangling_lock_perm.state() is WriteLock,
         dangling_lock_perm.thread_id() == old(lctx).thread_id(),
-        dangling_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id,
+        dangling_lock_perm.token() == old(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Thread(dangling_ptr)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -79,7 +79,7 @@ pub fn reclaim_dangling_thread(
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
         thread_perms_wf_at(krnl.thrd_mp, dangling_ptr); page_ptr_valid_implies_page_index_valid();
-        assert(page_ptr_valid(dangling_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread })) by { thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, dangling_ptr); };
+        assert(page_ptr_valid(dangling_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })) by { thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, dangling_ptr); };
     }
     let pg_idx = page_ptr2page_index(dangling_ptr);
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));

@@ -10,7 +10,7 @@ verus! {
 /// `i`, and keeps every other 4K leaf.
 #[verifier::opaque]
 pub(super) open spec fn unmap_4k_range_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, cpu_id: CpuId,
-    range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize) -> bool
+    range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize) -> bool
 {
     let e = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let c = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable);
@@ -65,7 +65,7 @@ pub(super) open spec fn unmap_4k_range_eol_loop_framing(pre: KernelK, cur: Kerne
 
 /// The loop state at `cur` gives what the reclaim of the range page `range[i]` in its held window needs at `cur`.
 pub(super) proof fn unmap_4k_range_eol_iteration_pre(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, cpu_id: CpuId,
-    range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize)
+    range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize)
     requires
         unmap_4k_range_eol_loop_framing(pre, cur, pre_lctx, pagetable, thrd_ptr, cpu_id, range, indirect, direct, i, pt_lock_id),
         i < range.len,
@@ -95,7 +95,7 @@ pub(super) proof fn unmap_4k_range_eol_iteration_pre(pre: KernelK, cur: KernelK,
             &&& !c.mapping_4k().spec_index(va).present
             &&& !c.mapping_4k().spec_index(va).is_io
             &&& c.window_view(window_of(va)).stale_cpus is None
-            &&& c.lower.l2_owner(c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)) == e.lower.l2_owner(e.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
+            &&& c.lower.l2_locking_thread(c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)) == e.lower.l2_locking_thread(e.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
         }),
 {
     reveal(unmap_4k_range_eol_loop_framing);
@@ -103,7 +103,7 @@ pub(super) proof fn unmap_4k_range_eol_iteration_pre(pre: KernelK, cur: KernelK,
 
 /// The loop state after the range page `range[i]` was reclaimed from `mid` to `post` in its held window.
 pub(super) proof fn unmap_4k_range_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, post_lctx: &LocalContext, pagetable: RwLockPageTableRoot,
-    thrd_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4K, mid_indirect: [usize; MAX_CONTAINER_TREE_DEPTH], mid_direct: usize, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize,
+    thrd_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4k, mid_indirect: [usize; MAX_CONTAINER_TREE_DEPTH], mid_direct: usize, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize,
     i: usize, pt_lock_id: usize)
     requires
         unmap_4k_range_eol_loop_framing(pre, mid, pre_lctx, pagetable, thrd_ptr, cpu_id, range, mid_indirect, mid_direct, i, pt_lock_id),
@@ -169,7 +169,7 @@ pub(super) proof fn unmap_4k_range_eol_step(pre: KernelK, mid: KernelK, post: Ke
 
 /// The loop state after the last range page gives the reclaim-loop guarantees of `unmap_4k_range`.
 pub(super) proof fn unmap_4k_range_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, cpu_id: CpuId,
-    range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, pt_lock_id: usize)
+    range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, pt_lock_id: usize)
     requires
         unmap_4k_range_eol_loop_framing(pre, cur, pre_lctx, pagetable, thrd_ptr, cpu_id, range, indirect, direct, range.len, pt_lock_id),
         cpu_id == pre_lctx.cpu_id(),

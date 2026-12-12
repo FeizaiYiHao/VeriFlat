@@ -57,7 +57,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
@@ -73,7 +73,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
         page_mappings_pagetable_wf(post_pt, post_lower, page_array),
 {
     reveal(pagetable_map_unlink_hidden_l3_l1_page_eof_transition_framing);
@@ -81,7 +81,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
         reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
     };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
@@ -154,7 +154,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
@@ -171,7 +171,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
         page_mappings_pagetable_wf(post_pt, post_lower, page_array),
         whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pagetable_window_locks,
 {
@@ -184,7 +184,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
         reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
     };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);

@@ -21,7 +21,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
         old(krnl).inv(),
         old(krnl).sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -36,7 +36,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -70,7 +70,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
             &&& ret.2.view().dom().contains(i)
             &&& ret.2.view().spec_index(i).state() is WriteLock
             &&& ret.2.view().spec_index(i).thread_id() == final(lctx).thread_id()
-            &&& ret.2.view().spec_index(i).lock_id() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
+            &&& ret.2.view().spec_index(i).token() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
         {
@@ -95,7 +95,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
             found ==> next > 0,
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { sched_mp: krnl.sched_mp, ..*old(krnl) }),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.sched_mp.unchanged_except(&old(krnl).sched_mp, sched_ptr),
@@ -133,7 +133,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
                 &&& shard_perms.dom().contains(i)
                 &&& shard_perms.spec_index(i).state() is WriteLock
                 &&& shard_perms.spec_index(i).thread_id() == lctx.thread_id()
-                &&& shard_perms.spec_index(i).lock_id() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
+                &&& shard_perms.spec_index(i).token() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
             },
             !found ==> first_nonempty_shard(queues, 0, cpu_id) == first_nonempty_shard(queues, next as int, cpu_id),
@@ -172,14 +172,14 @@ pub(super) fn rebalance_unlock_shard_prefix(krnl: &mut KernelK, Tracked(lctx): T
             &&& shard_perms.dom().contains(i)
             &&& shard_perms.spec_index(i).state() is WriteLock
             &&& shard_perms.spec_index(i).thread_id() == old(lctx).thread_id()
-            &&& shard_perms.spec_index(i).lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
+            &&& shard_perms.spec_index(i).token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -220,7 +220,7 @@ pub(super) fn rebalance_unlock_shard_prefix(krnl: &mut KernelK, Tracked(lctx): T
             next <= count <= NUM_CPUS,
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            next > 0 ==> lctx.kernel_view_locking_state() is Release,
+            next > 0 ==> lctx.lock_phase() is Release,
             *krnl == (KernelK { sched_mp: krnl.sched_mp, ..*old(krnl) }),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.sched_mp.unchanged_except(&old(krnl).sched_mp, sched_ptr),
@@ -250,7 +250,7 @@ pub(super) fn rebalance_unlock_shard_prefix(krnl: &mut KernelK, Tracked(lctx): T
                 &&& perms.dom().contains(i)
                 &&& perms.spec_index(i).state() is WriteLock
                 &&& perms.spec_index(i).thread_id() == lctx.thread_id()
-                &&& perms.spec_index(i).lock_id() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
+                &&& perms.spec_index(i).token() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
             },
         decreases count - next,
@@ -292,7 +292,7 @@ fn rebalance_pull_move_head(
         index_valid(NUM_CPUS, victim),
         victim != cpu_id,
         cpu_id == old(lctx).cpu_id(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -320,25 +320,25 @@ fn rebalance_pull_move_head(
             &&& shard_perms.view().dom().contains(i)
             &&& shard_perms.view().spec_index(i).state() is WriteLock
             &&& shard_perms.view().spec_index(i).thread_id() == old(lctx).thread_id()
-            &&& shard_perms.view().spec_index(i).lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
+            &&& shard_perms.view().spec_index(i).token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
         local_lock_perm is Some ==> {
             let perm = local_lock_perm.unwrap().view();
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write)
         },
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.view().state() is WriteLock,
         thread_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.view().lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.view().lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
@@ -356,8 +356,8 @@ fn rebalance_pull_move_head(
             &&& !thread.being_killed()
             &&& thread.view().state == (ThreadState::SCHEDULED { cpu_id: victim })
             &&& thread.view().owning_container == cpu.owning_container
-            &&& thread.view().free_quota_pending_clean()
-            &&& thread.view().temp_alloc_clean()
+            &&& thread.view().free_quota_pending_empty()
+            &&& thread.view().temp_alloc_empty()
             &&& thread.view().syscall_progress.view() is None
             &&& !thread.view().exited.view()
         },
@@ -366,7 +366,7 @@ fn rebalance_pull_move_head(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -391,7 +391,7 @@ fn rebalance_pull_move_head(
             let node = krnl.thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr();
             &&& queue.map().dom().contains(node)
             &&& queue.map().spec_index(node) == thrd_ptr
-        }) by { container_thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, thrd_ptr); };
+        }) by { thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, thrd_ptr); };
     }
     let node_addr = if let Some(local_perm) = &local_lock_perm {
         scheduler_map_move_shard_head(&mut krnl.sched_mp, sched_ptr, victim, cpu_id, Tracked(&*lctx), Tracked(shard_perms.tracked_borrow(victim)), Tracked(local_perm.borrow()))
@@ -436,7 +436,7 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Idle,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -445,7 +445,7 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -507,7 +507,7 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim); krnl.sched_mp.spec_index(sched_ptr).shard(victim).queue.wf_implies_view_len_eq_len();
     }
     let (_, thrd_ptr) = krnl.sched_mp.borrow_shard_typed(sched_ptr, victim, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(shard_perms.tracked_borrow(victim))).queue.peek_head();
-    proof { container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, victim, thrd_ptr); }
+    proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, victim, thrd_ptr); }
     let res = krnl.wlock_scheduled_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));
     if res.is_none() {
         proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; }; }

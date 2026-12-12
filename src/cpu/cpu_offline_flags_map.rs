@@ -41,7 +41,7 @@ impl UnLockedMap<usize, CpuOfflineFlags> {
             !old(self).dom().contains(cpu_offline_flags_ptr(ctn_ptr)),
             flags.inv(),
             flags.nested_locks_free_or_write_held_by(None),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
         ensures
             final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(cpu_offline_flags_ptr(ctn_ptr)),
@@ -124,7 +124,7 @@ impl UnLockedMap<usize, CpuOfflineFlags> {
             old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(flags_ptr).flags.lock_id_by_index(cpu_id), KernelObjId::CpuOfflineFlag(flags_ptr, cpu_id)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -166,7 +166,7 @@ impl UnLockedMap<usize, CpuOfflineFlags> {
             old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().wlocked_by(lctx),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), flags_ptr),

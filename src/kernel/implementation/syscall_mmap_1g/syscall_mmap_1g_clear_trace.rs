@@ -2,16 +2,16 @@ use vstd::prelude::*;
 use crate::*;
 use super::syscall_mmap_1g_spec::*;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_map_4k::map_4k::unmap_4k_spec::unmap_4k_tlb_flush_step;
+use veriflat_map_4k::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::map_4k::unmap_4k_spec::unmap_4k_tlb_flush_step;
+use crate::kernel::implementation::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
 
 verus! {
 /// The caller write-holding its cpu, its thread, and the pagetable of the thread's present process with progress before the first page of `range`, while the thread's container exists, satisfies the hide precondition before the flush is recorded, the flush precondition after a hide, and
 /// the reclaim precondition after the flush is recorded, and projects its K anchors.
 pub(super) proof fn mmap_1g_clear_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot,
-    range: VaRange1G, hidden: bool, flushed: bool,
+    range: VaRange1g, hidden: bool, flushed: bool,
 )
     requires
         typed_lock_maps_aligned(krnl, lctx),
@@ -46,7 +46,7 @@ pub(super) proof fn mmap_1g_clear_step_pre_from_k(
 /// Hiding the L3 entry of page `i` of `range` from `pre` to `post`, which drops the windows `removed` under that page's 1G slot and marks the progress hidden, after range steps that start at `start`, leaves only range steps.
 pub(super) proof fn mmap_1g_hide_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1G, i: int, removed: Set<WindowVa>, hidden: bool,
+    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g, i: int, removed: Set<WindowVa>, hidden: bool,
 )
     requires
         0 <= start <= before.len(),
@@ -104,7 +104,7 @@ pub(super) proof fn mmap_1g_hide_range_steps_from_k(
 /// leave only range steps.
 pub(super) proof fn mmap_1g_tlb_flush_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange1G,
+    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange1g,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
@@ -128,7 +128,7 @@ pub(super) proof fn mmap_1g_tlb_flush_range_steps_from_k(
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
-            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
@@ -143,11 +143,11 @@ pub(super) proof fn mmap_1g_tlb_flush_range_steps_from_k(
     ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
 {
     mmap_1g_clear_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, true, false);
-    reveal(mmap_1g_range_step); reveal(mmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step);
+    reveal(mmap_1g_range_step); reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container is the flushed step on `pre`/`post`.
-pub(super) proof fn mmap_1g_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, range: VaRange1G)
+pub(super) proof fn mmap_1g_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, range: VaRange1g)
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::Mmap1g { range, mapped: 0, directory: false, hidden: true, flushed: false }),
@@ -168,7 +168,7 @@ pub(super) proof fn mmap_1g_flushed_step_from_u(pre: KernelU, post: KernelU, cpu
 /// thread, and the pagetable of the thread's present process with a hidden L3 entry, leaves only range steps.
 pub(super) proof fn mmap_1g_flushed_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1G,
+    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g,
 )
     requires
         0 <= start <= before.len(),
@@ -224,7 +224,7 @@ pub(super) proof fn mmap_1g_flushed_range_steps_from_k(
 /// range steps.
 pub(super) proof fn mmap_1g_reclaim_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1G,
+    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g,
 )
     requires
         0 <= start <= before.len(),

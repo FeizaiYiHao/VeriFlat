@@ -105,7 +105,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
 { reveal(kill_process_step_pre); reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); }
 
 /// A container kill step pushed after the partial trace of the container kill that starts at `start` extends it.
-pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillTraceCtx)
+pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillCall)
     requires
         ctx is Container,
         0 <= start <= before.len(),

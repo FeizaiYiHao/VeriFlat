@@ -5,7 +5,7 @@ use super::syscall_ipc_set_pager_spec::*;
 
 verus! {
 /// The result of `set_pager` on the user projection of `krnl` is `ret` when `ret` follows the same checks on `krnl`.
-pub(super) proof fn set_pager_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: RetValueType)
+pub(super) proof fn set_pager_syscall_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: RetValueType)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -17,7 +17,7 @@ pub(super) proof fn set_pager_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: 
             else if krnl.thrd_mp.spec_index(thrd_ptr).being_killed() { ret is ErrorThreadKilled }
             else { ret is Success }
         }),
-    ensures set_pager_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
+    ensures set_pager_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
 {
     kernel_cpu_projection_at(krnl, cpu_id);
     let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0;

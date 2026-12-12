@@ -59,7 +59,7 @@ impl IommuTable {
             ret.disjoint_l3(),
             ret.disjoint_l2(),
             ret.wf_mapping_4k(),
-            ret.user_only(),
+            ret.no_user_bit(),
             ret.rwx_upper_level_entries(),
             ret.table_pages_wf(),
             ret.tables_reachable_wf(),
@@ -72,7 +72,7 @@ impl IommuTable {
         assert(ret.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
         assert(ret.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
         assert(ret.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); };
-        assert(ret.user_only()) by { reveal(IommuTable::user_only); };
+        assert(ret.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
         assert(ret.rwx_upper_level_entries()) by { reveal(IommuTable::rwx_upper_level_entries); };
         assert(ret.table_pages_wf()) by { reveal(IommuTable::table_pages_wf); };
         assert(ret.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); };

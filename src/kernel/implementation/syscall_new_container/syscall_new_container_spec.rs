@@ -53,7 +53,7 @@ pub open spec fn new_container_syscall_result(
 /// and its cpu set, the process, the thread, and that endpoint are unlocked, and the page table is not
 /// write-locked and its existing windows over `range` are unlocked.
 #[verifier::opaque]
-pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, ep_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, ep_idx: Option<EndpointIdx>) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map[cpu.current_thread->Some_0];
     let container = old_u.container_map[thread.owning_container];
@@ -99,7 +99,7 @@ pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ran
 /// existing windows over `range`, and records the call's arguments in the thread's progress.
 #[verifier::opaque]
 pub open spec fn new_container_enter_step(
-    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>,
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>,
 ) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thrd_ptr = cpu.current_thread->Some_0;
@@ -167,7 +167,7 @@ pub open spec fn new_container_publish_step(old_u: KernelU, new_u: KernelU, cpu_
     let child = new_u.container_map[thread.owning_container].children.last();
     let range = progress->NewContainer_0.range;
     let origin = Share4kOrigin::NewContainer(NewContainerProgress { child_container: Some(child), ..progress->NewContainer_0 });
-    let sharing = SyscallProgress::Share4k { source_range: range, target_range: range, shared: 0, directory: Mmap4kDirectory::None, origin };
+    let sharing = SyscallProgress::Share4k { source_range: range, target_range: range, shared: 0, directory: Map4kDirectory::None, origin };
     kernel_u_container_root_created(old_u, new_u, thread.owning_container, child, new_u.container_map[child].root_process, thrd_ptr,
         progress->NewContainer_0.transfer_cpu, progress->NewContainer_0.funding, progress->NewContainer_0.process_quota, Some(sharing), cpu_id)
 }
@@ -255,7 +255,7 @@ pub open spec fn new_container_finish_step(old_u: KernelU, new_u: KernelU, cpu_i
 
 /// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     &&& trace.len() == 1
     &&& trace[0].old_u == pre
     &&& new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu, ep_idx)
@@ -264,7 +264,7 @@ pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: Ke
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     &&& trace.len() == 2
     &&& new_container_trace_after_enter(trace.take(1), pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx)
     &&& new_container_publish_step_pre(trace[1].old_u, cpu_id)
@@ -273,7 +273,7 @@ pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: 
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
     &&& start + range.len + 2 <= trace.len()
@@ -283,7 +283,7 @@ pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: 
 
 /// The steps of a successful call: the partial trace after sharing, then the finish step.
 #[verifier::opaque]
-pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
     &&& range.len + 3 <= trace.len()
     &&& new_container_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx)

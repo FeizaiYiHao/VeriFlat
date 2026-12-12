@@ -7,7 +7,7 @@ verus! {
 #[verifier::opaque]
 pub(super) open spec fn ipc_block_current_eof_transition_framing(
     pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 ) -> bool {
     let thread_before = pre.thrd_mp.spec_index(current_thrd_ptr);
     let thread_after = post.thrd_mp.spec_index(current_thrd_ptr);
@@ -144,7 +144,7 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
-        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(peer_result),
+        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result),
             endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view() }
         &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
         &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()

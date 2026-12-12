@@ -24,12 +24,12 @@ pub(crate) fn kill_container_retire_commit_and_record(
     Tracked(caches_1g): Tracked<Map<CpuId, LockPerm>>, Tracked(pools_4k): Tracked<Map<RwLockPageAllocatorPtr, LockPerm>>,
     Tracked(pools_2m): Tracked<Map<RwLockPageAllocatorPtr, LockPerm>>, Tracked(pool_1g): Tracked<LockPerm>, Tracked(quotas_4k): Tracked<Map<RwLockPageAllocatorPtr, LockPerm>>,
     Tracked(quotas_2m): Tracked<Map<RwLockPageAllocatorPtr, LockPerm>>, Tracked(quota_1g): Tracked<LockPerm>, Tracked(page_perms): Tracked<Map<PageIndex, LockPerm>>,
-    Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillTraceCtx>,
+    Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let snap = old(steps).snapshot_k();
             let pcid_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
@@ -41,7 +41,7 @@ pub(crate) fn kill_container_retire_commit_and_record(
             &&& kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &mid)
             &&& forall|p: RwLockContainerPtr| #![trigger mid.ctn_mp.spec_index(p)] mid.ctn_mp.dom().contains(p) && snap.ctn_mp.dom().contains(p) ==> {
                 &&& mid.ctn_mp.spec_index(p).lock_state_u() == snap.ctn_mp.spec_index(p).lock_state_u()
-                &&& mid.ctn_mp.spec_index(p).lock_process_owner_u() == snap.ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& mid.ctn_mp.spec_index(p).write_owner_u() == snap.ctn_mp.spec_index(p).write_owner_u()
             }
             &&& forall|p: RwLockProcessPtr| #![trigger mid.prc_mp.spec_index(p)]
                 mid.prc_mp.dom().contains(p) && snap.prc_mp.dom().contains(p) ==> mid.prc_mp.spec_index(p).lock_state_u() == snap.prc_mp.spec_index(p).lock_state_u()
@@ -86,14 +86,14 @@ pub(crate) fn kill_container_retire_commit_and_record(
         }),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         container_perm.state() is WriteLock && container_perm.thread_id() == old(lctx).thread_id(),
-        container_perm.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        container_perm.token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         old(krnl).ctn_mp.dom().contains(parent_ptr),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), parent_ptr, TypedLockMode::Write),
         parent_perm.state() is WriteLock && parent_perm.thread_id() == old(lctx).thread_id(),
-        parent_perm.lock_id() == old(krnl).ctn_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_perm.token() == old(krnl).ctn_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), owner_ptr, TypedLockMode::Write),
         owner_perm.state() is WriteLock && owner_perm.thread_id() == old(lctx).thread_id(),
-        owner_perm.lock_id() == old(krnl).ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id,
+        owner_perm.token() == old(krnl).ctn_mp.spec_index(owner_ptr).locking_thread()->Write_lock_id,
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c)
             ==> old(krnl).ctn_mp.dom().contains(c) && (c != owner_ptr ==> old(krnl).ctn_mp.spec_index(c).being_killed()),
         old(lctx).cpu_id() == cpu_id && index_valid(NUM_CPUS, cpu_id),
@@ -110,7 +110,7 @@ pub(crate) fn kill_container_retire_commit_and_record(
         old(lctx).process_lock_map().dom() =~= set![prc_ptr] && typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         old(lctx).thread_lock_map().dom() =~= set![thrd_ptr] && typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_perm.state() is WriteLock && thread_perm.thread_id() == old(lctx).thread_id(),
-        thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         !(old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_container_progress(ctn_ptr, ContainerKillStage::Retire),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
@@ -122,7 +122,7 @@ pub(crate) fn kill_container_retire_commit_and_record(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),

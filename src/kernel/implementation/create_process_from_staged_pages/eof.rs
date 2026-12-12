@@ -44,7 +44,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
         index_valid(NUM_PAGES, index) && index != process_pg_idx && index != pagetable_pg_idx && index != l4_pg_idx
             && index != page_ptr2page_index(iommu_table_pg_ptr) && index != page_ptr2page_index(iommu_l4_pg_ptr) ==> post.pg_arr.spec_index(index) == pre.pg_arr.spec_index(index)
     &&& post.pg_arr.spec_index(l4_pg_idx).view().view() == (Page {
-        state: PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_pg_ptr, table_type: PT_TYPE } },
+        state: PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: pagetable_pg_ptr, table_type: PT_TYPE } },
         perm_4k: post.pg_arr.spec_index(l4_pg_idx).view().view().perm_4k, ..pre.pg_arr.spec_index(l4_pg_idx).view().view()
     })
     &&& post.pg_arr.spec_index(l4_pg_idx).view().view().perm_4k.view().is_none()
@@ -52,7 +52,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.pg_arr.spec_index(l4_pg_idx).view().view_ghost() == pre.pg_arr.spec_index(l4_pg_idx).view().view_ghost()
     &&& post.pg_arr.spec_index(l4_pg_idx).view().locking_thread() == pre.pg_arr.spec_index(l4_pg_idx).view().locking_thread()
     &&& post.pg_arr.spec_index(pagetable_pg_idx).view().view() == (Page {
-        state: PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } },
+        state: PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } },
         perm_4k: post.pg_arr.spec_index(pagetable_pg_idx).view().view().perm_4k, ..pre.pg_arr.spec_index(pagetable_pg_idx).view().view()
     })
     &&& post.pg_arr.spec_index(pagetable_pg_idx).view().view().perm_4k.view().is_none()
@@ -60,7 +60,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.pg_arr.spec_index(pagetable_pg_idx).view().view_ghost() == pre.pg_arr.spec_index(pagetable_pg_idx).view().view_ghost()
     &&& post.pg_arr.spec_index(pagetable_pg_idx).view().locking_thread() == pre.pg_arr.spec_index(pagetable_pg_idx).view().locking_thread()
     &&& post.pg_arr.spec_index(process_pg_idx).view().view() == (Page {
-        state: PageState::Allocated4k { state: Allocated4KPageState::AsProcess },
+        state: PageState::Allocated4k { state: Allocated4kPageState::AsProcess },
         perm_4k: post.pg_arr.spec_index(process_pg_idx).view().view().perm_4k, ..pre.pg_arr.spec_index(process_pg_idx).view().view()
     })
     &&& post.pg_arr.spec_index(process_pg_idx).view().view().perm_4k.view().is_none()
@@ -206,7 +206,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
         let iommu_table_pg_idx = page_ptr2page_index(iommu_table_pg_ptr);
         let iommu_l4_pg_idx = page_ptr2page_index(iommu_l4_pg_ptr);
         &&& post.pg_arr.spec_index(iommu_l4_pg_idx).view().view() == (Page {
-            state: PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: iommu_table_pg_ptr, table_type: IOMMU_TYPE } },
+            state: PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: iommu_table_pg_ptr, table_type: IOMMU_TYPE } },
             perm_4k: post.pg_arr.spec_index(iommu_l4_pg_idx).view().view().perm_4k, ..pre.pg_arr.spec_index(iommu_l4_pg_idx).view().view()
         })
         &&& post.pg_arr.spec_index(iommu_l4_pg_idx).view().view().perm_4k.view().is_none()
@@ -214,7 +214,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
         &&& post.pg_arr.spec_index(iommu_l4_pg_idx).view().view_ghost() == pre.pg_arr.spec_index(iommu_l4_pg_idx).view().view_ghost()
         &&& post.pg_arr.spec_index(iommu_l4_pg_idx).view().locking_thread() == pre.pg_arr.spec_index(iommu_l4_pg_idx).view().locking_thread()
         &&& post.pg_arr.spec_index(iommu_table_pg_idx).view().view() == (Page {
-            state: PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } },
+            state: PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } },
             perm_4k: post.pg_arr.spec_index(iommu_table_pg_idx).view().view().perm_4k, ..pre.pg_arr.spec_index(iommu_table_pg_idx).view().view()
         })
         &&& post.pg_arr.spec_index(iommu_table_pg_idx).view().view().perm_4k.view().is_none()
@@ -330,15 +330,15 @@ proof fn create_process_from_staged_pages_eof_subsystems_inv(
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); };
     assert(process_tree_fields_wf(post.prc_mp)) by {
         assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_perms_wf); };
         reveal(container_process_wf);
         assert(!pre.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by {
-            reveal(per_container_process_tree_wf); reveal(process_children_parent_wf);
+            reveal(container_process_tree_wf); reveal(process_children_parent_wf);
         };
-        assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by { reveal(per_container_process_tree_wf); reveal(process_uppertree_seq_wf); };
+        assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by { reveal(container_process_tree_wf); reveal(process_uppertree_seq_wf); };
         process_perms_wf_at(pre.prc_mp, parent_ptr);
     };
     assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
@@ -496,20 +496,20 @@ proof fn create_process_from_staged_pages_eof_page_table_relations(
     ensures
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
-        page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         iommu_table_pages_wf(post.it_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
-        pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp),
+        pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
     create_process_from_staged_pages_eof_mapped_4k_page_pagetable(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_mapped_2m_page_pagetable(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_mapped_1g_page_pagetable(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_iommu_table_wf); reveal(iommu_table_perms_wf); page_ptr_valid_implies_page_index_valid(); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); page_ptr_valid_implies_page_index_valid(); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { iommu_table_pages_wf_preserved_for_page_state_eq(pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
@@ -517,9 +517,9 @@ proof fn create_process_from_staged_pages_eof_page_table_relations(
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
     };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by {
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by {
         create_process_from_staged_pages_eof_new_table_empty(post, pagetable_pg_ptr);
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf);
     };
 }
 
@@ -592,9 +592,9 @@ proof fn create_process_from_staged_pages_eof_memory_relations(
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
         allocator_free_page_ptrs_wf(post.allc_1g_mp),
         container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
-        allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
-        allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-        allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
+        allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
+        allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
+        allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {
@@ -616,16 +616,16 @@ proof fn create_process_from_staged_pages_eof_memory_relations(
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
-    assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-        reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by {
+        reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
         reveal(allocator_free_page_ptrs_wf);
     };
-    assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
-        reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf);
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by {
+        reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf);
         reveal(allocator_free_page_ptrs_wf);
     };
-    assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
+    assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by {
+        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
         reveal(allocator_free_page_ptrs_wf);
     };
 }
@@ -657,30 +657,30 @@ pub(crate) proof fn create_process_from_staged_pages_eof_allocator_quota_wf(
         },
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
-        container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
-        container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
-        container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
+        container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
+        container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
+        container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_4k_mp)) by {
+    assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_4k_mp)) by {
         let old_target_owned = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
         reveal(container_process_wf); zero_member_insert_implies_process_effective_quota_fold_sums_unchanged(old_target_owned, pre.prc_mp, post.prc_mp, process_pg_ptr);
-        unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall(); reveal(container_process_allocator_quota_4k_wf);
+        unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall(); reveal(container_allocator_quota_sum_4k_wf);
     };
     assert(container_thread_wf(post.ctn_mp, pre.thrd_mp)) by { reveal(container_thread_wf); };
-    container_process_allocator_quota_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
-    assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_2m_mp)) by {
+    container_allocator_quota_sum_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
+    assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_2m_mp)) by {
         let old_target_owned = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
         reveal(container_process_wf); zero_member_insert_implies_process_effective_quota_fold_sums_unchanged(old_target_owned, pre.prc_mp, post.prc_mp, process_pg_ptr);
-        unchanged_members_implies_process_effective_quota_2m_fold_sum_eq_forall(); reveal(container_process_allocator_quota_2m_wf);
+        unchanged_members_implies_process_effective_quota_2m_fold_sum_eq_forall(); reveal(container_allocator_quota_sum_2m_wf);
     };
-    container_process_allocator_quota_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
-    assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_1g_mp)) by {
+    container_allocator_quota_sum_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
+    assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.allc_1g_mp)) by {
         let old_target_owned = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
         reveal(container_process_wf); zero_member_insert_implies_process_effective_quota_fold_sums_unchanged(old_target_owned, pre.prc_mp, post.prc_mp, process_pg_ptr);
-        unchanged_members_implies_process_effective_quota_1g_fold_sum_eq_forall(); reveal(container_process_allocator_quota_1g_wf);
+        unchanged_members_implies_process_effective_quota_1g_fold_sum_eq_forall(); reveal(container_allocator_quota_sum_1g_wf);
     };
-    container_process_allocator_quota_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
+    container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
 }
 
 proof fn create_process_from_staged_pages_eof_memory_management_inv(
@@ -829,19 +829,19 @@ proof fn create_process_from_staged_pages_eof_process_tree_invariants(
     ensures
         container_tree_wf(post.rt_ctn, post.ctn_mp),
         container_process_wf(post.ctn_mp, post.prc_mp),
-        per_container_process_tree_wf(post.ctn_mp, post.prc_mp),
+        container_process_tree_wf(post.ctn_mp, post.prc_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
     let ancestors = pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().push(parent_ptr);
     let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_process;
     let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
-    assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_wf); reveal(per_container_process_tree_wf); };
+    assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_wf); reveal(container_process_tree_wf); };
     assert(process_add_child_ensures(root_process, process_tree_dom, pre.prc_mp, post.prc_mp, parent_ptr, process_pg_ptr)) by { reveal(container_process_wf); ancestors.to_set_ensures(); seq_push_implies_contains::<RwLockProcessPtr>(); };
     process_add_child_ensures_implies_process_tree_wf(root_process, process_tree_dom, pre.prc_mp, post.prc_mp, parent_ptr, process_pg_ptr);
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
-    assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
-        reveal(per_container_process_tree_wf); reveal(container_process_wf); reveal(process_uppertree_seq_wf); process_no_change_to_tree_fields_implies_wf_forall();
+    assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
+        reveal(container_process_tree_wf); reveal(container_process_wf); reveal(process_uppertree_seq_wf); process_no_change_to_tree_fields_implies_wf_forall();
         ancestors.to_set_ensures();
     };
 }
@@ -881,7 +881,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by {
             reveal(create_process_from_staged_pages_eof_transition_framing); reveal(container_cpu_wf);
         };
-        assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
@@ -889,15 +889,15 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
             container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
             reveal(container_endpoint_wf);
-            reveal(thread_endpoint_ref_counter_wf);
+            reveal(thread_endpoint_descriptors_wf);
         };
         assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
         assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
         assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); reveal(container_pcid_allocator_wf); };
-        assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
-            container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
+            thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
             reveal(container_thread_wf);
         };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
@@ -993,14 +993,14 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
     create_process_from_staged_pages_eof_subsystems_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_memory_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     create_process_from_staged_pages_eof_process_management_inv(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
-    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
+    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
 }
 
 }

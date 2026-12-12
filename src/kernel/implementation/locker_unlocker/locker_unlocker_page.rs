@@ -9,7 +9,7 @@ impl KernelK {
         requires
             old(self).inv(),
             index_valid(NUM_PAGES, pg_idx),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             {
                 let major = old(self).pg_arr.lock_id_by_index(pg_idx).major;
                 &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
@@ -109,7 +109,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).page_lock_map(), pg_idx, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             // ---- Kernel-wide invariant re-established ----

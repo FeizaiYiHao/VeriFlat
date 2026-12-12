@@ -20,7 +20,7 @@ pub fn install_staged_4k_iommu_table_page(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         page_ptr_valid(pg_ptr),
         old(krnl).thrd_mp.dom().contains(quota_thrd_ptr),
         old(krnl).thrd_mp.spec_index(quota_thrd_ptr).being_killed() == false,
@@ -39,15 +39,15 @@ pub fn install_staged_4k_iommu_table_page(
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
         page_lock_perm.view().state() is WriteLock,
         page_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        page_lock_perm.view().lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), quota_thrd_ptr, TypedLockMode::Write),
         quota_thread_lock_perm.view().state() is WriteLock,
         quota_thread_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        quota_thread_lock_perm.view().lock_id() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).locking_thread()->Write_lock_id,
+        quota_thread_lock_perm.view().token() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
         iommu_table_lock_perm.view().state() is WriteLock,
         iommu_table_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        iommu_table_lock_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.view().token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         match level {
             MissingPageTableLevel::L4 => old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0) is None,
             MissingPageTableLevel::L3 => {
@@ -84,13 +84,13 @@ pub fn install_staged_4k_iommu_table_page(
         final(lctx).allocator_global_pool_4k_lock_map() == old(lctx).allocator_global_pool_4k_lock_map(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), quota_thrd_ptr, TypedLockMode::Write),
-        page_lock_perm.view().lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
-        quota_thread_lock_perm.view().lock_id() == final(krnl).thrd_mp.spec_index(quota_thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.view().lock_id() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        page_lock_perm.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        quota_thread_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(quota_thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.view().token() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(quota_thrd_ptr).being_killed() == false,
         final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view() == (Thread {
             quota_4k: final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k, temp_alloc_cache_4k: final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_alloc_cache_4k,
@@ -166,7 +166,7 @@ pub fn install_staged_4k_iommu_table_page(
     let Tracked(page_perm) = {
         let page = krnl.pg_arr.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), page_lock_perm);
         let tracked_perm = take_perm_4k(page);
-        page.state = PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: iommu_table_ptr, table_type: IOMMU_TYPE } };
+        page.state = PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: iommu_table_ptr, table_type: IOMMU_TYPE } };
         tracked_perm
     };
     {

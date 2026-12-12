@@ -4,8 +4,8 @@ use crate::*;
 verus! {
 /// User-visible and physical result of a successful anonymous 4K mmap.
 pub open spec fn mmap_4k_syscall_range_mapped(pagetable: WholePageTable, va: VAddr, len: usize) -> bool {
-    forall|i: usize| #![trigger pagetable.mapping_4k().dom().contains(spec_va_add_range(va, i))] i < len ==> {
-        let mapped_va = spec_va_add_range(va, i);
+    forall|i: usize| #![trigger pagetable.mapping_4k().dom().contains(spec_va_add_range_4k(va, i))] i < len ==> {
+        let mapped_va = spec_va_add_range_4k(va, i);
         &&& pagetable.mapping_4k().dom().contains(mapped_va)
         &&& pagetable.mapping_4k().spec_index(mapped_va).present
         &&& pagetable.mapping_4k().spec_index(mapped_va).write
@@ -38,7 +38,7 @@ pub open spec fn mmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, 
 /// Publishing a leaf moves mmap progress to the next page with no directory installed.
 pub open spec fn mmap_4k_progress_after_leaf(progress: Option<SyscallProgress>) -> Option<SyscallProgress> {
     match progress {
-        Some(SyscallProgress::Mmap4k { range, mapped, directory: _, phase }) => Some(SyscallProgress::Mmap4k { range, mapped: (mapped + 1) as usize, directory: Mmap4kDirectory::None, phase }),
+        Some(SyscallProgress::Mmap4k { range, mapped, directory: _, phase }) => Some(SyscallProgress::Mmap4k { range, mapped: (mapped + 1) as usize, directory: Map4kDirectory::None, phase }),
         _ => progress,
     }
 }
@@ -49,7 +49,7 @@ pub open spec fn mmap_4k_progress_after_leaf(progress: Option<SyscallProgress>) 
 /// the range's existing 2M windows are unlocked; and the thread has four 4K quota per page of a
 /// valid, non-empty user range none of whose VAs is covered by a 4K, 2M, or 1G leaf.
 #[verifier::opaque]
-pub open spec fn mmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase) -> bool {
+pub open spec fn mmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let pagetable = old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
@@ -78,11 +78,11 @@ pub open spec fn mmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: Va
 /// fill, write-locks the range's existing 2M windows, and starts progress in that phase at the
 /// first page.
 #[verifier::opaque]
-pub open spec fn mmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase) -> bool {
+pub open spec fn mmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
-    let progress = SyscallProgress::Mmap4k { range, mapped: 0, directory: Mmap4kDirectory::None, phase };
+    let progress = SyscallProgress::Mmap4k { range, mapped: 0, directory: Map4kDirectory::None, phase };
     let table_lock = if phase is Read { process.pagetable->Some_0.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
     new_u == (KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
@@ -101,7 +101,7 @@ pub open spec fn mmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 /// cpu and the thread are unlocked, the thread's process has a pagetable, and the thread has four 4K
 /// quota per page of a valid, non-empty user range.
 #[verifier::opaque]
-pub open spec fn mmap_4k_hold_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn mmap_4k_hold_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
@@ -137,7 +137,7 @@ pub open spec fn mmap_4k_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let progress = thread.syscall_progress->Some_0;
-    let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Mmap4kDirectory::None, phase: Mmap4kPhase::Filled };
+    let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Map4kDirectory::None, phase: Mmap4kPhase::Filled };
     new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(filled), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: process.pagetable->Some_0.lock_state.with_reader(cpu_id), ..process.pagetable->Some_0 }), ..process }),
@@ -187,7 +187,7 @@ pub open spec fn mmap_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[p].pagetable->Some_0.mapping_1g[v]]
         old_u.process_map.dom().contains(p) && old_u.process_map[p].pagetable is Some && old_u.process_map[p].pagetable->Some_0.mapping_1g.dom().contains(v)
         ==> !(old_u.process_map[p].pagetable->Some_0.mapping_1g[v].addr <= entry.addr < old_u.process_map[p].pagetable->Some_0.mapping_1g[v].addr + 0x40000000)
-    &&& kernel_u_frame_named_by_no_current_translation(old_u, PageSize::SZ4k, entry.addr)
+    &&& kernel_u_no_current_translation_overlaps_frame(old_u, PageSize::SZ4k, entry.addr)
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: mmap_4k_progress_after_leaf(thread.syscall_progress), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { mapping_4k: pagetable.mapping_4k.insert(va, entry), ..pagetable }), ..process }),
@@ -243,19 +243,19 @@ pub open spec fn mmap_4k_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
 
 /// The partial trace after holding: the single hold step.
 #[verifier::opaque]
-pub open spec fn mmap_4k_trace_after_hold(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn mmap_4k_trace_after_hold(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k) -> bool {
     &&& trace.len() == 1
     &&& mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range)
-    &&& mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& mmap_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
 }
 
 /// The partial trace after entering in `phase`: the enter step, preceded by the hold step when
 /// entering to fill.
 #[verifier::opaque]
-pub open spec fn mmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase) -> bool {
+pub open spec fn mmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
     &&& trace.len() == e + 1
-    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace[e].old_u, cpu_id, range, phase)
     &&& mmap_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, range, phase)
 }
@@ -263,11 +263,11 @@ pub open spec fn mmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 /// The partial trace after mapping the range: the partial trace after entering in `phase` followed by
 /// one directory, downgrade, or leaf step per recorded mutation.
 #[verifier::opaque]
-pub open spec fn mmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K, phase: Mmap4kPhase) -> bool {
+pub open spec fn mmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
     // [hold +] enter + per page one leaf and at most three directories (L4, L3, L2) + at most one downgrade
     &&& e + range.len + 1 <= trace.len()
-    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, range) && mmap_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace[e].old_u, cpu_id, range, phase)
     &&& mmap_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, range, phase)
     &&& forall|j: int| #![trigger trace[j]] e < j < trace.len() ==> mmap_4k_range_step(trace[j], cpu_id)
@@ -281,7 +281,7 @@ pub open spec fn mmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va
     let e: int = if phase is Fill { 1 } else { 0 };
     // the partial trace after mapping the range + exit
     &&& e + range + 2 <= trace.len()
-    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, va_range) && mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& phase is Fill ==> mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, va_range) && mmap_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace[e].old_u, cpu_id, va_range, phase)
     &&& mmap_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, va_range, phase)
     &&& forall|j: int| #![trigger trace[j]] e < j < trace.len() - 1 ==> mmap_4k_range_step(trace[j], cpu_id)
@@ -295,9 +295,9 @@ pub open spec fn mmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va
 pub open spec fn mmap_4k_syscall_failure_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize) -> bool {
     &&& trace.len() == 2
     &&& mmap_4k_hold_step_pre(trace[0].old_u, cpu_id, spec_va_range_4k(va, range))
-    &&& mmap_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
-    &&& mmap_4k_release_step_pre(trace[1].old_u, cpu_id)
-    &&& mmap_4k_release_step(trace[1].old_u, trace[1].new_u, cpu_id)
+    &&& mmap_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& mmap_release_step_pre(trace[1].old_u, cpu_id)
+    &&& mmap_release_step(trace[1].old_u, trace[1].new_u, cpu_id)
 }
 
 /// A successful mmap maps every page of the requested range in the current process's pagetable.

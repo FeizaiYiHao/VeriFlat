@@ -43,13 +43,13 @@ pub proof fn thread_caller_callee_wf_preserved_for_thread_process_management_fie
         thread_caller_callee_wf(post),
 { reveal(thread_caller_callee_wf); }
 
-pub proof fn thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre: ThreadLockedMap, post: ThreadLockedMap, endpoint_map: EndpointLockedMap)
+pub proof fn thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre: ThreadLockedMap, post: ThreadLockedMap, endpoint_map: EndpointLockedMap)
     requires
-        thread_endpoint_ref_counter_wf(pre, endpoint_map),
+        thread_endpoint_descriptors_wf(pre, endpoint_map),
         thread_process_management_fields_unchanged(pre, post),
     ensures
-        thread_endpoint_ref_counter_wf(post, endpoint_map),
-{ thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre, post, endpoint_map, endpoint_map); }
+        thread_endpoint_descriptors_wf(post, endpoint_map),
+{ thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre, post, endpoint_map, endpoint_map); }
 
 pub proof fn thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre: ThreadLockedMap, post: ThreadLockedMap, endpoint_map: EndpointLockedMap)
     requires
@@ -67,13 +67,13 @@ pub proof fn container_thread_endpoint_wf_preserved_for_thread_process_managemen
         container_thread_endpoint_wf(container_map, post, endpoint_map),
 { reveal(container_thread_endpoint_wf); }
 
-pub proof fn container_thread_scheduler_wf_preserved_for_thread_process_management_fields(container_map: ContainerLockedMap, pre: ThreadLockedMap, post: ThreadLockedMap, scheduler_map: SchedulerUnLockedMap)
+pub proof fn thread_scheduler_wf_preserved_for_thread_process_management_fields(container_map: ContainerLockedMap, pre: ThreadLockedMap, post: ThreadLockedMap, scheduler_map: SchedulerUnLockedMap)
     requires
-        container_thread_scheduler_wf(container_map, pre, scheduler_map),
+        thread_scheduler_wf(container_map, pre, scheduler_map),
         thread_process_management_fields_unchanged(pre, post),
     ensures
-        container_thread_scheduler_wf(container_map, post, scheduler_map),
-{ reveal(container_thread_scheduler_wf); }
+        thread_scheduler_wf(container_map, post, scheduler_map),
+{ reveal(thread_scheduler_wf); }
 
 pub proof fn container_thread_wf_preserved_for_thread_process_management_fields(container_map: ContainerLockedMap, pre: ThreadLockedMap, post: ThreadLockedMap)
     requires

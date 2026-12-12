@@ -54,7 +54,7 @@ impl IommuTable {
         Self::l3_tables_unchanged_implies_disjoint_l3_preserved(pre, post);
         Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::map_4k_page_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
-        Self::map_4k_page_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
+        Self::map_4k_page_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::upper_tables_unchanged_implies_rwx_upper_level_entries_preserved(pre, post);
         Self::map_4k_page_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
         Self::map_4k_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry);
@@ -168,8 +168,8 @@ impl IommuTable {
         };
     }
 
-    /// EOF closure of `map_4k_page`: `user_only`.
-    proof fn map_4k_page_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
+    /// EOF closure of `map_4k_page`: `no_user_bit`.
+    proof fn map_4k_page_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr, target_entry: MapEntry)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -185,10 +185,10 @@ impl IommuTable {
             target_entry.present,
             Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::map_4k_page_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `map_4k_page`: `table_pages_wf`.

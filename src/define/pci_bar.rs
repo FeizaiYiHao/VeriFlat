@@ -24,7 +24,7 @@ impl PciBarEntry {
 
     /// The 4K page base `p` lies in the BAR's outward-rounded page envelope: from the 4K page holding `base` up to the
     /// range's end.
-    pub open spec fn envelope_contains(&self, p: PAddr) -> bool {
+    pub open spec fn covering_4k_pages_contain(&self, p: PAddr) -> bool {
         &&& p % PAGE_SZ_4K == 0
         &&& self.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= p as int
         &&& (p as int) < self.base as int + self.size as int
@@ -39,7 +39,7 @@ impl PciBarEntry {
 
     /// The `index`-th 2M chunk lying wholly in the BAR's byte range, counted from the first 2M-aligned address at or above
     /// `base`, if the range holds it.
-    pub open spec fn spec_chunk_2m(&self, index: usize) -> Option<PAddr> {
+    pub open spec fn spec_page_2m(&self, index: usize) -> Option<PAddr> {
         let p = (self.base as int + PAGE_SZ_2M as int - 1) / PAGE_SZ_2M as int * PAGE_SZ_2M as int + index as int * PAGE_SZ_2M as int;
         if p + PAGE_SZ_2M as int <= self.base as int + self.size as int { Some(p as PAddr) } else { None }
     }
@@ -100,7 +100,7 @@ impl PciBarTable {
                 pci_bar_table_wf(self.view()),
                 len as int == self.view().len(),
                 i <= len,
-                forall|j: int| #![trigger self.view()[j]] 0 <= j < i ==> !self.view()[j].envelope_contains(p),
+                forall|j: int| #![trigger self.view()[j]] 0 <= j < i ==> !self.view()[j].covering_4k_pages_contain(p),
                 PAGE_SZ_4K == 4096,
             decreases len - i,
         {
@@ -110,7 +110,7 @@ impl PciBarTable {
                 proof {
                     let b = self.view();
                     let k = pci_bar_entry_of_page(b, p)->0;
-                    assert(b[i as int].envelope_contains(p)) by {
+                    assert(b[i as int].covering_4k_pages_contain(p)) by {
                         assert(e.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= p as int) by (nonlinear_arith) requires e.base / 4096 * 4096 <= p, PAGE_SZ_4K == 4096;
                     };
                     assert(pci_bar_entry_of_page(b, p) is Some && b[k].bdf == e.bdf) by { pci_bar_table_wf_pair_at(b, i as int, k, p); };
@@ -143,7 +143,7 @@ impl PciBarTable {
         proof {
             let b = self.view();
             assert(p % 4096 == 0) by (nonlinear_arith) requires p == e.base / 4096 * 4096 + page_index * 4096;
-            assert(b[i as int].envelope_contains(p)) by {
+            assert(b[i as int].covering_4k_pages_contain(p)) by {
                 assert(e.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= p as int) by (nonlinear_arith)
                     requires p == e.base / 4096 * 4096 + page_index * 4096, PAGE_SZ_4K == 4096;
             };
@@ -158,12 +158,12 @@ impl PciBarTable {
 
     /// The `index`-th 2M chunk lying wholly in entry `i`'s byte range; it is a 2M chunk of entry `i`'s function and a valid 2M IO
     /// target.
-    pub fn chunk_2m(&self, i: usize, index: usize) -> (ret: Option<PAddr>)
+    pub fn page_2m(&self, i: usize, index: usize) -> (ret: Option<PAddr>)
         requires
             pci_bar_table_wf(self.view()),
             i < self.view().len(),
         ensures
-            ret == self.view()[i as int].spec_chunk_2m(index),
+            ret == self.view()[i as int].spec_page_2m(index),
             ret matches Some(p) ==> pci_bar_2m_chunk_of(self.view(), p, self.view()[i as int].bdf) && io_page_range_valid(p, PAGE_SZ_2M),
     {
         let e = self.get(i);
@@ -179,7 +179,7 @@ impl PciBarTable {
             let b = self.view();
             assert(p % 0x200000 == 0 && p % 4096 == 0) by (nonlinear_arith) requires p == (e.base + 0x1fffff) / 0x200000 * 0x200000 + index * 0x200000;
             assert(e.base / 4096 * 4096 <= p) by (nonlinear_arith) requires e.base <= p;
-            assert(b[i as int].envelope_contains(p));
+            assert(b[i as int].covering_4k_pages_contain(p));
             let k = pci_bar_entry_of_page(b, p)->0;
             assert(pci_bar_entry_of_page(b, p) is Some && k == i) by {
                 pci_bar_table_wf_at(b, k);

@@ -11,7 +11,7 @@ impl KernelK {
             index_valid(NUM_CPUS, cpu_id),
             pcid_valid(pcid),
             index_valid(NUM_CPUS, old(lctx).cpu_id()),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
             typed_lock_maps_aligned(old(self), old(lctx)),
@@ -28,10 +28,10 @@ impl KernelK {
             final(self).pcid_needflush.spec_index(cpu_id, pcid).view().index() == (cpu_id, pcid),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
             final(self).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == Some(final(lctx).cpu_id()),
-            final(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view().lock_id() }),
+            final(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view().token() }),
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
-            ret.view().ordering_lock_id() == final(self).pcid_needflush.lock_id_by_index(cpu_id, pcid),
+            ret.view().lock_id() == final(self).pcid_needflush.lock_id_by_index(cpu_id, pcid),
             forall|c: CpuId, p: Pcid| #![trigger final(self).pcid_needflush.spec_index(c, p)] #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> {
                 &&& final(self).pcid_needflush.spec_index(c, p).view() == old(self).pcid_needflush.spec_index(c, p).view()
                 &&& ((c != cpu_id || p != pcid) ==> final(self).pcid_needflush.spec_index(c, p) == old(self).pcid_needflush.spec_index(c, p))
@@ -70,7 +70,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
-            lp.view().lock_id() == old(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
             old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
                 || old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, pcid),
         ensures
@@ -112,7 +112,7 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == self.pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+            lp.view().token() == self.pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
         ensures ret == self.pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
     {
         assert(self.pcid_needflush.inv() && self.pcid_needflush.spec_index(cpu_id, pcid).is_init()) by { pcid_needflush_wf_implies_array_inv(self.pcid_needflush); pcid_needflush_wf_at(self.pcid_needflush, cpu_id, pcid); };
@@ -130,7 +130,7 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == old(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
         ensures
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),

@@ -167,9 +167,9 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_mappings(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_page_owners(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_allocators(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    kill_container_retire_eof_allocator_free_4k_pages(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    kill_container_retire_eof_allocator_free_2m_pages(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    kill_container_retire_eof_allocator_free_1g_pages(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+    kill_container_retire_eof_allocator_4k_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+    kill_container_retire_eof_allocator_2m_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+    kill_container_retire_eof_allocator_1g_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_allocator_quotas(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     reveal(kill_container_retire_eof_transition_framing); reveal(KernelK::default_pagetable_wf);
 }

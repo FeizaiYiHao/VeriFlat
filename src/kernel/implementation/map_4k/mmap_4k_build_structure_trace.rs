@@ -41,7 +41,7 @@ pub(super) proof fn mmap_4k_directory_step_from_k(pre: &KernelK, post: &KernelK,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_mapped < pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_range.len,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_phase is Fill ==> level is L3 || (level is L4 && !(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_directory is L4)),
         !(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_phase is Fill)
-            ==> mmap_4k_directory_rank(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_directory) < mmap_4k_directory_rank(mmap_4k_installed_directory(level)),
+            ==> map_4k_directory_rank(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_directory) < map_4k_directory_rank(map_4k_installed_directory(level)),
         kernel_thread_quota_4k_changed(pre, post, thrd_ptr, -1),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k > pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_range.len - pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap4k_mapped,
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == mmap_4k_progress_after_directory(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), level),
@@ -179,7 +179,7 @@ pub(super) proof fn map_pci_bar_4k_directory_step_from_k(pre: &KernelK, post: &K
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         kernel_thread_quota_4k_changed(pre, post, thrd_ptr, -1),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some && pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0 is MapPciBar4k,
-        mmap_4k_directory_rank(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_directory) < mmap_4k_directory_rank(mmap_4k_installed_directory(level)),
+        map_4k_directory_rank(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_directory) < map_4k_directory_rank(map_4k_installed_directory(level)),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == mmap_4k_progress_after_directory(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), level),
         KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i),
         level is L3 ==> l4i == spec_v2l4index(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_va)

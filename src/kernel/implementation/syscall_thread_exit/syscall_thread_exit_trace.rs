@@ -520,7 +520,7 @@ pub(super) proof fn thread_exit_lock_table_step_from_k(
 /// after the recorded flush from `pre` to `post`: a process with the IOMMU table `iommu_table` write-locks it, detaches
 /// every function of the array and drops the table's DID with its IOTLB domain emptied; then every function of the array
 /// becomes unowned and the array is emptied. This is the unown step after its precondition.
-pub(super) proof fn thread_exit_unown_step_from_k(
+pub(super) proof fn thread_exit_unown_functions_step_from_k(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, post_lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>, detached: IommuRootTable,
 )
@@ -570,8 +570,8 @@ pub(super) proof fn thread_exit_unown_step_from_k(
             &&& table.view().did is None ==> post.iommu_tlb.view() == pre.iommu_tlb.view()
         },
     ensures
-        thread_exit_unown_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
-        thread_exit_unown_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
+        thread_exit_unown_functions_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        thread_exit_unown_functions_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
         iommu_table is Some || pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() != Set::<PciBdf>::empty() ==> kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
     container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); kernel_container_projection_at(pre, ctn_ptr);
@@ -580,7 +580,7 @@ pub(super) proof fn thread_exit_unown_step_from_k(
     let table = kernel_k_to_kernel_u(*pre).process_map[prc_ptr].pagetable->Some_0;
     assert_maps_equal!(table.mapping_4k, Map::empty()); assert_maps_equal!(table.mapping_2m, Map::empty()); assert_maps_equal!(table.mapping_1g, Map::empty()); assert_maps_equal!(table.pagetable_window_locks, Map::empty());
     kernel_pci_functions_released_implies_u_step(pre, post, post_lctx, cpu_id, prc_ptr, pagetable, iommu_table, detached);
-    reveal(thread_exit_unown_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_step);
+    reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step);
 }
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr` with its page table `pagetable`, and the running `thrd_ptr` that
@@ -651,9 +651,9 @@ pub(super) proof fn thread_exit_table_hidden_step_from_u(pre: KernelU, post: Ker
                 ..pre
             })
         }),
-    ensures process_table_hidden_step(pre, post, prc_ptr),
+    ensures process_pagetable_lowest_l4_hidden(pre, post, prc_ptr),
 {
-    reveal(process_table_hidden_step);
+    reveal(process_pagetable_lowest_l4_hidden);
     let o = pre.process_map[prc_ptr].pagetable->Some_0;
     let n = post.process_map[prc_ptr].pagetable->Some_0;
     assert_maps_equal!(n.mapping_4k, o.mapping_4k.restrict(n.mapping_4k.dom()));
@@ -1181,7 +1181,7 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
-            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& old_u.thread_map.dom().contains(thrd_ptr)

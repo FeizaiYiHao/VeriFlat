@@ -128,7 +128,7 @@ pub(super) proof fn mmap_2m_enter_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId,
 /// its pagetable `pagetable_ptr` for `phase`, setting its range windows to `windows`, the window locks of `krnl` after locking
 /// `range`, and recording the first page is the enter step from `krnl`'s projection to `post` when the syscall succeeds there.
 pub(super) proof fn mmap_2m_enter_step_from_u(krnl: &KernelK, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange2M, phase: Mmap2mPhase, windows: Map<WindowVa, LockStateU>)
+    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange2m, phase: Mmap2mPhase, windows: Map<WindowVa, LockStateU>)
     requires
         index_valid(NUM_CPUS, cpu_id),
         range == spec_va_range_2m(va, len),
@@ -178,7 +178,7 @@ pub(super) proof fn mmap_2m_enter_step_from_u(krnl: &KernelK, post: KernelU, cpu
 /// projection to `mid`, then locking the range's existing windows from `mid` to `post` with the thread's quota and progress kept,
 /// is the enter step from `krnl`'s projection to `post`.
 pub(super) proof fn mmap_2m_fill_enter_step_from_u(krnl: &KernelK, mid: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange2M, windows: Map<WindowVa, LockStateU>, quota: usize, progress: Option<SyscallProgress>,
+    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange2m, windows: Map<WindowVa, LockStateU>, quota: usize, progress: Option<SyscallProgress>,
     owner: RwLockProcessPtr)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -270,8 +270,8 @@ pub(super) proof fn mmap_2m_hold_step_from_u(pre: KernelU, post: KernelU, cpu_id
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map.spec_index(thrd_ptr) }),
             ..pre
         }),
-    ensures mmap_4k_hold_step(pre, post, cpu_id),
-{ reveal(mmap_4k_hold_step); }
+    ensures mmap_hold_step(pre, post, cpu_id),
+{ reveal(mmap_hold_step); }
 
 /// Unlocking the caller's cpu and its current thread `thrd_ptr`, both write-held by this cpu in `krnl`, with no progress recorded,
 /// returning the cpu to its trap path, and changing nothing else is the release step from `krnl`'s projection to `post`.
@@ -292,9 +292,9 @@ pub(super) proof fn mmap_2m_release_step_from_u(krnl: &KernelK, post: KernelU, c
             })
         },
     ensures
-        mmap_4k_release_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-        mmap_4k_release_step(kernel_k_to_kernel_u(*krnl), post, cpu_id),
-{ kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr); reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); }
+        mmap_release_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        mmap_release_step(kernel_k_to_kernel_u(*krnl), post, cpu_id),
+{ kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr); reveal(mmap_release_step_pre); reveal(mmap_release_step); }
 
 /// Turning the fill phase's write lock on the pagetable `pagetable_ptr` into a read lock with its window locks kept as `windows` is
 /// the downgrade step from `krnl`'s projection to `post`.
@@ -349,7 +349,7 @@ pub(super) proof fn mmap_2m_downgrade_step_from_u(krnl: &KernelK, post: KernelU,
 /// of pagetable `pagetable_ptr` to `windows`, those of `krnl` after unlocking `range`, returning the cpu to its trap path, and
 /// releasing this cpu's read hold on the pagetable, is the exit step from `krnl`'s projection to `post`.
 pub(super) proof fn mmap_2m_exit_step_from_u(krnl: &KernelK, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    pagetable_ptr: RwLockPageTableRoot, range: VaRange2M, windows: Map<WindowVa, LockStateU>)
+    pagetable_ptr: RwLockPageTableRoot, range: VaRange2m, windows: Map<WindowVa, LockStateU>)
     requires
         index_valid(NUM_CPUS, cpu_id),
         krnl.prc_mp.dom().contains(prc_ptr),
@@ -434,7 +434,7 @@ pub(super) proof fn mmap_2m_leaf_step_from_u(pre: KernelU, post: KernelU, cpu_id
             &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre.process_map[p].pagetable->Some_0.mapping_1g[v]]
                 pre.process_map.dom().contains(p) && pre.process_map[p].pagetable is Some && pre.process_map[p].pagetable->Some_0.mapping_1g.dom().contains(v)
                 ==> !(pre.process_map[p].pagetable->Some_0.mapping_1g[v].addr <= entry.addr < pre.process_map[p].pagetable->Some_0.mapping_1g[v].addr + 0x40000000)
-            &&& kernel_u_frame_named_by_no_current_translation(pre, PageSize::SZ2m, entry.addr)
+            &&& kernel_u_no_current_translation_overlaps_frame(pre, PageSize::SZ2m, entry.addr)
             &&& post == (KernelU {
                 thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m - 1) as usize, syscall_progress: mmap_2m_progress_after_leaf(thread.syscall_progress), ..thread }),
                 process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable }), ..process }),
@@ -485,32 +485,32 @@ pub(super) proof fn mmap_2m_range_steps_from_downgrade(steps: &KernelSteps, befo
 { reveal(mmap_2m_range_step); }
 
 /// The hold step recorded on an empty trace is the partial trace after holding.
-pub(super) proof fn mmap_2m_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange2M)
+pub(super) proof fn mmap_2m_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange2m)
     requires
         before.len() == 0,
         steps.view() == record_user_view_change(before, pre, post),
         mmap_2m_hold_step_pre(pre, cpu_id, range),
-        mmap_4k_hold_step(pre, post, cpu_id),
+        mmap_hold_step(pre, post, cpu_id),
     ensures
         mmap_2m_trace_after_hold(steps.view(), cpu_id, range),
         steps.view().len() == 1,
-{ reveal(mmap_2m_hold_step_pre); reveal(mmap_4k_hold_step); reveal(mmap_2m_trace_after_hold); }
+{ reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); reveal(mmap_2m_trace_after_hold); }
 
 /// The release step recorded after the partial trace after holding is the failure trace.
 pub(super) proof fn mmap_2m_trace_release_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize)
     requires
         mmap_2m_trace_after_hold(before, cpu_id, spec_va_range_2m(va, range)),
         steps.view() == record_user_view_change(before, pre, post),
-        mmap_4k_release_step_pre(pre, cpu_id),
-        mmap_4k_release_step(pre, post, cpu_id),
+        mmap_release_step_pre(pre, cpu_id),
+        mmap_release_step(pre, post, cpu_id),
     ensures
         mmap_2m_syscall_failure_trace(steps.view(), cpu_id, va, range),
         steps.view()[1].old_u == pre,
-{ reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(mmap_2m_trace_after_hold); reveal(mmap_2m_syscall_failure_trace); }
+{ reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(mmap_2m_trace_after_hold); reveal(mmap_2m_syscall_failure_trace); }
 
 /// The enter step pushed onto an empty trace to read, or onto the partial trace after holding to fill, is the partial trace
 /// after entering.
-pub(super) proof fn mmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase)
+pub(super) proof fn mmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase)
     requires
         phase is Read || phase is Fill,
         phase is Read ==> before.len() == 0,
@@ -523,7 +523,7 @@ pub(super) proof fn mmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 { reveal(mmap_2m_trace_after_hold); reveal(mmap_2m_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after mapping the range.
-pub(super) proof fn mmap_2m_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase)
+pub(super) proof fn mmap_2m_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase)
     requires
         mmap_2m_trace_after_enter(before, cpu_id, range, phase),
         before.len() + range.len <= steps.view().len(),
@@ -550,7 +550,7 @@ pub(super) proof fn mmap_2m_trace_exit_step(steps: &KernelSteps, before: Seq<Ker
 /// precondition before the flush is recorded and the L1 reclaim precondition after, and projects its K anchors.
 pub(super) proof fn mmap_2m_flush_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot,
-    range: VaRange2M, phase: Mmap2mPhase, flushed: bool,
+    range: VaRange2m, phase: Mmap2mPhase, flushed: bool,
 )
     requires
         typed_lock_maps_aligned(krnl, lctx),
@@ -569,14 +569,14 @@ pub(super) proof fn mmap_2m_flush_step_pre_from_k(
         !(phase is Fill),
     ensures
         !flushed ==> mmap_2m_flush_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-        flushed ==> mmap_2m_l1_reclaim_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        flushed ==> mmap_2m_reclaim_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_proc == prc_ptr,
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == ctn_ptr,
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::Mmap2m { range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed }),
         kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pcid == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid,
 {
-    reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_l1_reclaim_step_pre);
+    reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_reclaim_step_pre);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
@@ -591,7 +591,7 @@ pub(super) proof fn mmap_2m_flush_step_pre_from_k(
 /// before the flush is recorded, and the thread's container exists, leave only range steps.
 pub(super) proof fn mmap_2m_tlb_flush_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2M, phase: Mmap2mPhase,
+    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2m, phase: Mmap2mPhase,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
@@ -615,7 +615,7 @@ pub(super) proof fn mmap_2m_tlb_flush_range_steps_from_k(
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
-            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid, Some(ctn_ptr))
+            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid, Some(ctn_ptr))
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
@@ -631,7 +631,7 @@ pub(super) proof fn mmap_2m_tlb_flush_range_steps_from_k(
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
 {
     mmap_2m_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, phase, false);
-    reveal(mmap_2m_range_step); reveal(mmap_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step);
+    reveal(mmap_2m_range_step); reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush from the step's start `snap` to `post`, where `pre` extends `snap` by page-table ghost state and by
@@ -640,7 +640,7 @@ pub(super) proof fn mmap_2m_tlb_flush_range_steps_from_k(
 /// with progress at the first page, leaves only range steps after range steps that start at `start`.
 pub(super) proof fn mmap_2m_flushed_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2M, phase: Mmap2mPhase,
+    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2m, phase: Mmap2mPhase,
 )
     requires
         0 <= start <= before.len(),
@@ -697,9 +697,9 @@ pub(super) proof fn mmap_2m_flushed_range_steps_from_k(
 /// A container 4K quota credit to the container `ctn_ptr` of the caller's current thread `thrd_ptr`, recorded from `entry`'s projection
 /// while the caller write-holds its cpu and thread and holds its pagetable with progress at the first page of `range` outside the fill
 /// phase after the flush was recorded, after range steps that start at `start` leaves only range steps.
-pub(super) proof fn mmap_2m_l1_reclaim_range_steps_from_k(
+pub(super) proof fn mmap_2m_reclaim_range_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2M, phase: Mmap2mPhase,
+    ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange2m, phase: Mmap2mPhase,
 )
     requires
         0 <= start <= before.len(),
@@ -725,6 +725,6 @@ pub(super) proof fn mmap_2m_l1_reclaim_range_steps_from_k(
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
 {
     mmap_2m_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, phase, true);
-    reveal(mmap_2m_range_step); reveal(mmap_2m_l1_reclaim_step_pre);
+    reveal(mmap_2m_range_step); reveal(mmap_2m_reclaim_step_pre);
 }
 } // verus!

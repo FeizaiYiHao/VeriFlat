@@ -120,16 +120,16 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         #![trigger post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list]
         #![trigger pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list]
         funding_pages.to_set().contains(pg_ptr) ==> post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list
-    &&& post.pg_arr.spec_index(container_head).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer })
-    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
-    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })
-    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })
-    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })
-    &&& post.pg_arr.spec_index(scheduler_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })
-    &&& post.pg_arr.spec_index(cpu_set_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
-    &&& post.pg_arr.spec_index(process_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
-    &&& post.pg_arr.spec_index(pagetable_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
-    &&& post.pg_arr.spec_index(l4_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_page, table_type: PT_TYPE } })
+    &&& post.pg_arr.spec_index(container_head).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer })
+    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
+    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })
+    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
+    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })
+    &&& post.pg_arr.spec_index(scheduler_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
+    &&& post.pg_arr.spec_index(cpu_set_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
+    &&& post.pg_arr.spec_index(process_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
+    &&& post.pg_arr.spec_index(pagetable_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
+    &&& post.pg_arr.spec_index(l4_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: pagetable_page, table_type: PT_TYPE } })
     &&& post.pg_arr.spec_index(container_head).view().view().owning_container == container_page
     &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().owning_container == container_page
     &&& post.pg_arr.spec_index(allocator_4k_index).view().view().owning_container == container_page
@@ -188,7 +188,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view() == pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().difference(moved_pages)
     &&& post.ctn_mp.spec_index(container_page).view().root_process == process_page
     &&& !post.ctn_mp.spec_index(container_page).view().zombie
-    &&& post.ctn_mp.spec_index(container_page).control() == LockControl::DynamicProcess(LockOwnerId::Some(0))
+    &&& post.ctn_mp.spec_index(container_page).control() == LockControl::WriteOwner(LockOwnerId::Some(0))
     &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_processes.view() == set![process_page]
     &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_endpoints.view().is_empty()
     &&& !post.ctn_mp.spec_index(container_page).view().retire_ready.view()
@@ -271,7 +271,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owning_container.view() == container_page
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.view().is_empty()
-    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.closed_view().is_empty()
+    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.off_view().is_empty()
     &&& !post.cpu_set_mp.spec_index(cpu_set_page).being_killed()
     &&& post.cpu_offline_mp.perms_wf()
     &&& post.cpu_offline_mp.dom() =~= pre.cpu_offline_mp.dom().insert(cpu_offline_flags_ptr(container_page))
@@ -362,8 +362,8 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
 )
     requires
         typed_lock_maps_aligned(&pre, &pre_lctx),
-        parent_container_lock_perm.lock_id() == pre.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
-        current_thread_lock_perm.lock_id() == pre.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        parent_container_lock_perm.token() == pre.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == pre.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         publish_staged_container_root_eof_transition_framing(
             pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page,
             allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page,
@@ -379,7 +379,7 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
             #![trigger funding_page_lock_perms.dom().contains(pg_ptr)]
             funding_page_lock_perms.dom().contains(pg_ptr) ==> {
                 &&& typed_lock_map_contains_mode(post_lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
         post.cpu_tlb == pre.cpu_tlb,
@@ -393,9 +393,9 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
         post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().insert(allocator_4k_page),
         post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().insert(allocator_2m_page),
         post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().insert(allocator_1g_page),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }),
         !post.ctn_mp.spec_index(container_page).being_killed(),
         post.ctn_mp.spec_index(container_page).view_rodata().view().parent == Some(parent_ctn_ptr),
         post.ctn_mp.spec_index(container_page).view_rodata().view().scheduler == scheduler_page,
@@ -454,8 +454,8 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
         held_processes_unchanged(pre.prc_mp, post.prc_mp, &pre_lctx),
         held_pagetables_unchanged(pre.pt_mp, post.pt_mp, &pre_lctx),
         held_cpu_sets_unchanged(pre.cpu_set_mp, post.cpu_set_mp, &pre_lctx),
-        parent_container_lock_perm.lock_id() == post.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
-        current_thread_lock_perm.lock_id() == post.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        parent_container_lock_perm.token() == post.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == post.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         staged_4k_page_chain(post.pg_arr, funding_pages),
         post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(thread_page),
         forall|pg_ptr: PagePtr|
@@ -464,7 +464,7 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
                 &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator_4k_page), state: FreePageAllocatorState::GlobalList })
                 &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == container_page
                 &&& typed_lock_map_contains_mode(post_lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);

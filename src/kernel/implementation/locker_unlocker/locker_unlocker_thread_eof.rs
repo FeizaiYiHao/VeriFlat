@@ -14,7 +14,7 @@ pub(super) proof fn wlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLo
         ret is Some ==> wlock_ensures(pre.thrd_mp.spec_index(thrd_ptr), post.thrd_mp.spec_index(thrd_ptr), pre.thrd_mp.lock_id_by_key(thrd_ptr), &lctx, ret.unwrap().view()),
     ensures
         post.inv(),
-        ret is Some ==> post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
+        ret is Some ==> post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         ret is Some ==> !post.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
 {
     assert(thread_perms_wf(post.thrd_mp)) by {
@@ -32,7 +32,7 @@ pub(super) proof fn wlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLo
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_thread_invariant_fields(pre, post); };
     if ret is Some {
-        assert(post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
+        assert(post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             && !post.thrd_mp.spec_index(thrd_ptr).view().exited.view()) by {
             reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
         };
@@ -99,8 +99,8 @@ pub(super) proof fn wunlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: Rw
         pre.thrd_mp.spec_index(thrd_ptr).being_killed() == false,
         !(pre.thrd_mp.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
         !(pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED),
-        pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         post == (KernelK { thrd_mp: post.thrd_mp, ..pre }),
@@ -157,10 +157,10 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
-        thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
         thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
         container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp);
-        container_thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
+        thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
         container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
         thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr);
@@ -200,10 +200,10 @@ pub(super) proof fn set_thread_pager_endpoint_index_eof(pre: KernelK, post: Kern
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
-        thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
         thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
         container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp);
-        container_thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
+        thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
         container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
         thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr);

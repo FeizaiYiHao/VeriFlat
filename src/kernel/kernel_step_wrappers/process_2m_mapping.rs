@@ -70,7 +70,7 @@ impl KernelK {
             old(self).inv(),
             kernel_process_2m_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             old(self).prc_mp.dom().contains(stable_prc_ptr),
             old(self).prc_mp.spec_index(stable_prc_ptr).view().pagetable == stable_pagetable_ptr,
             old(lctx).pagetable_lock_map().dom().contains(stable_pagetable_ptr),
@@ -87,7 +87,7 @@ impl KernelK {
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -252,7 +252,7 @@ broadcast proof fn kernel_owned_2m_page_implies_u_iommu_4k_mapping_outside_its_f
         let head = page_ptr2page_index(addr);
         process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, p);
         if k.it_mp.spec_index(it).view().mapping_4k().dom().contains(v) {
-            page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, v);
+            page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, v);
             hugepage_2m_wf_head_at(k.pg_arr, head);
             let a = k.it_mp.spec_index(it).view().mapping_4k().spec_index(v).addr;
             let idx = page_ptr2page_index(a);
@@ -312,7 +312,7 @@ pub proof fn kernel_owned_4k_page_implies_u_outside_iommu_4k_mappings(k: KernelK
         forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v]]
             kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].iommu_table is Some && kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
             ==> kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v].addr != addr,
-{ reveal(kernel_k_to_kernel_u); reveal(process_iommu_table_wf); reveal(page_iommu_table_wf); }
+{ reveal(kernel_k_to_kernel_u); reveal(process_iommu_table_wf); reveal(page_mappings_iommu_table_wf); }
 
 /// The `Owned4k` page at `addr` lies in no 2M frame that a pagetable maps in the projection of `k`.
 pub proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frames(k: KernelK, addr: PagePtr)
@@ -364,7 +364,7 @@ broadcast proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frame_at(k:
                 kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v);
                 assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
                 assert(addr % 0x1000 == 0) by { page_ptr_valid_implies_page_index_valid(); };
-                assert(bars[pci_bar_entry_of_page(bars, m)->0].envelope_contains(addr));
+                assert(bars[pci_bar_entry_of_page(bars, m)->0].covering_4k_pages_contain(addr));
             };
             assert(index_valid(NUM_PAGES, page_ptr2page_index(addr)) && page_index2page_ptr(page_ptr2page_index(addr)) == addr) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
             pci_bar_pages_unavailable_wf_at(k.pci_bars.view(), k.pg_arr, page_ptr2page_index(addr));

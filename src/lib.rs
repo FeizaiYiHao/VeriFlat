@@ -40,8 +40,8 @@ pub use kernel::implementation::merge_2m::merge_2m_scanner_spec::{merge_2m_sourc
 pub use kernel::implementation::split_2m::{split_2m_commit::split_2m_commit,
     split_2m_locking::{freeze_split_2m_sources, thaw_split_2m_sources}, split_2m_sources::split_2m_select_source};
 #[cfg(verus_keep_ghost)]
-use kernel::implementation::merge_2m::{merge_2m_quota_folds::{allocator_free_page_ptrs_wf_implies_free_count_fold_bounded, container_process_allocator_quota_4k_wf_at, container_process_allocator_quota_2m_wf_at},
-    merge_2m_entry_points::{container_allocator_4k_forward_wf_at, container_allocator_2m_forward_wf_at},
+use kernel::implementation::merge_2m::{merge_2m_quota_folds::{allocator_free_page_ptrs_wf_implies_free_count_fold_bounded, container_allocator_quota_sum_4k_wf_at, container_allocator_quota_sum_2m_wf_at},
+    merge_2m_entry_points::{container_allocator_4k_allocator2container_wf_at, container_allocator_2m_allocator2container_wf_at},
     merge_2m_entry_folds::{container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota, container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota}};
 pub use kernel::implementation::free_4k_page::*;
 pub use kernel::implementation::free_2m_page::drain_2m_cache_batch;
@@ -74,7 +74,7 @@ use kernel::implementation::map_4k::unmap_4k_lock_running_thread::{unmap_4k_lock
 use kernel::implementation::map_4k::mmap_4k_lock_current_thread::{mmap_4k_lock_current_thread, mmap_4k_range_l2_bounds, mmap_4k_unlock_and_finish, mmap_4k_unlock_read_rejected};
 use kernel::implementation::map_4k::unmap_4k_flush_all::flush_pagetable_tlbs;
 #[cfg(verus_keep_ghost)]
-use kernel::implementation::map_4k::unmap_4k_trace::{unmap_4k_tlb_flush_steps_from_k, unmap_4k_tlb_va_flush_steps_from_k};
+use kernel::implementation::map_4k::unmap_4k_trace::{current_process_tlb_flush_steps_from_k, current_process_tlb_va_flush_steps_from_k};
 pub use kernel::implementation::map_4k::mmap_4k_install_one::install_one_mmap_2m_directory_page;
 use kernel::implementation::map_4k::hide_empty_l1_in_window::hide_empty_l1_in_window;
 use kernel::implementation::map_4k::reclaim_hidden_l1_page_in_window::reclaim_hidden_l1_page_in_window;

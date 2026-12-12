@@ -50,7 +50,7 @@ impl WholePageTable {
 
     /// Every address in the 4K range resolves to a user-present concrete leaf whose abstract mapping carries a
     /// valid physical page pointer.
-    pub open spec fn spec_mapping_4k_va_range_present(&self, range: &VaRange4K) -> bool
+    pub open spec fn spec_mapping_4k_va_range_present(&self, range: &VaRange4k) -> bool
         recommends
             self.wf(),
             range.wf(),
@@ -80,7 +80,7 @@ impl WholePageTable {
     }
 
     /// No mapped address in the 4K range maps device memory.
-    pub open spec fn spec_mapping_4k_va_range_ram(&self, range: &VaRange4K) -> bool {
+    pub open spec fn spec_mapping_4k_va_range_ram(&self, range: &VaRange4k) -> bool {
         forall|i: int| #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))]
             0 <= i < range.len && self.mapping_4k().dom().contains(range.view().spec_index(i)) ==> !self.mapping_4k().spec_index(range.view().spec_index(i)).is_io
     }
@@ -154,7 +154,7 @@ impl WholePageTable {
 impl WholePageTable {
     /// Every 4K slot in the range is available for a new leaf. Missing directory levels are allowed; existing 1G,
     /// 2M, and 4K leaves are not.
-    pub open spec fn spec_mapping_4k_va_range_buildable(&self, range: &VaRange4K) -> bool {
+    pub open spec fn spec_mapping_4k_va_range_buildable(&self, range: &VaRange4k) -> bool {
         forall|i: int|
             #![trigger self.spec_resolve_mapping_4k_l1(spec_va2index(range.view().spec_index(i)).0, spec_va2index(range.view().spec_index(i)).1, spec_va2index(range.view().spec_index(i)).2, spec_va2index(range.view().spec_index(i)).3)]
             0 <= i < range.len ==> self.spec_4k_entry_usable(spec_va2index(range.view().spec_index(i)).0, spec_va2index(range.view().spec_index(i)).1, spec_va2index(range.view().spec_index(i)).2,
@@ -162,7 +162,7 @@ impl WholePageTable {
     }
 
     /// A range all of whose pages a 4K leaf maps has every 2M window linked.
-    pub proof fn mapping_4k_contains_range_implies_range_windows_linked(&self, range: VaRange4K)
+    pub proof fn mapping_4k_contains_range_implies_range_windows_linked(&self, range: VaRange4k)
         requires
             self.wf_mapping_4k(),
             range.wf(),
@@ -174,7 +174,7 @@ impl WholePageTable {
     {
         let first = spec_va2index(range.start);
         let last = range.view()[range.len - 1];
-        assert(range.view()[0] == range.start && last == spec_va_add_range(range.start, (range.len - 1) as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+        assert(range.view()[0] == range.start && last == spec_va_add_range_4k(range.start, (range.len - 1) as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
         spec_va_4k_valid_index_roundtrip(range.start);
         spec_va_4k_valid_index_roundtrip(last);
         assert forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w)
@@ -193,14 +193,14 @@ impl WholePageTable {
                 let page = ((x - range.start) / 4096) as int;
                 assert(range.start + page * 4096 == x && 0 <= page < range.len) by (nonlinear_arith)
                     requires x % 4096 == 0, range.start % 4096 == 0, range.start < x, x <= range.start + (range.len - 1) * 4096, page == (x - range.start) / 4096;
-                assert(range.view()[page] == spec_va_add_range(range.start, page as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+                assert(range.view()[page] == spec_va_add_range_4k(range.start, page as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
                 self.wf_mapping_4k_at(idx.0, idx.1, idx.2, 0);
             }
         };
     }
 
     /// A range each of whose pages resolves to an L1 page has every 2M window linked.
-    pub proof fn range_pages_resolve_l1_implies_range_windows_exist(&self, range: VaRange4K)
+    pub proof fn range_pages_resolve_l1_implies_range_windows_exist(&self, range: VaRange4k)
         requires
             self.wf(),
             range.wf(),
@@ -212,7 +212,7 @@ impl WholePageTable {
     {
         let first = spec_va2index(range.start);
         let last = range.view()[range.len - 1];
-        assert(range.view()[0] == range.start && last == spec_va_add_range(range.start, (range.len - 1) as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+        assert(range.view()[0] == range.start && last == spec_va_add_range_4k(range.start, (range.len - 1) as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
         spec_va_4k_valid_index_roundtrip(range.start);
         spec_va_4k_valid_index_roundtrip(last);
         assert forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w)
@@ -229,13 +229,13 @@ impl WholePageTable {
                 let page = ((x - range.start) / 4096) as int;
                 assert(range.start + page * 4096 == x && 0 <= page < range.len) by (nonlinear_arith)
                     requires x % 4096 == 0, range.start % 4096 == 0, range.start < x, x <= range.start + (range.len - 1) * 4096, page == (x - range.start) / 4096;
-                assert(range.view()[page] == spec_va_add_range(range.start, page as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+                assert(range.view()[page] == spec_va_add_range_4k(range.start, page as usize)) by { range.wf_implies_view_index_is_start_plus_offset(); };
             }
         };
     }
 
     /// A 2M range all of whose pages a 2M leaf maps has every window of its covering 4K range linked.
-    pub proof fn mapping_2m_contains_range_implies_range_windows_linked(&self, range: VaRange2M)
+    pub proof fn mapping_2m_contains_range_implies_range_windows_linked(&self, range: VaRange2m)
         requires
             self.wf_mapping_2m(),
             range.wf(),
@@ -250,7 +250,7 @@ impl WholePageTable {
         let first = spec_va2index(range.start);
         let last = cover.view()[cover.len - 1];
         assert(range.len * 512 <= usize::MAX / 4096 && (range.len * 512) * 4096 == range.len * 0x200000) by (nonlinear_arith) requires range.len <= usize::MAX / 0x200000;
-        assert(last == spec_va_add_range(range.start, (cover.len - 1) as usize)) by { cover.wf_implies_view_index_is_start_plus_offset(); };
+        assert(last == spec_va_add_range_4k(range.start, (cover.len - 1) as usize)) by { cover.wf_implies_view_index_is_start_plus_offset(); };
         spec_va_4k_valid_index_roundtrip(last);
         spec_va_2m_valid_index_roundtrip(range.start);
         assert forall|w: WindowVa| #![trigger va_range_2m_windows(cover).contains(w)] va_range_2m_windows(cover).contains(w)
@@ -849,14 +849,14 @@ impl PageTableHigher {
 
 impl PageTableHigher {
     /// Every 2M window that covers `range` has its L3 entry linking an L2 page, so each of those windows has a lock.
-    pub open spec fn spec_mapping_4k_va_range_windows_exist(&self, range: &VaRange4K) -> bool {
+    pub open spec fn spec_mapping_4k_va_range_windows_exist(&self, range: &VaRange4k) -> bool {
         forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)] va_range_2m_windows(*range).contains(w) ==> self.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
     }
 
     /// Check that every 2M window covering `range` has an L2 page. This reads only the L4 and L3 directories of the
     /// big-lock payload, so a big read lock suffices.
     #[verifier(when_used_as_spec(spec_mapping_4k_va_range_windows_exist))]
-    pub fn mapping_4k_va_range_windows_exist(&self, range: &VaRange4K) -> (ret: bool)
+    pub fn mapping_4k_va_range_windows_exist(&self, range: &VaRange4k) -> (ret: bool)
         requires
             self.inv(),
             range.wf(),
@@ -921,7 +921,7 @@ impl PageTableHigher {
     /// Check whether every address in a 4K range has a user-present leaf (`ret.0`) and, when it has, whether none of them
     /// maps device memory (`ret.1`). This scans only the page table and does not mutate any page-table state.
     pub fn mapping_4k_va_range_present(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
-        range: &VaRange4K) -> (ret: (bool, bool))
+        range: &VaRange4k) -> (ret: (bool, bool))
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
             typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
@@ -981,7 +981,7 @@ impl PageTableHigher {
                 !ram ==> 0 <= io_at < i && lower.mapping_4k.spec_index(range.view().spec_index(io_at)).is_io,
             decreases range_len - i,
         {
-            let va = va_add_range(range_start, i);
+            let va = va_add_range_4k(range_start, i);
             proof { assert(va_4k_valid(va)) by { range.wf_implies_view_index_is_start_plus_offset(); }; }
             let (l4i, l3i, l2i, l1i) = va2index(va);
             proof {
@@ -1052,7 +1052,7 @@ impl PageTableHigher {
     }
 
     pub fn mapping_4k_va_range_buildable(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
-        range: &VaRange4K) -> (ret: bool)
+        range: &VaRange4k) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
             typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
@@ -1111,7 +1111,7 @@ impl PageTableHigher {
                     },
             decreases range.len - i,
         {
-            let va = va_add_range(range_start, i);
+            let va = va_add_range_4k(range_start, i);
             proof { assert(va_4k_valid(va)) by { range.wf_implies_view_index_is_start_plus_offset(); }; }
             let (l4i, l3i, l2i, l1i) = va2index(va);
             proof {
@@ -1166,7 +1166,7 @@ impl PageTableHigher {
 
 /// Every 4K index between the first and last page of `range` lies in a covering 2M window, whose base has that index's L4, L3,
 /// and L2 indices and a zero L1 index.
-pub proof fn va_range_2m_windows_contains_window_of_every_va_in_range(range: VaRange4K)
+pub proof fn va_range_2m_windows_contains_window_of_every_va_in_range(range: VaRange4k)
     requires
         range.wf(),
         range.len > 0,
@@ -1181,7 +1181,7 @@ pub proof fn va_range_2m_windows_contains_window_of_every_va_in_range(range: VaR
 { broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at, spec_index2va_2m_valid; }
 
 /// Each of the first `n` pages of `range` lies in a 2M window of the range at the page's own L4, L3 and L2 indices.
-pub proof fn va_range_2m_windows_contains_window_of_first_n_pages(range: VaRange4K, n: int)
+pub proof fn va_range_2m_windows_contains_window_of_first_n_pages(range: VaRange4k, n: int)
     requires
         range.wf(),
         range.len > 0,

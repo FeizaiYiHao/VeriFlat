@@ -8,8 +8,8 @@ pub open spec fn cpu_dirty_map_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
     cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pcid_needflush: PcidNeedFlushArray) -> bool
 {
     &&& cpu_dirty_map_process_in_cpu_container(ctn_mp, cpu_set_mp, cpu_arr, pcid_needflush, cpu_tlb)
-    &&& cpu_dirty_map_proc_pcid_match(prc_mp, cpu_arr, pcid_needflush, cpu_tlb)
-    &&& cpu_dirty_map_covers_nonempty_tlb(cpu_arr, cpu_tlb)
+    &&& cpu_dirty_map_process_pcid_match(prc_mp, cpu_arr, pcid_needflush, cpu_tlb)
+    &&& cpu_dirty_map_covers_nonempty_caches(cpu_arr, cpu_tlb)
     &&& cpu_dirty_map_pagetable_pcid_match(pt_mp, cpu_arr, pcid_needflush, cpu_tlb)
 }
 
@@ -62,7 +62,7 @@ pub open spec fn cpu_dirty_map_pagetable_pcid_match(pt_mp: PageTableLockedMap, c
 
 /// Every user PCID whose TLB or structure cache on a cpu is nonempty has a dirty entry on that cpu.
 #[verifier::opaque]
-pub open spec fn cpu_dirty_map_covers_nonempty_tlb(cpu_arr: CpuLockedArray, cpu_tlb: CpuTLB) -> bool {
+pub open spec fn cpu_dirty_map_covers_nonempty_caches(cpu_arr: CpuLockedArray, cpu_tlb: CpuTLB) -> bool {
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![auto]
         index_valid(NUM_CPUS, cpu_id)
@@ -83,7 +83,7 @@ pub open spec fn cpu_dirty_map_covers_nonempty_tlb(cpu_arr: CpuLockedArray, cpu_
 
 /// The process of every live dirty entry is in the process map, carries the entry's PCID, and owns the entry's page table.
 #[verifier::opaque]
-pub open spec fn cpu_dirty_map_proc_pcid_match(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray,
+pub open spec fn cpu_dirty_map_process_pcid_match(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray,
     cpu_tlb: CpuTLB) -> bool
     recommends
         process_cpu_wf(prc_mp, cpu_arr)

@@ -5,7 +5,7 @@ verus! {
 /// A thread's endpoint descriptor slot and the endpoint's owning_threads name each other.
 // Proof dependencies (confirmed for descriptor updates): thread_perms_wf.
 #[verifier::opaque]
-pub open spec fn thread_endpoint_ref_counter_wf(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap) -> bool {
+pub open spec fn thread_endpoint_descriptors_wf(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap) -> bool {
     // Descriptor slot -> endpoint.
     &&& forall|t: RwLockThreadPtr, ep_idx: EndpointIdx|
         #![trigger thrd_mp.spec_index(t).view().endpoint_descriptors.view().spec_index(ep_idx as int)]
@@ -28,35 +28,35 @@ pub open spec fn thread_endpoint_ref_counter_wf(thrd_mp: ThreadLockedMap, ep_mp:
         }
 }
 
-pub proof fn thread_endpoint_ref_counter_wf_thread_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
+pub proof fn thread_endpoint_descriptors_wf_thread_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
     requires
-        thread_endpoint_ref_counter_wf(thrd_mp, ep_mp),
+        thread_endpoint_descriptors_wf(thrd_mp, ep_mp),
     ensures
         thrd_mp.dom().contains(thrd_ptr) && edp_idx_valid(ep_idx) && thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int) is Some ==> ({
             let ep_ptr = thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int).unwrap();
             &&& ep_mp.dom().contains(ep_ptr)
             &&& ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, ep_idx))
         }),
-{ reveal(thread_endpoint_ref_counter_wf); }
+{ reveal(thread_endpoint_descriptors_wf); }
 
-pub proof fn thread_endpoint_ref_counter_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
+pub proof fn thread_endpoint_descriptors_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
     requires
-        thread_endpoint_ref_counter_wf(thrd_mp, ep_mp),
+        thread_endpoint_descriptors_wf(thrd_mp, ep_mp),
     ensures
         ep_mp.dom().contains(ep_ptr) && ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, ep_idx)) ==> {
             &&& thrd_mp.dom().contains(thrd_ptr)
             &&& edp_idx_valid(ep_idx)
             &&& thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int) == Some(ep_ptr)
         },
-{ reveal(thread_endpoint_ref_counter_wf); }
+{ reveal(thread_endpoint_descriptors_wf); }
 
 /// A thread waits on an endpoint iff it is in that endpoint's queue, in the direction of the queue.
-// Proof dependencies (confirmed): thread_perms_wf, thread_endpoint_ref_counter_wf.
+// Proof dependencies (confirmed): thread_perms_wf, thread_endpoint_descriptors_wf.
 #[verifier::opaque]
 pub open spec fn thread_endpoint_queue_wf(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap) -> bool
     recommends
         thread_perms_wf(thrd_mp),
-        thread_endpoint_ref_counter_wf(thrd_mp, ep_mp)
+        thread_endpoint_descriptors_wf(thrd_mp, ep_mp)
 {
     // Waiting thread -> endpoint queue.
     &&& forall|t: RwLockThreadPtr|

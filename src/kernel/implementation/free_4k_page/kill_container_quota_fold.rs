@@ -36,7 +36,7 @@ pub proof fn container_without_processes_or_threads_implies_allocator_quotas_eq_
     let value_1g = |p: RwLockProcessPtr| process_effective_quota_1g(k.prc_mp.spec_index(p));
     assert((|sum: int, p: RwLockProcessPtr| sum + value_1g(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(k.prc_mp.spec_index(p)))
         && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + value_1g(p)) == 0) by { empty_set_implies_set_fold_int_sum_zero(processes, value_1g); };
-    reveal(container_process_allocator_quota_4k_wf); reveal(container_process_allocator_quota_2m_wf); reveal(container_process_allocator_quota_1g_wf);
+    reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_quota_sum_1g_wf);
 }
 
 /// The 2M twin of `kernel_inv_implies_container_allocator_4k_quota_bounded`: a container's 2M quota is within its 2M allocator's free
@@ -56,7 +56,7 @@ pub proof fn kernel_inv_implies_container_allocator_2m_quota_bounded(krnl: &Kern
     let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     reveal(container_allocator_wf);
     assert(allocator.quota.view().value <= allocator.total_free_pages.view()) by {
-        reveal(container_process_allocator_quota_2m_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
         nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
         let effective = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))

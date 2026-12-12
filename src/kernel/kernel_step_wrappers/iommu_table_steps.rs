@@ -275,7 +275,7 @@ pub proof fn kernel_cpu_container_process_thread_iommu_table_lock_states_and_pro
             kernel_k_to_kernel_u(*post) == (KernelU {
                 cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state: post.cpu_arr.spec_index(cpu_id).value.lock_state_u(), op: post.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_array[cpu_id as int] }),
                 container_map: pre_u.container_map.insert(ctn_ptr, ContainerU {
-                    lock_state: post.ctn_mp.spec_index(ctn_ptr).lock_state_u(), lock_process_owner: post.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u(),
+                    lock_state: post.ctn_mp.spec_index(ctn_ptr).lock_state_u(), lock_process_owner: post.ctn_mp.spec_index(ctn_ptr).write_owner_u(),
                     ..pre_u.container_map.spec_index(ctn_ptr)
                 }),
                 process_map: pre_u.process_map.insert(prc_ptr, ProcessU {
@@ -302,7 +302,7 @@ pub proof fn kernel_cpu_container_process_thread_iommu_table_lock_states_and_pro
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(pre, i as usize); kernel_cpu_projection_at(post, i as usize); }
     });
     assert_maps_equal!(post_u.container_map, pre_u.container_map.insert(ctn_ptr, ContainerU {
-        lock_state: post.ctn_mp.spec_index(ctn_ptr).lock_state_u(), lock_process_owner: post.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u(),
+        lock_state: post.ctn_mp.spec_index(ctn_ptr).lock_state_u(), lock_process_owner: post.ctn_mp.spec_index(ctn_ptr).write_owner_u(),
         ..pre_u.container_map.spec_index(ctn_ptr)
     }), c => { if pre.ctn_mp.dom().contains(c) { kernel_container_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_projection_at(post, c); } });
     assert_maps_equal!(post_u.process_map, pre_u.process_map.insert(prc_ptr, ProcessU {

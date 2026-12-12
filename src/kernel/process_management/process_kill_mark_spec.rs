@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// A marked process and its parent stay write-held by the thread that holds its killer's process. A marked container
 /// root has no parent: its container carries the same mark and stays write-held by that thread instead.
-// Proof dependencies (confirmed): container_process_wf, per_container_process_tree_wf, process_children_parent_wf.
+// Proof dependencies (confirmed): container_process_wf, container_process_tree_wf, process_children_parent_wf.
 #[verifier::opaque]
 pub open spec fn process_kill_mark_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|

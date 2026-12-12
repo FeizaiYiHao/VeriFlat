@@ -131,7 +131,7 @@ pub(super) proof fn share_one_mapping_4k_eof(
     let pg_ptr = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_va).addr;
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { share_one_mapping_4k_eof_pci_mappings(pre, post, pg_idx, source_pagetable, source_va, target_pagetable, target_va); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(post.memory_management_inv()) by {
         assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {
@@ -159,7 +159,7 @@ pub(super) proof fn share_one_mapping_4k_eof(
             }) by { reveal(mapped_4k_page_pagetable_wf); reveal(container_uppertree_seq_wf); };
             container_process_page_pagetable_wf_preserved_for_4k_mapping_insert(post.ctn_mp, post.prc_mp, pre.pt_mp, post.pt_mp, pre.pg_arr, post.pg_arr, target_pagetable, pg_ptr, target_va);
         };
-        assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_iommu_table_wf_preserved_for_page_iommu_fields_eq(post.ctn_mp, post.prc_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_mappings_iommu_table_wf_preserved_for_page_iommu_fields_eq(post.ctn_mp, post.prc_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
         assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_pages_wf_preserved_for_page_state_eq(pre.prc_mp, post.prc_mp, pre.pg_arr, post.pg_arr); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
@@ -180,17 +180,17 @@ pub(super) proof fn share_one_mapping_4k_eof(
             reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, target_thread);
             process_perms_wf_at(pre.prc_mp, target_process); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, target_process, target_thread);
         };
-        assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
-        assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-        assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-        assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
+        assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), target_pagetable);
         tlb_wf_spec_preserved_for_4k_mapping_insert(post.cpu_tlb, post.cpu_arr, pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), target_pagetable, target_va, post.pcid_needflush);
     };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -200,7 +200,7 @@ pub(super) proof fn share_one_mapping_4k_eof(
 /// entry mapping with the first `i` source leaves shared and keeps its L2 resolution; a write-held target holds that whole mapping.
 #[verifier::opaque]
 pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
-    pre: KernelK, post: KernelK, pre_lctx: &LocalContext, pre_steps: &KernelSteps, post_steps: &KernelSteps, i: nat, source_range: &VaRange4K, target_range: &VaRange4K,
+    pre: KernelK, post: KernelK, pre_lctx: &LocalContext, pre_steps: &KernelSteps, post_steps: &KernelSteps, i: nat, source_range: &VaRange4k, target_range: &VaRange4k,
     source_thread: RwLockThreadPtr, quota_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr, target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, cpu_id: CpuId,
     source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_write_held: bool, target_write_held: bool,
 ) -> bool {
@@ -274,9 +274,9 @@ pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
         &&& old_target.leaves_present() ==> new_target.leaves_present()
         &&& new_target.lower.pagetable_window_locks == old_target.lower.pagetable_window_locks
         &&& new_target.lower.window_stale_cpus == old_target.lower.window_stale_cpus
-        &&& (forall|p: PageMapPtr, i: L2Index| #![trigger old_target.lower.l2_page(p).entry_lock(i).l1()]
+        &&& (forall|p: PageMapPtr, i: L2Index| #![trigger old_target.lower.l2_page_map(p).entry_lock(i).l1_table()]
             old_target.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> !old_target.lower.l2_entry_hides_l1(p, i))
-            ==> forall|p: PageMapPtr, i: L2Index| #![trigger new_target.lower.l2_page(p).entry_lock(i).l1()]
+            ==> forall|p: PageMapPtr, i: L2Index| #![trigger new_target.lower.l2_page_map(p).entry_lock(i).l1_table()]
                 new_target.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> !new_target.lower.l2_entry_hides_l1(p, i)
         &&& new_target.mapping_4k() == expected
         &&& new_target.user_view(LockStateU::Unlocked).mapping_4k
@@ -288,7 +288,7 @@ pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
 /// `share_one_mapping_4k` on source leaf `source_va` and target slot `target_va`.
 pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
     pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, pre_steps: &KernelSteps, mid_steps: &KernelSteps, post_steps: &KernelSteps,
-    i: usize, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, quota_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr,
+    i: usize, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, quota_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr,
     target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, cpu_id: CpuId, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
     source_write_held: bool, target_write_held: bool, source_va: VAddr, target_va: VAddr,
 )
@@ -380,7 +380,7 @@ pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
             &&& post.pt_mp.spec_index(target_pagetable).view().higher.pci.mapping_counts() == mid.pt_mp.spec_index(target_pagetable).view().higher.pci.mapping_counts()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.pagetable_window_locks == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).lower.pagetable_window_locks
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.window_stale_cpus == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).lower.window_stale_cpus
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.l2_page(p).entry_lock(i).l1()]
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.l2_page_map(p).entry_lock(i).l1_table()]
                 pei_valid(i) && !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).lower.l2_entry_hides_l1(p, i) ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.l2_entry_hides_l1(p, i)
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).lower.l2_perms.dom()
         },

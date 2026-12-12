@@ -11,7 +11,7 @@ pub fn pcid_needflush_array_clear(needflush: &mut PcidNeedFlushArray, cpu_id: Cp
         typed_lock_map_contains_mode(lctx.pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
         needflush_lock_perm.state() is WriteLock,
         needflush_lock_perm.thread_id() == lctx.thread_id(),
-        needflush_lock_perm.lock_id() == old(needflush).spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+        needflush_lock_perm.token() == old(needflush).spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
     ensures
         pcid_needflush_wf(*final(needflush)),
         final(needflush).typed_lock_map_aligned(lctx.pcid_needflush_lock_map(), lctx.thread_id()),
@@ -51,7 +51,7 @@ pub fn cpu_array_flush_current_tlb(cpu_array: &mut CpuLockedArray, cpu_tlb: &mut
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == lctx.thread_id(),
-        cpu_lock_perm.lock_id() == old(cpu_array).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(cpu_array).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(cpu_tlb).inv(),
         cpu_id == lctx.cpu_id(),
         page_ptr_valid(cr3),
@@ -59,7 +59,7 @@ pub fn cpu_array_flush_current_tlb(cpu_array: &mut CpuLockedArray, cpu_tlb: &mut
         old(cpu_array).spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(cpu_array).spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(cpu_array).spec_index(cpu_id).view().view().view().current_pagetable matches Some(ptr) ==> k.pt_mp.dom().contains(ptr) && k.pt_mp.spec_index(ptr).view().higher.cr3 == cr3,
-        lctx.kernel_view_locking_state() is Release,
+        lctx.lock_phase() is Release,
     ensures
         final(cpu_array).inv(),
         final(cpu_array).entries_unchanged_except(old(cpu_array), cpu_id),
@@ -76,7 +76,7 @@ pub fn cpu_array_flush_current_tlb(cpu_array: &mut CpuLockedArray, cpu_tlb: &mut
         final(cpu_tlb).inv(),
         final(cpu_tlb).view() == old(cpu_tlb).view().insert((cpu_id, pcid), final(cpu_tlb).spec_index((cpu_id, pcid))),
         final(cpu_tlb).structure_caches() == old(cpu_tlb).structure_caches().insert((cpu_id, pcid), final(cpu_tlb).structure_cache((cpu_id, pcid))),
-        cpu_tlb_within_may_cache(k, cpu_id, pcid, final(cpu_tlb).spec_index((cpu_id, pcid)), final(cpu_tlb).structure_cache((cpu_id, pcid))),
+        cpu_tlb_subset_of_cacheable(k, cpu_id, pcid, final(cpu_tlb).spec_index((cpu_id, pcid)), final(cpu_tlb).structure_cache((cpu_id, pcid))),
         forall|c: CpuId, p: Pcid|
             #![trigger final(cpu_tlb).spec_index((c, p))] #![trigger old(cpu_tlb).spec_index((c, p))] #![trigger final(cpu_tlb).structure_cache((c, p))] #![trigger old(cpu_tlb).structure_cache((c, p))]
             index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)

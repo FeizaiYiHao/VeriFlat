@@ -194,7 +194,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().quota.inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().quota.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().quota.locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(perm).value().quota.lock_id(), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr.view())),
         ensures
             final(perm).addr() == old(perm).addr(),
@@ -251,7 +251,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(perm).value().cpu_caches.spec_index(cpu_id).lock_id(), KernelObjId::AllocatorCache(page_size.view(), alloc_ptr.view(), cpu_id)),
         ensures
             final(perm).addr() == old(perm).addr(),
@@ -306,7 +306,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().global_pool.inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(perm).value().global_pool.lock_id(), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr.view())),
         ensures
             final(perm).addr() == old(perm).addr(),
@@ -335,7 +335,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().cpu_caches.spec_index(cpu_id).view().is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().len() < ALLOCATOR_MAX_WATERMARK,
             node_perm.view().is_init(),
             !old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().contains(node_perm.view().value().view()),
@@ -380,7 +380,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().cpu_caches.spec_index(cpu_id).view().is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().len() > 0,
         ensures
             final(perm).addr() == old(perm).addr(),
@@ -438,7 +438,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().global_pool.is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
             node_perm.view().is_init(),
             node_perm.view().addr() == node_addr,
             !old(perm).value().global_pool.view().view().contains(node_perm.view().value().view()),
@@ -490,7 +490,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             old(perm).value().global_pool.is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
             old(perm).value().global_pool.view().len() > 0,
         ensures
             final(perm).addr() == old(perm).addr(),

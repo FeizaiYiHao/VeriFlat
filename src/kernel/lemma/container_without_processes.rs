@@ -104,7 +104,7 @@ pub proof fn container_without_children_and_processes_owns_no_threads(k: KernelK
         let queue = k.sched_mp.spec_index(s_ptr).shards.spec_index(i).view().view().queue.view();
         if queue.len() > 0 {
             let t = queue[0];
-            container_thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, s_ptr, i, t);
+            thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, s_ptr, i, t);
             container_thread_wf_thread_at(k.ctn_mp, k.thrd_mp, t);
         }
     };

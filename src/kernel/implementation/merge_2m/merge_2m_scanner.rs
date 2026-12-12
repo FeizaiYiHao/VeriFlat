@@ -97,7 +97,7 @@ impl Merge2mScanner {
             &&& krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(source).view().contains(spec_page_index2page_ptr(index))
             &&& page.owning_container == krnl.allc_4k_mp.spec_index(allocator).owning_container
             &&& page.state == PageState::Free4k { allocator_ptr: Ghost(allocator), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         }
     }
 
@@ -150,13 +150,13 @@ impl Merge2mScanner {
                 &&& cache_perms.spec_index(cpu).state() is WriteLock
                 &&& cache_perms.spec_index(cpu).thread_id() == lctx.thread_id()
                 &&& krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                &&& cache_perms.spec_index(cpu).lock_id() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                &&& cache_perms.spec_index(cpu).token() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allocator, cpu), TypedLockMode::Write)
             },
             pool_perm.state() is WriteLock,
             pool_perm.thread_id() == lctx.thread_id(),
             krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-            pool_perm.lock_id() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            pool_perm.token() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
         ensures
             ret.wf(krnl.allc_4k_mp.spec_index(allocator)),
@@ -179,13 +179,13 @@ impl Merge2mScanner {
                     &&& cache_perms.spec_index(cpu).state() is WriteLock
                     &&& cache_perms.spec_index(cpu).thread_id() == lctx.thread_id()
                     &&& krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                    &&& cache_perms.spec_index(cpu).lock_id() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                    &&& cache_perms.spec_index(cpu).token() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                     &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allocator, cpu), TypedLockMode::Write)
                 },
                 pool_perm.state() is WriteLock,
                 pool_perm.thread_id() == lctx.thread_id(),
                 krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-                pool_perm.lock_id() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+                pool_perm.token() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
                 typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
                 source <= NUM_CPUS + 1,
                 cursors.wf(),
@@ -236,13 +236,13 @@ impl Merge2mScanner {
                 &&& cache_perms.spec_index(cpu).state() is WriteLock
                 &&& cache_perms.spec_index(cpu).thread_id() == lctx.thread_id()
                 &&& krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                &&& cache_perms.spec_index(cpu).lock_id() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                &&& cache_perms.spec_index(cpu).token() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allocator, cpu), TypedLockMode::Write)
             },
             pool_perm.state() is WriteLock,
             pool_perm.thread_id() == lctx.thread_id(),
             krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-            pool_perm.lock_id() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            pool_perm.token() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
         ensures
             final(self).wf(krnl.allc_4k_mp.spec_index(allocator)),
@@ -273,13 +273,13 @@ impl Merge2mScanner {
                     &&& cache_perms.spec_index(cpu).state() is WriteLock
                     &&& cache_perms.spec_index(cpu).thread_id() == lctx.thread_id()
                     &&& krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                    &&& cache_perms.spec_index(cpu).lock_id() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                    &&& cache_perms.spec_index(cpu).token() == krnl.allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                     &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (allocator, cpu), TypedLockMode::Write)
                 },
                 pool_perm.state() is WriteLock,
                 pool_perm.thread_id() == lctx.thread_id(),
                 krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread() is Write,
-                pool_perm.lock_id() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+                pool_perm.token() == krnl.allc_4k_mp.spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
                 typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allocator, TypedLockMode::Write),
                 self.wf(krnl.allc_4k_mp.spec_index(allocator)),
                 self.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) >= 0,
@@ -312,9 +312,9 @@ impl Merge2mScanner {
             let index = page_ptr2page_index(page);
             assert(index_valid(NUM_PAGES, index)) by { page_ptr_valid_implies_page_index_valid(); }
             assert(krnl.pg_arr.spec_index(index).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state:
-                if cursor.source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: cursor.source } } else { FreePageAllocatorState::GlobalList } })) by {
-                if cursor.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, page); }
-                else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, page); }
+                if cursor.source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: cursor.source } } else { FreePageAllocatorState::GlobalList } })) by {
+                if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, page); }
+                else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, page); }
             };
             let complete = self.candidate.feed(index, cursor.source);
             if complete { self.returned_heads = Ghost(self.returned_heads.view().insert(self.candidate.head)); }

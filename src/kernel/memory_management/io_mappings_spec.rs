@@ -7,8 +7,8 @@ verus! {
 pub open spec fn pci_bar_table_wf(bars: Seq<PciBarEntry>) -> bool {
     &&& bars.len() <= PCI_BAR_TABLE_CAPACITY
     &&& forall|i: int| #![trigger bars[i]] 0 <= i < bars.len() ==> bars[i].wf()
-    &&& forall|i: int, j: int, p: PAddr| #![trigger bars[i].envelope_contains(p), bars[j].envelope_contains(p)]
-        0 <= i < bars.len() && 0 <= j < bars.len() && bars[i].envelope_contains(p) && bars[j].envelope_contains(p) ==> bars[i].bdf == bars[j].bdf
+    &&& forall|i: int, j: int, p: PAddr| #![trigger bars[i].covering_4k_pages_contain(p), bars[j].covering_4k_pages_contain(p)]
+        0 <= i < bars.len() && 0 <= j < bars.len() && bars[i].covering_4k_pages_contain(p) && bars[j].covering_4k_pages_contain(p) ==> bars[i].bdf == bars[j].bdf
     &&& forall|i: int, j: int| #![trigger bars[i], bars[j]]
         0 <= i < bars.len() && 0 <= j < bars.len() && i != j
             ==> bars[i].base as int + bars[i].size as int <= bars[j].base as int || bars[j].base as int + bars[j].size as int <= bars[i].base as int
@@ -16,8 +16,8 @@ pub open spec fn pci_bar_table_wf(bars: Seq<PciBarEntry>) -> bool {
 
 /// The index of an entry of `bars` whose page envelope contains the 4K page base `p`, if any.
 pub open spec fn pci_bar_entry_of_page(bars: Seq<PciBarEntry>, p: PAddr) -> Option<int> {
-    let i = choose|i: int| 0 <= i < bars.len() && #[trigger] bars[i].envelope_contains(p);
-    if 0 <= i < bars.len() && bars[i].envelope_contains(p) { Some(i) } else { None }
+    let i = choose|i: int| 0 <= i < bars.len() && #[trigger] bars[i].covering_4k_pages_contain(p);
+    if 0 <= i < bars.len() && bars[i].covering_4k_pages_contain(p) { Some(i) } else { None }
 }
 
 /// The 4K page base `p` lies in the page envelope of some BAR.
@@ -106,7 +106,7 @@ pub proof fn pci_bar_table_wf_at(bars: Seq<PciBarEntry>, i: int)
 pub proof fn pci_bar_table_wf_pair_at(bars: Seq<PciBarEntry>, i: int, j: int, p: PAddr)
     requires pci_bar_table_wf(bars),
     ensures
-        0 <= i < bars.len() && 0 <= j < bars.len() && bars[i].envelope_contains(p) && bars[j].envelope_contains(p) ==> bars[i].bdf == bars[j].bdf,
+        0 <= i < bars.len() && 0 <= j < bars.len() && bars[i].covering_4k_pages_contain(p) && bars[j].covering_4k_pages_contain(p) ==> bars[i].bdf == bars[j].bdf,
         0 <= i < bars.len() && 0 <= j < bars.len() && i != j
             ==> bars[i].base as int + bars[i].size as int <= bars[j].base as int || bars[j].base as int + bars[j].size as int <= bars[i].base as int,
 { reveal(pci_bar_table_wf); }

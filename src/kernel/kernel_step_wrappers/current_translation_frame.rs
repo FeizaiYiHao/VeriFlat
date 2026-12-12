@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// The `size` frame at `frame`, whose head page is `Owned4k`, `Owned2m` or `Owned1g` as `size` says, is named by no translation
 /// a cpu may use right now and by no IOTLB translation in the projection of `k`.
-pub proof fn kernel_owned_page_implies_u_frame_named_by_no_current_translation(k: KernelK, size: PageSize, frame: PAddr)
+pub proof fn kernel_owned_page_implies_u_no_current_translation_overlaps_frame(k: KernelK, size: PageSize, frame: PAddr)
     requires
         k.inv(),
         page_ptr_valid(frame),
@@ -12,7 +12,7 @@ pub proof fn kernel_owned_page_implies_u_frame_named_by_no_current_translation(k
             let state = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view().state;
             match size { PageSize::SZ4k => state is Owned4k, PageSize::SZ2m => state is Owned2m, PageSize::SZ1g => state is Owned1g }
         }),
-    ensures kernel_u_frame_named_by_no_current_translation(kernel_k_to_kernel_u(k), size, frame),
+    ensures kernel_u_no_current_translation_overlaps_frame(kernel_k_to_kernel_u(k), size, frame),
 {
     broadcast use kernel_owned_page_implies_u_current_tlb_4k_entry_outside_frame_at, kernel_owned_page_implies_u_current_tlb_2m_entry_outside_frame_at,
         kernel_owned_page_implies_u_current_tlb_1g_entry_outside_frame_at, kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at;
@@ -41,7 +41,7 @@ pub proof fn kernel_cpu_current_pcid_implies_tlb_subset_of_current_pagetable(k: 
     cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), c); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
 }
 
-/// Point form of the CPU 4K clause of `kernel_owned_page_implies_u_frame_named_by_no_current_translation` at one cpu, PCID and VA:
+/// Point form of the CPU 4K clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
 /// the translation names a `Mapped4k` page or an `Unavailable` BAR page, while the frame's pages are its owned head and merged tails.
 broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
@@ -88,7 +88,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_fram
     }
 }
 
-/// Point form of the CPU 2M clause of `kernel_owned_page_implies_u_frame_named_by_no_current_translation` at one cpu, PCID and VA:
+/// Point form of the CPU 2M clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
 /// the translation names a 2M-aligned `Mapped2m` head with `Merged2m` tails or a 2M chunk of `Unavailable` BAR pages.
 broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
@@ -126,7 +126,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_fram
                 assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
                 if leaf.addr <= frame && frame < leaf.addr + 0x200000 {
                     assert(pci_bar_page(bars, frame)) by {
-                        assert(bars[pci_bar_entry_of_page(bars, leaf.addr)->0].envelope_contains(frame)) by { assert(PAGE_SZ_4K == 0x1000) by (compute); };
+                        assert(bars[pci_bar_entry_of_page(bars, leaf.addr)->0].covering_4k_pages_contain(frame)) by { assert(PAGE_SZ_4K == 0x1000) by (compute); };
                     };
                     pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, fidx);
                 }
@@ -143,7 +143,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_fram
     }
 }
 
-/// Point form of the CPU 1G clause of `kernel_owned_page_implies_u_frame_named_by_no_current_translation` at one cpu, PCID and VA:
+/// Point form of the CPU 1G clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
 /// the translation names a 1G-aligned `Mapped1g` head with `Merged1g` tails.
 broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
@@ -180,7 +180,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_fram
     }
 }
 
-/// Point form of the IOTLB clause of `kernel_owned_page_implies_u_frame_named_by_no_current_translation` at one domain and IOVA:
+/// Point form of the IOTLB clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one domain and IOVA:
 /// the translation names a `Mapped4k` page of the IOMMU table attached at the domain's anchor B/D/F.
 broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, did: VtdDomainId, va: VAddr)
     requires
@@ -208,10 +208,10 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
         let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
         assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(va)
             && k.iommu_tlb.spec_index(did).tlb_4k().spec_index(va).addr == k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr) by {
-            reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf);
+            reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf);
         };
         iommu_table_perms_wf_at(k.it_mp, it);
-        page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, va);
+        page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, va);
         let idx = page_ptr2page_index(k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr);
         hugepage_2m_wf_tail_forward_at(k.pg_arr, fidx, idx); hugepage_1g_wf_tail_forward_at(k.pg_arr, fidx, idx);
     }

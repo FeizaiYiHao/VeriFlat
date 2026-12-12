@@ -7,13 +7,13 @@ verus! {
 pub open spec fn iommu_table_perms_wf(it_mp: IommuTableLockedMap) -> bool {
     &&& it_mp.perms_wf()
     &&& pagetables_inv(it_mp)
-    &&& iommu_table_hidden_leaves_only_when_write_locked(it_mp)
+    &&& iommu_table_hidden_leaves_only_when_wlocked(it_mp)
 }
 
 /// An IOMMU table with a leaf the device cannot see is write-locked: thread exit clears present bits and reclaims
 /// those leaves before it releases the table.
 #[verifier::opaque]
-pub open spec fn iommu_table_hidden_leaves_only_when_write_locked(it_mp: IommuTableLockedMap) -> bool {
+pub open spec fn iommu_table_hidden_leaves_only_when_wlocked(it_mp: IommuTableLockedMap) -> bool {
     forall|it: RwLockPageTableRoot|
         #![trigger it_mp.spec_index(it).locking_thread()]
         it_mp.dom().contains(it)

@@ -18,7 +18,7 @@ pub fn l2_entry_lock(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut PointsT
         old(perm).is_init(),
         pei_valid(i),
         !(old(perm).value().entry_lock(i).locking_thread() is Write && old(perm).value().entry_lock(i).locking_thread()->Write_thread_id == old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -45,7 +45,7 @@ pub fn l2_entry_unlock(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut Point
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lp.lock_id() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lp.token() }),
         lp.state() is WriteLock,
         lp.thread_id() == old(lctx).thread_id(),
         old(lctx).lock_entry_contains(lock_id, obj_id),
@@ -78,7 +78,7 @@ pub(super) fn l2_entry_store_release(pptr: &PPtr<L2PageMap>, Tracked(perm): Trac
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == usize2page_entry(w),
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() == old(perm).value().entry_lock(i).l1(),
+        final(perm).value().entry_lock(i).l1_table() == old(perm).value().entry_lock(i).l1_table(),
 {
     let p = pptr.addr() as *mut L2PageMap;
     unsafe { (*p).ar[i].word.store(w, Ordering::Release); }
@@ -91,8 +91,8 @@ pub proof fn l2_entry_take_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index
     requires
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.lock_id() }),
-        old(perm).value().entry_lock(i).l1() is Some,
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
+        old(perm).value().entry_lock(i).l1_table() is Some,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -100,8 +100,8 @@ pub proof fn l2_entry_take_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == old(perm).value().entry_lock(i).view(),
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() is None,
-        ret == old(perm).value().entry_lock(i).l1()->Some_0,
+        final(perm).value().entry_lock(i).l1_table() is None,
+        ret == old(perm).value().entry_lock(i).l1_table()->Some_0,
 {
     unimplemented!()
 }
@@ -115,7 +115,7 @@ pub proof fn l2_entry_take_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i
         old(perm).is_init(),
         pei_valid(i),
         old(perm).value().entry_lock(i).locking_thread() is None,
-        old(perm).value().entry_lock(i).l1() is Some,
+        old(perm).value().entry_lock(i).l1_table() is Some,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -123,8 +123,8 @@ pub proof fn l2_entry_take_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == old(perm).value().entry_lock(i).view(),
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() is None,
-        ret == old(perm).value().entry_lock(i).l1()->Some_0,
+        final(perm).value().entry_lock(i).l1_table() is None,
+        ret == old(perm).value().entry_lock(i).l1_table()->Some_0,
 {
     unimplemented!()
 }
@@ -145,7 +145,7 @@ pub proof fn l2_entry_put_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i:
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == old(perm).value().entry_lock(i).view(),
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() == Some(l1),
+        final(perm).value().entry_lock(i).l1_table() == Some(l1),
 {
     unimplemented!()
 }
@@ -157,7 +157,7 @@ pub proof fn l2_entry_put_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index,
     requires
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.lock_id() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -165,7 +165,7 @@ pub proof fn l2_entry_put_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index,
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == old(perm).value().entry_lock(i).view(),
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() == Some(l1),
+        final(perm).value().entry_lock(i).l1_table() == Some(l1),
 {
     unimplemented!()
 }

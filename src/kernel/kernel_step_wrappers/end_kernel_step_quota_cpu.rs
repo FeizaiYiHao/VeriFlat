@@ -2,23 +2,23 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::container_quota_1g::{kernel_process2thread_quota_1g_changed_implies_u_step, kernel_process_quota_1g_changed_implies_u_step};
+use super::container_quota_1g::{kernel_process2thread_quota_1g_moved_implies_u_step, kernel_container2process_quota_1g_moved_implies_u_step};
 #[cfg(verus_keep_ghost)]
 use super::boundary::{
     kernel_cpu_offline_request_changed_implies_u_step, kernel_cpu_online_changed_implies_u_step, kernel_cpu_went_off_fields_implies_u_step,
-    kernel_process2thread_quota_2m_changed_implies_u_step, kernel_process2thread_quota_4k_changed_implies_u_step,
-    kernel_process_quota_2m_changed_implies_u_step, kernel_process_quota_4k_changed_implies_u_step,
+    kernel_process2thread_quota_2m_moved_implies_u_step, kernel_process2thread_quota_4k_moved_implies_u_step,
+    kernel_container2process_quota_2m_moved_implies_u_step, kernel_container2process_quota_4k_moved_implies_u_step,
 };
 
 verus! {
 impl KernelSteps {
     /// Ends the section in which the live process running on `cpu_id` took `delta` quota of page size `size` from its live container.
-    pub proof fn end_kernel_step_process_quota_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
+    pub proof fn end_kernel_step_container2process_quota_moved(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
-            kernel_process_quota_changed(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, ctn_ptr, delta, size),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u(),
+            lctx.lock_phase() is Release,
+            kernel_container2process_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, ctn_ptr, delta, size),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -26,7 +26,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_only_process_quota_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
+            kernel_u_container2process_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -47,8 +47,8 @@ impl KernelSteps {
                 &&& delta > 0
             },
     {
-        hide(kernel_k_user_projection);
-        reveal(kernel_u_only_process_quota_4k_changed); reveal(kernel_u_only_process_quota_2m_changed); reveal(kernel_u_only_process_quota_1g_changed);
+        hide(kernel_k_to_kernel_u_unfolded);
+        reveal(kernel_u_container2process_quota_4k_moved); reveal(kernel_u_container2process_quota_2m_moved); reveal(kernel_u_container2process_quota_1g_moved);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         assert({
@@ -58,17 +58,17 @@ impl KernelSteps {
             &&& pre_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
         }) by {
             match size {
-                PageSize::SZ4k => { reveal(kernel_process_quota_4k_changed); },
-                PageSize::SZ2m => { reveal(kernel_process_quota_2m_changed); },
-                PageSize::SZ1g => { reveal(kernel_process_quota_1g_changed); },
+                PageSize::SZ4k => { reveal(kernel_container2process_quota_4k_moved); },
+                PageSize::SZ2m => { reveal(kernel_container2process_quota_2m_moved); },
+                PageSize::SZ1g => { reveal(kernel_container2process_quota_1g_moved); },
             }
             kernel_cpu_projection_at(&snap, cpu_id); kernel_container_projection_at(&snap, ctn_ptr); kernel_process_projection_at(&snap, prc_ptr);
         };
-        assert(kernel_u_only_process_quota_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size)) by {
+        assert(kernel_u_container2process_quota_moved(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size)) by {
             match size {
-                PageSize::SZ4k => { kernel_process_quota_4k_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
-                PageSize::SZ2m => { kernel_process_quota_2m_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
-                PageSize::SZ1g => { kernel_process_quota_1g_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+                PageSize::SZ4k => { kernel_container2process_quota_4k_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+                PageSize::SZ2m => { kernel_container2process_quota_2m_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+                PageSize::SZ1g => { kernel_container2process_quota_1g_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
             }
             reveal(kernel_k_to_kernel_u);
         };
@@ -76,11 +76,11 @@ impl KernelSteps {
     }
 
     /// Ends the section in which the live process running on `cpu_id` moved `delta` quota of page size `size` to its live running thread.
-    pub proof fn end_kernel_step_process2thread_quota_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
+    pub proof fn end_kernel_step_process2thread_quota_moved(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
-            kernel_process2thread_quota_changed(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, thrd_ptr, delta, size),
+            lctx.lock_phase() is Release,
+            kernel_process2thread_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, thrd_ptr, delta, size),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -88,7 +88,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_only_process2thread_quota_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size),
+            kernel_u_process2thread_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -108,8 +108,8 @@ impl KernelSteps {
                 &&& delta > 0
             },
     {
-        hide(kernel_k_user_projection);
-        reveal(kernel_u_only_process2thread_quota_4k_changed); reveal(kernel_u_only_process2thread_quota_2m_changed); reveal(kernel_u_only_process2thread_quota_1g_changed);
+        hide(kernel_k_to_kernel_u_unfolded);
+        reveal(kernel_u_process2thread_quota_4k_moved); reveal(kernel_u_process2thread_quota_2m_moved); reveal(kernel_u_process2thread_quota_1g_moved);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         assert({
@@ -119,17 +119,17 @@ impl KernelSteps {
             &&& pre_u.thread_map.spec_index(thrd_ptr).lock_state is Unlocked
         }) by {
             match size {
-                PageSize::SZ4k => { reveal(kernel_process2thread_quota_4k_changed); },
-                PageSize::SZ2m => { reveal(kernel_process2thread_quota_2m_changed); },
-                PageSize::SZ1g => { reveal(kernel_process2thread_quota_1g_changed); },
+                PageSize::SZ4k => { reveal(kernel_process2thread_quota_4k_moved); },
+                PageSize::SZ2m => { reveal(kernel_process2thread_quota_2m_moved); },
+                PageSize::SZ1g => { reveal(kernel_process2thread_quota_1g_moved); },
             }
             kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr); kernel_thread_projection_at(&snap, thrd_ptr);
         };
-        assert(kernel_u_only_process2thread_quota_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size)) by {
+        assert(kernel_u_process2thread_quota_moved(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size)) by {
             match size {
-                PageSize::SZ4k => { kernel_process2thread_quota_4k_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
-                PageSize::SZ2m => { kernel_process2thread_quota_2m_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
-                PageSize::SZ1g => { kernel_process2thread_quota_1g_changed_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+                PageSize::SZ4k => { kernel_process2thread_quota_4k_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+                PageSize::SZ2m => { kernel_process2thread_quota_2m_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+                PageSize::SZ1g => { kernel_process2thread_quota_1g_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
             }
             reveal(kernel_k_to_kernel_u);
         };
@@ -140,9 +140,9 @@ impl KernelSteps {
     pub proof fn end_kernel_step_cpu_offline_request_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target: CpuId)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u(),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -160,7 +160,7 @@ impl KernelSteps {
                 &&& owner != ctn_ptr ==> old_u.container_map[owner].lock_state is Unlocked
             },
     {
-        hide(kernel_k_user_projection);
+        hide(kernel_k_to_kernel_u_unfolded);
         reveal(kernel_u_cpu_offline_request_changed);
         use_type_invariant(&*self);
         assert({
@@ -186,9 +186,9 @@ impl KernelSteps {
     pub proof fn end_kernel_step_cpu_online_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target: CpuId)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u(),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -207,7 +207,7 @@ impl KernelSteps {
                 &&& owner != ctn_ptr ==> old_u.container_map[owner].lock_state is Unlocked
             },
     {
-        hide(kernel_k_user_projection);
+        hide(kernel_k_to_kernel_u_unfolded);
         reveal(kernel_u_cpu_online_changed);
         use_type_invariant(&*self);
         assert({
@@ -239,7 +239,7 @@ impl KernelSteps {
     )
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
@@ -281,7 +281,7 @@ impl KernelSteps {
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
                 krnl.ctn_mp.dom().contains(p) && old(self).snapshot_k().ctn_mp.dom().contains(p) ==> {
                     &&& krnl.ctn_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_state_u()
-                    &&& krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u()
+                    &&& krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u()
                 },
             forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)]
                 krnl.prc_mp.dom().contains(p) && old(self).snapshot_k().prc_mp.dom().contains(p) ==> krnl.prc_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().prc_mp.spec_index(p).lock_state_u(),
@@ -373,7 +373,7 @@ impl KernelSteps {
     )
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
@@ -420,7 +420,7 @@ impl KernelSteps {
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
                 krnl.ctn_mp.dom().contains(p) && old(self).snapshot_k().ctn_mp.dom().contains(p) ==> {
                     &&& krnl.ctn_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_state_u()
-                    &&& krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u()
+                    &&& krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u()
                 },
             forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)]
                 krnl.prc_mp.dom().contains(p) && old(self).snapshot_k().prc_mp.dom().contains(p) ==> krnl.prc_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().prc_mp.spec_index(p).lock_state_u(),
@@ -493,9 +493,9 @@ impl KernelSteps {
     pub proof fn end_kernel_step_cpu_went_off(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, flushed_default_pcid: bool)
         requires
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             kernel_cpu_went_off_fields(&old(self).snapshot_k(), krnl, cpu_id, flushed_default_pcid),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).lock_process_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u(),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
             // The snapshot write-holds `cpu_id` for this section; the went-off step releases that hold.
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thread_id == lctx.thread_id(),
@@ -506,7 +506,7 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_cpu_went_off_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid),
+            kernel_u_cpu_went_off(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_array[cpu_id as int];
@@ -515,8 +515,8 @@ impl KernelSteps {
                 &&& (cpu.current_thread is Some ==> old_u.thread_map[cpu.current_thread.unwrap()].lock_state is Unlocked && old_u.process_map[cpu.current_process.unwrap()].lock_state is Unlocked)
             },
     {
-        hide(kernel_k_user_projection);
-        reveal(kernel_u_cpu_went_off_changed);
+        hide(kernel_k_to_kernel_u_unfolded);
+        reveal(kernel_u_cpu_went_off);
         use_type_invariant(&*self);
         assert({
             let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
@@ -530,7 +530,7 @@ impl KernelSteps {
             if let Some(t) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thread { if self.snapshot_k().thrd_mp.dom().contains(t) { kernel_thread_projection_at(&self.snapshot_k(), t); } }
             if let Some(p) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_process { if self.snapshot_k().prc_mp.dom().contains(p) { kernel_process_projection_at(&self.snapshot_k(), p); } }
         };
-        assert(kernel_u_cpu_went_off_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid)) by {
+        assert(kernel_u_cpu_went_off(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid)) by {
             kernel_cpu_went_off_fields_implies_u_step(&self.snapshot_k(), krnl, cpu_id, flushed_default_pcid);
             reveal(kernel_k_to_kernel_u);
         };
