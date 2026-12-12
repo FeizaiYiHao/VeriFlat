@@ -17,7 +17,7 @@ pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
         #![trigger ctn_mp.spec_index(c)]
         ctn_mp.dom().contains(c) ==> {
             &&& ctn_mp.spec_index(c).inv()
-            &&& ctn_mp.spec_index(c).view().root_process_removed.view() ==> ctn_mp.spec_index(c).being_killed()
+            &&& ctn_mp.spec_index(c).view().root_prc_removed.view() ==> ctn_mp.spec_index(c).being_killed()
             &&& ctn_mp.spec_index(c).view().parent_linkedlist_node.addr() == container_parent_node_addr(c)
             &&& ctn_mp.spec_index(c).write_owner() != Some(LockOwnerId::Min)
         }
@@ -32,7 +32,7 @@ pub proof fn container_objects_wf_at(ctn_mp: ContainerLockedMap, ctn_ptr: RwLock
         ctn_mp.view().spec_index(ctn_ptr).is_init(),
         ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr,
         ctn_mp.spec_index(ctn_ptr).inv(),
-        ctn_mp.spec_index(ctn_ptr).view().root_process_removed.view() ==> ctn_mp.spec_index(ctn_ptr).being_killed(),
+        ctn_mp.spec_index(ctn_ptr).view().root_prc_removed.view() ==> ctn_mp.spec_index(ctn_ptr).being_killed(),
         ctn_mp.spec_index(ctn_ptr).is_init(),
         ctn_mp.spec_index(ctn_ptr).view().inv(),
         ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().no_duplicates(),
@@ -339,14 +339,14 @@ pub proof fn container_insert_child_into_ancestor_subtree_sets(tracked ctn_mp: &
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_rodata() == old(ctn_mp).spec_index(c).view_rodata(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view().uppertree_seq]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view().uppertree_seq == old(ctn_mp).spec_index(c).view().uppertree_seq,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_threads]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_threads == old(ctn_mp).spec_index(c).view_ghost().owned_threads,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_processes]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_processes == old(ctn_mp).spec_index(c).view_ghost().owned_processes,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads == old(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_endpoints]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_endpoints == old(ctn_mp).spec_index(c).view_ghost().owned_endpoints,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_thrds]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_thrds == old(ctn_mp).spec_index(c).view_ghost().owned_thrds,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_prcs]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_prcs == old(ctn_mp).spec_index(c).view_ghost().owned_prcs,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds == old(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_edps]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_edps == old(ctn_mp).spec_index(c).view_ghost().owned_edps,
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).locking_thread()]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).locking_thread() == old(ctn_mp).spec_index(c).locking_thread(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).being_killed()]
@@ -365,9 +365,9 @@ pub proof fn container_insert_child_into_ancestor_subtree_sets(tracked ctn_mp: &
         let c0 = ancestors.spec_index(0);
         assert(ancestors.to_set().contains(c0)) by { ancestors.to_set_ensures(); };
         ctn_mp.update_ghost(c0, ContainerGhost {
-            subtree_set: Ghost(ctn_mp.spec_index(c0).view_ghost().subtree_set.view().insert(child_ctn_ptr)), owned_processes: ctn_mp.spec_index(c0).view_ghost().owned_processes,
-            owned_threads: ctn_mp.spec_index(c0).view_ghost().owned_threads, owned_indirect_threads: ctn_mp.spec_index(c0).view_ghost().owned_indirect_threads,
-            owned_endpoints: ctn_mp.spec_index(c0).view_ghost().owned_endpoints });
+            subtree_set: Ghost(ctn_mp.spec_index(c0).view_ghost().subtree_set.view().insert(child_ctn_ptr)), owned_prcs: ctn_mp.spec_index(c0).view_ghost().owned_prcs,
+            owned_thrds: ctn_mp.spec_index(c0).view_ghost().owned_thrds, owned_indirect_thrds: ctn_mp.spec_index(c0).view_ghost().owned_indirect_thrds,
+            owned_edps: ctn_mp.spec_index(c0).view_ghost().owned_edps });
         assert(ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
         assert(ancestors.drop_first().to_set().subset_of(ctn_mp.dom())) by { ancestors.to_set_ensures(); ancestors.drop_first().to_set_ensures(); };
         container_insert_child_into_ancestor_subtree_sets(ctn_mp, ancestors.drop_first(), child_ctn_ptr, held_locks, thread_id);
@@ -399,14 +399,14 @@ pub proof fn container_remove_child_from_ancestor_subtree_sets(tracked ctn_mp: &
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_rodata() == old(ctn_mp).spec_index(c).view_rodata(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view().uppertree_seq]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view().uppertree_seq == old(ctn_mp).spec_index(c).view().uppertree_seq,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_threads]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_threads == old(ctn_mp).spec_index(c).view_ghost().owned_threads,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_processes]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_processes == old(ctn_mp).spec_index(c).view_ghost().owned_processes,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads == old(ctn_mp).spec_index(c).view_ghost().owned_indirect_threads,
-        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_endpoints]
-            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_endpoints == old(ctn_mp).spec_index(c).view_ghost().owned_endpoints,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_thrds]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_thrds == old(ctn_mp).spec_index(c).view_ghost().owned_thrds,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_prcs]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_prcs == old(ctn_mp).spec_index(c).view_ghost().owned_prcs,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds == old(ctn_mp).spec_index(c).view_ghost().owned_indirect_thrds,
+        forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().owned_edps]
+            old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().owned_edps == old(ctn_mp).spec_index(c).view_ghost().owned_edps,
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).locking_thread()]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).locking_thread() == old(ctn_mp).spec_index(c).locking_thread(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).being_killed()]
@@ -425,9 +425,9 @@ pub proof fn container_remove_child_from_ancestor_subtree_sets(tracked ctn_mp: &
         let c0 = ancestors.spec_index(0);
         assert(ancestors.to_set().contains(c0)) by { ancestors.to_set_ensures(); };
         ctn_mp.update_ghost(c0, ContainerGhost {
-            subtree_set: Ghost(ctn_mp.spec_index(c0).view_ghost().subtree_set.view().remove(child_ctn_ptr)), owned_processes: ctn_mp.spec_index(c0).view_ghost().owned_processes,
-            owned_threads: ctn_mp.spec_index(c0).view_ghost().owned_threads, owned_indirect_threads: ctn_mp.spec_index(c0).view_ghost().owned_indirect_threads,
-            owned_endpoints: ctn_mp.spec_index(c0).view_ghost().owned_endpoints });
+            subtree_set: Ghost(ctn_mp.spec_index(c0).view_ghost().subtree_set.view().remove(child_ctn_ptr)), owned_prcs: ctn_mp.spec_index(c0).view_ghost().owned_prcs,
+            owned_thrds: ctn_mp.spec_index(c0).view_ghost().owned_thrds, owned_indirect_thrds: ctn_mp.spec_index(c0).view_ghost().owned_indirect_thrds,
+            owned_edps: ctn_mp.spec_index(c0).view_ghost().owned_edps });
         assert(ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
         assert(ancestors.drop_first().to_set().subset_of(ctn_mp.dom())) by { ancestors.to_set_ensures(); ancestors.drop_first().to_set_ensures(); };
         container_remove_child_from_ancestor_subtree_sets(ctn_mp, ancestors.drop_first(), child_ctn_ptr, held_locks, thread_id);

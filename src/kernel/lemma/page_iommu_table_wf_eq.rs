@@ -46,7 +46,7 @@ pub proof fn page_mappings_iommu_table_wf_preserved_for_page_iommu_fields_eq(con
             index_valid(NUM_PAGES, p_i) && (old_page_array.spec_index(p_i).view().view().is_mapped() || new_page_array.spec_index(p_i).view().view().is_mapped()) ==> {
                 &&& new_page_array.spec_index(p_i).view().view().state == old_page_array.spec_index(p_i).view().view().state
                 &&& new_page_array.spec_index(p_i).view().view().iommu_mappings() == old_page_array.spec_index(p_i).view().view().iommu_mappings()
-                &&& new_page_array.spec_index(p_i).view().view().owning_container == old_page_array.spec_index(p_i).view().view().owning_container
+                &&& new_page_array.spec_index(p_i).view().view().owning_ctn == old_page_array.spec_index(p_i).view().view().owning_ctn
             },
     ensures
         page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, new_page_array),

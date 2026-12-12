@@ -46,13 +46,13 @@ impl KernelK {
                 },
             final(self).allc_4k_mp.dom().contains(allocator_4k),
             final(self).allc_2m_mp.dom().contains(allocator_2m),
-            final(self).allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container,
-            final(self).allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container,
+            final(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn,
+            final(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn,
             final(self).allc_2m_mp.spec_index(allocator_2m).global_pool == old(self).allc_2m_mp.spec_index(allocator_2m).global_pool,
             forall|page: PageIndex| #![trigger final(self).pg_arr.spec_index(page).view().view().state] #![trigger final(self).pg_arr.lock_id_by_index(page)]
-                index_valid(NUM_PAGES, page) && (old(self).pg_arr.spec_index(page).view().view().state matches PageState::Free4k { allocator_ptr, state: _ } && allocator_ptr.view() == allocator_4k) ==> {
+                index_valid(NUM_PAGES, page) && (old(self).pg_arr.spec_index(page).view().view().state matches PageState::Free4k { allc_ptr: allocator_ptr, state: _ } && allocator_ptr.view() == allocator_4k) ==> {
                     &&& final(self).pg_arr.spec_index(page).view().view().state == old(self).pg_arr.spec_index(page).view().view().state
-                    &&& final(self).pg_arr.spec_index(page).view().view().owning_container == old(self).pg_arr.spec_index(page).view().view().owning_container
+                    &&& final(self).pg_arr.spec_index(page).view().view().owning_ctn == old(self).pg_arr.spec_index(page).view().view().owning_ctn
                     &&& final(self).pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR
                 },
             forall|target: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(target)] old(lctx).thread_lock_map().dom().contains(target) && old(self).thrd_mp.dom().contains(target) ==> {
@@ -74,7 +74,7 @@ impl KernelK {
             },
     {
         use_type_invariant(&*steps);
-        assert(steps.snapshot_u().thread_map[thread].quota_4k != kernel_k_to_kernel_u(*self).thread_map[thread].quota_4k) by {
+        assert(steps.snapshot_u().thrd_mp[thread].quota_4k != kernel_k_to_kernel_u(*self).thrd_mp[thread].quota_4k) by {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
@@ -82,15 +82,15 @@ impl KernelK {
         reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
-        assert(self.allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container) by {
+        assert(self.allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn) by {
             allocator_objects_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_objects_wf_at(self.allc_4k_mp, allocator_4k);
-            seq![self.allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
-            seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
+            seq![self.allc_4k_mp.spec_index(allocator_4k).owning_ctn].lemma_index_contains(0);
+            seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn].lemma_index_contains(0);
         };
-        assert(self.allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container) by {
+        assert(self.allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn) by {
             allocator_objects_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_objects_wf_at(self.allc_2m_mp, allocator_2m);
-            seq![self.allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
-            seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
+            seq![self.allc_2m_mp.spec_index(allocator_2m).owning_ctn].lemma_index_contains(0);
+            seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn].lemma_index_contains(0);
         };
         reveal(kernel_steps_prefix_unchanged);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -138,13 +138,13 @@ impl KernelK {
                 },
             final(self).allc_2m_mp.dom().contains(allocator_2m),
             final(self).allc_4k_mp.dom().contains(allocator_4k),
-            final(self).allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container,
-            final(self).allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container,
+            final(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn,
+            final(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn,
             final(self).allc_4k_mp.spec_index(allocator_4k).global_pool == old(self).allc_4k_mp.spec_index(allocator_4k).global_pool,
             forall|page: PageIndex| #![trigger final(self).pg_arr.spec_index(page).view().view().state] #![trigger final(self).pg_arr.lock_id_by_index(page)]
-                index_valid(NUM_PAGES, page) && (old(self).pg_arr.spec_index(page).view().view().state matches PageState::Free2m { allocator_ptr, state: _ } && allocator_ptr.view() == allocator_2m) ==> {
+                index_valid(NUM_PAGES, page) && (old(self).pg_arr.spec_index(page).view().view().state matches PageState::Free2m { allc_ptr: allocator_ptr, state: _ } && allocator_ptr.view() == allocator_2m) ==> {
                     &&& final(self).pg_arr.spec_index(page).view().view().state == old(self).pg_arr.spec_index(page).view().view().state
-                    &&& final(self).pg_arr.spec_index(page).view().view().owning_container == old(self).pg_arr.spec_index(page).view().view().owning_container
+                    &&& final(self).pg_arr.spec_index(page).view().view().owning_ctn == old(self).pg_arr.spec_index(page).view().view().owning_ctn
                     &&& final(self).pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR
                 },
             forall|target: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(target)] old(lctx).thread_lock_map().dom().contains(target) && old(self).thrd_mp.dom().contains(target) ==> {
@@ -166,7 +166,7 @@ impl KernelK {
             },
     {
         use_type_invariant(&*steps);
-        assert(steps.snapshot_u().thread_map[thread].quota_4k != kernel_k_to_kernel_u(*self).thread_map[thread].quota_4k) by {
+        assert(steps.snapshot_u().thrd_mp[thread].quota_4k != kernel_k_to_kernel_u(*self).thrd_mp[thread].quota_4k) by {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
@@ -174,15 +174,15 @@ impl KernelK {
         reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
-        assert(self.allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container) by {
+        assert(self.allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn) by {
             allocator_objects_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_objects_wf_at(self.allc_2m_mp, allocator_2m);
-            seq![self.allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
-            seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
+            seq![self.allc_2m_mp.spec_index(allocator_2m).owning_ctn].lemma_index_contains(0);
+            seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_ctn].lemma_index_contains(0);
         };
-        assert(self.allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container) by {
+        assert(self.allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn) by {
             allocator_objects_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_objects_wf_at(self.allc_4k_mp, allocator_4k);
-            seq![self.allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
-            seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
+            seq![self.allc_4k_mp.spec_index(allocator_4k).owning_ctn].lemma_index_contains(0);
+            seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_ctn].lemma_index_contains(0);
         };
         reveal(kernel_steps_prefix_unchanged);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -207,7 +207,7 @@ impl KernelSteps {
             final(self).snapshot_k() == *krnl,
     {
         use_type_invariant(&*self);
-        assert(self.snapshot_u().thread_map[thread].quota_4k != kernel_k_to_kernel_u(*krnl).thread_map[thread].quota_4k) by {
+        assert(self.snapshot_u().thrd_mp[thread].quota_4k != kernel_k_to_kernel_u(*krnl).thrd_mp[thread].quota_4k) by {
             kernel_thread_projection_at(&self.snapshot_k(), thread); kernel_thread_projection_at(krnl, thread);
         };
         self.end_kernel_step_raw(krnl, lctx);

@@ -10,10 +10,10 @@ impl WholePageTable {
         target_l1_p: PageMapPtr) -> bool {
         let l2_p = pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr;
         &&& post.higher == pre.higher
-        &&& post.lower == (PageTableLower { l2_perms: post.lower.l2_perms, mapping_4k: post.lower.mapping_4k, ..pre.lower })
-        &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
-        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
-        &&& post.lower.l2_perms.spec_index(l2_p).addr() == l2_p && post.lower.l2_perms.spec_index(l2_p).is_init()
+        &&& post.lower == (PageTableLower { l2_tables: post.lower.l2_tables, mapping_4k: post.lower.mapping_4k, ..pre.lower })
+        &&& post.lower.l2_tables.dom() == pre.lower.l2_tables.dom()
+        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_tables.spec_index(p)] p != l2_p ==> post.lower.l2_tables.spec_index(p) == pre.lower.l2_tables.spec_index(p)
+        &&& post.lower.l2_tables.spec_index(l2_p).addr() == l2_p && post.lower.l2_tables.spec_index(l2_p).is_init()
         &&& post.lower.l2_page_map(l2_p).addr() == l2_p
         &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
             p == l2_p && i != target_l2i ==> post.lower.l2_page_map(p).entry_lock(i) == pre.lower.l2_page_map(p).entry_lock(i)

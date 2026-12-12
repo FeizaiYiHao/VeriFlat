@@ -55,9 +55,9 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let prc_ptr = locked.process_ptr;
-    let thrd_ptr = locked.thread_ptr;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let prc_ptr = locked.prc_ptr;
+    let thrd_ptr = locked.thrd_ptr;
     let ghost entry_lctx = *old(lctx);
     let page = if slot < krnl.pci_bars.len() { krnl.pci_bars.page_2m(slot, index) } else { None };
     if page.is_none() {
@@ -74,8 +74,8 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let bdf = krnl.pci_bars.get(slot).bdf;
     assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
-    let pagetable = process.pagetable;
-    let ctn_ptr = process.owning_container;
+    let pagetable = process.pt_ptr;
+    let ctn_ptr = process.owning_ctn;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     assert({
@@ -87,10 +87,10 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         &&& pcid_valid(pcid)
         &&& pcid != KERNEL_DEFAULT_PCID
         &&& krnl.pt_mp.dom().contains(pagetable)
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr
-        &&& krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr
-        &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr
+        &&& krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr
+        &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         process_objects_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);

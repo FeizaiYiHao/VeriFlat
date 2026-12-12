@@ -41,7 +41,7 @@ pub(super) fn transfer_new_container_cpu(
         !old(krnl).cpu_set_mp.spec_index(parent_cpu_set).being_killed() && !old(krnl).cpu_set_mp.spec_index(child_cpu_set).being_killed(),
     ensures
         final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view() == (CpuView {
-            owning_container: child_ctn_ptr, container_depth: old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().depth,
+            owning_ctn: child_ctn_ptr, ctn_depth: old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().depth,
             ..old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view()
         }),
         final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().locking_thread() is None,
@@ -90,7 +90,7 @@ pub(super) fn transfer_new_container_cpu(
         }) by { container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, parent_ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, child_ctn_ptr); };
         assert({
             &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off
-            &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr
+            &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr
             &&& !krnl.cpu_set_mp.spec_index(child_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& krnl.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& krnl.cpu_set_mp.spec_index(parent_cpu_set).inv()

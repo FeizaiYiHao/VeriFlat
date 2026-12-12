@@ -36,8 +36,8 @@ pub fn syscall_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         !(ret is Success) ==> final(steps).view().len() == 0,
         ret is Success ==> unmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret is Success ==> {
-            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
-            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable;
+            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr;
             let va_range = spec_va_range_4k(va, len);
             &&& len > 0
             &&& va_4k_range_valid(va, len)
@@ -73,8 +73,8 @@ pub fn syscall_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    unmap_4k_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.process_ptr, locked.thread_ptr, Ghost(*old(lctx)), Tracked(cpu_perm),
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    unmap_4k_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.prc_ptr, locked.thrd_ptr, Ghost(*old(lctx)), Tracked(cpu_perm),
         Tracked(thread_perm))
 }
 }

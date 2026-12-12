@@ -3,12 +3,12 @@ verus! {
 use crate::*;
 
 impl WholePageTable {
-    /// Operation-state summary of `hide_l4_entry`: root entry `target_l4i` is now a placeholder for the same L3 page, and every 4K,
+    /// Operation-state summary of `hide_l4_entry`: L4 entry `target_l4i` is now a placeholder for the same L3 page, and every 4K,
     /// 2M and 1G mapping and every window under it leaves its map; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn hide_l4_entry_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index) -> bool {
         &&& post.higher == (PageTableHigher { l4_table: post.higher.l4_table, mapping_1g: post.higher.mapping_1g, ..pre.higher })
-        &&& post.lower == (PageTableLower { mapping_4k: post.lower.mapping_4k, mapping_2m: post.lower.mapping_2m, pagetable_window_locks: post.lower.pagetable_window_locks, ..pre.lower })
+        &&& post.lower == (PageTableLower { mapping_4k: post.lower.mapping_4k, mapping_2m: post.lower.mapping_2m, pt_window_locks: post.lower.pt_window_locks, ..pre.lower })
         &&& post.higher.l4_table.view().dom() == pre.higher.l4_table.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.higher.l4_table.view().spec_index(p)]
             pre.higher.l4_table.view().dom().contains(p) && p != pre.higher.cr3 ==> post.higher.l4_table.view().spec_index(p) == pre.higher.l4_table.view().spec_index(p)
@@ -23,7 +23,7 @@ impl WholePageTable {
         &&& post.higher.mapping_1g.view() == pre.higher.mapping_1g.view().remove_keys(pre.higher.mapping_1g.view().dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i))
         &&& post.lower.mapping_4k == pre.lower.mapping_4k.remove_keys(pre.lower.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i))
         &&& post.lower.mapping_2m == pre.lower.mapping_2m.remove_keys(pre.lower.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i))
-        &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks.remove_keys(pre.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i))
+        &&& post.lower.pt_window_locks == pre.lower.pt_window_locks.remove_keys(pre.lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i))
     }
 
     /// EOF closure of `hide_l4_entry`: every page-table invariant leaf.
@@ -32,7 +32,7 @@ impl WholePageTable {
             pre.wf(),
             pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            forall|p: PageMapPtr, i: L2Index| #![trigger pre.lower.l2_locking_thread(p, i)] pre.lower.l2_perms.dom().contains(p) && pre.higher.l2_rev_map.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> pre.lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger pre.lower.l2_locking_thread(p, i)] pre.lower.l2_tables.dom().contains(p) && pre.higher.l2_rev_mp.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> pre.lower.l2_locking_thread(p, i) is None,
             Self::hide_l4_entry_eof_transition_framing(pre, post, target_l4i),
         ensures
             post.wf(),
@@ -47,7 +47,7 @@ impl WholePageTable {
         assert(post.page_closure() =~= pre.page_closure() && (pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows())) by { reveal(WholePageTable::hide_l4_entry_eof_transition_framing); };
     }
 
-    /// EOF closure of `hide_l4_entry` for the root entries: every other root entry is unchanged and the target becomes the hidden
+    /// EOF closure of `hide_l4_entry` for the L4 entries: every other L4 entry is unchanged and the target becomes the hidden
     /// placeholder of the same L3 page.
     proof fn hide_l4_entry_eof_l4_entries(pre: Self, post: Self, target_l4i: L4Index)
         requires
@@ -83,7 +83,7 @@ impl WholePageTable {
         assert(post.higher.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
     }
 
-    /// EOF closure of `hide_l4_entry`: `wf_mapping_1g`; every 1G leaf under the root entry leaves the map with its walk.
+    /// EOF closure of `hide_l4_entry`: `wf_mapping_1g`; every 1G leaf under the L4 entry leaves the map with its walk.
     proof fn hide_l4_entry_eof_wf_mapping_1g(pre: Self, post: Self, target_l4i: L4Index)
         requires
             pre.wf(),
@@ -183,14 +183,14 @@ impl WholePageTable {
         broadcast use spec_va_2m_valid_index_roundtrip;
     }
 
-    /// EOF closure of `hide_l4_entry`: `wf_window_locks`; every window under the root entry leaves the map with its walk, and
+    /// EOF closure of `hide_l4_entry`: `wf_window_locks`; every window under the L4 entry leaves the map with its walk, and
     /// the L2 pages under it, now unresolvable, were all unlocked.
     proof fn hide_l4_entry_eof_wf_window_locks(pre: Self, post: Self, target_l4i: L4Index)
         requires
             pre.wf(),
             pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
-            forall|p: PageMapPtr, i: L2Index| #![trigger pre.lower.l2_locking_thread(p, i)] pre.lower.l2_perms.dom().contains(p) && pre.higher.l2_rev_map.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> pre.lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger pre.lower.l2_locking_thread(p, i)] pre.lower.l2_tables.dom().contains(p) && pre.higher.l2_rev_mp.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> pre.lower.l2_locking_thread(p, i) is None,
             Self::hide_l4_entry_eof_transition_framing(pre, post, target_l4i),
         ensures
             post.wf_window_locks(),
@@ -203,7 +203,7 @@ impl WholePageTable {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
     }
 
-    /// EOF closure of `hide_l4_entry`: the root entry no longer resolves and every walk under another root entry is unchanged.
+    /// EOF closure of `hide_l4_entry`: the L4 entry no longer resolves and every walk under another L4 entry is unchanged.
     pub(super) proof fn hide_l4_entry_eof_resolve(pre: Self, post: Self, target_l4i: L4Index)
         requires
             pre.wf(),

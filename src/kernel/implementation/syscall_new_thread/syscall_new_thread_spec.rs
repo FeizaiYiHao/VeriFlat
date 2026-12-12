@@ -12,13 +12,13 @@ verus! {
 /// empty shared descriptor.
 /// A cpu no longer Running or marked by a killer returns CpuIdle first.
 pub open spec fn new_thread_syscall_result(pre: KernelU, cpu_id: CpuId, edp_idx: Option<EndpointIdx>) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if pre.process_map.spec_index(cpu.current_process->Some_0).killed { RetValueType::ErrorProcessKilled }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed { RetValueType::ErrorProcessKilled }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if thread.quota_4k == 0 { RetValueType::ErrorNoQuota }
-    else if edp_idx is Some && thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
+    else if edp_idx is Some && thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
     else { RetValueType::Success }
 }
 
@@ -27,23 +27,23 @@ pub open spec fn new_thread_syscall_result(pre: KernelU, cpu_id: CpuId, edp_idx:
 /// live descriptor. The cpu, the process, the thread, and that endpoint are unlocked.
 #[verifier::opaque]
 pub open spec fn new_thread_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: Option<EndpointIdx>) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(cpu.owning_container)
-    &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-    &&& !old_u.process_map.spec_index(prc_ptr).killed
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
+    &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+    &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
     &&& thread.lock_state is Unlocked
-    &&& thread.owning_container == cpu.owning_container
+    &&& thread.owning_ctn == cpu.owning_ctn
     &&& thread.quota_4k >= 1
     &&& (edp_idx is Some ==> {
         &&& edp_idx_valid(edp_idx->Some_0)
-        &&& thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int) is Some
-        &&& old_u.endpoint_map.dom().contains(edp_ptr)
-        &&& old_u.endpoint_map.spec_index(edp_ptr).lock_state is Unlocked
+        &&& thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is Some
+        &&& old_u.edp_mp.dom().contains(edp_ptr)
+        &&& old_u.edp_mp.spec_index(edp_ptr).lock_state is Unlocked
     })
 }
 
@@ -51,46 +51,46 @@ pub open spec fn new_thread_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_id
 /// records `regs` and `edp_idx` in the thread's progress.
 #[verifier::opaque]
 pub open spec fn new_thread_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let locked = KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.process_map.spec_index(prc_ptr) }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..thread }),
-        endpoint_map: match edp_idx {
-            Some(edp_idx) => old_u.endpoint_map.insert(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0) }),
-            None => old_u.endpoint_map,
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.prc_mp.spec_index(prc_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..thread }),
+        edp_mp: match edp_idx {
+            Some(edp_idx) => old_u.edp_mp.insert(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0) }),
+            None => old_u.edp_mp,
         },
         ..old_u
     };
-    new_u == (KernelU { thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, endpoint_index: edp_idx }), ..locked.thread_map.spec_index(thrd_ptr) }), ..locked })
+    new_u == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, edp_idx }), ..locked.thrd_mp.spec_index(thrd_ptr) }), ..locked })
 }
 
 /// Finishing runs while the running thread records a thread creation with a valid endpoint index and
 /// holds the cpu, its process, itself, and the recorded endpoint.
 #[verifier::opaque]
 pub open spec fn new_thread_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_idx = thread.syscall_progress->Some_0->NewThread_endpoint_index;
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_idx = thread.syscall_progress->Some_0->NewThread_edp_idx;
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_process is Some
-    &&& cpu.current_thread is Some
-    &&& old_u.process_map.dom().contains(prc_ptr)
-    &&& old_u.process_map.spec_index(prc_ptr).lock_state is WriteLocked
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is WriteLocked
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& thread.syscall_progress->Some_0 is NewThread
     &&& (edp_idx is Some ==> {
         &&& edp_idx_valid(edp_idx->Some_0)
-        &&& old_u.endpoint_map.dom().contains(edp_ptr)
-        &&& old_u.endpoint_map.spec_index(edp_ptr).lock_state is WriteLocked
+        &&& old_u.edp_mp.dom().contains(edp_ptr)
+        &&& old_u.edp_mp.spec_index(edp_ptr).lock_state is WriteLocked
     })
 }
 
@@ -100,22 +100,22 @@ pub open spec fn new_thread_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
 /// locks are released.
 #[verifier::opaque]
 pub open spec fn new_thread_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
-    let edp_ptr = match progress->NewThread_endpoint_index { Some(edp_idx) => thread.endpoint_descriptors.spec_index(edp_idx as int), None => None };
+    let edp_ptr = match progress->NewThread_edp_idx { Some(edp_idx) => thread.edp_descriptors.spec_index(edp_idx as int), None => None };
     kernel_u_new_thread_changed(KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..old_u.process_map.spec_index(prc_ptr) }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread }),
-        endpoint_map: match edp_ptr {
-            Some(e) => old_u.endpoint_map.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map.spec_index(e) }),
-            None => old_u.endpoint_map,
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..old_u.prc_mp.spec_index(prc_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread }),
+        edp_mp: match edp_ptr {
+            Some(e) => old_u.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.edp_mp.spec_index(e) }),
+            None => old_u.edp_mp,
         },
         ..old_u
-    }, new_u, prc_ptr, thrd_ptr, cpu.owning_container, cpu_id, new_u.process_map.spec_index(prc_ptr).owned_threads.last(), progress->NewThread_regs, edp_ptr, None)
+    }, new_u, prc_ptr, thrd_ptr, cpu.owning_ctn, cpu_id, new_u.prc_mp.spec_index(prc_ptr).owned_thrds.last(), progress->NewThread_regs, edp_ptr, None)
 }
 
 /// The partial trace after entering: one enter step from `pre`.

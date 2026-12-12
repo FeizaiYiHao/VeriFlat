@@ -25,22 +25,22 @@ fn mmap_2m_fill_page_directories(
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
         old(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
         old(krnl).prc_mp.dom().contains(prc_ptr),
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2,
@@ -83,7 +83,7 @@ fn mmap_2m_fill_page_directories(
             &&& window_perms.index(w).state() is WriteLock
             &&& window_perms.index(w).thread_id() == old(lctx).thread_id()
             &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
@@ -110,15 +110,15 @@ fn mmap_2m_fill_page_directories(
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata(),
         final(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
         final(krnl).prc_mp.dom().contains(prc_ptr),
-        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !thread_is_dangling(final(krnl).thrd_mp.spec_index(thrd_ptr)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -157,7 +157,7 @@ fn mmap_2m_fill_page_directories(
             &&& ret.view().index(w).state() is WriteLock
             &&& ret.view().index(w).thread_id() == final(lctx).thread_id()
             &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
 {
@@ -230,22 +230,22 @@ pub(super) fn mmap_2m_fill_range_structure(
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
         old(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
         old(krnl).prc_mp.dom().contains(prc_ptr),
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range.len,
@@ -280,7 +280,7 @@ pub(super) fn mmap_2m_fill_range_structure(
             &&& window_perms.index(w).state() is WriteLock
             &&& window_perms.index(w).thread_id() == old(lctx).thread_id()
             &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
@@ -306,15 +306,15 @@ pub(super) fn mmap_2m_fill_range_structure(
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata(),
         final(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
         final(krnl).prc_mp.dom().contains(prc_ptr),
-        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !thread_is_dangling(final(krnl).thrd_mp.spec_index(thrd_ptr)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -346,7 +346,7 @@ pub(super) fn mmap_2m_fill_range_structure(
             &&& ret.view().dom().contains(w)
             &&& ret.view().index(w).state() is WriteLock
             &&& ret.view().index(w).thread_id() == final(lctx).thread_id()
-            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
 {
@@ -386,27 +386,27 @@ pub(super) fn mmap_2m_fill_range_structure(
             krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
             krnl.cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
             !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-            krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-            krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+            krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+            krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
             krnl.cpu_op.view().view()[cpu_id as int] is InStep,
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
             krnl.ctn_mp.dom().contains(ctn_ptr),
             krnl.ctn_mp.spec_index(ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata(),
-            krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
+            krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
             krnl.allc_4k_mp.dom().contains(alloc_ptr_4k),
             krnl.prc_mp.dom().contains(prc_ptr),
-            krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-            krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+            krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+            krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.dom().contains(thrd_ptr),
             !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
             !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr)),
             krnl.thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
-            krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-            krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+            krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+            krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-            krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+            krnl.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
             krnl.thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
             krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -461,7 +461,7 @@ pub(super) fn mmap_2m_fill_range_structure(
                 &&& window_perms.index(w).thread_id() == lctx.thread_id()
                 &&& typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
                 &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
+                    == (RwLockState::Write { thrd_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
                 &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
             },
             0 < i ==> forall|l4i: L4Index, l3i: L3Index|

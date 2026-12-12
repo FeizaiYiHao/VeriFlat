@@ -137,8 +137,8 @@ pub enum Allocated4kPageState {
     As1gAllocator,
     /// Root object of a CPU (`PT_TYPE`) or IOMMU (`IOMMU_TYPE`) page table.
     AsPageTableRoot { table_type: PTType },
-    /// Table-walk page of the page table rooted at `pagetable_root`.
-    PageTable { pagetable_root: RwLockPageTableRoot, table_type: PTType },
+    /// Table-walk page of the page table rooted at `pt_root`.
+    PageTable { pt_root: RwLockPageTableRoot, table_type: PTType },
 }
 #[allow(inconsistent_fields)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,15 +159,15 @@ pub enum PageState {
     Unavailable,
     Allocated4k { state: Allocated4kPageState },
     Allocated2m { state: Allocated2mPageState },
-    Free4k { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    Free2m { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    Free1g { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    /// Freshly allocated from the allocator, staged in `thread_ptr`'s
-    /// `temp_alloc_cache_{4k,2m,1g}` while the thread write-lock is held. Not
+    Free4k { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    Free2m { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    Free1g { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    /// Freshly allocated from the allocator, staged in `thrd_ptr`'s
+    /// `temp_allc_cache_{4k,2m,1g}` while the thread write-lock is held. Not
     /// yet wired into a page table.
-    Owned4k { thread_ptr: RwLockThreadPtr },
-    Owned2m { thread_ptr: RwLockThreadPtr },
-    Owned1g { thread_ptr: RwLockThreadPtr },
+    Owned4k { thrd_ptr: RwLockThreadPtr },
+    Owned2m { thrd_ptr: RwLockThreadPtr },
+    Owned1g { thrd_ptr: RwLockThreadPtr },
     Mapped4k,
     Mapped2m,
     Mapped1g,
@@ -289,7 +289,7 @@ pub enum RetValueType {
     ErrorPciBarSlotInvalid,
     /// The leaf at `va` is absent or is not an IO leaf.
     ErrorPciBarNotMapped,
-    /// A page fault of a thread without a pager endpoint (`pager_endpoint_index` None); the trap glue ends the thread.
+    /// A page fault of a thread without a pager endpoint (`pager_edp_idx` None); the trap glue ends the thread.
     ErrorNoPager,
     /// The running thread has no recorded caller blocked by the page-fault entry.
     ErrorNoPageFaultCaller,

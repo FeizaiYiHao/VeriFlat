@@ -27,19 +27,19 @@ proof fn kill_container_pages_eof_memory(pre: KernelK, post: KernelK, ctn_ptr: R
             let target = pre.ctn_mp.spec_index(ctn_ptr);
             let ro = target.view_rodata().view();
             &&& target.being_killed()
-            &&& target.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& target.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& target.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& target.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+            &&& target.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& target.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
             &&& target.view().children.view().len() == 0
-            &&& pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
-            &&& pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).quota.view().value == 0
-            &&& pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).quota.view().value == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
+            &&& pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
+            &&& pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
         }),
     ensures post.memory_management_inv(),
 {
@@ -75,10 +75,10 @@ proof fn kill_container_pages_eof_process(pre: KernelK, post: KernelK, ctn_ptr: 
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.edp_mp, post.edp_mp); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
-        container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by {
+        container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp);
     };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { reveal(container_scheduler_wf); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
@@ -103,19 +103,19 @@ pub(crate) proof fn kill_container_pages_eof_retire_ready(pre: KernelK, post: Ke
             let target = pre.ctn_mp.spec_index(ctn_ptr);
             let ro = target.view_rodata().view();
             &&& target.being_killed()
-            &&& target.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& target.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& target.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& target.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+            &&& target.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& target.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
             &&& target.view().children.view().len() == 0
-            &&& pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
-            &&& pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).quota.view().value == 0
-            &&& pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).quota.view().value == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
+            &&& pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
+            &&& pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
+            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
         }),
     ensures
         post.inv(),

@@ -17,18 +17,18 @@ pub proof fn kernel_container_locked_and_marked_implies_u_step(before: &KernelK,
         after.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id),
         after.ctn_mp.spec_index(ctn_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).container_map.dom().contains(ctn_ptr),
+        kernel_k_to_kernel_u(*before).ctn_mp.dom().contains(ctn_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.container_map[ctn_ptr] }), ..pre
+                ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.ctn_mp[ctn_ptr] }), ..pre
             })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    assert_maps_equal!(post.container_map, pre.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.container_map[ctn_ptr] }), c => {
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.ctn_mp[ctn_ptr] }), c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);

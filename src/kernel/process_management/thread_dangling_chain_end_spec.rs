@@ -25,7 +25,7 @@ pub open spec fn thread_dangling_chain_end_wf(thrd_mp: ThreadLockedMap) -> bool 
                 &&& thread_lock.view_ghost().chain_end is Some
                 &&& thrd_mp.dom().contains(end_thrd_ptr)
                 &&& !thread_is_dangling(end_thread_lock)
-                &&& end_thread_lock.view().owning_container == thread_lock.view().owning_container
+                &&& end_thread_lock.view().owning_ctn == thread_lock.view().owning_ctn
                 &&& thread_lock.view().call_depth.view() < end_thread_lock.view().call_depth.view()
                 // a dangling callee that no killer holds shares the end; otherwise the callee is the end
                 &&& thread_lock.view().callee is Some ==> {
@@ -39,7 +39,7 @@ pub open spec fn thread_dangling_chain_end_wf(thrd_mp: ThreadLockedMap) -> bool 
                 &&& thread_lock.view().callee is None ==> {
                     &&& thread_lock.locking_thread() is Write
                     &&& end_thread_lock.locking_thread() is Write
-                    &&& thread_lock.locking_thread()->Write_thread_id == end_thread_lock.locking_thread()->Write_thread_id
+                    &&& thread_lock.locking_thread()->Write_thrd_id == end_thread_lock.locking_thread()->Write_thrd_id
                 }
             }
 }
@@ -59,7 +59,7 @@ pub proof fn thread_dangling_chain_end_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr:
             &&& thread_lock.view_ghost().chain_end is Some
             &&& thrd_mp.dom().contains(end_ptr)
             &&& !thread_is_dangling(end_thread_lock)
-            &&& end_thread_lock.view().owning_container == thread_lock.view().owning_container
+            &&& end_thread_lock.view().owning_ctn == thread_lock.view().owning_ctn
             &&& thread_lock.view().call_depth.view() < end_thread_lock.view().call_depth.view()
             &&& thread_lock.view().callee is Some ==> {
                 let callee_thread_lock = thrd_mp.spec_index(thread_lock.view().callee.unwrap());
@@ -71,7 +71,7 @@ pub proof fn thread_dangling_chain_end_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr:
             &&& thread_lock.view().callee is None ==> {
                 &&& thread_lock.locking_thread() is Write
                 &&& end_thread_lock.locking_thread() is Write
-                &&& thread_lock.locking_thread()->Write_thread_id == end_thread_lock.locking_thread()->Write_thread_id
+                &&& thread_lock.locking_thread()->Write_thrd_id == end_thread_lock.locking_thread()->Write_thrd_id
             }
         }),
 { reveal(thread_dangling_chain_end_wf); }
@@ -103,7 +103,7 @@ pub proof fn thread_dangling_chain_end_on_caller_chain(thrd_mp: ThreadLockedMap,
         forall|u: RwLockThreadPtr| #![trigger thrd_mp.spec_index(u).locking_thread()]
             thrd_mp.dom().contains(u) && thread_is_dangling(thrd_mp.spec_index(u)) && !thrd_mp.spec_index(u).being_killed() && thrd_mp.spec_index(u).view().callee is None
                 && thrd_mp.spec_index(x).locking_thread() is Write && thrd_mp.spec_index(u).locking_thread() is Write
-                ==> thrd_mp.spec_index(u).locking_thread()->Write_thread_id != thrd_mp.spec_index(x).locking_thread()->Write_thread_id,
+                ==> thrd_mp.spec_index(u).locking_thread()->Write_thrd_id != thrd_mp.spec_index(x).locking_thread()->Write_thrd_id,
     ensures
         forall|t: RwLockThreadPtr| #![trigger thrd_mp.spec_index(t).view_ghost()]
             thrd_mp.dom().contains(t) && thread_is_dangling(thrd_mp.spec_index(t)) && !thrd_mp.spec_index(t).being_killed()
@@ -143,7 +143,7 @@ pub proof fn thread_map_set_chain_end_along_dangling_caller_chain(tracked thrd_m
             chain.contains(v) ==> {
                 let thread = old(thrd_mp).spec_index(v).view();
                 &&& old(thrd_mp).dom().contains(v)
-                &&& thread.owning_container == old(thrd_mp).spec_index(cur).view().owning_container
+                &&& thread.owning_ctn == old(thrd_mp).spec_index(cur).view().owning_ctn
                 &&& thread.caller is Some && thread_is_dangling(old(thrd_mp).spec_index(thread.caller.unwrap())) ==> chain.contains(thread.caller.unwrap())
                 &&& v != cur ==> {
                     &&& thread_is_dangling(old(thrd_mp).spec_index(v))
@@ -176,7 +176,7 @@ pub proof fn thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(p
             pre.dom().contains(u) ==> {
                 &&& post.dom().contains(u)
                 &&& thread_is_dangling(post.spec_index(u)) == thread_is_dangling(pre.spec_index(u))
-                &&& post.spec_index(u).view().owning_container == pre.spec_index(u).view().owning_container
+                &&& post.spec_index(u).view().owning_ctn == pre.spec_index(u).view().owning_ctn
                 &&& post.spec_index(u).view().call_depth == pre.spec_index(u).view().call_depth
                 &&& thread_is_dangling(pre.spec_index(u)) ==> {
                     &&& post.spec_index(u).being_killed() == pre.spec_index(u).being_killed()
@@ -185,7 +185,7 @@ pub proof fn thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(p
                     &&& post.spec_index(u).view().caller == pre.spec_index(u).view().caller
                 }
                 &&& pre.spec_index(u).locking_thread() is Write ==> post.spec_index(u).locking_thread() is Write
-                    && post.spec_index(u).locking_thread()->Write_thread_id == pre.spec_index(u).locking_thread()->Write_thread_id
+                    && post.spec_index(u).locking_thread()->Write_thrd_id == pre.spec_index(u).locking_thread()->Write_thrd_id
             },
         forall|u: RwLockThreadPtr| #![trigger post.spec_index(u)] post.dom().contains(u) && !pre.dom().contains(u) ==> !thread_is_dangling(post.spec_index(u)),
     ensures

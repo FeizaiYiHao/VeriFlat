@@ -25,7 +25,7 @@ pub(super) fn iommu_unmap_4k_unlock_thread_rejected(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
+            &&& post.locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
@@ -36,7 +36,7 @@ pub(super) fn iommu_unmap_4k_unlock_thread_rejected(
             let pre = old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr);
             let post = old(krnl).ctn_mp.spec_index(ctn_ptr);
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: container_perm.token() })
+            &&& post.locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: container_perm.token() })
             &&& post.write_owner_u() == Some(LockOwnerId::Some(old(steps).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().depth))
             &&& post.view() == pre.view()
             &&& post.view_rodata() == pre.view_rodata()
@@ -51,7 +51,7 @@ pub(super) fn iommu_unmap_4k_unlock_thread_rejected(
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).ctn_mp.dom().contains(ctn_ptr) && !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
-        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         old(krnl).prc_mp.dom().contains(prc_ptr) && !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         old(krnl).thrd_mp.dom().contains(thrd_ptr) && !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -117,7 +117,7 @@ pub(super) fn iommu_unmap_4k_unlock_rejected(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
+            &&& post.locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
@@ -128,7 +128,7 @@ pub(super) fn iommu_unmap_4k_unlock_rejected(
             let pre = old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr);
             let post = old(krnl).ctn_mp.spec_index(ctn_ptr);
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: container_perm.token() })
+            &&& post.locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: container_perm.token() })
             &&& post.write_owner_u() == Some(LockOwnerId::Some(old(steps).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().depth))
             &&& post.view() == pre.view()
             &&& post.view_rodata() == pre.view_rodata()
@@ -144,7 +144,7 @@ pub(super) fn iommu_unmap_4k_unlock_rejected(
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).ctn_mp.dom().contains(ctn_ptr) && !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
-        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         old(krnl).prc_mp.dom().contains(prc_ptr) && !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         old(krnl).thrd_mp.dom().contains(thrd_ptr) && !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),

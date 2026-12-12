@@ -27,16 +27,16 @@ pub open spec fn ipc_ret_from_rendezvous_step(ret: RetValueType) -> bool {
 /// (where a `blocking` thread waits instead), or a killed queue head.
 #[verifier::opaque]
 pub open spec fn ipc_entry_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, blocking: bool) -> Option<RetValueType> {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let endpoint = pre.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
-    if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
-    else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let endpoint = pre.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
+    if !(cpu.state is Running) || cpu.being_killed { Some(RetValueType::CpuIdle) }
+    else if thread.being_killed { Some(RetValueType::ErrorThreadKilled) }
     else if waiting_state is RECEIVING_CALL && thread.caller is Some { Some(RetValueType::ErrorReplyOutOfPhase) }
-    else if thread.endpoint_descriptors.spec_index(edp_idx as int) is None { Some(RetValueType::ErrorInvalidEndpoint) }
+    else if thread.edp_descriptors.spec_index(edp_idx as int) is None { Some(RetValueType::ErrorInvalidEndpoint) }
     else if endpoint.queue.len() == 0 || (endpoint.queue_state is SEND) == waiting_state.is_endpoint_send_waiting() {
         if blocking { Some(RetValueType::CpuIdle) } else if endpoint.queue.len() == 0 { Some(RetValueType::ErrorIpcNoPeer) } else { Some(RetValueType::ErrorIpcSameDirection) }
-    } else if pre.thread_map.spec_index(endpoint.queue.spec_index(0)).killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    } else if pre.thrd_mp.spec_index(endpoint.queue.spec_index(0)).being_killed { Some(RetValueType::ErrorIpcPeerKilled) }
     else { None }
 }
 
@@ -64,9 +64,9 @@ pub open spec fn ipc_peer_result(payload: IpcPayload, ret: RetValueType, peer_st
 
 /// The Off CPU handed over by a successful CPU rendezvous and the receiving thread whose container takes it.
 pub open spec fn ipc_cpu_transfer(u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload, ret: RetValueType) -> Option<(CpuId, RwLockThreadPtr)> {
-    let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = u.thread_map.spec_index(thrd_ptr);
-    let endpoint = u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
+    let thrd_ptr = u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = u.thrd_mp.spec_index(thrd_ptr);
+    let endpoint = u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
     if payload is Cpu && ret is Success { Some((payload->Cpu_cpu_id, endpoint.queue.spec_index(0))) }
     else if payload is ReceiveCpu && ret is SuccessUsize { Some((ret->SuccessUsize_value, thrd_ptr)) }
     else { None }
@@ -74,12 +74,12 @@ pub open spec fn ipc_cpu_transfer(u: KernelU, cpu_id: CpuId, edp_idx: EndpointId
 
 /// The PCI function handed over by a successful PCI rendezvous with its sending and receiving processes.
 pub open spec fn ipc_pci_transfer(u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType) -> Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)> {
-    let thread = u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    let peer_thread = u.thread_map.spec_index(u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
+    let thread = u.thrd_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    let peer_thread = u.thrd_mp.spec_index(u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
     let sends = waiting_state is SENDING;
     match payload {
         IpcPayload::Pci { bus, dev, fun } if ret is Success => Some(((bus as usize, dev as usize, fun as usize),
-            if sends { thread.owning_proc } else { peer_thread.owning_proc }, if sends { peer_thread.owning_proc } else { thread.owning_proc })),
+            if sends { thread.owning_prc } else { peer_thread.owning_prc }, if sends { peer_thread.owning_prc } else { thread.owning_prc })),
         _ => None,
     }
 }
@@ -88,27 +88,27 @@ pub open spec fn ipc_pci_transfer(u: KernelU, cpu_id: CpuId, edp_idx: EndpointId
 /// endpoint descriptor at `edp_idx`; the cpu, the thread, and the endpoint are unlocked.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_at_entry(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_descriptor = thread.endpoint_descriptors.spec_index(edp_idx as int);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_descriptor = thread.edp_descriptors.spec_index(edp_idx as int);
     let edp_ptr = edp_descriptor->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& edp_idx_valid(edp_idx)
     &&& thread.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& edp_descriptor is Some
-    &&& old_u.endpoint_map.dom().contains(edp_ptr)
-    &&& old_u.endpoint_map.spec_index(edp_ptr).lock_state is Unlocked
-    &&& !old_u.endpoint_map.spec_index(edp_ptr).queue.contains(cpu.current_thread->Some_0)
+    &&& old_u.edp_mp.dom().contains(edp_ptr)
+    &&& old_u.edp_mp.spec_index(edp_ptr).lock_state is Unlocked
+    &&& !old_u.edp_mp.spec_index(edp_ptr).queue.contains(cpu.current_thrd->Some_0)
 }
 
 /// The endpoint queue is empty or waits in the running thread's direction, so the running thread blocks.
 #[verifier::opaque]
 pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let endpoint = old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let endpoint = old_u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& waiting_state.is_endpoint_waiting()
     &&& endpoint.queue.len() == 0 || (endpoint.queue_state is SEND) == waiting_state.is_endpoint_send_waiting()
@@ -117,8 +117,8 @@ pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: Endp
 /// User-visible blocking step: the running thread waits on the endpoint with `payload` and its CPU goes idle.
 #[verifier::opaque]
 pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
     kernel_u_ipc_block_changed(old_u, new_u, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, flushed_default_pcid)
 }
 
@@ -128,34 +128,34 @@ pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, e
 /// and a PCI handover of an attached function needs the sender's IOMMU table unlocked.
 #[verifier::opaque]
 pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
-    let peer_thread = old_u.thread_map.spec_index(endpoint.queue.spec_index(0));
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
+    let peer_thread = old_u.thrd_mp.spec_index(endpoint.queue.spec_index(0));
     let result = ipc_rendezvous_result(old_u, cpu_id, edp_idx, waiting_state, payload);
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& waiting_state.is_endpoint_waiting()
     &&& endpoint.queue.len() > 0
     &&& (endpoint.queue_state is SEND) != waiting_state.is_endpoint_send_waiting()
-    &&& old_u.thread_map.dom().contains(endpoint.queue.spec_index(0))
+    &&& old_u.thrd_mp.dom().contains(endpoint.queue.spec_index(0))
     &&& peer_thread.lock_state is Unlocked
-    &&& !peer_thread.killed
+    &&& !peer_thread.being_killed
     &&& peer_thread.state.is_endpoint_waiting()
-    &&& peer_thread.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& old_u.container_map.dom().contains(peer_thread.owning_container)
+    &&& peer_thread.blocking_edp_ptr == Some(edp_ptr)
+    &&& old_u.ctn_mp.dom().contains(peer_thread.owning_ctn)
     // A CPU handover that passes the type and same-container checks reads the cpu sets of both containers.
     &&& (payload is Cpu || payload is ReceiveCpu) && !(result is ErrorIpcTypeMismatch) && !(result is ErrorIpcSameContainer) ==> {
-        &&& old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is Unlocked
-        &&& old_u.container_map.spec_index(peer_thread.owning_container).cpu_set_lock is Unlocked
+        &&& old_u.ctn_mp.spec_index(thread.owning_ctn).cpu_set_lock is Unlocked
+        &&& old_u.ctn_mp.spec_index(peer_thread.owning_ctn).cpu_set_lock is Unlocked
     }
-    &&& ipc_cpu_transfer(old_u, cpu_id, edp_idx, payload, result) matches Some((transfer_cpu_id, _)) ==> old_u.cpu_array.spec_index(transfer_cpu_id as int).lock_state is Unlocked
+    &&& ipc_cpu_transfer(old_u, cpu_id, edp_idx, payload, result) matches Some((transfer_cpu_id, _)) ==> old_u.cpu_arr.spec_index(transfer_cpu_id as int).lock_state is Unlocked
     &&& ipc_pci_transfer(old_u, cpu_id, edp_idx, waiting_state, payload, result) matches Some((bdf, sender_prc_ptr, _)) ==> old_u.iommu_root_table.attached.spec_index(bdf.0 as int).spec_index(bdf.1 as int).spec_index(bdf.2 as int)
-        && old_u.process_map.spec_index(sender_prc_ptr).iommu_table is Some ==> old_u.process_map.spec_index(sender_prc_ptr).iommu_table->Some_0.lock_state is Unlocked
+        && old_u.prc_mp.spec_index(sender_prc_ptr).it is Some ==> old_u.prc_mp.spec_index(sender_prc_ptr).it->Some_0.lock_state is Unlocked
     // A PCI handover that passes the type and same-process checks reads both processes' page tables.
     &&& payload is Pci && (result is Success || result is ErrorIpcPciOwnerMismatch || result is ErrorIpcPciBarMapped || result is ErrorIpcPciReceiverFull) ==> {
-        &&& old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.lock_state is Unlocked
-        &&& old_u.process_map.spec_index(peer_thread.owning_proc).pagetable->Some_0.lock_state is Unlocked
+        &&& old_u.prc_mp.spec_index(thread.owning_prc).pt->Some_0.lock_state is Unlocked
+        &&& old_u.prc_mp.spec_index(peer_thread.owning_prc).pt->Some_0.lock_state is Unlocked
     }
 }
 
@@ -164,11 +164,11 @@ pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx:
 /// handover moves the detached function to the receiving process.
 #[verifier::opaque]
 pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
     let result = ipc_rendezvous_result(old_u, cpu_id, edp_idx, waiting_state, payload);
-    let peer_thrd_ptr = old_u.endpoint_map.spec_index(edp_ptr).queue.spec_index(0);
-    kernel_u_ipc_rendezvous_changed(old_u, new_u, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, ipc_peer_result(payload, result, old_u.thread_map.spec_index(peer_thrd_ptr).state),
+    let peer_thrd_ptr = old_u.edp_mp.spec_index(edp_ptr).queue.spec_index(0);
+    kernel_u_ipc_rendezvous_changed(old_u, new_u, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, ipc_peer_result(payload, result, old_u.thrd_mp.spec_index(peer_thrd_ptr).state),
         ipc_cpu_transfer(old_u, cpu_id, edp_idx, payload, result), ipc_pci_transfer(old_u, cpu_id, edp_idx, waiting_state, payload, result))
 }
 
@@ -178,7 +178,7 @@ pub open spec fn ipc_ordinary_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
-    if ret is CpuIdle && (!(pre.cpu_array.spec_index(cpu_id as int).state is Running) || pre.cpu_array.spec_index(cpu_id as int).killed) {
+    if ret is CpuIdle && (!(pre.cpu_arr.spec_index(cpu_id as int).state is Running) || pre.cpu_arr.spec_index(cpu_id as int).being_killed) {
         &&& trace.len() == 0
         &&& post == pre
     } else if ret is CpuIdle {
@@ -205,32 +205,32 @@ pub open spec fn ipc_ordinary_syscall_trace(
 /// the receiver's target index is free, and a receiving thread's peer records a valid descriptor index as its source.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_transit_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    let peer_thread = old_u.thread_map.spec_index(old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    let peer_thread = old_u.thrd_mp.spec_index(old_u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
     &&& waiting_state is SENDING || waiting_state is RECEIVING
-    &&& ipc_rendezvous_step_pre(old_u, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_edp_idx })
-    &&& ipc_rendezvous_result(old_u, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_edp_idx }) is Success
+    &&& ipc_rendezvous_step_pre(old_u, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { edp_idx: payload_edp_idx })
+    &&& ipc_rendezvous_result(old_u, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { edp_idx: payload_edp_idx }) is Success
     &&& edp_idx_valid(payload_edp_idx)
     &&& peer_thread.ipc_payload is Endpoint
-    &&& waiting_state is RECEIVING ==> edp_idx_valid(peer_thread.ipc_payload->Endpoint_endpoint_index)
+    &&& waiting_state is RECEIVING ==> edp_idx_valid(peer_thread.ipc_payload->Endpoint_edp_idx)
 }
 
 /// Write-lock the cpu, the running thread, and the queue head, move the head into transit with the running thread as its partner,
 /// and record it in the running thread's progress with the direction and `payload_edp_idx`.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_transit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
     let peer_thrd_ptr = endpoint.queue.spec_index(0);
-    let progress = SyscallProgress::IpcEndpoint { peer: peer_thrd_ptr, caller_sends: waiting_state is SENDING, payload_index: payload_edp_idx };
+    let progress = SyscallProgress::IpcEndpoint { peer: peer_thrd_ptr, caller_sends: waiting_state is SENDING, payload_edp_idx };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..old_u.thread_map.spec_index(thrd_ptr) })
-            .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_endpoint_ptr: None,
-                state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if old_u.thread_map.spec_index(peer_thrd_ptr).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..old_u.thread_map.spec_index(peer_thrd_ptr) }),
-        endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..old_u.thrd_mp.spec_index(thrd_ptr) })
+            .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_edp_ptr: None,
+                state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if old_u.thrd_mp.spec_index(peer_thrd_ptr).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..old_u.thrd_mp.spec_index(peer_thrd_ptr) }),
+        edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         ..old_u
     })
 }
@@ -238,17 +238,17 @@ pub open spec fn ipc_endpoint_transit_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// The result of the endpoint transfer recorded by the running thread: Success when the payload endpoint's
 /// container is the receiver's container or one of its ancestors.
 pub open spec fn ipc_endpoint_finish_result(u: KernelU, cpu_id: CpuId) -> RetValueType {
-    let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let progress = u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
+    let thrd_ptr = u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let progress = u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0;
     let peer_thrd_ptr = progress->IpcEndpoint_peer;
     let caller_sends = progress->IpcEndpoint_caller_sends;
     let sender_thrd_ptr = if caller_sends { thrd_ptr } else { peer_thrd_ptr };
     let receiver_thrd_ptr = if caller_sends { peer_thrd_ptr } else { thrd_ptr };
-    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_index } else { u.thread_map.spec_index(peer_thrd_ptr).ipc_payload->Endpoint_endpoint_index };
-    let payload_edp_ptr = u.thread_map.spec_index(sender_thrd_ptr).endpoint_descriptors.spec_index(source_edp_idx as int)->Some_0;
-    let owner_ctn_ptr = u.endpoint_map.spec_index(payload_edp_ptr).owning_container;
-    let receiver_ctn_ptr = u.thread_map.spec_index(receiver_thrd_ptr).owning_container;
-    if owner_ctn_ptr == receiver_ctn_ptr || u.container_map.spec_index(receiver_ctn_ptr).uppertree_seq.contains(owner_ctn_ptr) { RetValueType::Success } else { RetValueType::ErrorIpcEndpointOwnerMismatch }
+    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_edp_idx } else { u.thrd_mp.spec_index(peer_thrd_ptr).ipc_payload->Endpoint_edp_idx };
+    let payload_edp_ptr = u.thrd_mp.spec_index(sender_thrd_ptr).edp_descriptors.spec_index(source_edp_idx as int)->Some_0;
+    let owner_ctn_ptr = u.edp_mp.spec_index(payload_edp_ptr).owning_ctn;
+    let receiver_ctn_ptr = u.thrd_mp.spec_index(receiver_thrd_ptr).owning_ctn;
+    if owner_ctn_ptr == receiver_ctn_ptr || u.ctn_mp.spec_index(receiver_ctn_ptr).uppertree_seq.contains(owner_ctn_ptr) { RetValueType::Success } else { RetValueType::ErrorIpcEndpointOwnerMismatch }
 }
 
 /// Finishing runs while the running thread records an endpoint transfer and holds the cpu, itself, and the
@@ -256,69 +256,69 @@ pub open spec fn ipc_endpoint_finish_result(u: KernelU, cpu_id: CpuId) -> RetVal
 /// descriptor index, is unlocked.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let peer_thrd_ptr = progress->IpcEndpoint_peer;
-    let peer_thread = old_u.thread_map.spec_index(peer_thrd_ptr);
+    let peer_thread = old_u.thrd_mp.spec_index(peer_thrd_ptr);
     let caller_sends = progress->IpcEndpoint_caller_sends;
     let sender_thrd_ptr = if caller_sends { thrd_ptr } else { peer_thrd_ptr };
-    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_index } else { peer_thread.ipc_payload->Endpoint_endpoint_index };
-    let payload_descriptor = old_u.thread_map.spec_index(sender_thrd_ptr).endpoint_descriptors.spec_index(source_edp_idx as int);
+    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_edp_idx } else { peer_thread.ipc_payload->Endpoint_edp_idx };
+    let payload_descriptor = old_u.thrd_mp.spec_index(sender_thrd_ptr).edp_descriptors.spec_index(source_edp_idx as int);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_process is Some
-    &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(thrd_ptr)
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& progress is IpcEndpoint
-    &&& old_u.thread_map.dom().contains(peer_thrd_ptr)
+    &&& old_u.thrd_mp.dom().contains(peer_thrd_ptr)
     &&& peer_thread.lock_state is WriteLocked
     &&& peer_thread.state is IPC_TRANSIT
     &&& peer_thread.state->IPC_TRANSIT_partner == thrd_ptr
-    &&& old_u.container_map.dom().contains(thread.owning_container)
-    &&& old_u.container_map.dom().contains(peer_thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
+    &&& old_u.ctn_mp.dom().contains(peer_thread.owning_ctn)
     &&& edp_idx_valid(source_edp_idx)
     &&& payload_descriptor is Some
-    &&& old_u.endpoint_map.dom().contains(payload_descriptor->Some_0)
-    &&& old_u.endpoint_map.spec_index(payload_descriptor->Some_0).lock_state is Unlocked
+    &&& old_u.edp_mp.dom().contains(payload_descriptor->Some_0)
+    &&& old_u.edp_mp.spec_index(payload_descriptor->Some_0).lock_state is Unlocked
 }
 
 /// On Success the receiver's target descriptor takes the payload endpoint; the peer is scheduled with the
 /// result, the running thread's progress is cleared, and the cpu and both threads are released.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let progress = old_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let progress = old_u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0;
     let peer_thrd_ptr = progress->IpcEndpoint_peer;
-    let peer_thread = old_u.thread_map.spec_index(peer_thrd_ptr);
+    let peer_thread = old_u.thrd_mp.spec_index(peer_thrd_ptr);
     let caller_sends = progress->IpcEndpoint_caller_sends;
-    let peer_edp_idx = peer_thread.ipc_payload->Endpoint_endpoint_index;
+    let peer_edp_idx = peer_thread.ipc_payload->Endpoint_edp_idx;
     let sender_thrd_ptr = if caller_sends { thrd_ptr } else { peer_thrd_ptr };
     let receiver_thrd_ptr = if caller_sends { peer_thrd_ptr } else { thrd_ptr };
-    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_index } else { peer_edp_idx };
-    let target_edp_idx = if caller_sends { peer_edp_idx } else { progress->IpcEndpoint_payload_index };
-    let payload_edp_ptr = old_u.thread_map.spec_index(sender_thrd_ptr).endpoint_descriptors.spec_index(source_edp_idx as int)->Some_0;
+    let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_edp_idx } else { peer_edp_idx };
+    let target_edp_idx = if caller_sends { peer_edp_idx } else { progress->IpcEndpoint_payload_edp_idx };
+    let payload_edp_ptr = old_u.thrd_mp.spec_index(sender_thrd_ptr).edp_descriptors.spec_index(source_edp_idx as int)->Some_0;
     let result = ipc_endpoint_finish_result(old_u, cpu_id);
-    let received = ThreadU { endpoint_descriptors: old_u.thread_map.spec_index(receiver_thrd_ptr).endpoint_descriptors.update(target_edp_idx as int, Some(payload_edp_ptr)), ..old_u.thread_map.spec_index(receiver_thrd_ptr) };
-    let thrd_mp = if result is Success { old_u.thread_map.insert(receiver_thrd_ptr, received) } else { old_u.thread_map };
-    let endpoint = old_u.endpoint_map.spec_index(payload_edp_ptr);
-    let peer_ctn_ptr = peer_thread.owning_container;
-    let peer_container = old_u.container_map.spec_index(peer_ctn_ptr);
-    let wake_cpu_id = if peer_ctn_ptr == old_u.thread_map.spec_index(thrd_ptr).owning_container { cpu_id } else { peer_thread.last_cpu };
+    let received = ThreadU { edp_descriptors: old_u.thrd_mp.spec_index(receiver_thrd_ptr).edp_descriptors.update(target_edp_idx as int, Some(payload_edp_ptr)), ..old_u.thrd_mp.spec_index(receiver_thrd_ptr) };
+    let thrd_mp = if result is Success { old_u.thrd_mp.insert(receiver_thrd_ptr, received) } else { old_u.thrd_mp };
+    let endpoint = old_u.edp_mp.spec_index(payload_edp_ptr);
+    let peer_ctn_ptr = peer_thread.owning_ctn;
+    let peer_container = old_u.ctn_mp.spec_index(peer_ctn_ptr);
+    let wake_cpu_id = if peer_ctn_ptr == old_u.thrd_mp.spec_index(thrd_ptr).owning_ctn { cpu_id } else { peer_thread.last_cpu };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        thread_map: thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thrd_mp.spec_index(thrd_ptr) })
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        thrd_mp: thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thrd_mp.spec_index(thrd_ptr) })
             .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id },
-                blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..thrd_mp.spec_index(peer_thrd_ptr) }),
-        endpoint_map: old_u.endpoint_map.insert(payload_edp_ptr, EndpointU {
-            owning_threads: if result is Success { endpoint.owning_threads.insert((receiver_thrd_ptr, target_edp_idx)) } else { endpoint.owning_threads }, ..endpoint
+                blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pending_ret: Some(result), ..thrd_mp.spec_index(peer_thrd_ptr) }),
+        edp_mp: old_u.edp_mp.insert(payload_edp_ptr, EndpointU {
+            owning_thrds: if result is Success { endpoint.owning_thrds.insert((receiver_thrd_ptr, target_edp_idx)) } else { endpoint.owning_thrds }, ..endpoint
         }),
-        container_map: old_u.container_map.insert(peer_ctn_ptr, ContainerU {
-            scheduler: peer_container.scheduler.update(wake_cpu_id as int, peer_container.scheduler.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)), ..peer_container
+        ctn_mp: old_u.ctn_mp.insert(peer_ctn_ptr, ContainerU {
+            run_queues: peer_container.run_queues.update(wake_cpu_id as int, peer_container.run_queues.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)), ..peer_container
         }),
         ..old_u
     })
@@ -327,54 +327,54 @@ pub open spec fn ipc_endpoint_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// The sender of the pages rendezvous recorded by the thread running on `cpu_id`: that thread exactly when
 /// its recorded peer was dequeued while receiving.
 pub open spec fn ipc_pages_sender(u: KernelU, cpu_id: CpuId) -> RwLockThreadPtr {
-    let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let peer_thrd_ptr = u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->IpcPages_peer;
-    if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer_thrd_ptr }
+    let thrd_ptr = u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let peer_thrd_ptr = u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0->IpcPages_peer;
+    if u.thrd_mp.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer_thrd_ptr }
 }
 
 /// The receiver of the pages rendezvous recorded by the thread running on `cpu_id`.
 pub open spec fn ipc_pages_receiver(u: KernelU, cpu_id: CpuId) -> RwLockThreadPtr {
-    let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let peer_thrd_ptr = u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->IpcPages_peer;
-    if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { peer_thrd_ptr } else { thrd_ptr }
+    let thrd_ptr = u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let peer_thrd_ptr = u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0->IpcPages_peer;
+    if u.thrd_mp.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { peer_thrd_ptr } else { thrd_ptr }
 }
 
 /// The running thread on `cpu_id` records a pages rendezvous and holds the cpu, itself, the recorded peer in
 /// transit with it, and the endpoint at its descriptor `edp_idx`, which this cpu write-locks.
 pub open spec fn ipc_pages_held(u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = u.thread_map.spec_index(thrd_ptr);
+    let cpu = u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = u.thrd_mp.spec_index(thrd_ptr);
     let peer_thrd_ptr = thread.syscall_progress->Some_0->IpcPages_peer;
-    let peer_thread = u.thread_map.spec_index(peer_thrd_ptr);
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
+    let peer_thread = u.thrd_mp.spec_index(peer_thrd_ptr);
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_process is Some
-    &&& cpu.current_thread is Some
-    &&& u.thread_map.dom().contains(thrd_ptr)
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& thread.syscall_progress->Some_0 is IpcPages
-    &&& u.thread_map.dom().contains(peer_thrd_ptr)
+    &&& u.thrd_mp.dom().contains(peer_thrd_ptr)
     &&& peer_thread.lock_state is WriteLocked
     &&& peer_thread.state is IPC_TRANSIT
     &&& peer_thread.state->IPC_TRANSIT_partner == thrd_ptr
     &&& edp_idx_valid(edp_idx)
-    &&& thread.endpoint_descriptors.spec_index(edp_idx as int) is Some
-    &&& u.endpoint_map.dom().contains(edp_ptr)
-    &&& u.endpoint_map.spec_index(edp_ptr).lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& thread.edp_descriptors.spec_index(edp_idx as int) is Some
+    &&& u.edp_mp.dom().contains(edp_ptr)
+    &&& u.edp_mp.spec_index(edp_ptr).lock_state == (LockStateU::WriteLocked { writer: cpu_id })
 }
 
 /// The sender's and receiver's processes differ and both have page tables.
 pub open spec fn ipc_pages_tables_present(u: KernelU, cpu_id: CpuId) -> bool {
-    let source_prc_ptr = u.thread_map.spec_index(ipc_pages_sender(u, cpu_id)).owning_proc;
-    let target_prc_ptr = u.thread_map.spec_index(ipc_pages_receiver(u, cpu_id)).owning_proc;
+    let source_prc_ptr = u.thrd_mp.spec_index(ipc_pages_sender(u, cpu_id)).owning_prc;
+    let target_prc_ptr = u.thrd_mp.spec_index(ipc_pages_receiver(u, cpu_id)).owning_prc;
     &&& source_prc_ptr != target_prc_ptr
-    &&& u.process_map.dom().contains(source_prc_ptr)
-    &&& u.process_map.dom().contains(target_prc_ptr)
-    &&& u.process_map.spec_index(source_prc_ptr).pagetable is Some
-    &&& u.process_map.spec_index(target_prc_ptr).pagetable is Some
+    &&& u.prc_mp.dom().contains(source_prc_ptr)
+    &&& u.prc_mp.dom().contains(target_prc_ptr)
+    &&& u.prc_mp.spec_index(source_prc_ptr).pt is Some
+    &&& u.prc_mp.spec_index(target_prc_ptr).pt is Some
 }
 
 /// Every page of `range` is mapped in `pagetable`.
@@ -395,11 +395,11 @@ pub open spec fn ipc_pages_target_free(pagetable: PageTableU, range: VaRange4k) 
 /// Every page of `range` in `pagetable` is a RAM page owned by `ctn_ptr` or one of its ancestors.
 pub open spec fn ipc_pages_owners_compatible(u: KernelU, pagetable: PageTableU, ctn_ptr: RwLockContainerPtr, range: VaRange4k) -> bool {
     forall|i: int| #![trigger range.view().spec_index(i)] 0 <= i < range.len ==> {
-        let owner = pagetable.mapping_4k.spec_index(range.view().spec_index(i)).owning_container.view();
-        &&& u.container_map.dom().contains(ctn_ptr)
+        let owner = pagetable.mapping_4k.spec_index(range.view().spec_index(i)).owning_ctn.view();
+        &&& u.ctn_mp.dom().contains(ctn_ptr)
         &&& !pagetable.mapping_4k.spec_index(range.view().spec_index(i)).is_io
-        &&& u.container_map.dom().contains(owner)
-        &&& (ctn_ptr == owner || u.container_map.spec_index(ctn_ptr).uppertree_seq.contains(owner))
+        &&& u.ctn_mp.dom().contains(owner)
+        &&& (ctn_ptr == owner || u.ctn_mp.spec_index(ctn_ptr).uppertree_seq.contains(owner))
     }
 }
 
@@ -408,17 +408,17 @@ pub open spec fn ipc_pages_owners_compatible(u: KernelU, pagetable: PageTableU, 
 /// the worst-case target directories, the target range is free, and every source page is a RAM page owned
 /// by the receiver's container or one of its ancestors.
 pub open spec fn ipc_pages_check_result(u: KernelU, cpu_id: CpuId) -> RetValueType {
-    let progress = u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
+    let progress = u.thrd_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
     let source_range = progress->IpcPages_source_range;
     let target_range = progress->IpcPages_target_range;
-    let receiver_thread = u.thread_map.spec_index(ipc_pages_receiver(u, cpu_id));
-    let source_pagetable = u.process_map.spec_index(u.thread_map.spec_index(ipc_pages_sender(u, cpu_id)).owning_proc).pagetable->Some_0;
-    let target_pagetable = u.process_map.spec_index(receiver_thread.owning_proc).pagetable->Some_0;
+    let receiver_thread = u.thrd_mp.spec_index(ipc_pages_receiver(u, cpu_id));
+    let source_pagetable = u.prc_mp.spec_index(u.thrd_mp.spec_index(ipc_pages_sender(u, cpu_id)).owning_prc).pt->Some_0;
+    let target_pagetable = u.prc_mp.spec_index(receiver_thread.owning_prc).pt->Some_0;
     if !user_va_range(u, source_range) || !user_va_range(u, target_range) { RetValueType::ErrorIpcRangeNotUser }
     else if !ipc_pages_source_mapped(source_pagetable, source_range) { RetValueType::ErrorIpcSourceUnmapped }
     else if receiver_thread.quota_4k < 3 * target_range.len { RetValueType::ErrorNoQuota }
     else if !ipc_pages_target_free(target_pagetable, target_range) { RetValueType::ErrorVaInUse }
-    else if !ipc_pages_owners_compatible(u, source_pagetable, receiver_thread.owning_container, source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
+    else if !ipc_pages_owners_compatible(u, source_pagetable, receiver_thread.owning_ctn, source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
     else { RetValueType::Success }
 }
 
@@ -436,21 +436,21 @@ pub open spec fn ipc_pages_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx
 /// queue into transit with the running thread as its partner, and records both ranges with the queue head as the peer.
 #[verifier::opaque]
 pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
     let peer_thrd_ptr = endpoint.queue.spec_index(0);
-    let peer_thread = old_u.thread_map.spec_index(peer_thrd_ptr);
+    let peer_thread = old_u.thrd_mp.spec_index(peer_thrd_ptr);
     let peer_range = peer_thread.ipc_payload->Pages_va_range;
     let sends = waiting_state is SENDING;
-    let progress = SyscallProgress::IpcPages { source_range: if sends { range } else { peer_range }, target_range: if sends { peer_range } else { range }, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: None };
+    let progress = SyscallProgress::IpcPages { source_range: if sends { range } else { peer_range }, target_range: if sends { peer_range } else { range }, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: None };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..old_u.thread_map.spec_index(thrd_ptr) })
-            .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_endpoint_ptr: None,
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..old_u.thrd_mp.spec_index(thrd_ptr) })
+            .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_edp_ptr: None,
                 state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if peer_thread.state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..peer_thread }),
-        endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, queue: endpoint.queue.skip(1), ..endpoint }),
+        edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, queue: endpoint.queue.skip(1), ..endpoint }),
         ..old_u
     })
 }
@@ -460,47 +460,47 @@ pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 /// 2M windows of both ranges are unlocked and, to read, every 2M window of the target range exists.
 #[verifier::opaque]
 pub open spec fn ipc_pages_lock_tables_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, phase: IpcPagesPhase) -> bool {
-    let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
+    let progress = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
     let source_range = progress->IpcPages_source_range;
     let target_range = progress->IpcPages_target_range;
-    let source_pagetable = old_u.process_map.spec_index(old_u.thread_map.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_proc).pagetable->Some_0;
-    let target_pagetable = old_u.process_map.spec_index(old_u.thread_map.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_proc).pagetable->Some_0;
+    let source_pagetable = old_u.prc_mp.spec_index(old_u.thrd_mp.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_prc).pt->Some_0;
+    let target_pagetable = old_u.prc_mp.spec_index(old_u.thrd_mp.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_prc).pt->Some_0;
     &&& ipc_pages_held(old_u, cpu_id, edp_idx)
-    &&& progress->IpcPages_tables is Unlocked
-    &&& progress->IpcPages_released is None
+    &&& progress->IpcPages_phase is Unlocked
+    &&& progress->IpcPages_result is None
     &&& phase is Read || phase is Fill
     &&& ipc_pages_tables_present(old_u, cpu_id)
     &&& !(source_pagetable.lock_state is WriteLocked)
     &&& if phase is Fill { target_pagetable.lock_state is Unlocked } else { !(target_pagetable.lock_state is WriteLocked) }
     &&& user_va_range(old_u, source_range) && user_va_range(old_u, target_range)
-        ==> pagetable_range_windows_unlocked(source_pagetable.pagetable_window_locks, source_range) && pagetable_range_windows_unlocked(target_pagetable.pagetable_window_locks, target_range)
+        ==> pagetable_range_windows_unlocked(source_pagetable.pt_window_locks, source_range) && pagetable_range_windows_unlocked(target_pagetable.pt_window_locks, target_range)
     &&& phase is Read && user_va_range(old_u, source_range) && user_va_range(old_u, target_range)
-        ==> pagetable_range_windows_exist(target_pagetable.pagetable_window_locks, target_range)
+        ==> pagetable_range_windows_exist(target_pagetable.pt_window_locks, target_range)
 }
 
 /// Locking read-locks the sender's page table, read-locks the receiver's or write-locks it to fill it, write-locks the existing 2M
 /// windows of both ranges when both are user ranges, and records `phase`.
 #[verifier::opaque]
 pub open spec fn ipc_pages_lock_tables_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, phase: IpcPagesPhase) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let progress = old_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let progress = old_u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0;
     let source_range = progress->IpcPages_source_range;
     let target_range = progress->IpcPages_target_range;
-    let source_prc_ptr = old_u.thread_map.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_proc;
-    let target_prc_ptr = old_u.thread_map.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_proc;
-    let new_progress = SyscallProgress::IpcPages { source_range, target_range, peer: progress->IpcPages_peer, tables: phase, released: None };
+    let source_prc_ptr = old_u.thrd_mp.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_prc;
+    let target_prc_ptr = old_u.thrd_mp.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_prc;
+    let new_progress = SyscallProgress::IpcPages { source_range, target_range, peer: progress->IpcPages_peer, phase, result: None };
     let user = user_va_range(old_u, source_range) && user_va_range(old_u, target_range);
-    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0;
-    let target_pagetable = old_u.process_map.spec_index(target_prc_ptr).pagetable->Some_0;
-    let source_windows = if user { pagetable_window_locks_after_locking_range(source_pagetable.pagetable_window_locks, source_range, cpu_id) } else { source_pagetable.pagetable_window_locks };
-    let target_windows = if user { pagetable_window_locks_after_locking_range(target_pagetable.pagetable_window_locks, target_range, cpu_id) } else { target_pagetable.pagetable_window_locks };
+    let source_pagetable = old_u.prc_mp.spec_index(source_prc_ptr).pt->Some_0;
+    let target_pagetable = old_u.prc_mp.spec_index(target_prc_ptr).pt->Some_0;
+    let source_windows = if user { pagetable_window_locks_after_locking_range(source_pagetable.pt_window_locks, source_range, cpu_id) } else { source_pagetable.pt_window_locks };
+    let target_windows = if user { pagetable_window_locks_after_locking_range(target_pagetable.pt_window_locks, target_range, cpu_id) } else { target_pagetable.pt_window_locks };
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thread_map.spec_index(thrd_ptr) }),
-        process_map: old_u.process_map.insert(source_prc_ptr, ProcessU {
-            pagetable: Some(PageTableU { lock_state: source_pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: source_windows, ..source_pagetable }), ..old_u.process_map.spec_index(source_prc_ptr)
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thrd_mp.spec_index(thrd_ptr) }),
+        prc_mp: old_u.prc_mp.insert(source_prc_ptr, ProcessU {
+            pt: Some(PageTableU { lock_state: source_pagetable.lock_state.with_reader(cpu_id), pt_window_locks: source_windows, ..source_pagetable }), ..old_u.prc_mp.spec_index(source_prc_ptr)
         }).insert(target_prc_ptr, ProcessU {
-            pagetable: Some(PageTableU { lock_state: if phase is Fill { LockStateU::WriteLocked { writer: cpu_id } } else { target_pagetable.lock_state.with_reader(cpu_id) }, pagetable_window_locks: target_windows, ..target_pagetable }),
-            ..old_u.process_map.spec_index(target_prc_ptr)
+            pt: Some(PageTableU { lock_state: if phase is Fill { LockStateU::WriteLocked { writer: cpu_id } } else { target_pagetable.lock_state.with_reader(cpu_id) }, pt_window_locks: target_windows, ..target_pagetable }),
+            ..old_u.prc_mp.spec_index(target_prc_ptr)
         }),
         ..old_u
     })
@@ -510,13 +510,13 @@ pub open spec fn ipc_pages_lock_tables_step(old_u: KernelU, new_u: KernelU, cpu_
 /// to fill it as recorded, and nothing is released.
 #[verifier::opaque]
 pub open spec fn ipc_pages_check_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
-    let phase = progress->IpcPages_tables;
-    let source_pagetable = old_u.process_map.spec_index(old_u.thread_map.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_proc).pagetable->Some_0;
-    let target_pagetable = old_u.process_map.spec_index(old_u.thread_map.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_proc).pagetable->Some_0;
+    let progress = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
+    let phase = progress->IpcPages_phase;
+    let source_pagetable = old_u.prc_mp.spec_index(old_u.thrd_mp.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_prc).pt->Some_0;
+    let target_pagetable = old_u.prc_mp.spec_index(old_u.thrd_mp.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_prc).pt->Some_0;
     &&& ipc_pages_held(old_u, cpu_id, edp_idx)
     &&& phase is Read || phase is Fill
-    &&& progress->IpcPages_released is None
+    &&& progress->IpcPages_result is None
     &&& ipc_pages_tables_present(old_u, cpu_id)
     &&& source_pagetable.lock_state.read_held_by(cpu_id)
     &&& if phase is Fill { target_pagetable.lock_state == LockStateU::WriteLocked { writer: cpu_id } } else { target_pagetable.lock_state.read_held_by(cpu_id) }
@@ -526,31 +526,31 @@ pub open spec fn ipc_pages_check_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx
 /// other readers may still hold, and the 2M windows of both ranges when both are user ranges, and records its result.
 #[verifier::opaque]
 pub open spec fn ipc_pages_check_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let progress = old_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let progress = old_u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0;
     let source_range = progress->IpcPages_source_range;
     let target_range = progress->IpcPages_target_range;
     let result = ipc_pages_check_result(old_u, cpu_id);
-    let source_prc_ptr = old_u.thread_map.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_proc;
-    let target_prc_ptr = old_u.thread_map.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_proc;
+    let source_prc_ptr = old_u.thrd_mp.spec_index(ipc_pages_sender(old_u, cpu_id)).owning_prc;
+    let target_prc_ptr = old_u.thrd_mp.spec_index(ipc_pages_receiver(old_u, cpu_id)).owning_prc;
     let user = user_va_range(old_u, source_range) && user_va_range(old_u, target_range);
-    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0;
-    let target_pagetable = old_u.process_map.spec_index(target_prc_ptr).pagetable->Some_0;
-    let source_windows = if user { pagetable_window_locks_after_unlocking_range(source_pagetable.pagetable_window_locks, source_range) } else { source_pagetable.pagetable_window_locks };
-    let target_windows = if user { pagetable_window_locks_after_unlocking_range(target_pagetable.pagetable_window_locks, target_range) } else { target_pagetable.pagetable_window_locks };
+    let source_pagetable = old_u.prc_mp.spec_index(source_prc_ptr).pt->Some_0;
+    let target_pagetable = old_u.prc_mp.spec_index(target_prc_ptr).pt->Some_0;
+    let source_windows = if user { pagetable_window_locks_after_unlocking_range(source_pagetable.pt_window_locks, source_range) } else { source_pagetable.pt_window_locks };
+    let target_windows = if user { pagetable_window_locks_after_unlocking_range(target_pagetable.pt_window_locks, target_range) } else { target_pagetable.pt_window_locks };
     let new_progress = if result is Success {
         SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: progress->IpcPages_peer } }
     } else {
-        SyscallProgress::IpcPages { source_range, target_range, peer: progress->IpcPages_peer, tables: IpcPagesPhase::Unlocked, released: Some(result) }
+        SyscallProgress::IpcPages { source_range, target_range, peer: progress->IpcPages_peer, phase: IpcPagesPhase::Unlocked, result: Some(result) }
     };
-    let thrd_mp = old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thread_map.spec_index(thrd_ptr) });
-    if result is Success { new_u == (KernelU { thread_map: thrd_mp, ..old_u }) } else {
+    let thrd_mp = old_u.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thrd_mp.spec_index(thrd_ptr) });
+    if result is Success { new_u == (KernelU { thrd_mp, ..old_u }) } else {
         new_u == (KernelU {
-            thread_map: thrd_mp,
-            process_map: old_u.process_map.insert(source_prc_ptr, ProcessU {
-                pagetable: Some(PageTableU { lock_state: source_pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: source_windows, ..source_pagetable }), ..old_u.process_map.spec_index(source_prc_ptr)
+            thrd_mp,
+            prc_mp: old_u.prc_mp.insert(source_prc_ptr, ProcessU {
+                pt: Some(PageTableU { lock_state: source_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: source_windows, ..source_pagetable }), ..old_u.prc_mp.spec_index(source_prc_ptr)
             }).insert(target_prc_ptr, ProcessU {
-                pagetable: Some(PageTableU { lock_state: target_pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: target_windows, ..target_pagetable }), ..old_u.process_map.spec_index(target_prc_ptr)
+                pt: Some(PageTableU { lock_state: target_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: target_windows, ..target_pagetable }), ..old_u.prc_mp.spec_index(target_prc_ptr)
             }),
             ..old_u
         })
@@ -561,32 +561,32 @@ pub open spec fn ipc_pages_check_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 /// sender's page table is read-locked and the receiver's is write-locked, with every 2M window of the target range present.
 #[verifier::opaque]
 pub open spec fn ipc_pages_downgrade_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
+    let progress = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
     let objects = share_4k_objects(old_u, cpu_id);
-    let source_prc_ptr = old_u.thread_map.spec_index(objects.source_thread).owning_proc;
-    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable;
-    let target_pagetable = old_u.process_map.spec_index(objects.target).pagetable;
+    let source_prc_ptr = old_u.thrd_mp.spec_index(objects.source_thrd).owning_prc;
+    let source_pagetable = old_u.prc_mp.spec_index(source_prc_ptr).pt;
+    let target_pagetable = old_u.prc_mp.spec_index(objects.target).pt;
     &&& share_4k_locked(old_u, cpu_id)
     &&& progress->Share4k_origin is IpcPages
     &&& progress->Share4k_shared == 0
     &&& source_prc_ptr != objects.target
-    &&& old_u.process_map.dom().contains(source_prc_ptr)
-    &&& old_u.process_map.dom().contains(objects.target)
+    &&& old_u.prc_mp.dom().contains(source_prc_ptr)
+    &&& old_u.prc_mp.dom().contains(objects.target)
     &&& source_pagetable is Some
     &&& target_pagetable is Some
     &&& source_pagetable->Some_0.lock_state is ReadLocked
     &&& target_pagetable->Some_0.lock_state is WriteLocked
-    &&& pagetable_range_windows_exist(target_pagetable->Some_0.pagetable_window_locks, progress->Share4k_target_range)
+    &&& pagetable_range_windows_exist(target_pagetable->Some_0.pt_window_locks, progress->Share4k_target_range)
 }
 
 /// Downgrading turns the write lock on the receiver's page table into a read lock.
 #[verifier::opaque]
 pub open spec fn ipc_pages_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let target_prc_ptr = share_4k_objects(old_u, cpu_id).target;
-    let target_process = old_u.process_map.spec_index(target_prc_ptr);
+    let target_process = old_u.prc_mp.spec_index(target_prc_ptr);
     new_u == (KernelU {
-        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU {
-            pagetable: Some(PageTableU { lock_state: target_process.pagetable->Some_0.lock_state.with_reader(cpu_id), ..target_process.pagetable->Some_0 }), ..target_process
+        prc_mp: old_u.prc_mp.insert(target_prc_ptr, ProcessU {
+            pt: Some(PageTableU { lock_state: target_process.pt->Some_0.lock_state.with_reader(cpu_id), ..target_process.pt->Some_0 }), ..target_process
         }),
         ..old_u
     })
@@ -595,18 +595,18 @@ pub open spec fn ipc_pages_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// Unlocking runs after every page of a pages rendezvous is shared, while both page tables are read-locked.
 #[verifier::opaque]
 pub open spec fn ipc_pages_unlock_tables_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
+    let progress = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
     let objects = share_4k_objects(old_u, cpu_id);
-    let source_prc_ptr = old_u.thread_map.spec_index(objects.source_thread).owning_proc;
-    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable;
-    let target_pagetable = old_u.process_map.spec_index(objects.target).pagetable;
+    let source_prc_ptr = old_u.thrd_mp.spec_index(objects.source_thrd).owning_prc;
+    let source_pagetable = old_u.prc_mp.spec_index(source_prc_ptr).pt;
+    let target_pagetable = old_u.prc_mp.spec_index(objects.target).pt;
     &&& share_4k_locked(old_u, cpu_id)
     &&& progress->Share4k_origin is IpcPages
-    &&& old_u.thread_map.spec_index(progress->Share4k_origin->IpcPages_peer).state is IPC_TRANSIT
+    &&& old_u.thrd_mp.spec_index(progress->Share4k_origin->IpcPages_peer).state is IPC_TRANSIT
     &&& progress->Share4k_shared == progress->Share4k_source_range.len
     &&& source_prc_ptr != objects.target
-    &&& old_u.process_map.dom().contains(source_prc_ptr)
-    &&& old_u.process_map.dom().contains(objects.target)
+    &&& old_u.prc_mp.dom().contains(source_prc_ptr)
+    &&& old_u.prc_mp.dom().contains(objects.target)
     &&& source_pagetable is Some
     &&& target_pagetable is Some
     &&& source_pagetable->Some_0.lock_state.read_held_by(cpu_id)
@@ -617,24 +617,24 @@ pub open spec fn ipc_pages_unlock_tables_step_pre(old_u: KernelU, cpu_id: CpuId)
 /// succeeded.
 #[verifier::opaque]
 pub open spec fn ipc_pages_unlock_tables_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let progress = old_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let progress = old_u.thrd_mp.spec_index(thrd_ptr).syscall_progress->Some_0;
     let objects = share_4k_objects(old_u, cpu_id);
-    let source_prc_ptr = old_u.thread_map.spec_index(objects.source_thread).owning_proc;
-    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0;
-    let target_pagetable = old_u.process_map.spec_index(objects.target).pagetable->Some_0;
-    let source_windows = pagetable_window_locks_after_unlocking_range(source_pagetable.pagetable_window_locks, progress->Share4k_source_range);
-    let target_windows = pagetable_window_locks_after_unlocking_range(target_pagetable.pagetable_window_locks, progress->Share4k_target_range);
+    let source_prc_ptr = old_u.thrd_mp.spec_index(objects.source_thrd).owning_prc;
+    let source_pagetable = old_u.prc_mp.spec_index(source_prc_ptr).pt->Some_0;
+    let target_pagetable = old_u.prc_mp.spec_index(objects.target).pt->Some_0;
+    let source_windows = pagetable_window_locks_after_unlocking_range(source_pagetable.pt_window_locks, progress->Share4k_source_range);
+    let target_windows = pagetable_window_locks_after_unlocking_range(target_pagetable.pt_window_locks, progress->Share4k_target_range);
     let new_progress = SyscallProgress::IpcPages {
         source_range: progress->Share4k_source_range, target_range: progress->Share4k_target_range, peer: progress->Share4k_origin->IpcPages_peer,
-        tables: IpcPagesPhase::Unlocked, released: Some(RetValueType::Success),
+        phase: IpcPagesPhase::Unlocked, result: Some(RetValueType::Success),
     };
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thread_map.spec_index(thrd_ptr) }),
-        process_map: old_u.process_map.insert(source_prc_ptr, ProcessU {
-            pagetable: Some(PageTableU { lock_state: source_pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: source_windows, ..source_pagetable }), ..old_u.process_map.spec_index(source_prc_ptr)
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..old_u.thrd_mp.spec_index(thrd_ptr) }),
+        prc_mp: old_u.prc_mp.insert(source_prc_ptr, ProcessU {
+            pt: Some(PageTableU { lock_state: source_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: source_windows, ..source_pagetable }), ..old_u.prc_mp.spec_index(source_prc_ptr)
         }).insert(objects.target, ProcessU {
-            pagetable: Some(PageTableU { lock_state: target_pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: target_windows, ..target_pagetable }), ..old_u.process_map.spec_index(objects.target)
+            pt: Some(PageTableU { lock_state: target_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: target_windows, ..target_pagetable }), ..old_u.prc_mp.spec_index(objects.target)
         }),
         ..old_u
     })
@@ -740,36 +740,36 @@ pub open spec fn ipc_pages_syscall_trace(
 /// the peer in transit with it, and the endpoint, but no page table.
 #[verifier::opaque]
 pub open spec fn ipc_pages_exit_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
-    let peer_thread = old_u.thread_map.spec_index(progress->IpcPages_peer);
+    let progress = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress->Some_0;
+    let peer_thread = old_u.thrd_mp.spec_index(progress->IpcPages_peer);
     &&& ipc_pages_held(old_u, cpu_id, edp_idx)
-    &&& progress->IpcPages_released is Some
-    &&& progress->IpcPages_tables is Unlocked
-    &&& old_u.container_map.dom().contains(peer_thread.owning_container)
+    &&& progress->IpcPages_result is Some
+    &&& progress->IpcPages_phase is Unlocked
+    &&& old_u.ctn_mp.dom().contains(peer_thread.owning_ctn)
 }
 
 /// Finishing schedules the transit peer with the recorded result, clears the running thread's progress, and releases the
 /// cpu, both threads, and the endpoint.
 #[verifier::opaque]
 pub open spec fn ipc_pages_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let peer_thrd_ptr = progress->IpcPages_peer;
-    let peer_thread = old_u.thread_map.spec_index(peer_thrd_ptr);
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let peer_ctn_ptr = peer_thread.owning_container;
-    let peer_container = old_u.container_map.spec_index(peer_ctn_ptr);
-    let wake_cpu_id = if peer_ctn_ptr == thread.owning_container { cpu_id } else { peer_thread.last_cpu };
+    let peer_thread = old_u.thrd_mp.spec_index(peer_thrd_ptr);
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let peer_ctn_ptr = peer_thread.owning_ctn;
+    let peer_container = old_u.ctn_mp.spec_index(peer_ctn_ptr);
+    let wake_cpu_id = if peer_ctn_ptr == thread.owning_ctn { cpu_id } else { peer_thread.last_cpu };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread })
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread })
             .insert(peer_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id },
-                blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(progress->IpcPages_released->Some_0), ..peer_thread }),
-        endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map.spec_index(edp_ptr) }),
-        container_map: old_u.container_map.insert(peer_ctn_ptr, ContainerU {
-            scheduler: peer_container.scheduler.update(wake_cpu_id as int, peer_container.scheduler.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)), ..peer_container
+                blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pending_ret: Some(progress->IpcPages_result->Some_0), ..peer_thread }),
+        edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.edp_mp.spec_index(edp_ptr) }),
+        ctn_mp: old_u.ctn_mp.insert(peer_ctn_ptr, ContainerU {
+            run_queues: peer_container.run_queues.update(wake_cpu_id as int, peer_container.run_queues.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)), ..peer_container
         }),
         ..old_u
     })
@@ -801,9 +801,9 @@ pub open spec fn ipc_endpoint_rendezvous_trace(trace: Seq<KernelStep>, pre: Kern
         &&& trace.len() == 1
         &&& trace.spec_index(0).old_u == pre
         &&& trace.spec_index(0).new_u == post
-        &&& ret == ipc_rendezvous_result(pre, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_edp_idx })
-        &&& ipc_rendezvous_step_pre(pre, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_edp_idx })
-        &&& ipc_rendezvous_step(pre, post, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_edp_idx })
+        &&& ret == ipc_rendezvous_result(pre, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { edp_idx: payload_edp_idx })
+        &&& ipc_rendezvous_step_pre(pre, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { edp_idx: payload_edp_idx })
+        &&& ipc_rendezvous_step(pre, post, cpu_id, edp_idx, waiting_state, IpcPayload::Endpoint { edp_idx: payload_edp_idx })
     } else {
         &&& trace.len() == 0
         &&& post == pre
@@ -819,7 +819,7 @@ pub open spec fn ipc_endpoint_syscall_trace(
 ) -> bool {
     if ret is CpuIdle {
         ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, edp_idx, waiting_state,
-            IpcPayload::Endpoint { endpoint_index: payload_edp_idx }, flushed_default_pcid, ret)
+            IpcPayload::Endpoint { edp_idx: payload_edp_idx }, flushed_default_pcid, ret)
     } else { ipc_endpoint_rendezvous_trace(trace, pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx, ret) }
 }
 }

@@ -9,22 +9,22 @@ pub proof fn kernel_cpu_owner_changed_implies_u_cpu_array(before: &KernelK, afte
         index_valid(NUM_CPUS, cpu),
         after.cpu_arr.entries_unchanged_except(&before.cpu_arr, cpu),
         after.cpu_op.view().view() == before.cpu_op.view().view(),
-        after.cpu_arr.spec_index(cpu).value.view().view().owning_container == target,
+        after.cpu_arr.spec_index(cpu).value.view().view().owning_ctn == target,
         after.cpu_arr.spec_index(cpu).value.view().view().state == before.cpu_arr.spec_index(cpu).value.view().view().state,
-        after.cpu_arr.spec_index(cpu).value.view().view().current_process == before.cpu_arr.spec_index(cpu).value.view().view().current_process,
-        after.cpu_arr.spec_index(cpu).value.view().view().current_thread == before.cpu_arr.spec_index(cpu).value.view().view().current_thread,
+        after.cpu_arr.spec_index(cpu).value.view().view().current_prc == before.cpu_arr.spec_index(cpu).value.view().view().current_prc,
+        after.cpu_arr.spec_index(cpu).value.view().view().current_thrd == before.cpu_arr.spec_index(cpu).value.view().view().current_thrd,
         after.cpu_arr.spec_index(cpu).value.locking_thread() is None,
         after.cpu_arr.spec_index(cpu).value.being_killed() == before.cpu_arr.spec_index(cpu).value.being_killed(),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*before);
-            kernel_k_to_kernel_u(*after).cpu_array == a.cpu_array.update(cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: target, ..a.cpu_array[cpu as int] })
+            kernel_k_to_kernel_u(*after).cpu_arr == a.cpu_arr.update(cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_ctn: target, ..a.cpu_arr[cpu as int] })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let a = kernel_k_to_kernel_u(*before);
     let b = kernel_k_to_kernel_u(*after);
-    assert_seqs_equal!(b.cpu_array == a.cpu_array.update(cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: target, ..a.cpu_array[cpu as int] }), i => {
+    assert_seqs_equal!(b.cpu_arr == a.cpu_arr.update(cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_ctn: target, ..a.cpu_arr[cpu as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
 }
@@ -53,27 +53,27 @@ pub proof fn kernel_page_owner_changed_implies_u_container_map(before: &KernelK,
             &&& after.ctn_mp.spec_index(c).locking_thread() == before.ctn_mp.spec_index(c).locking_thread()
             &&& after.ctn_mp.spec_index(c).write_owner_u() == before.ctn_mp.spec_index(c).write_owner_u()
             &&& after.ctn_mp.spec_index(c).being_killed() == before.ctn_mp.spec_index(c).being_killed()
-            &&& after.ctn_mp.spec_index(c).view() == (Container { owned_pages: after.ctn_mp.spec_index(c).view().owned_pages, ..before.ctn_mp.spec_index(c).view() })
-            &&& after.ctn_mp.spec_index(c).view().owned_pages.view() == if c == source { before.ctn_mp.spec_index(c).view().owned_pages.view().remove(page) }
-                else if c == target { before.ctn_mp.spec_index(c).view().owned_pages.view().insert(page) } else { before.ctn_mp.spec_index(c).view().owned_pages.view() }
+            &&& after.ctn_mp.spec_index(c).view() == (Container { owned_pgs: after.ctn_mp.spec_index(c).view().owned_pgs, ..before.ctn_mp.spec_index(c).view() })
+            &&& after.ctn_mp.spec_index(c).view().owned_pgs.view() == if c == source { before.ctn_mp.spec_index(c).view().owned_pgs.view().remove(page) }
+                else if c == target { before.ctn_mp.spec_index(c).view().owned_pgs.view().insert(page) } else { before.ctn_mp.spec_index(c).view().owned_pgs.view() }
         },
     ensures
         ({
             let a = kernel_k_to_kernel_u(*before);
-            kernel_k_to_kernel_u(*after).container_map == a.container_map.insert(source, ContainerU {
-                cpu_set_lock: LockStateU::Unlocked, owned_pages: a.container_map[source].owned_pages.remove(page), ..a.container_map[source]
-            }).insert(target, ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pages: a.container_map[target].owned_pages.insert(page), ..a.container_map[target] })
+            kernel_k_to_kernel_u(*after).ctn_mp == a.ctn_mp.insert(source, ContainerU {
+                cpu_set_lock: LockStateU::Unlocked, owned_pgs: a.ctn_mp[source].owned_pgs.remove(page), ..a.ctn_mp[source]
+            }).insert(target, ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pgs: a.ctn_mp[target].owned_pgs.insert(page), ..a.ctn_mp[target] })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let a = kernel_k_to_kernel_u(*before);
     let b = kernel_k_to_kernel_u(*after);
     container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, source); container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, target);
-    let x = ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pages: a.container_map[source].owned_pages.remove(page), ..a.container_map[source] };
-    let y = ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pages: a.container_map[target].owned_pages.insert(page), ..a.container_map[target] };
-    assert(b.container_map[source] == x) by { kernel_container_projection_at(before, source); kernel_container_projection_at(after, source); container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, source); };
-    assert(b.container_map[target] == y) by { kernel_container_projection_at(before, target); kernel_container_projection_at(after, target); container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, target); };
-    assert_maps_equal!(b.container_map, a.container_map.insert(source, x).insert(target, y), c => {
+    let x = ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pgs: a.ctn_mp[source].owned_pgs.remove(page), ..a.ctn_mp[source] };
+    let y = ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pgs: a.ctn_mp[target].owned_pgs.insert(page), ..a.ctn_mp[target] };
+    assert(b.ctn_mp[source] == x) by { kernel_container_projection_at(before, source); kernel_container_projection_at(after, source); container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, source); };
+    assert(b.ctn_mp[target] == y) by { kernel_container_projection_at(before, target); kernel_container_projection_at(after, target); container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, target); };
+    assert_maps_equal!(b.ctn_mp, a.ctn_mp.insert(source, x).insert(target, y), c => {
         if before.ctn_mp.dom().contains(c) && c != source && c != target {
             kernel_container_projection_at(before, c); kernel_container_projection_at(after, c);
             container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, c); container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, c);
@@ -95,13 +95,13 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            kernel_k_to_kernel_u(*post).thread_map == a.thread_map.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thread_map[thread] })
+            kernel_k_to_kernel_u(*post).thrd_mp == a.thrd_mp.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thrd_mp[thread] })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    assert_maps_equal!(b.thread_map, a.thread_map.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thread_map[thread] }), t => {
+    assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thrd_mp[thread] }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
     });
 }
@@ -114,7 +114,7 @@ pub proof fn kernel_process_tables_lock_state_changed_implies_u_process_map(pre:
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.dom().contains(process),
         !pre.prc_mp.spec_index(process).view().zombie,
-        pre.prc_mp.spec_index(process).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(process).view().pt_ptr == pagetable,
         post.prc_mp.unchanged_except(&pre.prc_mp, process),
         post.prc_mp.spec_index(process).view() == (Process { state: post.prc_mp.spec_index(process).view().state, ..pre.prc_mp.spec_index(process).view() }),
         post.prc_mp.spec_index(process).view_rodata() == pre.prc_mp.spec_index(process).view_rodata(),
@@ -132,18 +132,18 @@ pub proof fn kernel_process_tables_lock_state_changed_implies_u_process_map(pre:
         post.it_mp.dom() == pre.it_mp.dom(),
         forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)] pre.it_mp.dom().contains(p) ==> {
             &&& post.it_mp.spec_index(p).view() == pre.it_mp.spec_index(p).view()
-            &&& Some(p) != pre.prc_mp.spec_index(process).view().iommu_table ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
+            &&& Some(p) != pre.prc_mp.spec_index(process).view().it_ptr ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
         },
-        pre.prc_mp.spec_index(process).view().iommu_table is Some && lock ==> post.it_mp.spec_index(pre.prc_mp.spec_index(process).view().iommu_table->Some_0).wlocked_by_thread(cpu_id),
-        pre.prc_mp.spec_index(process).view().iommu_table is Some && !lock ==> post.it_mp.spec_index(pre.prc_mp.spec_index(process).view().iommu_table->Some_0).locking_thread() is None,
+        pre.prc_mp.spec_index(process).view().it_ptr is Some && lock ==> post.it_mp.spec_index(pre.prc_mp.spec_index(process).view().it_ptr->Some_0).wlocked_by_thread(cpu_id),
+        pre.prc_mp.spec_index(process).view().it_ptr is Some && !lock ==> post.it_mp.spec_index(pre.prc_mp.spec_index(process).view().it_ptr->Some_0).locking_thread() is None,
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process_u = a.process_map[process];
+            let process_u = a.prc_mp[process];
             let state = if lock { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
-            kernel_k_to_kernel_u(*post).process_map == a.process_map.insert(process, ProcessU {
-                pagetable: Some(PageTableU { lock_state: state, ..process_u.pagetable->Some_0 }),
-                iommu_table: match process_u.iommu_table { Some(t) => Some(PageTableU { lock_state: state, ..t }), None => None },
+            kernel_k_to_kernel_u(*post).prc_mp == a.prc_mp.insert(process, ProcessU {
+                pt: Some(PageTableU { lock_state: state, ..process_u.pt->Some_0 }),
+                it: match process_u.it { Some(t) => Some(PageTableU { lock_state: state, ..t }), None => None },
                 ..process_u
             })
         }),
@@ -152,15 +152,15 @@ pub proof fn kernel_process_tables_lock_state_changed_implies_u_process_map(pre:
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    let process_u = a.process_map[process];
+    let process_u = a.prc_mp[process];
     let state = if lock { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
     let new_process_u = ProcessU {
-        pagetable: Some(PageTableU { lock_state: state, ..process_u.pagetable->Some_0 }),
-        iommu_table: match process_u.iommu_table { Some(t) => Some(PageTableU { lock_state: state, ..t }), None => None },
+        pt: Some(PageTableU { lock_state: state, ..process_u.pt->Some_0 }),
+        it: match process_u.it { Some(t) => Some(PageTableU { lock_state: state, ..t }), None => None },
         ..process_u
     };
     kernel_process_projection_at(pre, process);
-    assert_maps_equal!(b.process_map, a.process_map.insert(process, new_process_u), p => {
+    assert_maps_equal!(b.prc_mp, a.prc_mp.insert(process, new_process_u), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, process);
         process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, process);

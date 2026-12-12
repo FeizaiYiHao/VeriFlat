@@ -92,7 +92,7 @@ pub(super) proof fn set_4k_page_staging_next_eof(pre: KernelK, post: KernelK, pg
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     set_4k_page_staging_next_eof_allocator_4k_free_lists(pre, post, pg_ptr, next);
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -106,6 +106,6 @@ pub(super) proof fn allocate_staged_4k_page_chain_eof_owned_pages(
         post.inv(),
         perms.dom() == page_ptrs.to_set(),
         allocated_4k_page_lock_perms_wf(perms, &post, lctx, thrd_ptr, ctn_ptr),
-    ensures page_ptrs.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view()),
+    ensures page_ptrs.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view()),
 { page_ptrs.to_set_ensures(); page_ptr_roundtrip(); reveal(container_owned_pages_wf); }
 } // verus!

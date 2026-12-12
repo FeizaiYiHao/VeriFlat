@@ -23,14 +23,14 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
         &&& post.view().spec_index(allocator).is_init()
         &&& post.view().spec_index(allocator).addr() == allocator
         &&& after.quota == before.quota
-        &&& after.owning_container == before.owning_container
-        &&& after.total_free_pages == before.total_free_pages
+        &&& after.owning_ctn == before.owning_ctn
+        &&& after.total_free_pgs == before.total_free_pgs
         &&& after_list.length == before_list.length
         &&& after_list.view().len() == before_list.view().len()
         &&& after_list.map() == before_list.map()
         &&& after_list.dom() == before_list.dom()
         &&& after_list.view().to_set() == before_list.view().to_set()
-        &&& after_list.container_depth == before_list.container_depth
+        &&& after_list.ctn_depth == before_list.ctn_depth
         &&& after_list.minor == before_list.minor
         &&& LinkedList::<PagePtr, 233>::values_sorted(after_list.view())
         &&& forall|value: PagePtr| #![trigger after_list.view().contains(value)] #![trigger before_list.view().contains(value)]
@@ -67,13 +67,13 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
         &&& post.view().spec_index(allocator).is_init()
         &&& post.view().spec_index(allocator).addr() == allocator
         &&& after.quota == before.quota
-        &&& after.owning_container == before.owning_container
-        &&& after.total_free_pages.view() == before.total_free_pages.view() - 1
+        &&& after.owning_ctn == before.owning_ctn
+        &&& after.total_free_pgs.view() == before.total_free_pgs.view() - 1
         &&& after_list.length == before_list.length - 1
         &&& after_list.view() == before_list.view().remove_value(before_list.map().spec_index(node))
         &&& after_list.map() == before_list.map().remove(node)
         &&& after_list.dom() == before_list.dom().remove(node)
-        &&& after_list.container_depth == before_list.container_depth
+        &&& after_list.ctn_depth == before_list.ctn_depth
         &&& after_list.minor == before_list.minor
         &&& node_perm.is_init()
         &&& node_perm.addr() == node

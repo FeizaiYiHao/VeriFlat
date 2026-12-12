@@ -56,23 +56,23 @@ pub(super) fn thread_exit_reclaim_unown(
         0 <= start <= old(steps).view().len(),
         thread_exit_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == iommu_table,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == iommu_table,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::ThreadExitReclaim { flushed: true }),
         old(krnl).pt_mp.dom().contains(pagetable),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_2m().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
-        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.pagetable_window_locks.dom() =~= Set::<WindowVa>::empty(),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.pt_window_locks.dom() =~= Set::<WindowVa>::empty(),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
     ensures
         final(krnl).inv(),
@@ -135,7 +135,7 @@ pub(super) fn thread_exit_reclaim_unown(
             let table = final(krnl).it_mp.spec_index(it);
             &&& final(krnl).it_mp.dom().contains(it)
             &&& table.view().leaves_present()
-            &&& table.view().proc_ptr == prc_ptr
+            &&& table.view().prc_ptr == prc_ptr
             &&& table.view().did is None
             &&& ret.0.view()->Some_0.state() is WriteLock
             &&& ret.0.view()->Some_0.thread_id() == old(lctx).thread_id()
@@ -162,7 +162,7 @@ pub(super) fn thread_exit_reclaim_unown(
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm)).higher.pci, Ghost(locked_k), Tracked(&*lctx),
                     Tracked(&irt_lock_perm), Tracked(&perm));
                 proof {
-                    // The DID's anchor is a function of the array, so nothing may stay cached for that DID.
+                    // The DID's B/D/F `pci_bdf_of_did(did)` is a function of the array, so nothing may stay cached for that DID.
                     if let Some(did) = locked_k.it_mp.spec_index(it).view().did {
                         assert(krnl.iommu_tlb.spec_index(did) == (SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) && krnl.iommu_tlb.structure_cache(did).is_empty()) by {
                             process_iommu_root_table_wf_table_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, it);
@@ -201,7 +201,7 @@ pub(super) fn thread_exit_reclaim_unown(
         if empty { assert(krnl.pt_mp.spec_index(pagetable).view().higher.pci.view() =~= Map::<PciBdf, Set<PciBarMapping>>::empty()); }
         if let Some(it) = iommu_table {
             iommu_table_objects_wf_at(krnl.it_mp, it);
-            // A table without functions has no DID: a DID's anchor is a function of its owner's array.
+            // A table without functions has no DID: a DID's B/D/F `pci_bdf_of_did(did)` is a function of its owner's array.
             if empty {
                 process_iommu_root_table_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);
                 if let Some(did) = unown_k.it_mp.spec_index(it).view().did {

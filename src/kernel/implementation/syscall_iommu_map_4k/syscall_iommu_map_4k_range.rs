@@ -33,19 +33,19 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             &&& old(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va_range.view()[j])))
         },
         forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < iova_range.len ==> va_4k_valid(iova_range.view()[j]),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * va_range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: 0, directory: Map4kDirectory::None }),
-        old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         va_range.wf() && iova_range.wf() && va_range.len > 0 && iova_range.len == va_range.len,
         *va_range == spec_va_range_4k(va_range.start, va_range.len) && *iova_range == spec_va_range_4k(iova_range.start, iova_range.len),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va_range.start),
@@ -85,7 +85,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         pagetable_lock_perm.state() is ReadLock && pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-        old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), pagetable_lock_perm.token()),
+        old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pagetable_lock_perm.token()),
         iommu_table_lock_perm.state() is WriteLock && iommu_table_lock_perm.thread_id() == old(lctx).thread_id(),
         iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
@@ -101,7 +101,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
                 &&& window_perms.index(w).state() is WriteLock
                 &&& window_perms.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                        == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
+                        == (RwLockState::Write { thrd_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -158,7 +158,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             held_pagetable_windows_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), old(lctx)),
             krnl.thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-                quota_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_alloc_cache_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
+                quota_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_allc_cache_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k,
                 syscall_progress: krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
             }),
             krnl.thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
@@ -170,7 +170,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             iommu_table_lock_perm.token() == krnl.it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
             krnl.it_mp.dom().contains(iommu_table_ptr),
-            krnl.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
+            krnl.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == old(krnl).it_mp.spec_index(iommu_table_ptr).view().prc_ptr,
             krnl.it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
             forall|j: int| #![trigger iova_range.view()[j]] i <= j < range ==> !krnl.it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova_range.view()[j]),
         decreases range - i,

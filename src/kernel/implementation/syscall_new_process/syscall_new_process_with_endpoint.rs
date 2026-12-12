@@ -35,11 +35,11 @@ pub fn syscall_new_process_with_endpoint(krnl: &mut KernelK, Tracked(lctx): Trac
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
         ret is SuccessPairUsize ==> {
-            let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+            let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
             let child_prc_ptr = ret->SuccessPairUsize_value1;
             let thrd_ptr = ret->SuccessPairUsize_value2;
             let source_range = spec_va_range_4k(va, len);
-            let current_descriptors = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors;
+            let current_descriptors = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors;
             let thread = final(krnl).thrd_mp.spec_index(thrd_ptr).view();
             &&& len > 0
             &&& source_range.wf()
@@ -47,9 +47,9 @@ pub fn syscall_new_process_with_endpoint(krnl: &mut KernelK, Tracked(lctx): Trac
             &&& current_descriptors.spec_index(edp_idx) is Some
             &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& thread.state is SCHEDULED
-            &&& thread.owning_proc == child_prc_ptr
-            &&& thread.endpoint_descriptors.wf()
-            &&& thread.endpoint_descriptors.spec_index(0) == current_descriptors.spec_index(edp_idx)
+            &&& thread.owning_prc == child_prc_ptr
+            &&& thread.edp_descriptors.wf()
+            &&& thread.edp_descriptors.spec_index(0) == current_descriptors.spec_index(edp_idx)
         },
         (ret is SuccessPairUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, Some(edp_idx), false) is Success),
         !(ret is SuccessPairUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, Some(edp_idx), false),

@@ -43,20 +43,20 @@ pub fn syscall_caller_pcid(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
         Err(ret) => return ret,
         Ok(locked) => locked,
     };
-    assert(krnl.prc_mp.view().spec_index(locked.caller_process_ptr).is_init() && krnl.prc_mp.view().spec_index(locked.caller_process_ptr).addr() == locked.caller_process_ptr) by {
-        process_objects_wf_at(krnl.prc_mp, locked.caller_process_ptr);
+    assert(krnl.prc_mp.view().spec_index(locked.caller_prc_ptr).is_init() && krnl.prc_mp.view().spec_index(locked.caller_prc_ptr).addr() == locked.caller_prc_ptr) by {
+        process_objects_wf_at(krnl.prc_mp, locked.caller_prc_ptr);
     };
-    let pcid = krnl.prc_mp.borrow_rodata(locked.caller_process_ptr).borrow().pcid;
+    let pcid = krnl.prc_mp.borrow_rodata(locked.caller_prc_ptr).borrow().pcid;
     krnl.wunlock_thread(locked.caller_ptr, Tracked(&mut *lctx), locked.caller_lock_perm);
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
-    release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, locked.thread_ptr, locked.thread_lock_perm, locked.cpu_lock_perm);
+    release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, locked.thrd_ptr, locked.thrd_lock_perm, locked.cpu_lock_perm);
     proof {
         assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
         assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&old(steps).snapshot_k(), &*krnl); };
-        caller_pcid_syscall_result_from_k(&*old(krnl), cpu_id, locked.caller_ptr, locked.caller_process_ptr, pcid);
+        caller_pcid_syscall_result_from_k(&*old(krnl), cpu_id, locked.caller_ptr, locked.caller_prc_ptr, pcid);
     }
     RetValueType::SuccessUsize { value: pcid }
 }

@@ -11,7 +11,7 @@ pub const L2_ENTRY_LOCK_MASK: usize = 0x200;
 
 /// One entry of an L2 page-table page; its word doubles as the spin lock of the entry's 2M window.
 ///
-/// `entry` is the decoded word and `locking_thread` the holder of the lock bit; the TCB word primitives keep both in
+/// `entry` is the decoded word and `locking_thrd` the holder of the lock bit; the TCB word primitives keep both in
 /// step with `word`. `l1` owns the L1 page of a non-huge entry: the page it links, or, once `hide_l1_page` cleared the
 /// present bit, the page it still owns, under the write-locked window, until `unlink_hidden_l1_page`. Only the TCB
 /// primitives of `l2_entry_lock_t` see `word`: it changes only through `l2_entry_lock`, `l2_entry_unlock` and
@@ -21,7 +21,7 @@ pub struct L2EntryLock {
     pub(super) word: AtomicUsize,
     l1: Tracked<Option<PointsTo<PageMap>>>,
     entry: Ghost<PageEntry>,
-    locking_thread: Ghost<RwLockState>,
+    locking_thrd: Ghost<RwLockState>,
 }
 
 /// Concrete L2 page-table page whose 512 entries double as the 2M-window spin locks.
@@ -33,7 +33,7 @@ pub struct L2PageMap {
 
 impl L2EntryLock {
     pub closed spec fn view(&self) -> PageEntry { self.entry.view() }
-    pub closed spec fn locking_thread(&self) -> RwLockState { self.locking_thread.view() }
+    pub closed spec fn locking_thread(&self) -> RwLockState { self.locking_thrd.view() }
     pub closed spec fn l1_table(&self) -> Option<PointsTo<PageMap>> { self.l1.view() }
 
     /// A kernel-present entry holds a valid frame, an owned L1 page sits at the address of its non-huge entry, and the
@@ -72,7 +72,7 @@ impl L2EntryLock {
 
 /// The window lock of a free L2 entry passes to `lctx`'s thread under `lock_perm`; the entry and its L1 page stay.
 pub open spec fn window_wlock_ensures(old: L2EntryLock, new: L2EntryLock, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
-    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.token() }
+    &&& new.locking_thread() == RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: lock_perm.token() }
     &&& new.view() == old.view()
     &&& new.l1_table() == old.l1_table()
     &&& old.locking_thread() is None
@@ -113,7 +113,7 @@ pub fn l2_entry_set_published_locked(pptr: &PPtr<L2PageMap>, Tracked(perm): Trac
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thrd_id: lp.thread_id(), lock_id: lp.token() }),
         mem_valid(value.addr),
         old(lctx).lock_phase() is Acquire,
     ensures

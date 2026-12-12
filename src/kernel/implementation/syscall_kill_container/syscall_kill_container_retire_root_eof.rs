@@ -37,19 +37,19 @@ pub(crate) proof fn kill_container_retire_root_eof_tree(
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr),
         pre.prc_mp.dom().contains(target),
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
-        0 < pre.prc_mp.spec_index(target).view_rodata().view().container_depth,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        0 < pre.prc_mp.spec_index(target).view_rodata().view().ctn_depth,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view().root_process == target,
+        pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == target,
         pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
     ensures
-        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
+        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     reveal(kill_retire_eof_transition_framing);
-    let tree = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
+    let tree = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
     container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, target); container_process_tree_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr);
     assert(tree.remove(target) =~= Set::<RwLockProcessPtr>::empty()) by { broadcast use kill_container_retire_root_eof_only_root; };
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
@@ -73,19 +73,19 @@ pub(crate) proof fn kill_container_retire_root_eof(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(target).view_rodata().view().parent is None,
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
-        0 < pre.prc_mp.spec_index(target).view_rodata().view().container_depth,
-        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        0 < pre.prc_mp.spec_index(target).view_rodata().view().ctn_depth,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).locking_thread() is Write,
         kill_retire_tables_emptied(pre, target),
-        pre.prc_mp.spec_index(target).view().iommu_table is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().iommu_table->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view().root_process == target,
+        pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == target,
         pre.ctn_mp.spec_index(ctn_ptr).being_killed(),
         pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         kill_retire_pages(pre, target).no_duplicates(),
         page_array_wf(post.pg_arr),
@@ -103,15 +103,15 @@ pub(crate) proof fn kill_container_retire_root_eof(
         pre.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
         forall|d: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(d)] lctx.process_lock_map().dom().contains(d) && pre.prc_mp.spec_index(d).killer_info() is Some
-            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.process != target && pre.prc_mp.spec_index(d).view_rodata().view().owning_container == ctn_ptr,
+            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.prc_ptr != target && pre.prc_mp.spec_index(d).view_rodata().view().owning_ctn == ctn_ptr,
         pre.ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id()),
         forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some
-            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.process != target,
+            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr != target,
         forall|u: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(u).locking_thread()]
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(lctx.thread_id()) ==> !pre.thrd_mp.spec_index(u).being_killed(),
     ensures
         post.inv(),
-        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
     kill_container_retire_root_eof_tree(pre, post, cpu_id, target, ctn_ptr, allc_ptr);
     assert(container_objects_wf(post.ctn_mp)) by { reveal(kill_retire_eof_transition_framing); reveal(container_objects_wf); reveal(container_tree_fields_wf); };

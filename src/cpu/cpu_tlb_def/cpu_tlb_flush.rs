@@ -41,7 +41,7 @@ impl CpuTLB {
     {
         unsafe { veriflat_remote_flush_pcid(cpu_id, pcid); }
         self.cpu_tlbs = Ghost(self.cpu_tlbs.view().insert((cpu_id, pcid), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
     }
 
     /// INVPCID individual-address invalidations on this cpu of the `len` addresses, 4K or 2M apart by `stride_2m`, from
@@ -78,7 +78,7 @@ impl CpuTLB {
             tlb_2m: old_tlb.tlb_2m.restrict(old_tlb.tlb_2m.dom().filter(|va: VAddr| !va_range_flush_drops_2m(start_va, len, stride_2m, va))),
             tlb_1g: old_tlb.tlb_1g.restrict(old_tlb.tlb_1g.dom().filter(|va: VAddr| !va_range_flush_drops_1g(start_va, len, stride_2m, va))),
         }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
     }
 
     /// The remote form of `flush_local_va_range`: cpu `cpu_id` runs the invalidations in its NMI handler, which drains its
@@ -117,7 +117,7 @@ impl CpuTLB {
             tlb_2m: old_tlb.tlb_2m.restrict(old_tlb.tlb_2m.dom().filter(|va: VAddr| !va_range_flush_drops_2m(start_va, len, stride_2m, va))),
             tlb_1g: old_tlb.tlb_1g.restrict(old_tlb.tlb_1g.dom().filter(|va: VAddr| !va_range_flush_drops_1g(start_va, len, stride_2m, va))),
         }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
     }
 
     /// Invalidate every non-default PCID of the calling cpu before it goes Off; each may hold at once what the cpu may cache
@@ -148,7 +148,7 @@ impl CpuTLB {
         let ghost old_caches = self.structure_caches.view();
         self.cpu_tlbs = Ghost(Map::new(old_tlbs.dom(), |k: (CpuId, Pcid)| if k.0 == cpu_id && k.1 != KERNEL_DEFAULT_PCID { SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() } } else { old_tlbs.index(k) }));
         self.structure_caches = Ghost(Map::new(old_caches.dom(), |k: (CpuId, Pcid)| if k.0 == cpu_id && k.1 != KERNEL_DEFAULT_PCID {
-            PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }
+            PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }
         } else { old_caches.index(k) }));
     }
 }

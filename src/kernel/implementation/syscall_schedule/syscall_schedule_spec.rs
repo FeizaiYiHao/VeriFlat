@@ -8,13 +8,13 @@ verus! {
 /// scheduler and carries that thread's pending IPC result; otherwise an Idle cpu stays Idle and a running
 /// cpu continues.
 pub open spec fn schedule_syscall_result(pre: KernelU, cpu_id: CpuId) -> ScheduleResult {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let queue = pre.container_map.spec_index(cpu.owning_container).scheduler.spec_index(cpu_id as int);
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let queue = pre.ctn_mp.spec_index(cpu.owning_ctn).run_queues.spec_index(cpu_id as int);
     let next_thrd_ptr = queue.spec_index(0);
-    if cpu.killed { ScheduleResult::Idle }
-    else if (cpu.current_process is Some ==> !pre.process_map.spec_index(cpu.current_process->Some_0).killed && !pre.thread_map.spec_index(cpu.current_thread->Some_0).killed)
-        && queue.len() > 0 && !pre.thread_map.spec_index(next_thrd_ptr).killed {
-        ScheduleResult::Switched { thread_ptr: next_thrd_ptr, syscall_return: pre.thread_map.spec_index(next_thrd_ptr).error_code }
+    if cpu.being_killed { ScheduleResult::Idle }
+    else if (cpu.current_prc is Some ==> !pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed && !pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed)
+        && queue.len() > 0 && !pre.thrd_mp.spec_index(next_thrd_ptr).being_killed {
+        ScheduleResult::Switched { thrd_ptr: next_thrd_ptr, syscall_return: pre.thrd_mp.spec_index(next_thrd_ptr).pending_ret }
     } else if cpu.state is Idle { ScheduleResult::Idle }
     else { ScheduleResult::Continue }
 }
@@ -27,21 +27,21 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     let cpu_after = post.cpu_arr.spec_index(cpu_id).view();
     let old_cpu = cpu_before.view().view();
     let new_cpu = cpu_after.view().view();
-    let previous = old_cpu.current_thread;
-    let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_proc;
+    let previous = old_cpu.current_thrd;
+    let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_prc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
     let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
-    let same = old_cpu.current_process == Some(next_prc_ptr);
+    let same = old_cpu.current_prc == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-        || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
+        || (dirty is Some && (dirty->Some_0.prc_ptr != next_prc_ptr || dirty->Some_0.pt_ptr != target.pt_ptr)));
     let scheduler_before = pre.sched_mp.spec_index(sched_ptr);
     let scheduler_after = post.sched_mp.spec_index(sched_ptr);
     let shard_before = scheduler_before.shards.spec_index(cpu_id).view();
     let shard_after = scheduler_after.shards.spec_index(cpu_id).view();
     let queue_before = shard_before.view().queue;
     let queue_after = shard_after.view().queue;
-    let next_node = pre.thrd_mp.spec_index(next_thrd_ptr).view().scheduler_linkedlist_node.addr();
+    let next_node = pre.thrd_mp.spec_index(next_thrd_ptr).view().sched_linkedlist_node.addr();
     let needflush_before = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let needflush_after = post.pcid_needflush.spec_index(cpu_id, pcid);
     &&& post == (KernelK {
@@ -59,18 +59,18 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thread: Some(next_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(next_thrd_ptr), ..old_cpu } } else {
         CpuView {
-            state: CpuState::Running, current_process: Some(next_prc_ptr),
-            current_thread: Some(next_thrd_ptr), current_pagetable: Some(target.pagetable),
-            current_cr3: target.cr3, current_pcid: pcid, process_depth: target.depth,
-            tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
+            state: CpuState::Running, current_prc: Some(next_prc_ptr),
+            current_thrd: Some(next_thrd_ptr), current_pt: Some(target.pt_ptr),
+            current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
+            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
     &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
-        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { prc_ptr: next_prc_ptr, pt_ptr: target.pt_ptr }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
@@ -78,8 +78,8 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
         let after = post.thrd_mp.spec_index(ptr);
         &&& post.thrd_mp.view().spec_index(ptr).is_init() == pre.thrd_mp.view().spec_index(ptr).is_init()
         &&& post.thrd_mp.view().spec_index(ptr).addr() == pre.thrd_mp.view().spec_index(ptr).addr()
-        &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
-        &&& after.view().endpoint_descriptors == before.view().endpoint_descriptors
+        &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
+        &&& after.view().edp_descriptors == before.view().edp_descriptors
         &&& (ptr != next_thrd_ptr && previous != Some(ptr) ==> after == before)
         &&& (ptr == next_thrd_ptr || previous == Some(ptr) ==> {
             &&& after.is_init() == before.is_init()
@@ -89,18 +89,18 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
             &&& after.locking_thread() == before.locking_thread()
             &&& after.view() == (Thread {
                 state: if ptr == next_thrd_ptr { ThreadState::RUNNING { cpu_id } } else { ThreadState::SCHEDULED { cpu_id } },
-                last_cpu: if ptr == next_thrd_ptr { cpu_id } else { before.view().last_cpu }, error_code: None, trap_frame: after.view().trap_frame, temp_alloc_cache_1g: after.view().temp_alloc_cache_1g,
-                scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view()
+                last_cpu: if ptr == next_thrd_ptr { cpu_id } else { before.view().last_cpu }, pending_ret: None, trap_frame: after.view().trap_frame, temp_allc_cache_1g: after.view().temp_allc_cache_1g,
+                sched_linkedlist_node: after.view().sched_linkedlist_node, ..before.view()
             })
-            &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()
-            &&& after.view().scheduler_linkedlist_node.is_init() == (ptr == next_thrd_ptr)
+            &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
+            &&& after.view().sched_linkedlist_node.is_init() == (ptr == next_thrd_ptr)
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
             &&& (ptr == next_thrd_ptr ==> after.view().trap_frame.is_none())
             &&& (previous == Some(ptr) ==> after.view().trap_frame.is_some() && after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
         })
     })
     &&& post.sched_mp.unchanged_except(&pre.sched_mp, sched_ptr)
-    &&& scheduler_after.owning_container == scheduler_before.owning_container
+    &&& scheduler_after.owning_ctn == scheduler_before.owning_ctn
     &&& scheduler_after.shards.entries_unchanged_except(&scheduler_before.shards, cpu_id)
     &&& shard_after.is_init() == shard_before.is_init()
     &&& shard_after.view_rodata() == shard_before.view_rodata()
@@ -110,11 +110,11 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     &&& queue_after.view() == match previous { Some(prev) => queue_before.view().skip(1).push(prev), None => queue_before.view().skip(1) }
     &&& queue_after.length as int == queue_before.length as int - 1 + if previous is Some { 1int } else { 0int }
     &&& queue_after.map() == match previous {
-        Some(prev) => queue_before.map().remove(next_node).insert(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr(), prev),
+        Some(prev) => queue_before.map().remove(next_node).insert(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr(), prev),
         None => queue_before.map().remove(next_node),
     }
     &&& queue_after.dom() == match previous {
-        Some(prev) => queue_before.dom().remove(next_node).insert(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr()),
+        Some(prev) => queue_before.dom().remove(next_node).insert(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr()),
         None => queue_before.dom().remove(next_node),
     }
     &&& needflush_after.view().index() == needflush_before.view().index()
@@ -131,8 +131,8 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     &&& (forall|c: CpuId| #![trigger pre.cpu_hw_cr3_pcid.spec_index(c as int)] #![trigger post.cpu_hw_cr3_pcid.spec_index(c as int)] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid.spec_index(c as int) == pre.cpu_hw_cr3_pcid.spec_index(c as int))
     &&& post.cpu_tlb.view() == if flush { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() }
     &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
-    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
-    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
+    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
     &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
 }
@@ -142,35 +142,35 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
 /// process. The cpu, the head, and any current thread and process are unlocked.
 #[verifier::opaque]
 pub open spec fn schedule_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let container = old_u.container_map.spec_index(cpu.owning_container);
-    let next_thrd_ptr = container.scheduler.spec_index(cpu_id as int).spec_index(0);
-    let next_thread = old_u.thread_map.spec_index(next_thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
+    let next_thrd_ptr = container.run_queues.spec_index(cpu_id as int).spec_index(0);
+    let next_thread = old_u.thrd_mp.spec_index(next_thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& !(cpu.state is Off)
-    &&& old_u.container_map.dom().contains(cpu.owning_container)
-    &&& container.scheduler.spec_index(cpu_id as int).len() > 0
-    &&& old_u.thread_map.dom().contains(next_thrd_ptr)
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
+    &&& container.run_queues.spec_index(cpu_id as int).len() > 0
+    &&& old_u.thrd_mp.dom().contains(next_thrd_ptr)
     &&& next_thread.lock_state is Unlocked
-    &&& !next_thread.killed
+    &&& !next_thread.being_killed
     &&& next_thread.state is SCHEDULED
-    &&& next_thread.owning_container == cpu.owning_container
-    &&& old_u.process_map.dom().contains(next_thread.owning_proc)
-    &&& cpu.current_process is Some == cpu.current_thread is Some
-    &&& (cpu.current_thread is Some ==> {
-        let prev_thrd_ptr = cpu.current_thread->Some_0;
-        let prc_ptr = cpu.current_process->Some_0;
-        let prev_thread = old_u.thread_map.spec_index(prev_thrd_ptr);
+    &&& next_thread.owning_ctn == cpu.owning_ctn
+    &&& old_u.prc_mp.dom().contains(next_thread.owning_prc)
+    &&& cpu.current_prc is Some == cpu.current_thrd is Some
+    &&& (cpu.current_thrd is Some ==> {
+        let prev_thrd_ptr = cpu.current_thrd->Some_0;
+        let prc_ptr = cpu.current_prc->Some_0;
+        let prev_thread = old_u.thrd_mp.spec_index(prev_thrd_ptr);
         &&& prev_thrd_ptr != next_thrd_ptr
-        &&& old_u.thread_map.dom().contains(prev_thrd_ptr)
+        &&& old_u.thrd_mp.dom().contains(prev_thrd_ptr)
         &&& prev_thread.lock_state is Unlocked
-        &&& !prev_thread.killed
+        &&& !prev_thread.being_killed
         &&& prev_thread.state == (ThreadState::RUNNING { cpu_id })
-        &&& prev_thread.owning_proc == prc_ptr
-        &&& old_u.process_map.dom().contains(prc_ptr)
-        &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-        &&& !old_u.process_map.spec_index(prc_ptr).killed
+        &&& prev_thread.owning_prc == prc_ptr
+        &&& old_u.prc_mp.dom().contains(prc_ptr)
+        &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+        &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
     })
 }
 
@@ -178,8 +178,8 @@ pub open spec fn schedule_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
 /// scheduler, the previous thread is requeued at that shard's tail, and at most one PCID TLB entry is flushed: the next
 /// thread's process's, only when that process is not the one running on `cpu_id`.
 pub open spec fn schedule_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_pcid: Option<Pcid>) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    kernel_u_context_switch_changed(old_u, new_u, cpu_id, old_u.container_map.spec_index(cpu.owning_container).scheduler.spec_index(cpu_id as int).spec_index(0), flushed_pcid)
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    kernel_u_context_switch_changed(old_u, new_u, cpu_id, old_u.ctn_mp.spec_index(cpu.owning_ctn).run_queues.spec_index(cpu_id as int).spec_index(0), flushed_pcid)
 }
 
 /// Complete trace of one scheduling call: the switch step when it switched, a stutter otherwise.

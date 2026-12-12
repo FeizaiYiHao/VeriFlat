@@ -43,7 +43,7 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
         pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target_cpu_id),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off,
-        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == child_ptr,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == child_ptr,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -64,7 +64,7 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
         pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target_cpu_id),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off,
-        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == child_ptr,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == child_ptr,
         pre.cpu_op.view().view()[target_cpu_id as int] is Off,
         post.cpu_arr.inv(),
         post.cpu_arr.spec_index(target_cpu_id).view().view().wf(),

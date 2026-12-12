@@ -16,7 +16,7 @@ pub open spec fn cpu_offline_flags_wf(cpu_offline_mp: CpuOfflineFlagsUnLockedMap
             let cell = cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view();
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             &&& cell.index() == (flags_ptr, cpu_id)
-            &&& cell.requested ==> cpu.owning_container == cpu_offline_mp.spec_index(flags_ptr).owning_container.view() && !(cpu.state is Off)
+            &&& cell.requested ==> cpu.owning_ctn == cpu_offline_mp.spec_index(flags_ptr).owning_ctn.view() && !(cpu.state is Off)
         }
 }
 

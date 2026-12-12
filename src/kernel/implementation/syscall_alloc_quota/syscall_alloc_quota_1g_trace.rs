@@ -8,17 +8,17 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
         index_valid(NUM_CPUS, cpu_id),
         {
             let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
-            let ctn_ptr = cpu.view().view().owning_container;
-            let prc_ptr = cpu.view().view().current_process->Some_0;
+            let ctn_ptr = cpu.view().view().owning_ctn;
+            let prc_ptr = cpu.view().view().current_prc->Some_0;
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let process = krnl.prc_mp.spec_index(prc_ptr);
-            let quota = krnl.allc_1g_mp.spec_index(container.view_rodata().view().allocator_ptr_1g).quota.view().value;
+            let quota = krnl.allc_1g_mp.spec_index(container.view_rodata().view().allc_ptr_1g).quota.view().value;
             let owner = container.write_owner_u();
             let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
             let unblocked = !container.being_killed() && !conflict;
             let live = unblocked && !container.view().zombie && !process.being_killed();
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
-            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_process is Some
+            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_prc is Some
             &&& !(ret is CpuIdle) ==> krnl.ctn_mp.dom().contains(ctn_ptr) && krnl.prc_mp.dom().contains(prc_ptr)
             &&& ret is ErrorContainerKilled ==> container.being_killed()
             &&& ret is ErrorContainerLockOrderConflict ==> !container.being_killed() && conflict
@@ -35,8 +35,8 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
-    if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
-    if krnl.prc_mp.dom().contains(c.current_process->Some_0) { kernel_process_projection_at(krnl, c.current_process->Some_0); }
+    if krnl.ctn_mp.dom().contains(c.owning_ctn) { kernel_container_projection_at(krnl, c.owning_ctn); }
+    if krnl.prc_mp.dom().contains(c.current_prc->Some_0) { kernel_process_projection_at(krnl, c.current_prc->Some_0); }
 }
 
 /// The quota wrapper's user-view facts are exactly the quota step on `pre`/`post`.
@@ -44,21 +44,21 @@ pub(super) proof fn alloc_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_
     requires
         kernel_u_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int),
         {
-            let cpu = pre.cpu_array[cpu_id as int];
+            let cpu = pre.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.owning_container == ctn_ptr
-            &&& pre.container_map.dom().contains(ctn_ptr)
-            &&& pre.container_map.spec_index(ctn_ptr).lock_state is Unlocked
-            &&& !pre.container_map.spec_index(ctn_ptr).killed
-            &&& !pre.container_map.spec_index(ctn_ptr).zombie
-            &&& pre.container_map.spec_index(ctn_ptr).quota_1g >= alloc_amount as int
-            &&& pre.process_map.dom().contains(prc_ptr)
-            &&& pre.process_map.spec_index(prc_ptr).lock_state is Unlocked
-            &&& !pre.process_map.spec_index(prc_ptr).killed
-            &&& pre.process_map.spec_index(prc_ptr).quota_1g + alloc_amount as int <= usize::MAX
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.owning_ctn == ctn_ptr
+            &&& pre.ctn_mp.dom().contains(ctn_ptr)
+            &&& pre.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+            &&& !pre.ctn_mp.spec_index(ctn_ptr).being_killed
+            &&& !pre.ctn_mp.spec_index(ctn_ptr).zombie
+            &&& pre.ctn_mp.spec_index(ctn_ptr).quota_1g >= alloc_amount as int
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+            &&& pre.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+            &&& !pre.prc_mp.spec_index(prc_ptr).being_killed
+            &&& pre.prc_mp.spec_index(prc_ptr).quota_1g + alloc_amount as int <= usize::MAX
             &&& alloc_amount > 0
         },
     ensures
@@ -92,13 +92,13 @@ pub(super) proof fn alloc_thread_quota_1g_result_from_k(krnl: &KernelK, cpu_id: 
         index_valid(NUM_CPUS, cpu_id),
         {
             let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
-            let prc_ptr = cpu.view().view().current_process->Some_0;
-            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let prc_ptr = cpu.view().view().current_prc->Some_0;
+            let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let process = krnl.prc_mp.spec_index(prc_ptr);
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
             let live = !process.being_killed() && krnl.thrd_mp.dom().contains(thrd_ptr) && !thread.being_killed();
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
-            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_process is Some && cpu.view().view().current_thread is Some
+            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_prc is Some && cpu.view().view().current_thrd is Some
             &&& !(ret is CpuIdle) ==> krnl.prc_mp.dom().contains(prc_ptr)
             &&& ret is ErrorProcessKilled ==> process.being_killed()
             &&& ret is ErrorThreadKilled ==> !process.being_killed() && krnl.thrd_mp.dom().contains(thrd_ptr) && thread.being_killed()
@@ -112,8 +112,8 @@ pub(super) proof fn alloc_thread_quota_1g_result_from_k(krnl: &KernelK, cpu_id: 
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
-    if krnl.prc_mp.dom().contains(c.current_process->Some_0) { kernel_process_projection_at(krnl, c.current_process->Some_0); }
-    if krnl.thrd_mp.dom().contains(c.current_thread->Some_0) { kernel_thread_projection_at(krnl, c.current_thread->Some_0); }
+    if krnl.prc_mp.dom().contains(c.current_prc->Some_0) { kernel_process_projection_at(krnl, c.current_prc->Some_0); }
+    if krnl.thrd_mp.dom().contains(c.current_thrd->Some_0) { kernel_thread_projection_at(krnl, c.current_thrd->Some_0); }
 }
 
 /// The thread quota wrapper's user-view facts are exactly the thread quota step on `pre`/`post`.
@@ -121,20 +121,20 @@ pub(super) proof fn alloc_thread_quota_1g_step_from_u(pre: KernelU, post: Kernel
     requires
         kernel_u_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int),
         {
-            let cpu = pre.cpu_array[cpu_id as int];
+            let cpu = pre.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
-            &&& pre.process_map.dom().contains(prc_ptr)
-            &&& pre.process_map.spec_index(prc_ptr).lock_state is Unlocked
-            &&& !pre.process_map.spec_index(prc_ptr).killed
-            &&& pre.process_map.spec_index(prc_ptr).quota_1g >= alloc_amount as int
-            &&& pre.thread_map.dom().contains(thrd_ptr)
-            &&& pre.thread_map.spec_index(thrd_ptr).lock_state is Unlocked
-            &&& !pre.thread_map.spec_index(thrd_ptr).killed
-            &&& pre.thread_map.spec_index(thrd_ptr).quota_1g + alloc_amount as int <= usize::MAX
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+            &&& pre.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+            &&& !pre.prc_mp.spec_index(prc_ptr).being_killed
+            &&& pre.prc_mp.spec_index(prc_ptr).quota_1g >= alloc_amount as int
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
+            &&& pre.thrd_mp.spec_index(thrd_ptr).lock_state is Unlocked
+            &&& !pre.thrd_mp.spec_index(thrd_ptr).being_killed
+            &&& pre.thrd_mp.spec_index(thrd_ptr).quota_1g + alloc_amount as int <= usize::MAX
             &&& alloc_amount > 0
         },
     ensures

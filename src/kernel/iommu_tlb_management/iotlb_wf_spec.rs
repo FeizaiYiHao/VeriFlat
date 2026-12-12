@@ -23,7 +23,7 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, prc_mp: 
         #![trigger irt.spec_index_iommu_root(bus, device, function)]
         pci_bdf_valid(bus, device, function) && irt.spec_index_iommu_root(bus, device, function) is Some ==> {
             let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            let iommu_table = it_mp.spec_index(prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0);
+            let iommu_table = it_mp.spec_index(prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0);
             let domain_tlb = iommu_tlb.spec_index(iommu_table.view().did->Some_0);
             &&& single_iotlb_subset_of_iommu_table(domain_tlb, iommu_table.view())
             &&& !(iommu_table.locking_thread() is Write) ==> single_iotlb_subset_of_present_iommu_table(domain_tlb, iommu_table.view())
@@ -74,9 +74,9 @@ pub open spec fn iommu_page_unreferenced_by_iommu_caches(iommu_tlb: IommuTLB, pa
     &&& forall|did: VtdDomainId| #![trigger iommu_tlb.structure_cache(did)]
         vtd_domain_id_valid(did) ==> {
             let cache = iommu_tlb.structure_cache(did);
-            &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-            &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-            &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+            &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != page
+            &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != page
+            &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != page
         }
     &&& forall|bdf: PciBdf| #![trigger iommu_tlb.context_cache().dom().contains(bdf)]
         iommu_tlb.context_cache().dom().contains(bdf) ==> iommu_tlb.context_cache().spec_index(bdf).0 != page
@@ -98,7 +98,7 @@ pub proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(k
 }
 
 /// The root of an IOMMU table without a DID is named by no present context entry: such an entry names the root of a table
-/// with a DID, whose anchor carries it with the same root, and the point form below excludes that root.
+/// with a DID, whose B/D/F `pci_bdf_of_did(did)` carries it with the same root, and the point form below excludes that root.
 pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: KernelK, it: RwLockPageTableRoot)
     requires
         k.inv(),
@@ -114,8 +114,8 @@ pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: K
 }
 
 /// Point form of `iommu_table_without_did_implies_page_unreferenced_by_iommu_caches` at one DID: its paging-structure caches
-/// name no page of the table, and when its anchor B/D/F carries it, the anchor's root is no such page. A cached context
-/// entry is present with a valid DID whose anchor carries it and has the same root, so both halves trigger on the DID.
+/// name no page of the table, and when its B/D/F `pci_bdf_of_did(did)` carries it, that function's root is no such page. A cached context
+/// entry is present with a valid DID whose B/D/F carries it and has the same root, so both halves trigger on the DID.
 pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at(k: KernelK, it: RwLockPageTableRoot, page: PageMapPtr, did: VtdDomainId)
     requires
         k.inv(),
@@ -127,9 +127,9 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
         vtd_domain_id_valid(did) ==> {
             let cache = k.iommu_tlb.structure_cache(did);
             let did_bdf = pci_bdf_of_did(did);
-            &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-            &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-            &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+            &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != page
+            &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != page
+            &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != page
             &&& k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) ==> k.irt.view().spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) != Some(page)
         },
 {
@@ -138,7 +138,7 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
     iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, page);
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
     if vtd_domain_id_valid(did) && irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
-        let other = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().iommu_table->Some_0;
+        let other = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().it_ptr->Some_0;
         let table = k.it_mp.spec_index(other).view();
         irt.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, did_bdf.0, did_bdf.1, did_bdf.2);
         iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, other, did);

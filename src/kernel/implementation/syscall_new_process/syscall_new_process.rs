@@ -42,7 +42,7 @@ pub fn syscall_new_process(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
             &&& source_range.wf()
             &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_prc_ptr
+            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == child_prc_ptr
         },
         (ret is SuccessPairUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, None, false) is Success),
         !(ret is SuccessPairUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, None, false),

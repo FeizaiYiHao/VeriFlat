@@ -11,7 +11,7 @@ pub open spec fn container_invariant_fields_unchanged(pre: ContainerLockedMap, p
         #![trigger post.spec_index(c_ptr)]
         pre.dom().contains(c_ptr) ==> {
             &&& post.spec_index(c_ptr).view() == pre.spec_index(c_ptr).view()
-            &&& post.spec_index(c_ptr).view().owned_pages.view() == pre.spec_index(c_ptr).view().owned_pages.view()
+            &&& post.spec_index(c_ptr).view().owned_pgs.view() == pre.spec_index(c_ptr).view().owned_pgs.view()
             &&& post.spec_index(c_ptr).view_rodata() == pre.spec_index(c_ptr).view_rodata()
             &&& post.spec_index(c_ptr).view_ghost() == pre.spec_index(c_ptr).view_ghost()
         }
@@ -46,7 +46,7 @@ pub proof fn memory_management_inv_preserved_for_container_invariant_fields(pre:
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.thrd_mp == pre.thrd_mp,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.allc_4k_mp == pre.allc_4k_mp,
         post.allc_2m_mp == pre.allc_2m_mp,
         post.allc_1g_mp == pre.allc_1g_mp,
@@ -81,7 +81,7 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.thrd_mp == pre.thrd_mp,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.rt_ctn == pre.rt_ctn,
         post.cpu_offline_mp == pre.cpu_offline_mp,
     ensures
@@ -93,15 +93,15 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
     assert({
         &&& pre.ctn_mp.dom().contains(pre.rt_ctn)
         &&& post.ctn_mp.dom().contains(post.rt_ctn)
-        &&& pre.ctn_mp.spec_index(pre.rt_ctn).view_ghost().owned_processes.view().contains(pre.ctn_mp.spec_index(pre.rt_ctn).view().root_process)
-        &&& post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process)
+        &&& pre.ctn_mp.spec_index(pre.rt_ctn).view_ghost().owned_prcs.view().contains(pre.ctn_mp.spec_index(pre.rt_ctn).view().root_prc)
+        &&& post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)
     }) by { reveal(container_root_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_tree_wf); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_thread_endpoint_wf); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_thread_endpoint_wf); };
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_wf); reveal(thread_scheduler_wf); };
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.edp_mp, post.edp_mp); };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { reveal(container_scheduler_wf); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };

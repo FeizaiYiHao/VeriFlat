@@ -4,35 +4,35 @@ verus! {
     /// Every directory entry a CPU's paging-structure cache keeps is a user entry the table still holds, present or as a
     /// placeholder, naming the same page: the structure-cache form of `single_tlb_subset_of_whole_pagetable`.
     pub open spec fn single_structure_cache_subset_of_whole_pagetable(cache: PagingStructureCache, table: WholePageTable) -> bool {
-        &&& forall|l4i: L4Index| #![trigger cache.pml4e.dom().contains(l4i)] #![trigger cache.pml4e.spec_index(l4i)]
-            cache.pml4e.dom().contains(l4i) ==> table.kernel_l4_end() <= l4i && pei_valid(l4i) && table.spec_nonempty_l4(l4i) is Some && table.spec_nonempty_l4(l4i)->0.addr == cache.pml4e.spec_index(l4i)
-        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(idx)] #![trigger cache.pdpte.spec_index(idx)]
-            cache.pdpte.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1)
-                && table.spec_nonempty_l3(idx.0, idx.1) is Some && table.spec_nonempty_l3(idx.0, idx.1)->0.addr == cache.pdpte.spec_index(idx)
-        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(idx)] #![trigger cache.pde.spec_index(idx)]
-            cache.pde.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
-                && table.spec_nonempty_l2(idx.0, idx.1, idx.2) is Some && table.spec_nonempty_l2(idx.0, idx.1, idx.2)->0.addr == cache.pde.spec_index(idx)
+        &&& forall|l4i: L4Index| #![trigger cache.l4_entries.dom().contains(l4i)] #![trigger cache.l4_entries.spec_index(l4i)]
+            cache.l4_entries.dom().contains(l4i) ==> table.kernel_l4_end() <= l4i && pei_valid(l4i) && table.spec_nonempty_l4(l4i) is Some && table.spec_nonempty_l4(l4i)->0.addr == cache.l4_entries.spec_index(l4i)
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(idx)] #![trigger cache.l3_entries.spec_index(idx)]
+            cache.l3_entries.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1)
+                && table.spec_nonempty_l3(idx.0, idx.1) is Some && table.spec_nonempty_l3(idx.0, idx.1)->0.addr == cache.l3_entries.spec_index(idx)
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(idx)] #![trigger cache.l2_entries.spec_index(idx)]
+            cache.l2_entries.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
+                && table.spec_nonempty_l2(idx.0, idx.1, idx.2) is Some && table.spec_nonempty_l2(idx.0, idx.1, idx.2)->0.addr == cache.l2_entries.spec_index(idx)
     }
 
     /// Every directory entry the cache keeps is non-empty and its path resolves: the shape after a flush or a CR3 write, the
     /// structure-cache form of `single_tlb_subset_of_present_pagetable`.
     pub open spec fn single_structure_cache_subset_of_present_pagetable(cache: PagingStructureCache, table: WholePageTable) -> bool {
         &&& single_structure_cache_subset_of_whole_pagetable(cache, table)
-        &&& forall|l4i: L4Index| #![trigger cache.pml4e.spec_index(l4i)] cache.pml4e.dom().contains(l4i) ==> table.spec_resolve_mapping_l4(l4i) is Some
-        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(idx)] cache.pdpte.dom().contains(idx) ==> table.spec_resolve_mapping_l3(idx.0, idx.1) is Some
-        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(idx)] cache.pde.dom().contains(idx) ==> table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is Some
+        &&& forall|l4i: L4Index| #![trigger cache.l4_entries.spec_index(l4i)] cache.l4_entries.dom().contains(l4i) ==> table.spec_resolve_mapping_l4(l4i) is Some
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.spec_index(idx)] cache.l3_entries.dom().contains(idx) ==> table.spec_resolve_mapping_l3(idx.0, idx.1) is Some
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.spec_index(idx)] cache.l2_entries.dom().contains(idx) ==> table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is Some
     }
 
     /// The cache of CPU `cpu_id` keeps a directory entry the table no longer resolves only while `cpu_id` is listed stale
     /// for it: an L2 entry by the record of its 2M window while the L3 path still resolves, any other entry by the table
     /// record. The structure-cache form of `single_tlb_present_or_stale`.
     pub open spec fn single_structure_cache_present_or_stale(cache: PagingStructureCache, table: WholePageTable, cpu_id: CpuId) -> bool {
-        &&& forall|l4i: L4Index| #![trigger cache.pml4e.spec_index(l4i)]
-            cache.pml4e.dom().contains(l4i) && table.spec_resolve_mapping_l4(l4i) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
-        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(idx)]
-            cache.pdpte.dom().contains(idx) && table.spec_resolve_mapping_l3(idx.0, idx.1) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
-        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(idx)]
-            cache.pde.dom().contains(idx) && table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is None ==> if table.spec_resolve_mapping_l3(idx.0, idx.1) is Some {
+        &&& forall|l4i: L4Index| #![trigger cache.l4_entries.spec_index(l4i)]
+            cache.l4_entries.dom().contains(l4i) && table.spec_resolve_mapping_l4(l4i) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.spec_index(idx)]
+            cache.l3_entries.dom().contains(idx) && table.spec_resolve_mapping_l3(idx.0, idx.1) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.spec_index(idx)]
+            cache.l2_entries.dom().contains(idx) && table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is None ==> if table.spec_resolve_mapping_l3(idx.0, idx.1) is Some {
                 let window_key = (table.window_l2_page(idx.0, idx.1), idx.2);
                 &&& table.lower.window_stale_cpus.dom().contains(window_key)
                 &&& table.lower.window_stale_cpus.spec_index(window_key).contains(cpu_id)
@@ -50,9 +50,9 @@ verus! {
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = cpu_tlb.structure_cache((cpu_id, pcid));
-                &&& forall|l4i: L4Index| #![trigger cache.pml4e.dom().contains(l4i)] cache.pml4e.dom().contains(l4i) ==> cache.pml4e.spec_index(l4i) != pg_ptr
-                &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(idx)] cache.pdpte.dom().contains(idx) ==> cache.pdpte.spec_index(idx) != pg_ptr
-                &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(idx)] cache.pde.dom().contains(idx) ==> cache.pde.spec_index(idx) != pg_ptr
+                &&& forall|l4i: L4Index| #![trigger cache.l4_entries.dom().contains(l4i)] cache.l4_entries.dom().contains(l4i) ==> cache.l4_entries.spec_index(l4i) != pg_ptr
+                &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(idx)] cache.l3_entries.dom().contains(idx) ==> cache.l3_entries.spec_index(idx) != pg_ptr
+                &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(idx)] cache.l2_entries.dom().contains(idx) ==> cache.l2_entries.spec_index(idx) != pg_ptr
             }
     }
 
@@ -65,9 +65,9 @@ verus! {
             #![trigger cpu_tlb.structure_cache((cpu_id, pcid))]
             cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty() ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pagetable_ptr);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
                 &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry->Some_0.pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry->Some_0.pt_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             }
@@ -79,9 +79,9 @@ verus! {
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
             && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pagetable_ptr);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pt_ptr);
                 &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry.unwrap().pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry.unwrap().pt_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             },
@@ -117,13 +117,13 @@ verus! {
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             && (!k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-                &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-                &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+                &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != page
+                &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != page
+                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != page
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
@@ -179,13 +179,13 @@ verus! {
             && (!k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
                 let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
-                &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-                &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+                &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != page
+                &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != page
+                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != page
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
@@ -224,13 +224,13 @@ verus! {
             && (!k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
                 let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
-                &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-                &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+                &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != page
+                &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != page
+                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != page
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
@@ -290,13 +290,13 @@ verus! {
             && (!k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
                 let l1_p = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).lower.l2_entry(whole_pagetable(k.pt_mp, k.pt_lower.view(), table).window_l2_page(l4i, l3i), l2i).addr;
-                &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != l1_p
-                &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != l1_p
-                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != l1_p
+                &&& forall|i: L4Index| #![trigger cache.l4_entries.dom().contains(i)] cache.l4_entries.dom().contains(i) ==> cache.l4_entries.spec_index(i) != l1_p
+                &&& forall|key: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(key)] cache.l3_entries.dom().contains(key) ==> cache.l3_entries.spec_index(key) != l1_p
+                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(key)] cache.l2_entries.dom().contains(key) ==> cache.l2_entries.spec_index(key) != l1_p
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let l1_p = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).lower.l2_entry(whole_pagetable(k.pt_mp, k.pt_lower.view(), table).window_l2_page(l4i, l3i), l2i).addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);

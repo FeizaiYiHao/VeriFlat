@@ -24,8 +24,8 @@ pub(super) open spec fn unmap_1g_hide_leaf_eof_transition_framing(pre: KernelK, 
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == pre.pt_mp.spec_index(pagetable).view().lower_backup.view()
     &&& new_h.table_stale_cpus == old_h.table_stale_cpus && new_h.kernel_l4_end == old_h.kernel_l4_end && new_h.kernel_entries == old_h.kernel_entries
-    &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.proc_ptr == old_h.proc_ptr && new_h.pci == old_h.pci
-    &&& new_h.l4_table == old_h.l4_table && new_h.l3_rev_map == old_h.l3_rev_map && new_h.l2_rev_map == old_h.l2_rev_map
+    &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.prc_ptr == old_h.prc_ptr && new_h.pci == old_h.pci
+    &&& new_h.l4_table == old_h.l4_table && new_h.l3_rev_mp == old_h.l3_rev_mp && new_h.l2_rev_mp == old_h.l2_rev_mp
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.mapping_1g() == old_c.mapping_1g().insert(va, MapEntry { present: false, ..old_c.mapping_1g().spec_index(va) })
     &&& forall|i4: L4Index| #![trigger new_c.spec_resolve_mapping_l4(i4)] old_c.kernel_l4_end() <= i4 && pei_valid(i4) ==> new_c.spec_resolve_mapping_l4(i4) == old_c.spec_resolve_mapping_l4(i4)

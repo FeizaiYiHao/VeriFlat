@@ -69,15 +69,15 @@ pub open spec fn container_allocator_quota_sum_4k_wf(
     ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
 ) -> bool {
     &&& forall|c: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k]
+        #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k]
         ctn_mp.dom().contains(c)
             ==>
-            process_effective_quota_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_processes.view(), prc_mp)
-                + thread_effective_quota_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_direct_pending_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_indirect_pending_4k_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_threads.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
-                + allc_4k_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view()
-                == allc_4k_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).total_free_pages.view()
+            process_effective_quota_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_prcs.view(), prc_mp)
+                + thread_effective_quota_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_direct_pending_4k_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_indirect_pending_4k_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
+                + allc_4k_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+                == allc_4k_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).total_free_pgs.view()
 }
 
 /// For each container, the 2M quota of its processes and threads, plus their pending frees, plus its allocator's own
@@ -88,15 +88,15 @@ pub open spec fn container_allocator_quota_sum_2m_wf(
     ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
 ) -> bool {
     &&& forall|c: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m]
+        #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m]
         ctn_mp.dom().contains(c)
             ==>
-            process_effective_quota_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_processes.view(), prc_mp)
-                + thread_effective_quota_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_direct_pending_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_indirect_pending_2m_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_threads.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
-                + allc_2m_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view()
-                == allc_2m_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).total_free_pages.view()
+            process_effective_quota_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_prcs.view(), prc_mp)
+                + thread_effective_quota_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_direct_pending_2m_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_indirect_pending_2m_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
+                + allc_2m_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+                == allc_2m_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).total_free_pgs.view()
 }
 
 /// For each container, the 1G quota of its processes and threads, plus their pending frees, plus its allocator's own
@@ -107,14 +107,14 @@ pub open spec fn container_allocator_quota_sum_1g_wf(
     ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,
 ) -> bool {
     &&& forall|c: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g]
+        #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g]
         ctn_mp.dom().contains(c)
             ==>
-            process_effective_quota_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_processes.view(), prc_mp)
-                + thread_effective_quota_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_direct_pending_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_threads.view(), thrd_mp)
-                + thread_indirect_pending_1g_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_threads.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
-                + allc_1g_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view()
-                == allc_1g_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).total_free_pages.view()
+            process_effective_quota_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_prcs.view(), prc_mp)
+                + thread_effective_quota_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_direct_pending_1g_fold_sum(ctn_mp.spec_index(c).view_ghost().owned_thrds.view(), thrd_mp)
+                + thread_indirect_pending_1g_fold_sum_at_depth(ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view(), thrd_mp, ctn_mp.spec_index(c).view_rodata().view().depth as int)
+                + allc_1g_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+                == allc_1g_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).total_free_pgs.view()
 }
 }

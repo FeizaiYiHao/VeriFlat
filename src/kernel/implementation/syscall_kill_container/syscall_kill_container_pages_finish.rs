@@ -77,7 +77,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
             &&& final(krnl).ctn_mp.spec_index(c).killer_info() == old(krnl).ctn_mp.spec_index(c).killer_info()
             &&& final(krnl).ctn_mp.spec_index(c).view_rodata() == old(krnl).ctn_mp.spec_index(c).view_rodata()
             &&& final(krnl).ctn_mp.spec_index(c).view().uppertree_seq == old(krnl).ctn_mp.spec_index(c).view().uppertree_seq
-            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> final(krnl).ctn_mp.spec_index(c).view().root_process_removed.view() == old(krnl).ctn_mp.spec_index(c).view().root_process_removed.view()
+            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> final(krnl).ctn_mp.spec_index(c).view().root_prc_removed.view() == old(krnl).ctn_mp.spec_index(c).view().root_prc_removed.view()
             &&& final(krnl).ctn_mp.spec_index(c).view().children == old(krnl).ctn_mp.spec_index(c).view().children
         },
         final(krnl).ctn_mp.spec_index(ctn_ptr).view().retire_ready.view(),
@@ -116,7 +116,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
     proof {
         kill_container_pages_eof_retire_ready(drained, *krnl, ctn_ptr);
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-        kernel_endpoint_nonlock_fields_unchanged_for_equal(drained.ep_mp, krnl.ep_mp);
+        kernel_endpoint_nonlock_fields_unchanged_for_equal(drained.edp_mp, krnl.edp_mp);
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&drained, &*krnl); steps.rebase_snapshot_k_if_unchanged(&*krnl);
     }
     let ghost base = *krnl;
@@ -140,7 +140,7 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&retired, &*krnl);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_root_removed_implies_no_owned_processes(*krnl, ctn_ptr);
-        assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().is_empty() && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view().is_empty()) by { container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr); };
+        assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().is_empty() && krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_thrds.view().is_empty()) by { container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr); };
         kill_container_retire_pre_from_k(&*krnl, &*lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr);
     }
 }

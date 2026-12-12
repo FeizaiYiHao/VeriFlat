@@ -179,8 +179,8 @@ pub open spec fn lock_minor_lt(lhs: LockMinorId, rhs: LockMinorId) -> bool
     else { lock_minor_lt(lhs.skip(1), rhs.skip(1)) }
 }
 pub struct LockId {
-    pub container: LockOwnerId,
-    pub process: LockOwnerId,
+    pub ctn_owner: LockOwnerId,
+    pub prc_owner: LockOwnerId,
     pub major: LockMajorId,
     pub minor: LockMinorId,
 }
@@ -188,8 +188,8 @@ pub struct LockId {
 pub proof fn lock_id_fields_eq_implies_eq()
     ensures
         forall|lock_id1: LockId, lock_id2: LockId| {
-            &&& lock_id1.container == lock_id2.container
-            &&& lock_id1.process == lock_id2.process
+            &&& lock_id1.ctn_owner == lock_id2.ctn_owner
+            &&& lock_id1.prc_owner == lock_id2.prc_owner
             &&& lock_id1.major == lock_id2.major
             &&& lock_id1.minor == lock_id2.minor
         } ==> lock_id1 == lock_id2
@@ -197,8 +197,8 @@ pub proof fn lock_id_fields_eq_implies_eq()
 
 impl LockId {
     pub open spec fn spec_gt(self, other: Self) -> bool {
-        if self.container != other.container { self.container > other.container }
-        else if self.process != other.process { self.process > other.process }
+        if self.ctn_owner != other.ctn_owner { self.ctn_owner > other.ctn_owner }
+        else if self.prc_owner != other.prc_owner { self.prc_owner > other.prc_owner }
         else if self.major != other.major { self.major > other.major }
         else { lock_minor_lt(other.minor, self.minor) }
     }
@@ -207,8 +207,8 @@ impl LockId {
         ||| self > other
     }
     pub open spec fn spec_lt(self, other: Self) -> bool {
-        if self.container != other.container { self.container < other.container }
-        else if self.process != other.process { self.process < other.process }
+        if self.ctn_owner != other.ctn_owner { self.ctn_owner < other.ctn_owner }
+        else if self.prc_owner != other.prc_owner { self.prc_owner < other.prc_owner }
         else if self.major != other.major { self.major < other.major }
         else { lock_minor_lt(self.minor, other.minor) }
     }
@@ -220,7 +220,7 @@ impl LockId {
 
 /// Ordering id of a container write-acquired dynamically for the concrete process owner `write_owner`.
 pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, container_depth: usize, write_owner: LockOwnerId) -> LockId {
-    LockId { container: LockOwnerId::Some(container_depth), process: write_owner, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
+    LockId { ctn_owner: LockOwnerId::Some(container_depth), prc_owner: write_owner, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
 }
 
 // -------------------- End of lock id  -----------------------

@@ -11,7 +11,7 @@ pub open spec fn thread_zombie_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLoc
         #![trigger thrd_mp.spec_index(t)]
         thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is ZOMBIE ==> {
             let thread = thrd_mp.spec_index(t).view();
-            if thread.process_depth == 0 { ctn_mp.spec_index(thread.owning_container).being_killed() } else { prc_mp.spec_index(thread.owning_proc).being_killed() }
+            if thread.prc_depth == 0 { ctn_mp.spec_index(thread.owning_ctn).being_killed() } else { prc_mp.spec_index(thread.owning_prc).being_killed() }
         }
 }
 } // verus!

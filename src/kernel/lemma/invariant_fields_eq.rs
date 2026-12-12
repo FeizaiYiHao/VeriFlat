@@ -12,14 +12,14 @@ pub open spec fn process_invariant_fields_except_quota_unchanged(pre: ProcessLoc
         pre.dom().contains(p_ptr) ==> {
             &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
             &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
-            &&& post.spec_index(p_ptr).view().pagetable == pre.spec_index(p_ptr).view().pagetable
+            &&& post.spec_index(p_ptr).view().pt_ptr == pre.spec_index(p_ptr).view().pt_ptr
             &&& post.spec_index(p_ptr).view().pcid == pre.spec_index(p_ptr).view().pcid
-            &&& post.spec_index(p_ptr).view().iommu_table == pre.spec_index(p_ptr).view().iommu_table
+            &&& post.spec_index(p_ptr).view().it_ptr == pre.spec_index(p_ptr).view().it_ptr
             &&& post.spec_index(p_ptr).view().parent_linkedlist_node == pre.spec_index(p_ptr).view().parent_linkedlist_node
             &&& post.spec_index(p_ptr).view().children == pre.spec_index(p_ptr).view().children
             &&& post.spec_index(p_ptr).view().uppertree_seq == pre.spec_index(p_ptr).view().uppertree_seq
             &&& post.spec_index(p_ptr).view_ghost().subtree_set == pre.spec_index(p_ptr).view_ghost().subtree_set
-            &&& post.spec_index(p_ptr).view().owned_threads == pre.spec_index(p_ptr).view().owned_threads
+            &&& post.spec_index(p_ptr).view().owned_thrds == pre.spec_index(p_ptr).view().owned_thrds
         }
 }
 
@@ -31,8 +31,8 @@ pub open spec fn allocator_invariant_fields_except_quota_unchanged<const SIZE: u
         #![trigger pre.spec_index(a_ptr)]
         #![trigger post.spec_index(a_ptr)]
         pre.dom().contains(a_ptr) ==> {
-            &&& post.spec_index(a_ptr).owning_container == pre.spec_index(a_ptr).owning_container
-            &&& post.spec_index(a_ptr).quota.view().container_depth == pre.spec_index(a_ptr).quota.view().container_depth
+            &&& post.spec_index(a_ptr).owning_ctn == pre.spec_index(a_ptr).owning_ctn
+            &&& post.spec_index(a_ptr).quota.view().ctn_depth == pre.spec_index(a_ptr).quota.view().ctn_depth
             &&& post.spec_index(a_ptr).global_pool.view() == pre.spec_index(a_ptr).global_pool.view()
             &&& forall|cpu_id: CpuId|
                 #![trigger pre.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view()]
@@ -89,7 +89,7 @@ pub proof fn process_pagetable_fields_unchanged_implies_process_pagetable_wf_pre
                 pre.dom().contains(p_ptr) ==> {
                     &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
                     &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
-                    &&& post.spec_index(p_ptr).view().pagetable == pre.spec_index(p_ptr).view().pagetable
+                    &&& post.spec_index(p_ptr).view().pt_ptr == pre.spec_index(p_ptr).view().pt_ptr
                     &&& post.spec_index(p_ptr).view().pcid == pre.spec_index(p_ptr).view().pcid
                 }) ==> process_pagetable_wf(post, pagetable_map),
 { reveal(process_pagetable_wf); }
@@ -104,7 +104,7 @@ pub proof fn process_iommu_table_fields_unchanged_implies_process_iommu_table_wf
                 pre.dom().contains(p_ptr) ==> {
                     &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
                     &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
-                    &&& post.spec_index(p_ptr).view().iommu_table == pre.spec_index(p_ptr).view().iommu_table
+                    &&& post.spec_index(p_ptr).view().it_ptr == pre.spec_index(p_ptr).view().it_ptr
                 }) ==> process_iommu_table_wf(post, iommu_table_map),
 { reveal(process_iommu_table_wf); }
 
@@ -131,7 +131,7 @@ pub proof fn pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership
         post_pt.dom() == pre_pt.dom(),
         forall|r: RwLockPageTableRoot| #![trigger post_pt.spec_index(r)]
             pre_pt.dom().contains(r) ==> post_pt.spec_index(r).view().higher.pci == pre_pt.spec_index(r).view().higher.pci
-                && post_pt.spec_index(r).view().higher.proc_ptr == pre_pt.spec_index(r).view().higher.proc_ptr,
+                && post_pt.spec_index(r).view().higher.prc_ptr == pre_pt.spec_index(r).view().higher.prc_ptr,
     ensures pci_function_ownership_wf(irt, prc_mp, post_pt),
 { reveal(pci_function_ownership_wf); }
 
@@ -188,22 +188,22 @@ pub proof fn container_allocator_wf_preserved_for_owner_depth_eq(
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_4k_map.spec_index(a_ptr)]
             new_allocator_4k_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_4k_map.spec_index(a_ptr).owning_container == old_allocator_4k_map.spec_index(a_ptr).owning_container
-                &&& new_allocator_4k_map.spec_index(a_ptr).quota.view().container_depth == old_allocator_4k_map.spec_index(a_ptr).quota.view().container_depth
+                &&& new_allocator_4k_map.spec_index(a_ptr).owning_ctn == old_allocator_4k_map.spec_index(a_ptr).owning_ctn
+                &&& new_allocator_4k_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_4k_map.spec_index(a_ptr).quota.view().ctn_depth
             },
         new_allocator_2m_map.dom() == old_allocator_2m_map.dom(),
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_2m_map.spec_index(a_ptr)]
             new_allocator_2m_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_2m_map.spec_index(a_ptr).owning_container == old_allocator_2m_map.spec_index(a_ptr).owning_container
-                &&& new_allocator_2m_map.spec_index(a_ptr).quota.view().container_depth == old_allocator_2m_map.spec_index(a_ptr).quota.view().container_depth
+                &&& new_allocator_2m_map.spec_index(a_ptr).owning_ctn == old_allocator_2m_map.spec_index(a_ptr).owning_ctn
+                &&& new_allocator_2m_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_2m_map.spec_index(a_ptr).quota.view().ctn_depth
             },
         new_allocator_1g_map.dom() == old_allocator_1g_map.dom(),
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_1g_map.spec_index(a_ptr)]
             new_allocator_1g_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_1g_map.spec_index(a_ptr).owning_container == old_allocator_1g_map.spec_index(a_ptr).owning_container
-                &&& new_allocator_1g_map.spec_index(a_ptr).quota.view().container_depth == old_allocator_1g_map.spec_index(a_ptr).quota.view().container_depth
+                &&& new_allocator_1g_map.spec_index(a_ptr).owning_ctn == old_allocator_1g_map.spec_index(a_ptr).owning_ctn
+                &&& new_allocator_1g_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_1g_map.spec_index(a_ptr).quota.view().ctn_depth
             },
     ensures
         container_allocator_wf(new_container_map, new_allocator_4k_map, new_allocator_2m_map, new_allocator_1g_map),
@@ -233,7 +233,7 @@ pub proof fn process_pagetable_fields_unchanged_implies_process_cpu_wf_preserved
                 pre.dom().contains(p_ptr) ==> {
                     &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
                     &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
-                    &&& post.spec_index(p_ptr).view().pagetable == pre.spec_index(p_ptr).view().pagetable
+                    &&& post.spec_index(p_ptr).view().pt_ptr == pre.spec_index(p_ptr).view().pt_ptr
                     &&& post.spec_index(p_ptr).view().pcid == pre.spec_index(p_ptr).view().pcid
                 }) ==> process_cpu_wf(post, cpu_array),
 { reveal(process_cpu_wf); }
@@ -248,8 +248,8 @@ pub proof fn process_thread_membership_fields_unchanged_implies_process_thread_w
                 pre.dom().contains(p_ptr) ==> {
                     &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
                     &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
-                    &&& post.spec_index(p_ptr).view().owned_threads == pre.spec_index(p_ptr).view().owned_threads
-                    &&& post.spec_index(p_ptr).view().pagetable == pre.spec_index(p_ptr).view().pagetable
+                    &&& post.spec_index(p_ptr).view().owned_thrds == pre.spec_index(p_ptr).view().owned_thrds
+                    &&& post.spec_index(p_ptr).view().pt_ptr == pre.spec_index(p_ptr).view().pt_ptr
                     &&& post.spec_index(p_ptr).being_killed() == pre.spec_index(p_ptr).being_killed()
                     &&& pre.spec_index(p_ptr).being_killed() ==> post.spec_index(p_ptr).locking_thread() == pre.spec_index(p_ptr).locking_thread()
                 }) ==> process_thread_wf(post, thread_map),
@@ -271,7 +271,7 @@ pub proof fn process_pagetable_match_preserved_for_pagetable_fields_eq(process_m
             #![trigger new_pagetable_map.spec_index(pt_ptr).view()]
             new_pagetable_map.dom().contains(pt_ptr) ==> {
                 &&& new_pagetable_map.spec_index(pt_ptr).view().higher.cr3 == old_pagetable_map.spec_index(pt_ptr).view().higher.cr3
-                &&& new_pagetable_map.spec_index(pt_ptr).view().higher.proc_ptr == old_pagetable_map.spec_index(pt_ptr).view().higher.proc_ptr
+                &&& new_pagetable_map.spec_index(pt_ptr).view().higher.prc_ptr == old_pagetable_map.spec_index(pt_ptr).view().higher.prc_ptr
                 &&& new_pagetable_map.spec_index(pt_ptr).view().higher.pcid_value() == old_pagetable_map.spec_index(pt_ptr).view().higher.pcid_value()
             },
     ensures
@@ -285,9 +285,9 @@ pub proof fn process_pagetable_match_preserved_for_process_fields_eq(old_process
         forall|proc_ptr: RwLockProcessPtr|
             #![trigger new_process_map.spec_index(proc_ptr).view()]
             new_process_map.dom().contains(proc_ptr) ==> {
-                &&& new_process_map.spec_index(proc_ptr).view().pagetable == old_process_map.spec_index(proc_ptr).view().pagetable
+                &&& new_process_map.spec_index(proc_ptr).view().pt_ptr == old_process_map.spec_index(proc_ptr).view().pt_ptr
                 &&& new_process_map.spec_index(proc_ptr).view().pcid == old_process_map.spec_index(proc_ptr).view().pcid
-                &&& new_process_map.spec_index(proc_ptr).view_rodata().view().pagetable == old_process_map.spec_index(proc_ptr).view_rodata().view().pagetable
+                &&& new_process_map.spec_index(proc_ptr).view_rodata().view().pt_ptr == old_process_map.spec_index(proc_ptr).view_rodata().view().pt_ptr
                 &&& new_process_map.spec_index(proc_ptr).view_rodata().view().pcid == old_process_map.spec_index(proc_ptr).view_rodata().view().pcid
                 &&& new_process_map.spec_index(proc_ptr).view_rodata().view().cr3 == old_process_map.spec_index(proc_ptr).view_rodata().view().cr3
             },

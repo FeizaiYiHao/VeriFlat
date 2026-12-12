@@ -16,20 +16,20 @@ impl IommuTable {
             ret.did is None,
             ret.is_empty(),
             ret.page_closure() =~= set![page_map_ptr],
-            ret.proc_ptr == proc_ptr,
+            ret.prc_ptr == proc_ptr,
     {
         let mut ret = Self {
             cr3: page_map_ptr,
             did: None,
             l4_table: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l3_rev_map: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
+            l3_rev_mp: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
             l3_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l2_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
+            l2_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
             l2_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l1_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
+            l1_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
             l1_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
             mapping_4k: Ghost(Map::<VAddr, MapEntry>::empty()),
-            proc_ptr: proc_ptr,
+            prc_ptr: proc_ptr,
         };
         proof {
             ret.l4_table.borrow_mut().tracked_insert(page_map_ptr, page_map_perm);

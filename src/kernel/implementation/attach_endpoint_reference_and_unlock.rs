@@ -17,16 +17,16 @@ verus! {
             old(krnl).thrd_mp.spec_index(thrd_ptr).is_init(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.wf(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) is None,
-            old(krnl).ep_mp.dom().contains(edp_ptr),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(0) is None,
+            old(krnl).edp_mp.dom().contains(edp_ptr),
             {
-                ||| old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container
-                ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container).view_ghost().subtree_set.view().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container)
+                ||| old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn
+                ||| old(krnl).ctn_mp.spec_index(old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn).view_ghost().subtree_set.view().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn)
             },
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             thread_lock_perm.state() is WriteLock,
@@ -35,7 +35,7 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
             endpoint_lock_perm.state() is WriteLock,
             endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-            endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
+            endpoint_lock_perm.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
             old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, thrd_ptr],
@@ -43,23 +43,23 @@ verus! {
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(0, Some(edp_ptr)),
+            final(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().update(0, Some(edp_ptr)),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
-            final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view() == old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().insert((thrd_ptr, 0usize)),
-            final(krnl).ep_mp.spec_index(edp_ptr).view().queue.view() == old(krnl).ep_mp.spec_index(edp_ptr).view().queue.view(),
-            final(krnl).ep_mp.spec_index(edp_ptr).view().queue_state == old(krnl).ep_mp.spec_index(edp_ptr).view().queue_state,
-            final(krnl).ep_mp.spec_index(edp_ptr).view().owning_container == old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container,
-            final(krnl).ep_mp.spec_index(edp_ptr).being_killed() == old(krnl).ep_mp.spec_index(edp_ptr).being_killed(),
-            final(krnl).ep_mp.spec_index(edp_ptr).view().rf_counter == old(krnl).ep_mp.spec_index(edp_ptr).view().rf_counter + 1,
+            final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: final(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+            final(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view() == old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().insert((thrd_ptr, 0usize)),
+            final(krnl).edp_mp.spec_index(edp_ptr).view().queue.view() == old(krnl).edp_mp.spec_index(edp_ptr).view().queue.view(),
+            final(krnl).edp_mp.spec_index(edp_ptr).view().queue_state == old(krnl).edp_mp.spec_index(edp_ptr).view().queue_state,
+            final(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn == old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn,
+            final(krnl).edp_mp.spec_index(edp_ptr).being_killed() == old(krnl).edp_mp.spec_index(edp_ptr).being_killed(),
+            final(krnl).edp_mp.spec_index(edp_ptr).view().rf_counter == old(krnl).edp_mp.spec_index(edp_ptr).view().rf_counter + 1,
             final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
             final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
-            final(krnl).ep_mp.spec_index(edp_ptr).locking_thread() is None,
+            final(krnl).edp_mp.spec_index(edp_ptr).locking_thread() is None,
             final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
-            final(krnl).ep_mp.lock_id_by_key(edp_ptr) == old(krnl).ep_mp.lock_id_by_key(edp_ptr),
+            final(krnl).edp_mp.lock_id_by_key(edp_ptr) == old(krnl).edp_mp.lock_id_by_key(edp_ptr),
             final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
-            final(krnl).ep_mp.unchanged_except(&old(krnl).ep_mp, edp_ptr),
-            *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, ..*old(krnl) }),
+            final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, edp_ptr),
+            *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, ..*old(krnl) }),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).lock_phase() is Release,
             final(lctx).page_lock_map() == old(lctx).page_lock_map(),
@@ -84,21 +84,21 @@ verus! {
     {
         proof {
             assert({
-                &&& !krnl.ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((thrd_ptr, 0))
-                &&& krnl.ep_mp.spec_index(edp_ptr).view().rf_counter < usize::MAX
-            }) by { thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, edp_ptr, thrd_ptr, 0); endpoint_ref_counter_bounded(&*krnl, edp_ptr); };
+                &&& !krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((thrd_ptr, 0))
+                &&& krnl.edp_mp.spec_index(edp_ptr).view().rf_counter < usize::MAX
+            }) by { thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.edp_mp, edp_ptr, thrd_ptr, 0); endpoint_ref_counter_bounded(&*krnl, edp_ptr); };
         }
         proof {
             assert(krnl.thrd_mp.perms_wf()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); };
-            assert(krnl.ep_mp.perms_wf() && krnl.ep_mp.spec_index(edp_ptr).is_init()) by { endpoint_objects_wf_implies_map_perms_wf(krnl.ep_mp); endpoint_objects_wf_at(krnl.ep_mp, edp_ptr); };
+            assert(krnl.edp_mp.perms_wf() && krnl.edp_mp.spec_index(edp_ptr).is_init()) by { endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); };
         }
         {
             let thread_mut = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
-            thread_mut.endpoint_descriptors.set(0, Some(edp_ptr));
+            thread_mut.edp_descriptors.set(0, Some(edp_ptr));
         } {
-            let endpoint_mut = krnl.ep_mp.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
+            let endpoint_mut = krnl.edp_mp.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
             endpoint_mut.rf_counter = endpoint_mut.rf_counter + 1;
-            endpoint_mut.owning_threads = Ghost(endpoint_mut.owning_threads.view().insert((thrd_ptr, 0)));
+            endpoint_mut.owning_thrds = Ghost(endpoint_mut.owning_thrds.view().insert((thrd_ptr, 0)));
         }
 
         proof {

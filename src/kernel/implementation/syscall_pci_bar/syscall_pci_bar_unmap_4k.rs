@@ -53,22 +53,22 @@ pub fn syscall_unmap_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let prc_ptr = locked.process_ptr;
-    let thrd_ptr = locked.thread_ptr;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let prc_ptr = locked.prc_ptr;
+    let thrd_ptr = locked.thrd_ptr;
     let ghost entry_lctx = *old(lctx);
     assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
-    let pagetable = process.pagetable;
+    let pagetable = process.pt_ptr;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     assert({
         &&& krnl.pt_mp.dom().contains(pagetable)
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable
         &&& krnl.pt_mp.spec_index(pagetable).view().higher.cr3 == cr3
         &&& krnl.pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid)
-        &&& krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr
-        &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
+        &&& krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr
+        &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
         &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3
         &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
         &&& page_ptr_valid(cr3)

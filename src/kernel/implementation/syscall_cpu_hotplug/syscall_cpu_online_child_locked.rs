@@ -27,12 +27,12 @@ pub(super) fn cpu_online_child_locked(
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, caller_ptr),
         old(krnl).ctn_mp.perms_wf(),
-        !old(krnl).ctn_mp.spec_index(caller_ptr).view_ghost().owned_processes.view().is_empty(),
+        !old(krnl).ctn_mp.spec_index(caller_ptr).view_ghost().owned_prcs.view().is_empty(),
         ({
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& post.view().view() == pre.view().view()
-            &&& post.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }
+            &&& post.locking_thread() == RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
             &&& pre.locked() == false
@@ -43,7 +43,7 @@ pub(super) fn cpu_online_child_locked(
         ({
             let pre_c = old(steps).snapshot_k().ctn_mp.spec_index(caller_ptr);
             let c = old(krnl).ctn_mp.spec_index(caller_ptr);
-            &&& c.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: container_lock_perm.token() }
+            &&& c.locking_thread() == RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: container_lock_perm.token() }
             &&& c.inv()
             &&& !c.being_killed()
             &&& c.view() == pre_c.view()
@@ -54,7 +54,7 @@ pub(super) fn cpu_online_child_locked(
         }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), caller_ptr, TypedLockMode::Write),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -78,7 +78,7 @@ pub(super) fn cpu_online_child_locked(
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_container == caller_ptr,
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == caller_ptr,
         old(steps).snapshot_k().ctn_mp.dom().contains(caller_ptr),
         !old(steps).snapshot_k().ctn_mp.spec_index(caller_ptr).being_killed(),
         !old(steps).snapshot_k().ctn_mp.spec_index(caller_ptr).view().zombie,
@@ -117,7 +117,7 @@ pub(super) fn cpu_online_child_locked(
             container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, child_ptr); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, cpu_set_ptr);
             container_kill_mark_wf_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), caller_ptr);
             if krnl.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() {
-                krnl.prc_mp.typed_lock_map_aligned_locked_at(lctx.process_lock_map(), lctx.thread_id(), krnl.ctn_mp.spec_index(child_ptr).killer_info()->Some_0.process);
+                krnl.prc_mp.typed_lock_map_aligned_locked_at(lctx.process_lock_map(), lctx.thread_id(), krnl.ctn_mp.spec_index(child_ptr).killer_info()->Some_0.prc_ptr);
             }
         };
     }
@@ -149,7 +149,7 @@ pub(super) fn cpu_online_child_locked(
     proof {
         assert({
             &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off
-            &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == child_ptr
+            &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == child_ptr
             &&& target_cpu_id != cpu_id
             &&& !lctx.cpu_lock_map().dom().contains(target_cpu_id)
         }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, child_ptr, target_cpu_id); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), target_cpu_id); };

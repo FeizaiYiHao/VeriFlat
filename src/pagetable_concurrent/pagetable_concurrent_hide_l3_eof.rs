@@ -7,7 +7,7 @@ impl WholePageTable {
     #[verifier::opaque]
     pub open spec fn hide_l3_entry_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr) -> bool {
         &&& post.higher == (PageTableHigher { l3_tables: post.higher.l3_tables, ..pre.higher })
-        &&& post.lower == (PageTableLower { pagetable_window_locks: post.lower.pagetable_window_locks, ..pre.lower })
+        &&& post.lower == (PageTableLower { pt_window_locks: post.lower.pt_window_locks, ..pre.lower })
         &&& post.higher.l3_tables.view().dom() == pre.higher.l3_tables.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.higher.l3_tables.view().spec_index(p)]
             pre.higher.l3_tables.view().dom().contains(p) && p != target_l3_p ==> post.higher.l3_tables.view().spec_index(p) == pre.higher.l3_tables.view().spec_index(p)
@@ -18,7 +18,7 @@ impl WholePageTable {
             pei_valid(i) && i != target_l3i ==> post.higher.l3_tables.view().spec_index(target_l3_p).value().spec_index(i) =~= pre.higher.l3_tables.view().spec_index(target_l3_p).value().spec_index(i)
         &&& post.higher.l3_tables.view().spec_index(target_l3_p).value().spec_index(target_l3i)
             =~= (PageEntry { addr: pre.higher.l3_entry(target_l3_p, target_l3i).addr, perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } })
-        &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks.remove_keys(pre.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i))
+        &&& post.lower.pt_window_locks == pre.lower.pt_window_locks.remove_keys(pre.lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i))
     }
 
     /// EOF closure of `hide_l3_entry`: every page-table invariant leaf and the unchanged page closure.

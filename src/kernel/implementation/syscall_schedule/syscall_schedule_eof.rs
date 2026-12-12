@@ -14,19 +14,19 @@ proof fn scheduler_context_switch_eof_container_thread_scheduler(pre: KernelK, p
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.thrd_mp.dom().contains(next_thread)
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& pre.ctn_mp.dom().contains(old_cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(old_cpu.owning_ctn)
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
-            &&& pre.sched_mp.spec_index(sched_ptr).owning_container == old_cpu.owning_container
-            &&& pre.thrd_mp.spec_index(next_thread).view().owning_container == old_cpu.owning_container
-            &&& pre.ctn_mp.spec_index(old_cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& pre.sched_mp.spec_index(sched_ptr).owning_ctn == old_cpu.owning_ctn
+            &&& pre.thrd_mp.spec_index(next_thread).view().owning_ctn == old_cpu.owning_ctn
+            &&& pre.ctn_mp.spec_index(old_cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
@@ -35,9 +35,9 @@ proof fn scheduler_context_switch_eof_container_thread_scheduler(pre: KernelK, p
     reveal(scheduler_context_switch_eof_transition_framing);
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-        assert(cpu.current_thread is Some ==> pre.thrd_mp.spec_index(cpu.current_thread.unwrap()).view().owning_container == cpu.owning_container) by {
+        assert(cpu.current_thrd is Some ==> pre.thrd_mp.spec_index(cpu.current_thrd.unwrap()).view().owning_ctn == cpu.owning_ctn) by {
             cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
-            if cpu.current_thread is Some { process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, cpu.current_thread.unwrap()); }
+            if cpu.current_thrd is Some { process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, cpu.current_thrd.unwrap()); }
         };
         assert(pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().no_duplicates()) by { scheduler_objects_wf_at(pre.sched_mp, sched_ptr); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
         reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
@@ -52,7 +52,7 @@ proof fn scheduler_context_switch_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -60,19 +60,19 @@ proof fn scheduler_context_switch_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id
             &&& pre.thrd_mp.dom().contains(next_thread)
             &&& pre.prc_mp.dom().contains(next_process)
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& pre.ctn_mp.dom().contains(old_cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(old_cpu.owning_ctn)
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
-            &&& pre.sched_mp.spec_index(sched_ptr).owning_container == old_cpu.owning_container
-            &&& pre.thrd_mp.spec_index(next_thread).view().owning_container == old_cpu.owning_container
-            &&& pre.ctn_mp.spec_index(old_cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& pre.sched_mp.spec_index(sched_ptr).owning_ctn == old_cpu.owning_ctn
+            &&& pre.thrd_mp.spec_index(next_thread).view().owning_ctn == old_cpu.owning_ctn
+            &&& pre.ctn_mp.spec_index(old_cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
@@ -94,7 +94,7 @@ proof fn scheduler_context_switch_eof_endpoint_wf(pre: KernelK, post: KernelK, c
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -102,34 +102,34 @@ proof fn scheduler_context_switch_eof_endpoint_wf(pre: KernelK, post: KernelK, c
             &&& pre.thrd_mp.dom().contains(next_thread)
             &&& pre.prc_mp.dom().contains(next_process)
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& pre.ctn_mp.dom().contains(old_cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(old_cpu.owning_ctn)
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
-            &&& pre.sched_mp.spec_index(sched_ptr).owning_container == old_cpu.owning_container
-            &&& pre.thrd_mp.spec_index(next_thread).view().owning_container == old_cpu.owning_container
-            &&& pre.ctn_mp.spec_index(old_cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& pre.sched_mp.spec_index(sched_ptr).owning_ctn == old_cpu.owning_ctn
+            &&& pre.thrd_mp.spec_index(next_thread).view().owning_ctn == old_cpu.owning_ctn
+            &&& pre.ctn_mp.spec_index(old_cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
     ensures
-        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
-        thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
-        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
+        thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp),
+        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),
         thread_caller_callee_wf(post.thrd_mp),
         thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
 {
     reveal(scheduler_context_switch_eof_transition_framing);
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
@@ -141,7 +141,7 @@ proof fn scheduler_context_switch_eof_process_management_inv(pre: KernelK, post:
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -149,19 +149,19 @@ proof fn scheduler_context_switch_eof_process_management_inv(pre: KernelK, post:
             &&& pre.thrd_mp.dom().contains(next_thread)
             &&& pre.prc_mp.dom().contains(next_process)
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& pre.ctn_mp.dom().contains(old_cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(old_cpu.owning_ctn)
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
-            &&& pre.sched_mp.spec_index(sched_ptr).owning_container == old_cpu.owning_container
-            &&& pre.thrd_mp.spec_index(next_thread).view().owning_container == old_cpu.owning_container
-            &&& pre.ctn_mp.spec_index(old_cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& pre.sched_mp.spec_index(sched_ptr).owning_ctn == old_cpu.owning_ctn
+            &&& pre.thrd_mp.spec_index(next_thread).view().owning_ctn == old_cpu.owning_ctn
+            &&& pre.ctn_mp.spec_index(old_cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
@@ -185,7 +185,7 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -197,13 +197,13 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -211,7 +211,7 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
@@ -240,7 +240,7 @@ proof fn scheduler_context_switch_eof_thread_perms(pre: KernelK, post: KernelK, 
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -252,13 +252,13 @@ proof fn scheduler_context_switch_eof_thread_perms(pre: KernelK, post: KernelK, 
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -266,7 +266,7 @@ proof fn scheduler_context_switch_eof_thread_perms(pre: KernelK, post: KernelK, 
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
@@ -286,7 +286,7 @@ proof fn scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre: KernelK, post: Kernel
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -298,13 +298,13 @@ proof fn scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre: KernelK, post: Kernel
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -312,7 +312,7 @@ proof fn scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre: KernelK, post: Kernel
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
@@ -331,7 +331,7 @@ pub(super) proof fn scheduler_context_switch_eof_memory(pre: KernelK, post: Kern
         post.cpu_arr.inv(),
         post.cpu_tlb.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
@@ -359,7 +359,7 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
         scheduler_context_switch_eof_transition_framing(pre, post, cpu_id, sched_ptr, next_thread),
         ({
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_proc;
+            let next_process = pre.thrd_mp.spec_index(next_thread).view().owning_prc;
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !(old_cpu.state is Off)
@@ -367,21 +367,21 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
             &&& pre.thrd_mp.dom().contains(next_thread)
             &&& pre.prc_mp.dom().contains(next_process)
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& pre.ctn_mp.dom().contains(old_cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(old_cpu.owning_ctn)
             &&& pcid_valid(pre.prc_mp.spec_index(next_process).view_rodata().view().pcid)
             &&& pre.thrd_mp.spec_index(next_thread).view().state is SCHEDULED
-            &&& pre.sched_mp.spec_index(sched_ptr).owning_container == old_cpu.owning_container
-            &&& pre.thrd_mp.spec_index(next_thread).view().owning_container == old_cpu.owning_container
-            &&& pre.ctn_mp.spec_index(old_cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& pre.sched_mp.spec_index(sched_ptr).owning_ctn == old_cpu.owning_ctn
+            &&& pre.thrd_mp.spec_index(next_thread).view().owning_ctn == old_cpu.owning_ctn
+            &&& pre.ctn_mp.spec_index(old_cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
             &&& queue_before.view().len() > 0
             &&& queue_before.view()[0] == next_thread
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& prev != next_thread
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().remove(pre.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -389,28 +389,28 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
         post.cpu_tlb.inv(),
         post.pcid_needflush.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
     ensures
         post.inv(),
         post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        post.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(pre.thrd_mp.spec_index(next_thread).view().owning_proc),
-        post.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(next_thread),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread != Some(next_thread),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(pre.thrd_mp.spec_index(next_thread).view().owning_prc),
+        post.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(next_thread),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd != Some(next_thread),
         post.thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
-        post.thrd_mp.spec_index(next_thread).view().error_code is None,
+        post.thrd_mp.spec_index(next_thread).view().pending_ret is None,
         post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom().insert(cpu_id),
         post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id),
         post.cpu_trap_frame.view().view()[cpu_id].value() == pre.thrd_mp.spec_index(next_thread).view().trap_frame.view()->Some_0,
         scheduler_shards_of(post.sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)).update(cpu_id as int,
-            match pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread {
+            match pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd {
                 Some(previous) => pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().skip(1).push(previous),
                 None => pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().skip(1),
             }),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some ==> {
-            let previous = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap();
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some ==> {
+            let previous = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap();
             &&& post.thrd_mp.spec_index(previous).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& post.thrd_mp.spec_index(previous).view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
         },
@@ -421,7 +421,7 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
     scheduler_context_switch_eof_subsystems(pre, post, cpu_id, sched_ptr, next_thread);
     scheduler_context_switch_eof_memory(pre, post, cpu_id, sched_ptr, next_thread);
     assert(scheduler_shards_of(post.sched_mp.spec_index(sched_ptr)) =~= scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)).update(cpu_id as int,
-        match pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread {
+        match pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd {
             Some(previous) => pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().skip(1).push(previous),
             None => pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().skip(1),
         })) by { reveal(scheduler_shards_of); };
@@ -431,10 +431,10 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
         reveal(process_pagetable_wf); reveal(container_process_wf); reveal(process_thread_wf);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
-        reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(next_thread).view().owning_proc);
+        reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(next_thread).view().owning_prc);
     };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
-        reveal(cpu_structure_cache_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(next_thread).view().owning_proc);
+        reveal(cpu_structure_cache_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(next_thread).view().owning_prc);
     };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);

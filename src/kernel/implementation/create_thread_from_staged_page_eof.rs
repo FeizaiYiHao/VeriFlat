@@ -39,20 +39,20 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
             &&& post.ctn_mp.spec_index(c).locking_thread() == pre.ctn_mp.spec_index(c).locking_thread()
             &&& post.ctn_mp.spec_index(c).being_killed() == pre.ctn_mp.spec_index(c).being_killed()
             &&& post.ctn_mp.spec_index(c).killer_info() == pre.ctn_mp.spec_index(c).killer_info()
-            &&& post.ctn_mp.spec_index(c).view_ghost() == (ContainerGhost { subtree_set: pre_ghost.subtree_set, owned_processes: pre_ghost.owned_processes,
-                owned_threads: if c == ctn_ptr { Ghost(pre_ghost.owned_threads.view().insert(pg_ptr)) } else { pre_ghost.owned_threads },
-                owned_indirect_threads: if uppers.to_set().contains(c) { Ghost(pre_ghost.owned_indirect_threads.view().insert(pg_ptr)) } else { pre_ghost.owned_indirect_threads },
-                owned_endpoints: pre_ghost.owned_endpoints,
+            &&& post.ctn_mp.spec_index(c).view_ghost() == (ContainerGhost { subtree_set: pre_ghost.subtree_set, owned_prcs: pre_ghost.owned_prcs,
+                owned_thrds: if c == ctn_ptr { Ghost(pre_ghost.owned_thrds.view().insert(pg_ptr)) } else { pre_ghost.owned_thrds },
+                owned_indirect_thrds: if uppers.to_set().contains(c) { Ghost(pre_ghost.owned_indirect_thrds.view().insert(pg_ptr)) } else { pre_ghost.owned_indirect_thrds },
+                owned_edps: pre_ghost.owned_edps,
             })
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
     &&& post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr)
-    &&& post_process.view() == (Process { owned_threads: post_process.view().owned_threads, state: Ghost(ProcessState::Running), ..pre_process.view() })
-    &&& post_process.view().owned_threads.view() == pre_process.view().owned_threads.view().push(pg_ptr)
-    &&& post_process.view().owned_threads.dom() == pre_process.view().owned_threads.dom().insert(process_node_addr)
-    &&& post_process.view().owned_threads.map() == pre_process.view().owned_threads.map().insert(process_node_addr, pg_ptr)
-    &&& !pre_process.view().owned_threads.dom().contains(process_node_addr)
-    &&& !pre_process.view().owned_threads.map().dom().contains(process_node_addr)
+    &&& post_process.view() == (Process { owned_thrds: post_process.view().owned_thrds, state: Ghost(ProcessState::Running), ..pre_process.view() })
+    &&& post_process.view().owned_thrds.view() == pre_process.view().owned_thrds.view().push(pg_ptr)
+    &&& post_process.view().owned_thrds.dom() == pre_process.view().owned_thrds.dom().insert(process_node_addr)
+    &&& post_process.view().owned_thrds.map() == pre_process.view().owned_thrds.map().insert(process_node_addr, pg_ptr)
+    &&& !pre_process.view().owned_thrds.dom().contains(process_node_addr)
+    &&& !pre_process.view().owned_thrds.map().dom().contains(process_node_addr)
     &&& post_process.view_rodata() == pre_process.view_rodata()
     &&& post_process.view_ghost() == pre_process.view_ghost()
     &&& post_process.locking_thread() == pre_process.locking_thread()
@@ -62,13 +62,13 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
         pre.thrd_mp.dom().contains(t) && t != staging_thrd_ptr ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
-        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().endpoint_descriptors == pre.thrd_mp.spec_index(t).view().endpoint_descriptors
-    &&& forall|t: RwLockThreadPtr, p: PagePtr| #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m.view().contains(p)]
-        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m.view().contains(p) == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_2m.view().contains(p)
-    &&& forall|t: RwLockThreadPtr, p: PagePtr| #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p)]
-        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p) == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_1g.view().contains(p)
-    &&& post_staging.view() == (Thread { quota_4k: post_staging.view().quota_4k, temp_alloc_cache_4k: post_staging.view().temp_alloc_cache_4k, ..pre_staging.view() })
-    &&& post_staging.view().temp_alloc_cache_4k.view() == pre_staging.view().temp_alloc_cache_4k.view().remove(pg_ptr)
+        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().edp_descriptors == pre.thrd_mp.spec_index(t).view().edp_descriptors
+    &&& forall|t: RwLockThreadPtr, p: PagePtr| #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_2m.view().contains(p)]
+        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_allc_cache_2m.view().contains(p) == pre.thrd_mp.spec_index(t).view().temp_allc_cache_2m.view().contains(p)
+    &&& forall|t: RwLockThreadPtr, p: PagePtr| #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_1g.view().contains(p)]
+        pre.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_allc_cache_1g.view().contains(p) == pre.thrd_mp.spec_index(t).view().temp_allc_cache_1g.view().contains(p)
+    &&& post_staging.view() == (Thread { quota_4k: post_staging.view().quota_4k, temp_allc_cache_4k: post_staging.view().temp_allc_cache_4k, ..pre_staging.view() })
+    &&& post_staging.view().temp_allc_cache_4k.view() == pre_staging.view().temp_allc_cache_4k.view().remove(pg_ptr)
     &&& post_staging.view().quota_4k == pre_staging.view().quota_4k - 1
     &&& post_staging.locking_thread() == pre_staging.locking_thread()
     &&& post_staging.being_killed() == pre_staging.being_killed()
@@ -79,22 +79,22 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& thread.inv()
     &&& thread.state == (ThreadState::SCHEDULED { cpu_id })
     &&& thread.last_cpu == cpu_id
-    &&& thread.owning_container == ctn_ptr
-    &&& thread.container_depth == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
-    &&& thread.owning_proc == prc_ptr
-    &&& thread.process_depth == pre_process.view_rodata().view().depth
-    &&& thread.proc_pagetable_ptr == pre_process.view().pagetable
-    &&& thread.upper_container_seq.view() == uppers
+    &&& thread.owning_ctn == ctn_ptr
+    &&& thread.ctn_depth == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
+    &&& thread.owning_prc == prc_ptr
+    &&& thread.prc_depth == pre_process.view_rodata().view().depth
+    &&& thread.prc_pt_ptr == pre_process.view().pt_ptr
+    &&& thread.upper_ctn_seq.view() == uppers
     &&& thread.caller is None
     &&& thread.callee is None
-    &&& thread.scheduler_linkedlist_node.addr() == sched_node_addr
-    &&& thread.proc_linkedlist_node.addr() == process_node_addr
-    &&& thread.blocking_endpoint_ptr is None
-    &&& thread.blocking_endpoint_index is None
-    &&& thread.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None::<RwLockEndpointPtr>)
+    &&& thread.sched_linkedlist_node.addr() == sched_node_addr
+    &&& thread.prc_linkedlist_node.addr() == process_node_addr
+    &&& thread.blocking_edp_ptr is None
+    &&& thread.blocking_edp_idx is None
+    &&& thread.edp_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None::<RwLockEndpointPtr>)
     &&& thread.ipc_payload is Empty
-    &&& thread.pager_endpoint_index is None
-    &&& thread.error_code is None
+    &&& thread.pager_edp_idx is None
+    &&& thread.pending_ret is None
     &&& thread.free_quota_pending_empty()
     &&& thread.syscall_progress.view() is None
     &&& thread.temp_alloc_empty()
@@ -103,7 +103,7 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& thread.quota_1g == 0
     &&& post.sched_mp.dom() == pre.sched_mp.dom()
     &&& post.sched_mp.unchanged_except(&pre.sched_mp, sched_ptr)
-    &&& post_scheduler.owning_container == pre_scheduler.owning_container
+    &&& post_scheduler.owning_ctn == pre_scheduler.owning_ctn
     &&& post_scheduler.shards.entries_unchanged_except(&pre_scheduler.shards, cpu_id)
     &&& post_shard.view().queue.view() == pre_shard.view().queue.view().push(pg_ptr)
     &&& post_shard.view().queue.dom() == pre_shard.view().queue.dom().insert(sched_node_addr)
@@ -124,21 +124,21 @@ proof fn create_thread_from_staged_page_eof_allocator_quota_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -167,21 +167,21 @@ proof fn create_thread_from_staged_page_eof_container_kill_retire_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -211,21 +211,21 @@ proof fn create_thread_from_staged_page_eof_page_object_owner_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -251,21 +251,21 @@ proof fn create_thread_from_staged_page_eof_memory_management_inv(
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Creating || pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -306,7 +306,7 @@ proof fn create_thread_from_staged_page_eof_memory_management_inv(
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_2m_pages_wf); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_1g_pages_wf); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_fields_unchanged_implies_process_pagetable_wf_preserved_forall(); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { process_iommu_table_fields_unchanged_implies_process_iommu_table_wf_preserved_forall(); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
@@ -331,21 +331,21 @@ proof fn create_thread_from_staged_page_eof_container_thread_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -370,21 +370,21 @@ proof fn create_thread_from_staged_page_eof_thread_endpoint_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -394,18 +394,18 @@ proof fn create_thread_from_staged_page_eof_thread_endpoint_wf(
         process_thread_wf(post.prc_mp, post.thrd_mp),
         thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
     ensures
-        container_endpoint_wf(post.ctn_mp, post.ep_mp),
-        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
-        thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
+        container_endpoint_wf(post.ctn_mp, post.edp_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
+        thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp),
         thread_caller_callee_wf(post.thrd_mp),
-        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
+        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),
 {
     reveal(create_thread_from_staged_page_eof_transition_framing);
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); };
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_descriptors_wf); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { reveal(container_endpoint_wf); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by {
         reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_thread_endpoint_wf);
     };
 }
@@ -419,21 +419,21 @@ proof fn create_thread_from_staged_page_eof_thread_cpu_wf(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -460,21 +460,21 @@ proof fn create_thread_from_staged_page_eof_container_process_marks(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -515,21 +515,21 @@ proof fn create_thread_from_staged_page_eof_process_management_inv(
         page_ptr_valid(pg_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -543,7 +543,7 @@ proof fn create_thread_from_staged_page_eof_process_management_inv(
 {
     reveal(create_thread_from_staged_page_eof_transition_framing);
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process)) by { reveal(container_root_wf); };
+    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
     assert(container_process_wf(post.ctn_mp, pre.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
@@ -570,21 +570,21 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Creating || pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         !pre.thrd_mp.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set().subset_of(pre.ctn_mp.dom()),
         pre.sched_mp.dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
@@ -620,7 +620,7 @@ pub(super) proof fn create_thread_from_staged_page_eof_new_thread_fields(
         !pre.thrd_mp.dom().contains(pg_ptr),
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k >= 1,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         post.thrd_mp.spec_index(pg_ptr).view().trap_frame.view() == Some(initial_regs),
     ensures

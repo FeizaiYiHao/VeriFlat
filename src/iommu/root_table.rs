@@ -135,7 +135,7 @@ pub struct IommuRootTable {
     root_entries: Array<VtdLegacyEntry, PCI_BUS_COUNT>,
     context_entries: Array<VtdLegacyEntry, PCI_BDF_COUNT>,
     owned: Array<bool, PCI_BDF_COUNT>,
-    owner_procs: Ghost<Seq<Option<RwLockProcessPtr>>>,
+    owner_prcs: Ghost<Seq<Option<RwLockProcessPtr>>>,
     table_base: Ghost<PAddr>,
 }
 
@@ -188,7 +188,7 @@ impl IommuRootTable {
         }
         let context_entries: Array<VtdLegacyEntry, PCI_BDF_COUNT> = Array::new_with_init_value(VtdLegacyEntry::disabled());
         let owned: Array<bool, PCI_BDF_COUNT> = Array::new_with_init_value(false);
-        let ret = Self { root_entries, context_entries, owned, owner_procs: Ghost(Seq::new(PCI_BDF_COUNT as nat, |slot: int| None)), table_base: Ghost(table_base) };
+        let ret = Self { root_entries, context_entries, owned, owner_prcs: Ghost(Seq::new(PCI_BDF_COUNT as nat, |slot: int| None)), table_base: Ghost(table_base) };
         assert(ret.wf()) by { reveal(IommuRootTable::wf); }
         ret
     }
@@ -211,7 +211,7 @@ impl IommuRootTable {
 
     /// Logical ownership interface: the owning process of each B/D/F, `None` for
     /// an unowned function, independently of whether its context entry is present.
-    pub closed spec fn owners(&self) -> PerBdf<Option<RwLockProcessPtr>> { per_bdf_from_flat(self.owner_procs.view()) }
+    pub closed spec fn owners(&self) -> PerBdf<Option<RwLockProcessPtr>> { per_bdf_from_flat(self.owner_prcs.view()) }
 
     /// Logical domain-ID interface. `None` means the context entry is not
     /// present; `Some(did)` exposes the VT-d domain ID the entry carries.
@@ -256,9 +256,9 @@ impl IommuRootTable {
         &&& self.root_entries.wf()
         &&& self.context_entries.wf()
         &&& self.owned.wf()
-        &&& self.owner_procs.view().len() == PCI_BDF_COUNT
+        &&& self.owner_prcs.view().len() == PCI_BDF_COUNT
         // A function is owned exactly when it has a ghost owning process.
-        &&& forall|slot: usize| #![trigger self.owned.spec_index(slot)] slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_procs.view().spec_index(slot as int) is Some)
+        &&& forall|slot: usize| #![trigger self.owned.spec_index(slot)] slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_prcs.view().spec_index(slot as int) is Some)
         &&& self.table_base.view() % VTD_TABLE_SIZE == 0
         &&& self.table_base.view() <= usize::MAX - IOMMU_ROOT_TABLE_STATIC_SIZE
         // Root entry `bus` is present and points at that bus's context table.
@@ -326,7 +326,7 @@ impl IommuRootTable {
             final(self).context_entries.view() == old(self).context_entries.view().update(slot as int, VtdLegacyEntry { lower, upper }),
             final(self).root_entries == old(self).root_entries,
             final(self).owned == old(self).owned,
-            final(self).owner_procs == old(self).owner_procs,
+            final(self).owner_prcs == old(self).owner_prcs,
             final(self).table_base == old(self).table_base,
     {
         let entry = &mut self.context_entries.ar[slot];
@@ -348,7 +348,7 @@ impl IommuRootTable {
             final(self).context_entries.view() == old(self).context_entries.view().update(slot as int, VtdLegacyEntry { lower: 0, upper: 0 }),
             final(self).root_entries == old(self).root_entries,
             final(self).owned == old(self).owned,
-            final(self).owner_procs == old(self).owner_procs,
+            final(self).owner_prcs == old(self).owner_prcs,
             final(self).table_base == old(self).table_base,
     {
         let entry = &mut self.context_entries.ar[slot];
@@ -443,7 +443,7 @@ impl IommuRootTable {
         proof { reveal(IommuRootTable::wf); }
         let slot = Self::pci_bdf_slot(bus, device, function);
         self.owned.set(slot, owned);
-        self.owner_procs = Ghost(self.owner_procs.view().update(slot as int, owner.view()));
+        self.owner_prcs = Ghost(self.owner_prcs.view().update(slot as int, owner.view()));
         proof {
             let pre = old(self).owners();
             let post = per_bdf_update(pre, bus as int, device as int, function as int, owner.view());
@@ -780,7 +780,7 @@ impl LockMinorTrait for IommuRootTable {
 
 impl LockIdTrait for IommuRootTable {
     open spec fn lock_id(&self) -> LockId {
-        LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: IOMMU_ROOT_TABLE_LOCK_MAJOR, minor: seq![self.table_base()] }
+        LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: IOMMU_ROOT_TABLE_LOCK_MAJOR, minor: seq![self.table_base()] }
     }
 }
 

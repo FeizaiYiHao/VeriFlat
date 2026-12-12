@@ -21,12 +21,12 @@ pub(super) proof fn mmap_1g_leaf_step_from_k(
         *post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, ..*pre }),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            quota_1g: post.thrd_mp.spec_index(thrd_ptr).view().quota_1g, temp_alloc_cache_1g: post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g,
+            quota_1g: post.thrd_mp.spec_index(thrd_ptr).view().quota_1g, temp_allc_cache_1g: post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_1g,
             syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view()
         }),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() == pre.pt_mp.spec_index(pagetable_ptr).locking_thread(),
         post.pt_mp.spec_index(pagetable_ptr).view().higher.pci.mapping_counts() == pre.pt_mp.spec_index(pagetable_ptr).view().higher.pci.mapping_counts(),
@@ -37,14 +37,14 @@ pub(super) proof fn mmap_1g_leaf_step_from_k(
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).present,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
         spec_va_1g_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is None,
         page_ptr_valid(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).addr),
         pre.pg_arr.spec_index(page_ptr2page_index(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).addr)).view().view().state is Owned1g,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_1g >= 1,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range, mapped, directory, hidden, flushed }),
         mapped < range.len,
@@ -53,7 +53,7 @@ pub(super) proof fn mmap_1g_leaf_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == mmap_1g_progress_after_leaf(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).write,
         !whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).execute_disable,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).owning_container.view() == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g().spec_index(va).owning_ctn.view() == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
     ensures
         mmap_1g_leaf_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         mmap_1g_leaf_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
@@ -63,7 +63,7 @@ pub(super) proof fn mmap_1g_leaf_step_from_k(
     reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step);
 }
 
-/// A leaf step pushed after range steps that start at `start` leaves only range steps after `start` and keeps the earlier steps.
+/// A leaf step pushed after middle steps that start at `start` leaves only middle steps after `start` and keeps the earlier steps.
 pub(super) proof fn mmap_1g_middle_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
@@ -76,7 +76,7 @@ pub(super) proof fn mmap_1g_middle_steps_from_leaf(steps: &KernelSteps, before: 
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
 { reveal(mmap_1g_middle_step); }
 
-/// A directory step pushed after range steps that start at `start` leaves only range steps after `start` and keeps the earlier steps.
+/// A directory step pushed after middle steps that start at `start` leaves only middle steps after `start` and keeps the earlier steps.
 pub(super) proof fn mmap_1g_middle_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),

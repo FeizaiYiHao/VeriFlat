@@ -60,20 +60,20 @@ impl SingleTLB {
 
 /// K only, never projected into U: the user-half directory entries the page walker of one `(cpu, pcid)`, or the remapping
 /// units for one IOMMU domain, remember.
-/// `pml4e` maps VA bits 47:39 to an L3 page, `pdpte` bits 47:30 to an L2 page, and `pde` bits 47:21, one 2M window, to
+/// `l4_entries` maps VA bits 47:39 to an L3 page, `l3_entries` bits 47:30 to an L2 page, and `l2_entries` bits 47:21, one 2M window, to
 /// an L1 page.
 pub ghost struct PagingStructureCache {
-    pub pml4e: Map<L4Index, PageMapPtr>,
-    pub pdpte: Map<(L4Index, L3Index), PageMapPtr>,
-    pub pde: Map<(L4Index, L3Index, L2Index), PageMapPtr>,
+    pub l4_entries: Map<L4Index, PageMapPtr>,
+    pub l3_entries: Map<(L4Index, L3Index), PageMapPtr>,
+    pub l2_entries: Map<(L4Index, L3Index, L2Index), PageMapPtr>,
 }
 
 impl PagingStructureCache {
     /// No directory entry is remembered.
     pub open spec fn is_empty(&self) -> bool {
-        &&& self.pml4e.dom() == Set::<L4Index>::empty()
-        &&& self.pdpte.dom() == Set::<(L4Index, L3Index)>::empty()
-        &&& self.pde.dom() == Set::<(L4Index, L3Index, L2Index)>::empty()
+        &&& self.l4_entries.dom() == Set::<L4Index>::empty()
+        &&& self.l3_entries.dom() == Set::<(L4Index, L3Index)>::empty()
+        &&& self.l2_entries.dom() == Set::<(L4Index, L3Index, L2Index)>::empty()
     }
 }
 
@@ -99,7 +99,7 @@ impl CpuTLB {
         let ghost keys = cpu_ids.map_flatten_by(pcids_for_cpu, |key: (CpuId, Pcid)| key.0);
         let ret = Self {
             cpu_tlbs: Ghost(Map::new(keys, |_key: (CpuId, Pcid)| SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })),
-            structure_caches: Ghost(Map::new(keys, |_key: (CpuId, Pcid)| PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() })),
+            structure_caches: Ghost(Map::new(keys, |_key: (CpuId, Pcid)| PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() })),
         };
         assert(ret.inv()) by { reveal(CpuTLB::inv); };
         ret
@@ -152,7 +152,7 @@ impl CpuTLB {
         hardware.hardware = Ghost((cr3, pcid));
         if flush {
             self.cpu_tlbs = Ghost(self.cpu_tlbs.view().insert((cpu_id, pcid), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-            self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+            self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
         }
     }
 

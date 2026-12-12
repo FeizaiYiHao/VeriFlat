@@ -22,7 +22,7 @@ pub struct LinkedList<T, const MAJOR: LockMajorId> {
     pub map: Ghost<Map<usize, T>>,
 
     /// Lock-ordering metadata only; never read by exec code.
-    pub container_depth: Ghost<Option<usize>>,
+    pub ctn_depth: Ghost<Option<usize>>,
 
     /// Lock minor id of the list (`lock_minor`).
     pub minor: Ghost<Option<usize>>,
@@ -261,12 +261,12 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             ret.dom() == Set::<usize>::empty(),
             ret.map() == Map::<usize, T>::empty(),
             ret.length == 0,
-            ret.container_depth.view() == container_depth,
+            ret.ctn_depth.view() == container_depth,
             ret.minor.view() == minor,
     {
         let ret = Self {
             perms: Tracked(Map::<usize, PointsTo<Node<T>>>::tracked_empty()), addr_list: Ghost(Seq::empty()), value_list: Ghost(Seq::empty()),
-            length: 0, head: None, tail: None, map: Ghost(Map::empty()), container_depth: Ghost(container_depth), minor: Ghost(minor),
+            length: 0, head: None, tail: None, map: Ghost(Map::empty()), ctn_depth: Ghost(container_depth), minor: Ghost(minor),
         };
         assert(ret.wf()) by {
             reveal(LinkedList::wf_perms); reveal(LinkedList::wf_addr_list); reveal(LinkedList::wf_value_list); reveal(LinkedList::wf_head); reveal(LinkedList::wf_tail);
@@ -289,7 +289,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             final(self).dom() == old(self).dom().insert(addr),
             final(self).map() == old(self).map().insert(addr, perm.view().value().view()),
             forall|value: T| #![trigger final(self).view().contains(value)] old(self).view().contains(value) ==> final(self).view().contains(value),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).lock_minor() == old(self).lock_minor(),
             final(self).minor == old(self).minor,
             old(self).dom().contains(addr) == false,
@@ -352,7 +352,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
                 final(self).view().contains(value) == (old(self).view().contains(value) || value == final(self).map().spec_index(addr)),
             final(self).dom() == old(self).dom().insert(addr),
             final(self).map() == old(self).map().insert(addr, perm.view().value().view()),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).minor == old(self).minor,
             old(self).dom().contains(addr) == false,
             old(self).map().dom().contains(addr) == false,
@@ -485,7 +485,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             // by callers that need map[ret.0] to be a live entry.)
             old(self).dom().contains(ret.0),
             old(self).map().dom().contains(ret.0),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).lock_minor() == old(self).lock_minor(),
             final(self).minor == old(self).minor,
     {

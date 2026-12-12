@@ -56,7 +56,7 @@ pub fn iommu_table_map_clear_4k_present(iommu_table_map: &mut IommuTableLockedMa
             MapEntry { present: false, ..old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().spec_index(spec_index2va(indices)) }),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
 {
     assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
@@ -146,7 +146,7 @@ pub fn iommu_table_map_unmap_4k_kernel(iommu_table_map: &mut IommuTableLockedMap
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().remove(spec_index2va(indices)),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
 {
     assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
@@ -211,7 +211,7 @@ pub fn iommu_table_map_insert_4k(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().insert(spec_index2va(indices), *target_entry),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index|
             #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(l4i, l3i, l2i)]
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
@@ -276,7 +276,7 @@ pub fn iommu_table_map_create_entry_l4(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0) is Some,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0)->0.addr == page_map_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1) is None,
@@ -343,7 +343,7 @@ pub fn iommu_table_map_create_entry_l3(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0) == old(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1) is Some,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1)->0.addr == page_map_ptr,
@@ -411,7 +411,7 @@ pub fn iommu_table_map_create_entry_l2(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0) == old(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1) == old(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is Some,
@@ -458,7 +458,7 @@ pub fn iommu_table_map_remove_table_page(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k() == old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view().cr3 == old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
-        final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
+        final(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr,
         ret.view().is_init(),
         ret.view().addr() == scan.spec_table_page()->Some_0,
 {

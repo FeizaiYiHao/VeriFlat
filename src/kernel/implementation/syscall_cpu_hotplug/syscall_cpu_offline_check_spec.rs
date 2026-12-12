@@ -7,9 +7,9 @@ verus! {
 /// snapshot after the hold under the held cpu lock: a cpu a killer marked, a clear request bit, a cpu set a killer
 /// marked, or a killed running process or thread continue to the scheduler; otherwise the cpu goes Off.
 pub open spec fn cpu_offline_check_syscall_result(pre: KernelU, cpu_id: CpuId) -> OfflineCheckResult {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    if cpu.killed || !pre.container_map.spec_index(cpu.owning_container).cpu_offline_requests.spec_index(cpu_id as int) || pre.container_map.spec_index(cpu.owning_container).cpu_set_killed
-        || (cpu.current_process is Some && (pre.process_map.spec_index(cpu.current_process->Some_0).killed || pre.thread_map.spec_index(cpu.current_thread->Some_0).killed)) {
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    if cpu.being_killed || !pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_offline_requests.spec_index(cpu_id as int) || pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_set_killed
+        || (cpu.current_prc is Some && (pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed || pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed)) {
         OfflineCheckResult::Continue
     } else { OfflineCheckResult::Off }
 }
@@ -33,7 +33,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     let cpu_after = post.cpu_arr.spec_index(cpu_id).view();
     let old_cpu = cpu_before.view().view();
     let new_cpu = cpu_after.view().view();
-    let previous = old_cpu.current_thread;
+    let previous = old_cpu.current_thrd;
     let flush_default = old_cpu.state is Running && pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush;
     let scheduler_before = pre.sched_mp.spec_index(sched_ptr);
     let scheduler_after = post.sched_mp.spec_index(sched_ptr);
@@ -64,8 +64,8 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
     &&& new_cpu == (CpuView {
-        state: CpuState::Off, current_process: None, current_thread: None, current_pagetable: None, current_cr3: pre.dflt_pt.view().cr3,
-        current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
+        state: CpuState::Off, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3,
+        current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
     })
     &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_map().spec_index(pcid) is None)
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -81,16 +81,16 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
             &&& after.view_ghost() == before.view_ghost()
             &&& after.being_killed() == before.being_killed()
             &&& after.locking_thread() == before.locking_thread()
-            &&& after.view() == (Thread { state: ThreadState::SCHEDULED { cpu_id }, error_code: None, trap_frame: after.view().trap_frame, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view() })
-            &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()
-            &&& !after.view().scheduler_linkedlist_node.is_init()
+            &&& after.view() == (Thread { state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, trap_frame: after.view().trap_frame, sched_linkedlist_node: after.view().sched_linkedlist_node, ..before.view() })
+            &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
+            &&& !after.view().sched_linkedlist_node.is_init()
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
             &&& after.view().trap_frame.is_some()
             &&& after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
         })
     })
     &&& post.sched_mp.unchanged_except(&pre.sched_mp, sched_ptr)
-    &&& scheduler_after.owning_container == scheduler_before.owning_container
+    &&& scheduler_after.owning_ctn == scheduler_before.owning_ctn
     &&& scheduler_after.shards.entries_unchanged_except(&scheduler_before.shards, cpu_id)
     &&& shard_after.is_init() == shard_before.is_init()
     &&& shard_after.view_rodata() == shard_before.view_rodata()
@@ -99,8 +99,8 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     &&& shard_after.locking_thread() == shard_before.locking_thread()
     &&& queue_after.view() == match previous { Some(prev) => queue_before.view().push(prev), None => queue_before.view() }
     &&& queue_after.length as int == queue_before.length as int + if previous is Some { 1int } else { 0int }
-    &&& queue_after.map() == match previous { Some(prev) => queue_before.map().insert(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr(), prev), None => queue_before.map() }
-    &&& queue_after.dom() == match previous { Some(prev) => queue_before.dom().insert(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr()), None => queue_before.dom() }
+    &&& queue_after.map() == match previous { Some(prev) => queue_before.map().insert(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr(), prev), None => queue_before.map() }
+    &&& queue_after.dom() == match previous { Some(prev) => queue_before.dom().insert(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr()), None => queue_before.dom() }
     &&& needflush_after.view().index() == needflush_before.view().index()
     &&& needflush_after.is_init() == needflush_before.is_init()
     &&& needflush_after.view_rodata() == needflush_before.view_rodata()
@@ -133,8 +133,8 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     &&& cpu_set_after.view().owned_cpus.view() == cpu_set_before.view().owned_cpus.view()
     &&& cpu_set_after.view().owned_cpus.off_view() == cpu_set_before.view().owned_cpus.off_view().insert(cpu_id)
     &&& post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr)
-    &&& table_after.owning_container == table_before.owning_container
-    &&& table_after.container_depth == table_before.container_depth
+    &&& table_after.owning_ctn == table_before.owning_ctn
+    &&& table_after.ctn_depth == table_before.ctn_depth
     &&& table_after.flags.entries_unchanged_except(&table_before.flags, cpu_id)
     &&& !cell_after.view().requested
     &&& cell_after.view().index() == cell_before.view().index()
@@ -151,43 +151,43 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
 /// set.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_hold_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& old_u.cpu_array.len() == NUM_CPUS
+    &&& old_u.cpu_arr.len() == NUM_CPUS
     &&& cpu.lock_state is Unlocked
     &&& cpu.op == cpu_op_after_step(cpu.state)
-    &&& !cpu.killed
+    &&& !cpu.being_killed
     &&& !(cpu.state is Off)
-    &&& cpu.current_thread is Some && old_u.thread_map.dom().contains(cpu.current_thread->Some_0) ==> old_u.thread_map.spec_index(cpu.current_thread->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
-    &&& old_u.container_map.dom().contains(cpu.owning_container)
-    &&& old_u.container_map.spec_index(cpu.owning_container).cpu_offline_requests.spec_index(cpu_id as int)
+    &&& cpu.current_thrd is Some && old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0) ==> old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
+    &&& old_u.ctn_mp.spec_index(cpu.owning_ctn).cpu_offline_requests.spec_index(cpu_id as int)
 }
 
 /// Holding write-locks cpu `cpu_id` across the boundary before the recheck, inside its kernel step, and changes nothing
 /// else.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    new_u == (KernelU { cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }), ..old_u })
+    new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }), ..old_u })
 }
 
 /// Releasing happens with cpu `cpu_id` write-held by itself inside its kernel step since the hold step, and its running
 /// thread, if any, not write-held by it.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& old_u.cpu_array.len() == NUM_CPUS
+    &&& old_u.cpu_arr.len() == NUM_CPUS
     &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.op is InStep
-    &&& cpu.current_thread is Some && old_u.thread_map.dom().contains(cpu.current_thread->Some_0) ==> old_u.thread_map.spec_index(cpu.current_thread->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
+    &&& cpu.current_thrd is Some && old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0) ==> old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
 }
 
 /// Releasing unlocks cpu `cpu_id`, which leaves its kernel step for the resting state of its scheduling state, and changes
 /// nothing else, when the recheck continues to the scheduler.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    new_u == (KernelU { cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }), ..old_u })
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }), ..old_u })
 }
 
 /// User-visible precondition of the go-off step on `cpu_id`: the non-Off cpu is write-locked since the hold step, its
@@ -195,27 +195,27 @@ pub open spec fn cpu_offline_check_release_step(old_u: KernelU, new_u: KernelU, 
 /// process, if any, are live and unlocked.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_go_off_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let container = old_u.container_map.spec_index(cpu.owning_container);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
     &&& !(cpu.state is Off)
-    &&& old_u.container_map.dom().contains(cpu.owning_container)
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& container.cpu_set_lock is Unlocked
     &&& container.cpu_offline_requests.spec_index(cpu_id as int)
-    &&& cpu.current_process is Some == cpu.current_thread is Some
-    &&& (cpu.current_thread is Some ==> {
-        let thrd_ptr = cpu.current_thread->Some_0;
-        let prc_ptr = cpu.current_process->Some_0;
-        let thread = old_u.thread_map.spec_index(thrd_ptr);
-        &&& old_u.thread_map.dom().contains(thrd_ptr)
+    &&& cpu.current_prc is Some == cpu.current_thrd is Some
+    &&& (cpu.current_thrd is Some ==> {
+        let thrd_ptr = cpu.current_thrd->Some_0;
+        let prc_ptr = cpu.current_prc->Some_0;
+        let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+        &&& old_u.thrd_mp.dom().contains(thrd_ptr)
         &&& thread.lock_state is Unlocked
-        &&& !thread.killed
+        &&& !thread.being_killed
         &&& thread.state == (ThreadState::RUNNING { cpu_id })
-        &&& thread.owning_proc == prc_ptr
-        &&& old_u.process_map.dom().contains(prc_ptr)
-        &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-        &&& !old_u.process_map.spec_index(prc_ptr).killed
+        &&& thread.owning_prc == prc_ptr
+        &&& old_u.prc_mp.dom().contains(prc_ptr)
+        &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+        &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
     })
 }
 

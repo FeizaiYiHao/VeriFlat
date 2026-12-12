@@ -40,24 +40,24 @@ verus! {
             old(krnl).thrd_mp.unchanged_except(&held_k.thrd_mp, caller_ptr),
             wlock_ensures(held_k.thrd_mp.spec_index(caller_ptr), old(krnl).thrd_mp.spec_index(caller_ptr), held_k.thrd_mp.lock_id_by_key(caller_ptr), old(lctx), caller_lock_perm),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
             !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
@@ -69,7 +69,7 @@ verus! {
             !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().state is DANGLING,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
-            old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
             old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -115,10 +115,10 @@ verus! {
                 &&& ipc_reply_wake_take_over_step_pre(trace[n].old_u, cpu_id)
                 &&& ipc_reply_dangling_caller_take_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
                 &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(reclaim@.0), cpu_id, reclaim@.1, reclaim@.2,
-                    reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container)
+                    reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_ctn)
                 &&& ipc_reply_dangling_caller_release_step_pre(kernel_k_to_kernel_u(reclaim@.0), cpu_id)
-                &&& reclaim@.0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr) && reclaim@.0.thrd_mp.dom().contains(thrd_ptr)
-                &&& reclaim@.0.thrd_mp.spec_index(thrd_ptr).view().owning_container == reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container
+                &&& reclaim@.0.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr) && reclaim@.0.thrd_mp.dom().contains(thrd_ptr)
+                &&& reclaim@.0.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_ctn
                 &&& reclaim@.0.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::ReplyDangling { .. })
                 &&& ipc_reply_dangling_caller_release_step_pre(trace[last].old_u, cpu_id)
                 &&& ipc_reply_dangling_caller_release_step(trace[last].old_u, trace[last].new_u, cpu_id)
@@ -190,7 +190,7 @@ verus! {
             old(steps).snapshot_k().inv(),
             typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
@@ -198,15 +198,15 @@ verus! {
             old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
             !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
             old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
             !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -214,8 +214,8 @@ verus! {
             wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), old(krnl).thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), old(lctx), thread_lock_perm),
             !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
@@ -294,13 +294,13 @@ verus! {
             ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
             _ => (false, false),
         };
-        let ctn_ptr = caller_ref.owning_container;
+        let ctn_ptr = caller_ref.owning_ctn;
         if caller_dangling {
             let Ghost(reclaim) = ipc_reply_wake_dangling_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, caller_ptr, Ghost(entry_lctx), Ghost(held_k),
                 Tracked(cpu_lock_perm), Tracked(thread_lock_perm), Tracked(caller_lock_perm));
             proof {
                 ipc_reply_wake_trace_from_dangling(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, payload, reclaim.0,
-                    reclaim.1, reclaim.2, reclaim.0.thrd_mp.spec_index(caller_ptr).view().owning_container, thrd_ptr);
+                    reclaim.1, reclaim.2, reclaim.0.thrd_mp.spec_index(caller_ptr).view().owning_ctn, thrd_ptr);
             }
             return RetValueType::ErrorIpcCallerKilled;
         }

@@ -35,10 +35,10 @@ pub proof fn kernel_thread_quotas_exchanged_implies_u_step(pre: &KernelK, post: 
             let pre_u = kernel_k_to_kernel_u(*pre);
             let post_u = kernel_k_to_kernel_u(*post);
             post_u == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU {
-                    lock_state: post_u.cpu_array[cpu_id as int].lock_state, op: post_u.cpu_array[cpu_id as int].op, ..pre_u.cpu_array[cpu_id as int]
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU {
+                    lock_state: post_u.cpu_arr[cpu_id as int].lock_state, op: post_u.cpu_arr[cpu_id as int].op, ..pre_u.cpu_arr[cpu_id as int]
                 }),
-                thread_map: pre_u.thread_map.insert(thread, ThreadU { lock_state: post_u.thread_map[thread].lock_state, quota_4k, quota_2m, ..pre_u.thread_map[thread] }),
+                thrd_mp: pre_u.thrd_mp.insert(thread, ThreadU { lock_state: post_u.thrd_mp[thread].lock_state, quota_4k, quota_2m, ..pre_u.thrd_mp[thread] }),
                 ..pre_u
             })
         }),
@@ -48,24 +48,24 @@ pub proof fn kernel_thread_quotas_exchanged_implies_u_step(pre: &KernelK, post: 
     kernel_thread_projection_at(pre, thread); kernel_thread_projection_at(post, thread);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    let cpu = pre_u.cpu_array[cpu_id as int];
-    let t = pre_u.thread_map[thread];
-    assert_seqs_equal!(post_u.cpu_array == pre_u.cpu_array.update(cpu_id as int, CpuU {
-        lock_state: post_u.cpu_array[cpu_id as int].lock_state, op: post_u.cpu_array[cpu_id as int].op, ..cpu
+    let cpu = pre_u.cpu_arr[cpu_id as int];
+    let t = pre_u.thrd_mp[thread];
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr.update(cpu_id as int, CpuU {
+        lock_state: post_u.cpu_arr[cpu_id as int].lock_state, op: post_u.cpu_arr[cpu_id as int].op, ..cpu
     }), i => { if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(pre, i as usize); kernel_cpu_projection_at(post, i as usize); } });
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(thread, ThreadU { lock_state: post_u.thread_map[thread].lock_state, quota_4k, quota_2m, ..t }),
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thread, ThreadU { lock_state: post_u.thrd_mp[thread].lock_state, quota_4k, quota_2m, ..t }),
         ptr => { if pre.thrd_mp.dom().contains(ptr) { kernel_thread_projection_at(pre, ptr); } if post.thrd_mp.dom().contains(ptr) { kernel_thread_projection_at(post, ptr); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, ptr); });
-    assert_maps_equal!(post_u.container_map, pre_u.container_map, ptr => {
+    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, ptr => {
         if pre.ctn_mp.dom().contains(ptr) {
             kernel_container_projection_at(pre, ptr); kernel_container_projection_at(post, ptr);
             container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ptr);
         }
     });
-    assert_maps_equal!(post_u.process_map, pre_u.process_map, ptr => {
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp, ptr => {
         if pre.prc_mp.dom().contains(ptr) { kernel_process_projection_at(pre, ptr); kernel_process_projection_at(post, ptr); }
     });
-    assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map, ptr => {
-        if pre.ep_mp.dom().contains(ptr) { kernel_endpoint_projection_at(pre, ptr); kernel_endpoint_projection_at(post, ptr); }
+    assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, ptr => {
+        if pre.edp_mp.dom().contains(ptr) { kernel_endpoint_projection_at(pre, ptr); kernel_endpoint_projection_at(post, ptr); }
     });
 }
 }

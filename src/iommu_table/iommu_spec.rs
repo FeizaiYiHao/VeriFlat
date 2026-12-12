@@ -13,14 +13,14 @@ pub struct IommuTable {
     pub cr3: PageTableRoot,
     pub did: Option<VtdDomainId>,
     pub l4_table: Tracked<Map<PageMapPtr, PointsTo<IommuPageMap>>>,
-    pub l3_rev_map: Ghost<Map<PageMapPtr, (L4Index)>>,
+    pub l3_rev_mp: Ghost<Map<PageMapPtr, (L4Index)>>,
     pub l3_tables: Tracked<Map<PageMapPtr, PointsTo<IommuPageMap>>>,
-    pub l2_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
+    pub l2_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
     pub l2_tables: Tracked<Map<PageMapPtr, PointsTo<IommuPageMap>>>,
-    pub l1_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
+    pub l1_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
     pub l1_tables: Tracked<Map<PageMapPtr, PointsTo<IommuPageMap>>>,
     pub mapping_4k: Ghost<Map<VAddr, MapEntry>>,
-    pub proc_ptr: RwLockProcessPtr
+    pub prc_ptr: RwLockProcessPtr
 }
 
 impl IommuTable {
@@ -33,7 +33,7 @@ impl IommuTable {
             mapping_4k: self.mapping_4k().filter_keys(|iova: VAddr| self.mapping_4k().spec_index(iova).present),
             mapping_2m: Map::empty(),
             mapping_1g: Map::empty(),
-            pagetable_window_locks: Map::empty(),
+            pt_window_locks: Map::empty(),
             pci_functions: Map::empty(),
         }
     }
@@ -340,21 +340,21 @@ impl IommuTable {
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> {
-                let l4i = self.l3_rev_map.view().spec_index(p);
+                let l4i = self.l3_rev_mp.view().spec_index(p);
                 &&& pei_valid(l4i)
                 &&& self.spec_resolve_mapping_l4(l4i) is Some && self.spec_resolve_mapping_l4(l4i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i) = self.l2_rev_map.view().spec_index(p);
+                let (l4i, l3i) = self.l2_rev_mp.view().spec_index(p);
                 &&& pei_valid(l4i) && pei_valid(l3i)
                 &&& self.spec_resolve_mapping_l3(l4i, l3i) is Some && self.spec_resolve_mapping_l3(l4i, l3i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l1_tables.view().dom().contains(p)]
             self.l1_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i, l2i) = self.l1_rev_map.view().spec_index(p);
+                let (l4i, l3i, l2i) = self.l1_rev_mp.view().spec_index(p);
                 &&& pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 &&& self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == p
             }

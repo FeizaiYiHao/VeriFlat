@@ -11,7 +11,7 @@ pub struct Page {
     pub addr: PagePtr,
     pub state: PageState,
     pub ref_count: usize,
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
     /// Reverse map of the page tables that map this page, keyed by VA.
     pub mappings: Ghost<Set<(RwLockPageTableRoot, VAddr)>>,
     /// Reverse map of the IOMMU tables that map this page, keyed by IOVA; `ref_count` counts both reverse maps.
@@ -201,7 +201,7 @@ pub fn set_4k_staging_next(page: &mut Page, next: PagePtr)
         final(page).addr == old(page).addr,
         final(page).state == old(page).state,
         final(page).ref_count == old(page).ref_count,
-        final(page).owning_container == old(page).owning_container,
+        final(page).owning_ctn == old(page).owning_ctn,
         final(page).mappings == old(page).mappings,
         final(page).iommu_mappings == old(page).iommu_mappings,
         final(page).free_list_node_storage == old(page).free_list_node_storage,
@@ -219,8 +219,8 @@ pub fn convert_owned_4k_to_free_global(page: &mut Page, allc_ptr: RwLockPageAllo
         old(page).state is Owned4k,
     ensures
         final(page).inv(),
-        final(page).state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
-        final(page).owning_container == owning_container,
+        final(page).state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
+        final(page).owning_ctn == owning_container,
         final(page).free_list == old(page).free_list,
         ret.1.view().is_init(),
         ret.1.view().addr() == ret.0,
@@ -235,8 +235,8 @@ pub fn convert_owned_4k_to_free_global(page: &mut Page, allc_ptr: RwLockPageAllo
 {
     proof { reveal(Page::mappings_va_valid); }
     let (node_addr, Tracked(node_perm)) = page.free_list_node_storage.take();
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
-    page.owning_container = owning_container;
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
+    page.owning_ctn = owning_container;
     (node_addr, Tracked(node_perm))
 }
 
@@ -256,7 +256,7 @@ pub fn take_perm_4k(page: &mut Page) -> (ret: Tracked<PagePerm4k>)
         final(page).addr == old(page).addr,
         final(page).state == old(page).state,
         final(page).ref_count == old(page).ref_count,
-        final(page).owning_container == old(page).owning_container,
+        final(page).owning_ctn == old(page).owning_ctn,
         final(page).mappings.view() == old(page).mappings.view(),
         final(page).iommu_mappings.view() == old(page).iommu_mappings.view(),
         final(page).free_list_node_storage == old(page).free_list_node_storage,
@@ -297,7 +297,7 @@ pub fn convert_kernel_object_4k_to_free_cache(page: &mut Page, Tracked(perm): Tr
         index_valid(NUM_CPUS, cpu_id),
     ensures
         final(page).inv(),
-        *final(page) == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        *final(page) == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             free_list_node_storage: final(page).free_list_node_storage, perm_4k: final(page).perm_4k, ..*old(page) }),
         final(page).perm_4k.view() == Some(perm),
         final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
@@ -310,7 +310,7 @@ pub fn convert_kernel_object_4k_to_free_cache(page: &mut Page, Tracked(perm): Tr
     let (node_addr, mut node_perm) = page.free_list_node_storage.take();
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.perm_4k = Tracked(Some(perm));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     (node_addr, node_perm)
 }
 
@@ -324,7 +324,7 @@ pub fn convert_kernel_object_2m_to_free_global(page: &mut Page, Tracked(perm): T
         perm.addr() == old(page).addr,
     ensures
         final(page).inv(),
-        *final(page) == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_container,
+        *final(page) == (Page { state: PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_ctn: owning_container,
             free_list_node_storage: final(page).free_list_node_storage, perm_2m: final(page).perm_2m, ..*old(page) }),
         final(page).perm_2m.view() == Some(perm),
         final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
@@ -337,8 +337,8 @@ pub fn convert_kernel_object_2m_to_free_global(page: &mut Page, Tracked(perm): T
     let (node_addr, mut node_perm) = page.free_list_node_storage.take();
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.perm_2m = Tracked(Some(perm));
-    page.state = PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
-    page.owning_container = owning_container;
+    page.state = PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
+    page.owning_ctn = owning_container;
     (node_addr, node_perm)
 }
 
@@ -352,7 +352,7 @@ pub fn convert_kernel_object_4k_to_free_global(page: &mut Page, Tracked(perm): T
         perm.addr() == old(page).addr,
     ensures
         final(page).inv(),
-        *final(page) == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_container,
+        *final(page) == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_ctn: owning_container,
             free_list_node_storage: final(page).free_list_node_storage, perm_4k: final(page).perm_4k, ..*old(page) }),
         final(page).perm_4k.view() == Some(perm),
         final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
@@ -365,8 +365,8 @@ pub fn convert_kernel_object_4k_to_free_global(page: &mut Page, Tracked(perm): T
     let (node_addr, mut node_perm) = page.free_list_node_storage.take();
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.perm_4k = Tracked(Some(perm));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
-    page.owning_container = owning_container;
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
+    page.owning_ctn = owning_container;
     (node_addr, node_perm)
 }
 
@@ -383,7 +383,7 @@ pub fn take_perm_2m(page: &mut Page) -> (ret: Tracked<PagePerm2m>)
         final(page).addr == old(page).addr,
         final(page).state == old(page).state,
         final(page).ref_count == old(page).ref_count,
-        final(page).owning_container == old(page).owning_container,
+        final(page).owning_ctn == old(page).owning_ctn,
         final(page).mappings.view() == old(page).mappings.view(),
         final(page).iommu_mappings.view() == old(page).iommu_mappings.view(),
         final(page).free_list_node_storage == old(page).free_list_node_storage,
@@ -410,7 +410,7 @@ pub fn add_4k_mapping(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: V
         final(page).ref_count == old(page).ref_count + 1,
         final(page).addr == old(page).addr,
         final(page).state == old(page).state,
-        final(page).owning_container == old(page).owning_container,
+        final(page).owning_ctn == old(page).owning_ctn,
         final(page).free_list_node_storage == old(page).free_list_node_storage,
         final(page).free_list == old(page).free_list,
         final(page).perm_4k.view() == old(page).perm_4k.view(),
@@ -437,7 +437,7 @@ pub fn add_4k_iommu_mapping(page: &mut Page, iommu_table_ptr: RwLockPageTableRoo
         final(page).ref_count == old(page).ref_count + 1,
         final(page).addr == old(page).addr,
         final(page).state == old(page).state,
-        final(page).owning_container == old(page).owning_container,
+        final(page).owning_ctn == old(page).owning_ctn,
         final(page).free_list_node_storage == old(page).free_list_node_storage,
         final(page).free_list == old(page).free_list,
         final(page).perm_4k.view() == old(page).perm_4k.view(),

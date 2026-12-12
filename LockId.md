@@ -1,6 +1,6 @@
 # Kernel objects and their lock ids
 
-`LockId { container, process, major, minor }` (`src/define/lock_id.rs`).
+`LockId { ctn_owner, prc_owner, major, minor }` (`src/define/lock_id.rs`).
 Equality is structural. Order is lexicographic over the four fields: owner
 components first, then the major, then the minor (lexicographic, a strict
 prefix first). `LockOwnerId` is `Min | Some(depth) | None`, ordered
@@ -29,7 +29,7 @@ Ordinary container-locking syscalls request the caller's current process
 depth and stutter with `ErrorContainerLockOrderConflict` (ABI index 49) on a
 conflict. Marking a deeper container requests `Min`. A newly created child
 container is published write-held with `Some(0)`. `ContainerU` projects the
-recorded owner as `lock_process_owner`. Container locks have no read-lock
+recorded owner as `write_owner`. Container locks have no read-lock
 path: `rlock`, `runlock`, and `downgrade` refuse read-only data whose owner
 source is `Dynamic`.
 

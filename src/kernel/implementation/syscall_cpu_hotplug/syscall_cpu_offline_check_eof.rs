@@ -12,18 +12,18 @@ proof fn cpu_went_off_eof_container_thread_scheduler(pre: KernelK, post: KernelK
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.sched_mp.dom().contains(sched_ptr)
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
@@ -32,7 +32,7 @@ proof fn cpu_went_off_eof_container_thread_scheduler(pre: KernelK, post: KernelK
     reveal(cpu_went_off_eof_transition_framing);
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-        assert(cpu.current_thread is Some ==> pre.thrd_mp.spec_index(cpu.current_thread.unwrap()).view().owning_container == cpu.owning_container) by { reveal(process_thread_wf); reveal(process_cpu_wf); };
+        assert(cpu.current_thrd is Some ==> pre.thrd_mp.spec_index(cpu.current_thrd.unwrap()).view().owning_ctn == cpu.owning_ctn) by { reveal(process_thread_wf); reveal(process_cpu_wf); };
         reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
         seq_push_implies_contains::<RwLockThreadPtr>();
     };
@@ -47,21 +47,21 @@ proof fn cpu_went_off_eof_process_management_inv(pre: KernelK, post: KernelK, cp
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& pre.sched_mp.dom().contains(sched_ptr)
             &&& pre.cpu_set_mp.dom().contains(cpu_set_ptr)
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.subsystems_inv(),
@@ -79,13 +79,13 @@ proof fn cpu_went_off_eof_process_management_inv(pre: KernelK, post: KernelK, cp
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
         assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
         assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by {
-            thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by {
+            thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp);
             assert(forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
-                post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().endpoint_descriptors == pre.thrd_mp.spec_index(t).view().endpoint_descriptors);
+                post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().edp_descriptors == pre.thrd_mp.spec_index(t).view().edp_descriptors);
         };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
@@ -101,9 +101,9 @@ proof fn cpu_went_off_eof_thread_perms(pre: KernelK, post: KernelK, cpu_id: CpuI
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& pre.sched_mp.dom().contains(sched_ptr)
@@ -111,15 +111,15 @@ proof fn cpu_went_off_eof_thread_perms(pre: KernelK, post: KernelK, cpu_id: CpuI
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
             &&& pre.cpu_offline_mp.dom().contains(flags_ptr)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -148,9 +148,9 @@ proof fn cpu_went_off_eof_subsystems_inv(pre: KernelK, post: KernelK, cpu_id: Cp
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& pre.sched_mp.dom().contains(sched_ptr)
@@ -158,15 +158,15 @@ proof fn cpu_went_off_eof_subsystems_inv(pre: KernelK, post: KernelK, cpu_id: Cp
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
             &&& pre.cpu_offline_mp.dom().contains(flags_ptr)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -205,9 +205,9 @@ proof fn cpu_went_off_eof_memory_management_inv(pre: KernelK, post: KernelK, cpu
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& pre.sched_mp.dom().contains(sched_ptr)
@@ -215,15 +215,15 @@ proof fn cpu_went_off_eof_memory_management_inv(pre: KernelK, post: KernelK, cpu
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
             &&& pre.cpu_offline_mp.dom().contains(flags_ptr)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -262,9 +262,9 @@ proof fn cpu_went_off_eof_tlb(pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_pt
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& pre.sched_mp.dom().contains(sched_ptr)
@@ -272,15 +272,15 @@ proof fn cpu_went_off_eof_tlb(pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_pt
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
             &&& pre.cpu_offline_mp.dom().contains(flags_ptr)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -324,9 +324,9 @@ pub(super) proof fn cpu_went_off_eof(pre: KernelK, post: KernelK, cpu_id: CpuId,
             let old_cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
             let queue_before = pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& old_cpu.owning_container == ctn_ptr
+            &&& old_cpu.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& pre.sched_mp.dom().contains(sched_ptr)
@@ -334,15 +334,15 @@ pub(super) proof fn cpu_went_off_eof(pre: KernelK, post: KernelK, cpu_id: CpuId,
             &&& !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
             &&& pre.cpu_offline_mp.dom().contains(flags_ptr)
             &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& old_cpu.current_process is Some == old_cpu.current_thread is Some
-            &&& (old_cpu.current_thread is Some ==> {
-                let prev = old_cpu.current_thread.unwrap();
+            &&& old_cpu.current_prc is Some == old_cpu.current_thrd is Some
+            &&& (old_cpu.current_thrd is Some ==> {
+                let prev = old_cpu.current_thrd.unwrap();
                 &&& pre.thrd_mp.dom().contains(prev)
                 &&& pre.thrd_mp.spec_index(prev).view().state == (ThreadState::RUNNING { cpu_id })
                 &&& pre.thrd_mp.spec_index(prev).view().syscall_progress.view() is None
-                &&& pre.thrd_mp.spec_index(prev).view().owning_proc == old_cpu.current_process.unwrap()
+                &&& pre.thrd_mp.spec_index(prev).view().owning_prc == old_cpu.current_prc.unwrap()
                 &&& !queue_before.view().contains(prev)
-                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().scheduler_linkedlist_node.addr())
+                &&& !queue_before.map().dom().contains(pre.thrd_mp.spec_index(prev).view().sched_linkedlist_node.addr())
             })
         }),
         post.cpu_op.view().view()[cpu_id as int] is InStep,
@@ -397,7 +397,7 @@ pub(super) proof fn cpu_went_off_eof_fields(
         !snapshot.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() && !entry.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         entry.cpu_offline_mp.unchanged_except(&snapshot.cpu_offline_mp, flags_ptr),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&snapshot, &entry),
-        kernel_endpoint_nonlock_fields_unchanged(snapshot.ep_mp, entry.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(snapshot.edp_mp, entry.edp_mp),
         entry.irt.view().owners() == snapshot.irt.view().owners(),
         entry.irt.view().iommu_roots() == snapshot.irt.view().iommu_roots(),
         entry.cpu_tlb.view() == snapshot.cpu_tlb.view(),
@@ -408,11 +408,11 @@ pub(super) proof fn cpu_went_off_eof_fields(
         {
             let cpu = entry.cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& cpu.owning_container == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
             &&& entry.ctn_mp.dom().contains(ctn_ptr)
-            &&& entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
         },
@@ -427,7 +427,7 @@ pub(super) proof fn cpu_went_off_eof_fields(
             &&& entry.thrd_mp.dom().contains(current_thread.unwrap())
             &&& !thread.being_killed()
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.view().owning_proc == current_process.unwrap()
+            &&& thread.view().owning_prc == current_process.unwrap()
         },
         pre == (KernelK { pcid_needflush: pre.pcid_needflush, ..entry }),
         pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view(),

@@ -9,7 +9,7 @@ use super::unmap_io_leaf::{remove_nonempty_io_4k_mapping, remove_nonempty_io_2m_
 use super::reclaim_nonempty_leaves_eol::*;
 
 verus! {
-/// Reclaim the non-empty 4K, 2M and 1G leaves of the write-held `pagetable` in index order from its first user root entry. No user root
+/// Reclaim the non-empty 4K, 2M and 1G leaves of the write-held `pagetable` in index order from its first user L4 entry. No user root
 /// entry resolves, no CPU is listed stale for the table, no window of it is locked, and no L2 entry of it is locked or hides its
 /// L1 page. Each leaf's page is reclaimed and the leaf cleared in its own kernel step, which leaves the user view unchanged, so
 /// the walk records no step. Unless `thrd_ptr` runs in `pagetable`, it holds the table's process, which shares its container.
@@ -39,16 +39,16 @@ pub fn reclaim_nonempty_leaves(
         thread_perm.view().state() is WriteLock,
         thread_perm.view().thread_id() == old(lctx).thread_id(),
         thread_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable || old(lctx).process_lock_map().dom().contains(old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr)
-            && old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr).view_rodata().view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable || old(lctx).process_lock_map().dom().contains(old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr)
+            && old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr).view_rodata().view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         *old(direct_4k) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|depth: int| #![trigger old(indirect_4k)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger old(indirect_4k)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> old(indirect_4k)[depth] == old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(depth),
         *old(direct_2m) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view(),
-        forall|depth: int| #![trigger old(indirect_2m)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger old(indirect_2m)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> old(indirect_2m)[depth] == old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().spec_index(depth),
         *old(direct_1g) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
-        forall|depth: int| #![trigger old(indirect_1g)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger old(indirect_1g)[depth]] 0 <= depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> old(indirect_1g)[depth] == old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().spec_index(depth),
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
@@ -61,7 +61,7 @@ pub fn reclaim_nonempty_leaves(
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
+            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
                 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
     ensures
         final(krnl).inv(),
@@ -90,13 +90,13 @@ pub fn reclaim_nonempty_leaves(
             ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
         }),
         *final(direct_4k) == final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|depth: int| #![trigger final(indirect_4k)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger final(indirect_4k)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> final(indirect_4k)[depth] == final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(depth),
         *final(direct_2m) == final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view(),
-        forall|depth: int| #![trigger final(indirect_2m)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger final(indirect_2m)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> final(indirect_2m)[depth] == final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().spec_index(depth),
         *final(direct_1g) == final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
-        forall|depth: int| #![trigger final(indirect_1g)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger final(indirect_1g)[depth]] 0 <= depth < final(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> final(indirect_1g)[depth] == final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().spec_index(depth),
         final(krnl).pt_mp.dom().contains(pagetable),
         final(krnl).pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread(),
@@ -106,7 +106,7 @@ pub fn reclaim_nonempty_leaves(
             let new_c = whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable);
             &&& new_c.higher == (PageTableHigher { l3_tables: new_c.higher.l3_tables, mapping_1g: new_c.higher.mapping_1g, ..old_c.higher })
             &&& new_c.mapping_1g().submap_of(old_c.mapping_1g()) && new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m() && new_c.page_closure() == old_c.page_closure()
-            &&& new_c.lower.l2_perms.dom() == old_c.lower.l2_perms.dom() && new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+            &&& new_c.lower.l2_tables.dom() == old_c.lower.l2_tables.dom() && new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
             &&& new_c.lower.hidden_l1_tables_in_locked_windows()
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i) || new_c.lower.l2_entry(p, i).is_empty()
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
@@ -166,7 +166,7 @@ pub fn reclaim_nonempty_leaves(
             old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
             old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
             forall|l4i: L4Index| #![trigger e.spec_resolve_mapping_l4(l4i)] e.kernel_l4_end() <= l4i && pei_valid(l4i) ==> e.spec_resolve_mapping_l4(l4i) is None,
-            forall|p: PageMapPtr, i: L2Index| #![trigger e.lower.l2_locking_thread(p, i)] e.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> e.lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger e.lower.l2_locking_thread(p, i)] e.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> e.lower.l2_locking_thread(p, i) is None,
             reclaim_nonempty_leaves_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, *indirect_4k, *direct_4k, *indirect_2m, *direct_2m, *indirect_1g, *direct_1g, cursor),
         decreases 512 - cursor.0, 512 - cursor.1, 512 - cursor.2, 513 - cursor.3,
     {
@@ -223,7 +223,7 @@ fn reclaim_nonempty_leaf(
         forall|l4i: L4Index| #![trigger whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
             whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i) ==> whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+            whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
         reclaim_nonempty_leaves_eol_loop_framing(k0, *old(krnl), &lctx0, pagetable, thrd_ptr, *old(indirect_4k), *old(direct_4k), *old(indirect_2m), *old(direct_2m), *old(indirect_1g), *old(direct_1g),
             cursor),
         ({

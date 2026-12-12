@@ -38,7 +38,7 @@ proof fn pci_attach_dma_eof_process_tables(pre: KernelK, post: KernelK, prc_ptr:
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
     ensures
@@ -68,7 +68,7 @@ proof fn pci_attach_dma_eof_pages(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
     ensures
@@ -93,7 +93,7 @@ proof fn pci_attach_dma_eof_iotlb(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
         process_iommu_table_wf(post.prc_mp, post.it_mp),
@@ -107,7 +107,7 @@ proof fn pci_attach_dma_eof_iotlb(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
 }
 
 /// The IOMMU paging-structure caches after the attach: the entry takes the table's DID, which the table keeps or adopts from the
-/// function's candidate domain, whose cache is empty while that candidate was unanchored.
+/// function's candidate domain, whose cache is empty while that candidate was carried by no function.
 proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize)
     requires
         pre.inv(),
@@ -119,7 +119,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
         process_iommu_table_wf(post.prc_mp, post.it_mp),
@@ -133,7 +133,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
 
 /// Attaching a function owned by the live process `prc_ptr` to its write-held IOMMU table `table` keeps every
 /// invariant: the entry carries the table's root and DID, which the table keeps or, on first attach, adopts from the
-/// function's candidate domain, empty while that candidate was unanchored. Every cpu, process, thread, and container
+/// function's candidate domain, empty while that candidate was carried by no function. Every cpu, process, thread, and container
 /// field is as before.
 pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize)
     requires
@@ -165,7 +165,7 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(table),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(table),
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
     ensures

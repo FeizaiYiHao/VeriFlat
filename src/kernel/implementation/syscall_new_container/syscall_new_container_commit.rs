@@ -23,9 +23,9 @@ pub(super) fn commit_new_container(
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp,
-            thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
-        match endpoint { Some(e) => old(krnl).ep_mp.unchanged_except(&old(steps).snapshot_k().ep_mp, e), None => old(krnl).ep_mp == old(steps).snapshot_k().ep_mp },
-        endpoint is Some ==> old(steps).snapshot_k().ep_mp.spec_index(endpoint->Some_0).locking_thread() is None,
+            thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
+        match endpoint { Some(e) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, e), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
+        endpoint is Some ==> old(steps).snapshot_k().edp_mp.spec_index(endpoint->Some_0).locking_thread() is None,
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, caller_cpu_id),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(caller_cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is Trap,
@@ -34,9 +34,9 @@ pub(super) fn commit_new_container(
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
         old(krnl).pt_mp.unchanged_except(&old(steps).snapshot_k().pt_mp, source_pagetable_ptr),
         old(krnl).pt_lower.view() =~= old(steps).snapshot_k().pt_lower.view().insert(source_pagetable_ptr, old(krnl).pt_lower.view().spec_index(source_pagetable_ptr)),
-        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, *source_range, caller_cpu_id),
-        pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, *source_range),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range, caller_cpu_id),
+        pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range),
         old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.locking_thread() is None,
         old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).locking_thread() is None,
         old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).locking_thread() is None,
@@ -44,11 +44,11 @@ pub(super) fn commit_new_container(
         !(old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Write),
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).lock_state_u() == old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).lock_state_u().with_reader(caller_cpu_id),
         old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state == CpuState::Running,
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &KernelK { cpu_set_mp: old(steps).snapshot_k().cpu_set_mp, ..*old(krnl) }),
         old(krnl).cpu_set_mp.unchanged_except(&old(steps).snapshot_k().cpu_set_mp, parent_cpu_set),
         old(steps).snapshot_k().cpu_set_mp.spec_index(parent_cpu_set).locking_thread() is None,
@@ -62,7 +62,7 @@ pub(super) fn commit_new_container(
         source_range.len <= (usize::MAX - 9) / 3,
         index_valid(NUM_CPUS, transfer_cpu_id),
         old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off,
-        old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr,
+        old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
         transfer_cpu_id != caller_cpu_id,
         old(krnl).cpu_set_mp.dom().contains(parent_cpu_set),
         old(krnl).cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
@@ -87,7 +87,7 @@ pub(super) fn commit_new_container(
             &&& source_window_perms.view().index(w).state() is WriteLock
             &&& source_window_perms.view().index(w).thread_id() == old(lctx).thread_id()
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                == (RwLockState::Write { thread_id: source_window_perms.view().index(w).thread_id(), lock_id: source_window_perms.view().index(w).token() })
+                == (RwLockState::Write { thrd_id: source_window_perms.view().index(w).thread_id(), lock_id: source_window_perms.view().index(w).token() })
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).window_leaves_present(w)
             &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.window_stale_cpus.dom().contains((whole_pagetable(old(krnl).pt_mp,
                 old(krnl).pt_lower.view(), source_pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -105,17 +105,17 @@ pub(super) fn commit_new_container(
             let edp_ptr = endpoint->Some_0;
             &&& edp_idx_valid(edp_idx)
             &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == endpoint
-            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf()
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == endpoint
+            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).is_init()
             &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
+            &&& !old(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm.view() is Some
             &&& endpoint_lock_perm.view()->Some_0.state() is WriteLock
             &&& endpoint_lock_perm.view()->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm.view()->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm.view()->Some_0.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -127,7 +127,7 @@ pub(super) fn commit_new_container(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_container == parent_ctn_ptr,
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
         caller_cpu_lock_perm.view().state() is WriteLock,
         caller_cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         caller_cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
@@ -144,16 +144,16 @@ pub(super) fn commit_new_container(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_prc_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(parent_prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Zombie,
-        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr,
+        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr,
         parent_process_lock_perm.view().state() is WriteLock,
         parent_process_lock_perm.view().thread_id() == old(lctx).thread_id(),
         parent_process_lock_perm.view().token() == old(krnl).prc_mp.spec_index(parent_prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: caller_cpu_id }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
@@ -169,7 +169,7 @@ pub(super) fn commit_new_container(
         source_pagetable_lock_perm.view().state() is ReadLock,
         source_pagetable_lock_perm.view().thread_id() == old(lctx).thread_id(),
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
-        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.view().token()),
+        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.view().token()),
     ensures
         old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -191,8 +191,8 @@ pub(super) fn commit_new_container(
     let tracked endpoint_lock_perm = endpoint_lock_perm.get();
     let tracked source_window_perms = source_window_perms.get();
     let ghost record = NewContainerProgress {
-        range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs: *initial_regs,
-        endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: None,
+        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs: *initial_regs,
+        edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: None,
     };
     let (
         child_ctn_ptr, child_prc_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, child_allocator_4k_ptr, Tracked(child_container_lock_perm),
@@ -228,9 +228,9 @@ fn commit_new_container_publish(
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp,
-            thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
-        match endpoint { Some(e) => old(krnl).ep_mp.unchanged_except(&old(steps).snapshot_k().ep_mp, e), None => old(krnl).ep_mp == old(steps).snapshot_k().ep_mp },
-        endpoint is Some ==> old(steps).snapshot_k().ep_mp.spec_index(endpoint->Some_0).locking_thread() is None,
+            thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
+        match endpoint { Some(e) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, e), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
+        endpoint is Some ==> old(steps).snapshot_k().edp_mp.spec_index(endpoint->Some_0).locking_thread() is None,
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, caller_cpu_id),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(caller_cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is Trap,
@@ -239,9 +239,9 @@ fn commit_new_container_publish(
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
         old(krnl).pt_mp.unchanged_except(&old(steps).snapshot_k().pt_mp, source_pagetable_ptr),
         old(krnl).pt_lower.view() =~= old(steps).snapshot_k().pt_lower.view().insert(source_pagetable_ptr, old(krnl).pt_lower.view().spec_index(source_pagetable_ptr)),
-        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, *source_range, caller_cpu_id),
-        pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pagetable_window_locks, *source_range),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range, caller_cpu_id),
+        pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range),
         old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.locking_thread() is None,
         old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).locking_thread() is None,
         old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).locking_thread() is None,
@@ -249,11 +249,11 @@ fn commit_new_container_publish(
         !(old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Write),
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).lock_state_u() == old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).lock_state_u().with_reader(caller_cpu_id),
         old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state == CpuState::Running,
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &KernelK { cpu_set_mp: old(steps).snapshot_k().cpu_set_mp, ..*old(krnl) }),
         old(krnl).cpu_set_mp.unchanged_except(&old(steps).snapshot_k().cpu_set_mp, parent_cpu_set),
         old(steps).snapshot_k().cpu_set_mp.spec_index(parent_cpu_set).locking_thread() is None,
@@ -267,7 +267,7 @@ fn commit_new_container_publish(
         source_range.len <= (usize::MAX - 9) / 3,
         index_valid(NUM_CPUS, transfer_cpu_id),
         old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off,
-        old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr,
+        old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
         transfer_cpu_id != caller_cpu_id,
         old(krnl).cpu_set_mp.dom().contains(parent_cpu_set),
         old(krnl).cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
@@ -292,17 +292,17 @@ fn commit_new_container_publish(
             let edp_ptr = endpoint->Some_0;
             &&& edp_idx_valid(edp_idx)
             &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == endpoint
-            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf()
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == endpoint
+            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).is_init()
             &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
+            &&& !old(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -315,7 +315,7 @@ fn commit_new_container_publish(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_container == parent_ctn_ptr,
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
         caller_cpu_lock_perm.state() is WriteLock,
         caller_cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         caller_cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
@@ -332,16 +332,16 @@ fn commit_new_container_publish(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_prc_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(parent_prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Zombie,
-        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr,
+        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr,
         parent_process_lock_perm.state() is WriteLock,
         parent_process_lock_perm.thread_id() == old(lctx).thread_id(),
         parent_process_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: caller_cpu_id }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
@@ -357,7 +357,7 @@ fn commit_new_container_publish(
         source_pagetable_lock_perm.state() is ReadLock,
         source_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
-        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
+        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 2,
@@ -384,15 +384,15 @@ fn commit_new_container_publish(
             let edp_ptr = endpoint->Some_0;
             &&& edp_idx_valid(edp_idx)
             &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-            &&& final(krnl).ep_mp.dom().contains(edp_ptr)
-            &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& final(krnl).edp_mp.dom().contains(edp_ptr)
+            &&& final(krnl).edp_mp.spec_index(edp_ptr).is_init()
             &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-            &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
+            &&& !final(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+            &&& final(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == final(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == final(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -409,13 +409,13 @@ fn commit_new_container_publish(
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         !final(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state is Running,
-        final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         caller_cpu_lock_perm.state() is WriteLock,
         caller_cpu_lock_perm.thread_id() == final(lctx).thread_id(),
         caller_cpu_lock_perm.token() == final(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(ret.4), TypedLockMode::Write),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr }),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().owning_container == ret.0,
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr }),
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().owning_ctn == ret.0,
         ret.9.view().state() is WriteLock,
         ret.9.view().thread_id() == final(lctx).thread_id(),
         ret.9.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().locking_thread()->Write_lock_id,
@@ -426,10 +426,10 @@ fn commit_new_container_publish(
         !final(krnl).ctn_mp.spec_index(parent_ctn_ptr).being_killed(),
         !final(krnl).ctn_mp.spec_index(ret.0).being_killed(),
         final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().parent == Some(parent_ctn_ptr),
-        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allocator_ptr_4k == ret.5,
-        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().scheduler == ret.3,
+        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allc_ptr_4k == ret.5,
+        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().sched_ptr == ret.3,
         final(krnl).ctn_mp.spec_index(ret.0).view().uppertree_seq.view() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().push(parent_ctn_ptr),
-        final(krnl).ctn_mp.spec_index(ret.0).view().root_process == ret.1,
+        final(krnl).ctn_mp.spec_index(ret.0).view().root_prc == ret.1,
         parent_container_lock_perm.state() is WriteLock,
         parent_container_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_container_lock_perm.token() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
@@ -442,13 +442,13 @@ fn commit_new_container_publish(
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), ret.1, TypedLockMode::Write),
         !final(krnl).prc_mp.spec_index(parent_prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Zombie,
-        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr,
+        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr,
         !final(krnl).prc_mp.spec_index(ret.1).being_killed(),
         !final(krnl).prc_mp.spec_index(ret.1).view().zombie,
         final(krnl).prc_mp.spec_index(ret.1).view().state.view() is Creating,
-        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().owning_container == ret.0,
-        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().pagetable == ret.2,
-        final(krnl).prc_mp.spec_index(ret.1).view().iommu_table is None,
+        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().owning_ctn == ret.0,
+        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().pt_ptr == ret.2,
+        final(krnl).prc_mp.spec_index(ret.1).view().it_ptr is None,
         parent_process_lock_perm.state() is WriteLock,
         parent_process_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_process_lock_perm.token() == final(krnl).prc_mp.spec_index(parent_prc_ptr).locking_thread()->Write_lock_id,
@@ -459,18 +459,18 @@ fn commit_new_container_publish(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: caller_cpu_id }),
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == set![ret.4],
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() == set![ret.4],
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
-                range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: Some(ret.0),
+                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+                edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: Some(ret.0),
             }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -485,7 +485,7 @@ fn commit_new_container_publish(
         source_pagetable_lock_perm.state() is ReadLock,
         source_pagetable_lock_perm.thread_id() == final(lctx).thread_id(),
         final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
-        final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(final(lctx).thread_id(), source_pagetable_lock_perm.token()),
+        final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(final(lctx).thread_id(), source_pagetable_lock_perm.token()),
         ret.8.view().state() is WriteLock,
         ret.8.view().thread_id() == final(lctx).thread_id(),
         ret.8.view().token() == final(krnl).pt_mp.spec_index(ret.2).locking_thread()->Write_lock_id,
@@ -571,15 +571,15 @@ fn commit_new_container_publish_staged(
             let edp_ptr = endpoint->Some_0;
             &&& edp_idx_valid(edp_idx)
             &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).is_init()
             &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
+            &&& !old(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -595,9 +595,9 @@ fn commit_new_container_publish_staged(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_container == parent_ctn_ptr,
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
         old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state == CpuState::Running,
-        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         caller_cpu_lock_perm.state() is WriteLock,
         caller_cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         caller_cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
@@ -612,24 +612,24 @@ fn commit_new_container_publish_staged(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_prc_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(parent_prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Zombie,
-        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr,
+        old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr,
         parent_process_lock_perm.state() is WriteLock,
         parent_process_lock_perm.thread_id() == old(lctx).thread_id(),
         parent_process_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: caller_cpu_id }),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == pages_4k.view().to_set().union(funding_pages.to_set()),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view() == set![container_page, pcid_allocator_page],
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() == pages_4k.view().to_set().union(funding_pages.to_set()),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view() == set![container_page, pcid_allocator_page],
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewContainer(NewContainerProgress {
-            range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-            endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: None,
+            range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+            edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: None,
         })),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 9 + funding_page_count + 3 * source_range.len,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_2m >= 2,
@@ -641,13 +641,13 @@ fn commit_new_container_publish_staged(
         source_pagetable_lock_perm.state() is ReadLock,
         source_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
-        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
+        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
         pages_4k.wf(),
         pages_4k.len() == 9,
         pages_4k.view().no_duplicates(),
         page_4k_lock_perms.dom() == pages_4k.view().to_set(),
         allocated_4k_page_lock_perms_wf(page_4k_lock_perms, old(krnl), old(lctx), current_thrd_ptr, parent_ctn_ptr),
-        pages_4k.view().to_set().subset_of(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view()),
+        pages_4k.view().to_set().subset_of(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view()),
         funding_pages.len() == funding_page_count,
         funding_pages.no_duplicates(),
         funding_page_head == staged_4k_page_chain_head(funding_pages),
@@ -655,17 +655,17 @@ fn commit_new_container_publish_staged(
         funding_page_lock_perms.dom() == funding_pages.to_set(),
         allocated_4k_page_lock_perms_wf(funding_page_lock_perms, old(krnl), old(lctx), current_thrd_ptr, parent_ctn_ptr),
         funding_pages.to_set().disjoint(pages_4k.view().to_set()),
-        funding_pages.to_set().subset_of(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view()),
+        funding_pages.to_set().subset_of(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view()),
         container_page != pcid_allocator_page,
         page_ptr_valid(pcid_allocator_page),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_index_2m_valid(page_ptr2page_index(container_page)),
         page_index_2m_valid(page_ptr2page_index(pcid_allocator_page)),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().owning_container == parent_ctn_ptr,
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_container == parent_ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().owning_ctn == parent_ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_ctn == parent_ctn_ptr,
         container_page_lock_perm.state() is WriteLock,
         container_page_lock_perm.thread_id() == old(lctx).thread_id(),
         container_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
@@ -699,15 +699,15 @@ fn commit_new_container_publish_staged(
             let edp_ptr = endpoint->Some_0;
             &&& edp_idx_valid(edp_idx)
             &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-            &&& final(krnl).ep_mp.dom().contains(edp_ptr)
-            &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& final(krnl).edp_mp.dom().contains(edp_ptr)
+            &&& final(krnl).edp_mp.spec_index(edp_ptr).is_init()
             &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-            &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
+            &&& !final(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+            &&& final(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == final(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == final(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -724,7 +724,7 @@ fn commit_new_container_publish_staged(
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         !final(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state is Running,
-        final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view_lock(),
         final(krnl).cpu_arr.spec_index(caller_cpu_id).view().is_init() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().is_init(),
         final(krnl).cpu_arr.spec_index(caller_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view(),
@@ -735,8 +735,8 @@ fn commit_new_container_publish_staged(
         caller_cpu_lock_perm.thread_id() == final(lctx).thread_id(),
         caller_cpu_lock_perm.token() == final(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(ret.4), TypedLockMode::Write),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr }),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().owning_container == ret.0,
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr }),
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().view().owning_ctn == ret.0,
         ret.9.view().state() is WriteLock,
         ret.9.view().thread_id() == final(lctx).thread_id(),
         ret.9.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.4)).view().locking_thread()->Write_lock_id,
@@ -747,10 +747,10 @@ fn commit_new_container_publish_staged(
         !final(krnl).ctn_mp.spec_index(parent_ctn_ptr).being_killed(),
         !final(krnl).ctn_mp.spec_index(ret.0).being_killed(),
         final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().parent == Some(parent_ctn_ptr),
-        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allocator_ptr_4k == ret.5,
-        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().scheduler == ret.3,
+        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allc_ptr_4k == ret.5,
+        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().sched_ptr == ret.3,
         final(krnl).ctn_mp.spec_index(ret.0).view().uppertree_seq.view() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().push(parent_ctn_ptr),
-        final(krnl).ctn_mp.spec_index(ret.0).view().root_process == ret.1,
+        final(krnl).ctn_mp.spec_index(ret.0).view().root_prc == ret.1,
         parent_container_lock_perm.state() is WriteLock,
         parent_container_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_container_lock_perm.token() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
@@ -763,13 +763,13 @@ fn commit_new_container_publish_staged(
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), ret.1, TypedLockMode::Write),
         !final(krnl).prc_mp.spec_index(parent_prc_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(parent_prc_ptr).view().state.view() is Zombie,
-        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr,
+        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr,
         !final(krnl).prc_mp.spec_index(ret.1).being_killed(),
         !final(krnl).prc_mp.spec_index(ret.1).view().zombie,
         final(krnl).prc_mp.spec_index(ret.1).view().state.view() is Creating,
-        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().owning_container == ret.0,
-        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().pagetable == ret.2,
-        final(krnl).prc_mp.spec_index(ret.1).view().iommu_table is None,
+        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().owning_ctn == ret.0,
+        final(krnl).prc_mp.spec_index(ret.1).view_rodata().view().pt_ptr == ret.2,
+        final(krnl).prc_mp.spec_index(ret.1).view().it_ptr is None,
         parent_process_lock_perm.state() is WriteLock,
         parent_process_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_process_lock_perm.token() == final(krnl).prc_mp.spec_index(parent_prc_ptr).locking_thread()->Write_lock_id,
@@ -780,18 +780,18 @@ fn commit_new_container_publish_staged(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == source_pagetable_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: caller_cpu_id }),
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == set![ret.4],
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() == set![ret.4],
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
-                range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: Some(ret.0),
+                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+                edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: Some(ret.0),
             }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -806,7 +806,7 @@ fn commit_new_container_publish_staged(
         source_pagetable_lock_perm.state() is ReadLock,
         source_pagetable_lock_perm.thread_id() == final(lctx).thread_id(),
         final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
-        final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(final(lctx).thread_id(), source_pagetable_lock_perm.token()),
+        final(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(final(lctx).thread_id(), source_pagetable_lock_perm.token()),
         ret.8.view().state() is WriteLock,
         ret.8.view().thread_id() == final(lctx).thread_id(),
         ret.8.view().token() == final(krnl).pt_mp.spec_index(ret.2).locking_thread()->Write_lock_id,
@@ -821,8 +821,8 @@ fn commit_new_container_publish_staged(
     hide(Seq::contains);
     let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(edp_idx) } else { None };
     let ghost record = NewContainerProgress {
-        range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-        endpoint_index: endpoint_index_opt, child_container: None,
+        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+        edp_idx: endpoint_index_opt, child_ctn: None,
     };
     let allocator_quota_4k = funding_page_count - process_quota_4k;
     let allocator_4k_page = *pages_4k.get(0);
@@ -838,17 +838,17 @@ fn commit_new_container_publish_staged(
         distinct_2m_heads_have_disjoint_all_ptrs(page_ptr2page_index(container_page), page_ptr2page_index(pcid_allocator_page));
         owned_2m_all_ptrs_belong_to_container(krnl, page_ptr2page_index(container_page), parent_ctn_ptr);
         owned_2m_all_ptrs_belong_to_container(krnl, page_ptr2page_index(pcid_allocator_page), parent_ctn_ptr);
-        let ghost parent_owned_pages = krnl.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view();
+        let ghost parent_owned_pages = krnl.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view();
         assert(!krnl.ctn_mp.dom().contains(container_page)) by { page_ptr_roundtrip(); if krnl.ctn_mp.dom().contains(container_page) { container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, container_page); } };
         assert(!krnl.pcid_allc_mp.dom().contains(pcid_allocator_page)) by { page_ptr_roundtrip(); pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, pcid_allocator_page); };
         assert(!krnl.cpu_set_mp.dom().contains(child_cpu_set)) by { cpu_set_pages_wf_at(krnl.cpu_set_mp, krnl.pg_arr, child_cpu_set); assert(page_4k_lock_perms.dom().contains(child_cpu_set)) by { pages_4k.view().to_set_ensures(); }; };
         assert({
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_sched_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_prc_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_pagetable_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_sched_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_prc_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+            &&& krnl.pg_arr.spec_index(page_ptr2page_index(child_pagetable_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
         }) by {
             assert({
                 &&& page_4k_lock_perms.dom().contains(allocator_4k_page)
@@ -872,9 +872,9 @@ fn commit_new_container_publish_staged(
         ).subset_of(parent_owned_pages)) by { reveal(new_container_moved_pages); };
         assert({
             &&& !krnl.prc_mp.spec_index(parent_prc_ptr).view().zombie
-            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view().pagetable == source_pagetable_ptr
+            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view().pt_ptr == source_pagetable_ptr
             &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off
-            &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr
+            &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr
         }) by {
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, parent_prc_ptr);
             cpu_set_objects_wf_at(krnl.cpu_set_mp, parent_cpu_set); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id);
@@ -905,7 +905,7 @@ fn commit_new_container_publish_staged(
         assert(new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, caller_cpu_id,
             *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, endpoint_index_opt)) by {
             let progress = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0,
-                directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_container: Some(container_page), ..record }) });
+                directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
             new_container_root_published_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
                 container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
             kernel_container_publication_composes(steps.view().last().old_u, kernel_k_to_kernel_u(published_k), steps.view().last().new_u,

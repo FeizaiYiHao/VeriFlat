@@ -45,25 +45,25 @@ pub open spec fn held_processes_unchanged(pre: ProcessLockedMap, post: ProcessLo
 pub open spec fn held_owner_rodata_unchanged(pre: KernelK, post: KernelK, lctx: LocalContext) -> bool {
     &&& forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)] lctx.thread_lock_map().dom().contains(t) ==> {
         let thread = pre.thrd_mp.spec_index(t).view();
-        let uppers = thread.upper_container_seq.view();
-        &&& post.ctn_mp.dom().contains(thread.owning_container)
-        &&& post.ctn_mp.spec_index(thread.owning_container).view_rodata() == pre.ctn_mp.spec_index(thread.owning_container).view_rodata()
+        let uppers = thread.upper_ctn_seq.view();
+        &&& post.ctn_mp.dom().contains(thread.owning_ctn)
+        &&& post.ctn_mp.spec_index(thread.owning_ctn).view_rodata() == pre.ctn_mp.spec_index(thread.owning_ctn).view_rodata()
         &&& forall|i: int| #![trigger uppers.spec_index(i)] 0 <= i < uppers.len() ==> post.ctn_mp.dom().contains(uppers.spec_index(i)) && post.ctn_mp.spec_index(uppers.spec_index(i)).view_rodata() == pre.ctn_mp.spec_index(uppers.spec_index(i)).view_rodata()
-        &&& !thread_is_dangling(pre.thrd_mp.spec_index(t)) ==> post.prc_mp.dom().contains(thread.owning_proc)
-        &&& !thread_is_dangling(pre.thrd_mp.spec_index(t)) ==> post.prc_mp.spec_index(thread.owning_proc).view_rodata() == pre.prc_mp.spec_index(thread.owning_proc).view_rodata()
+        &&& !thread_is_dangling(pre.thrd_mp.spec_index(t)) ==> post.prc_mp.dom().contains(thread.owning_prc)
+        &&& !thread_is_dangling(pre.thrd_mp.spec_index(t)) ==> post.prc_mp.spec_index(thread.owning_prc).view_rodata() == pre.prc_mp.spec_index(thread.owning_prc).view_rodata()
     }
     &&& forall|p: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(p)] lctx.process_lock_map().dom().contains(p) ==> {
-        let owner_ctn_ptr = pre.prc_mp.spec_index(p).view_rodata().view().owning_container;
+        let owner_ctn_ptr = pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn;
         &&& post.ctn_mp.dom().contains(owner_ctn_ptr)
         &&& post.ctn_mp.spec_index(owner_ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(owner_ctn_ptr).view_rodata()
     }
     &&& forall|p_i: PageIndex| #![trigger lctx.page_lock_map().dom().contains(p_i)] lctx.page_lock_map().dom().contains(p_i) && !pre.pg_arr.spec_index(p_i).view().view().is_merged() ==> {
-        let owner_ctn_ptr = pre.pg_arr.spec_index(p_i).view().view().owning_container;
+        let owner_ctn_ptr = pre.pg_arr.spec_index(p_i).view().view().owning_ctn;
         &&& post.ctn_mp.dom().contains(owner_ctn_ptr)
         &&& post.ctn_mp.spec_index(owner_ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(owner_ctn_ptr).view_rodata()
     }
     &&& forall|p: RwLockProcessPtr| #![trigger pre.prc_mp.spec_index(p).view_rodata()]
-        pre.prc_mp.dom().contains(p) && lctx.pagetable_lock_map().dom().contains(pre.prc_mp.spec_index(p).view_rodata().view().pagetable) ==> {
+        pre.prc_mp.dom().contains(p) && lctx.pagetable_lock_map().dom().contains(pre.prc_mp.spec_index(p).view_rodata().view().pt_ptr) ==> {
             &&& post.prc_mp.dom().contains(p)
             &&& post.prc_mp.spec_index(p).view_rodata() == pre.prc_mp.spec_index(p).view_rodata()
         }
@@ -148,7 +148,7 @@ pub open spec fn held_cpu_sets_unchanged(pre: CpuSetLockedMap, post: CpuSetLocke
                 &&& post.spec_index(cpu_set_ptr).view() == pre.spec_index(cpu_set_ptr).view()
                 &&& post.spec_index(cpu_set_ptr).rlocked_by_thread(lctx.thread_id())
                 &&& post.spec_index(cpu_set_ptr).being_killed() == pre.spec_index(cpu_set_ptr).being_killed()
-                &&& post.spec_index(cpu_set_ptr).locking_thread()->Read_reader_map.spec_index(lctx.thread_id()) == pre.spec_index(cpu_set_ptr).locking_thread()->Read_reader_map.spec_index(lctx.thread_id())
+                &&& post.spec_index(cpu_set_ptr).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id()) == pre.spec_index(cpu_set_ptr).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id())
             }
         }
 }
@@ -166,7 +166,7 @@ pub open spec fn held_pagetables_unchanged(pre: PageTableLockedMap, post: PageTa
                 &&& post.spec_index(pt).view() == pre.spec_index(pt).view()
                 &&& post.spec_index(pt).rlocked_by_thread(lctx.thread_id())
                 &&& post.spec_index(pt).being_killed() == pre.spec_index(pt).being_killed()
-                &&& post.spec_index(pt).locking_thread()->Read_reader_map.spec_index(lctx.thread_id()) == pre.spec_index(pt).locking_thread()->Read_reader_map.spec_index(lctx.thread_id())
+                &&& post.spec_index(pt).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id()) == pre.spec_index(pt).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id())
             }
         }
 }
@@ -183,7 +183,7 @@ pub open spec fn held_pagetables_unchanged_except(pre: PageTableLockedMap, post:
                 &&& post.spec_index(pt).view() == pre.spec_index(pt).view()
                 &&& post.spec_index(pt).rlocked_by_thread(lctx.thread_id())
                 &&& post.spec_index(pt).being_killed() == pre.spec_index(pt).being_killed()
-                &&& post.spec_index(pt).locking_thread()->Read_reader_map.spec_index(lctx.thread_id()) == pre.spec_index(pt).locking_thread()->Read_reader_map.spec_index(lctx.thread_id())
+                &&& post.spec_index(pt).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id()) == pre.spec_index(pt).locking_thread()->Read_reader_mp.spec_index(lctx.thread_id())
             }
         }
 }

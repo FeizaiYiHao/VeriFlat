@@ -49,7 +49,7 @@ proof fn take_over_dangling_caller_eof_dangling_chain_end_wf(pre: KernelK, post:
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED
             || pre.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
-        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thread_id,
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thrd_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thrd_id,
         take_over_dangling_caller_eof_transition_framing(pre, post, thrd_ptr, dangling_ptr),
         post.subsystems_inv(),
         thread_caller_callee_wf(post.thrd_mp),
@@ -78,7 +78,7 @@ proof fn take_over_dangling_caller_eof_process_management_inv(pre: KernelK, post
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED
             || pre.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
-        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thread_id,
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thrd_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thrd_id,
         take_over_dangling_caller_eof_transition_framing(pre, post, thrd_ptr, dangling_ptr),
         post.subsystems_inv(),
         thread_caller_callee_wf(post.thrd_mp),
@@ -88,13 +88,13 @@ proof fn take_over_dangling_caller_eof_process_management_inv(pre: KernelK, post
     reveal(take_over_dangling_caller_eof_transition_framing);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { thread_objects_wf_at(pre.thrd_mp, dangling_ptr); reveal(process_thread_wf); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     };
 }
@@ -113,7 +113,7 @@ pub(super) proof fn take_over_dangling_caller_eof(pre: KernelK, post: KernelK, t
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED
             || pre.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
-        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thread_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thread_id,
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_thrd_id == pre.thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_thrd_id,
         take_over_dangling_caller_eof_transition_framing(pre, post, thrd_ptr, dangling_ptr),
         post.thrd_mp.perms_wf(),
     ensures post.inv(),

@@ -12,7 +12,7 @@ pub(super) proof fn scheduler_shard_lock_op_eof(pre: KernelK, post: KernelK, sch
         post.sched_mp.perms_wf(),
         post.sched_mp.unchanged_except(&pre.sched_mp, sched_ptr),
         post.sched_mp.spec_index(sched_ptr).inv(),
-        post.sched_mp.spec_index(sched_ptr).owning_container == pre.sched_mp.spec_index(sched_ptr).owning_container,
+        post.sched_mp.spec_index(sched_ptr).owning_ctn == pre.sched_mp.spec_index(sched_ptr).owning_ctn,
         post.sched_mp.spec_index(sched_ptr).shards.unchanged_except(&pre.sched_mp.spec_index(sched_ptr).shards, cpu_id),
         post.sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id) == pre.sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id),
         post.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().inv(),

@@ -46,7 +46,7 @@ pub fn split_2m_select_source(krnl: &KernelK, allocator: RwLockPageAllocatorPtr,
         krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
         krnl.allc_2m_mp.dom().contains(allocator),
-        krnl.allc_2m_mp.spec_index(allocator).total_free_pages.view() > 0,
+        krnl.allc_2m_mp.spec_index(allocator).total_free_pgs.view() > 0,
         *old(cursor) <= NUM_CPUS,
         forall|source: usize| #![trigger krnl.allc_2m_mp.spec_index(allocator).merge_2m_source_list(source)]
             #![trigger krnl.allc_2m_mp.spec_index(allocator).cpu_caches.spec_index(source)] source < *old(cursor) ==>
@@ -77,9 +77,9 @@ pub fn split_2m_select_source(krnl: &KernelK, allocator: RwLockPageAllocatorPtr,
         krnl.allc_2m_mp.spec_index(allocator).merge_2m_source_list(*final(cursor)).view().spec_index(0) == spec_page_index2page_ptr(head),
         page_index_2m_valid(head),
         head <= NUM_PAGES - 512,
-        krnl.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state:
+        krnl.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator), state:
             if *final(cursor) < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: *final(cursor) } } else { FreePageAllocatorState::GlobalList } }),
-        krnl.pg_arr.spec_index(head).view().view().owning_container == krnl.allc_2m_mp.spec_index(allocator).owning_container,
+        krnl.pg_arr.spec_index(head).view().view().owning_ctn == krnl.allc_2m_mp.spec_index(allocator).owning_ctn,
 {
     let mut available = false;
     while *cursor < NUM_CPUS && !available
@@ -87,7 +87,7 @@ pub fn split_2m_select_source(krnl: &KernelK, allocator: RwLockPageAllocatorPtr,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             krnl.allc_2m_mp.dom().contains(allocator),
-            krnl.allc_2m_mp.spec_index(allocator).total_free_pages.view() > 0,
+            krnl.allc_2m_mp.spec_index(allocator).total_free_pgs.view() > 0,
             forall|source: usize| #![trigger krnl.allc_2m_mp.spec_index(allocator).merge_2m_source_list(source)]
                     #![trigger krnl.allc_2m_mp.spec_index(allocator).cpu_caches.spec_index(source)] source < *cursor ==>
                 krnl.allc_2m_mp.spec_index(allocator).merge_2m_source_list(source).length == 0
@@ -135,9 +135,9 @@ pub fn split_2m_select_source(krnl: &KernelK, allocator: RwLockPageAllocatorPtr,
     }
     let head = page_ptr2page_index(pointer);
     proof {
-        assert(krnl.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state:
+        assert(krnl.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator), state:
             if *cursor < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: *cursor } } else { FreePageAllocatorState::GlobalList } })
-            && krnl.pg_arr.spec_index(head).view().view().owning_container == krnl.allc_2m_mp.spec_index(allocator).owning_container) by {
+            && krnl.pg_arr.spec_index(head).view().view().owning_ctn == krnl.allc_2m_mp.spec_index(allocator).owning_ctn) by {
             if *cursor < NUM_CPUS { allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, *cursor, pointer); }
             else { allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, pointer); }
         };

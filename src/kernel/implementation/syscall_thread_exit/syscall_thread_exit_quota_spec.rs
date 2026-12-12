@@ -15,8 +15,8 @@ pub(super) open spec fn thread_exit_quota_eof_allocator_returned<const SIZE: usi
     &&& post_allocators.spec_index(allc_ptr).quota.being_killed() == allocator.quota.being_killed()
     &&& post_allocators.spec_index(allc_ptr).cpu_caches == allocator.cpu_caches
     &&& post_allocators.spec_index(allc_ptr).global_pool == allocator.global_pool
-    &&& post_allocators.spec_index(allc_ptr).owning_container == allocator.owning_container
-    &&& post_allocators.spec_index(allc_ptr).total_free_pages == allocator.total_free_pages
+    &&& post_allocators.spec_index(allc_ptr).owning_ctn == allocator.owning_ctn
+    &&& post_allocators.spec_index(allc_ptr).total_free_pgs == allocator.total_free_pgs
 }
 
 /// Returning the `size` quota of the exiting thread `thrd_ptr` and of its process `prc_ptr`: both drop their

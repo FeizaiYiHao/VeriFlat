@@ -25,8 +25,8 @@ pub struct Process {
     pub zombie: bool,
     pub state: Ghost<ProcessState>,
     pub pcid: Pcid,
-    pub pagetable: RwLockPageTableRoot,
-    pub iommu_table: Option<RwLockPageTableRoot>,
+    pub pt_ptr: RwLockPageTableRoot,
+    pub it_ptr: Option<RwLockPageTableRoot>,
 
     pub quota_4k: usize,
     pub quota_2m: usize,
@@ -35,7 +35,7 @@ pub struct Process {
     pub parent_linkedlist_node: ExternalNode<RwLockProcessPtr>,
     pub children: LinkedList<RwLockProcessPtr, 233>,
 
-    pub owned_threads: LinkedList<RwLockThreadPtr, 233>,
+    pub owned_thrds: LinkedList<RwLockThreadPtr, 233>,
 }
 
 pub struct ProcessGhost {
@@ -48,10 +48,10 @@ pub type ProcessRwLock = LockCell<Process, ReadOnlyNode<ProcessRO>, ProcessGhost
 pub ghost struct ProcessU {
     pub lock_state: LockStateU,
     pub zombie: bool,
-    pub pagetable: Option<PageTableU>,
-    pub iommu_table: Option<PageTableU>,
+    pub pt: Option<PageTableU>,
+    pub it: Option<PageTableU>,
     pub pcid: Pcid,
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
     pub quota_4k: usize,
     pub quota_2m: usize,
     pub quota_1g: usize,
@@ -62,26 +62,26 @@ pub ghost struct ProcessU {
     pub uppertree_seq: Seq<RwLockProcessPtr>,
     pub subtree_set: Set<RwLockProcessPtr>,
 
-    pub owned_threads: Seq<RwLockThreadPtr>,
+    pub owned_thrds: Seq<RwLockThreadPtr>,
 
-    pub killed: bool,
+    pub being_killed: bool,
 }
 
 pub struct ProcessRO {
-    pub owning_container: RwLockContainerPtr,
-    pub container_depth: usize,
+    pub owning_ctn: RwLockContainerPtr,
+    pub ctn_depth: usize,
     pub parent: Option<RwLockProcessPtr>,
     pub depth: usize,
-    pub pagetable: RwLockPageTableRoot,
+    pub pt_ptr: RwLockPageTableRoot,
     pub cr3: PageTableRoot,
     pub iommu_cr3: Option<PageTableRoot>,
-    // Immutable mirror of `Process::iommu_table`, readable without locking the process (K-only, not projected to U).
-    pub iommu_table_ptr: Option<RwLockPageTableRoot>,
+    // Immutable mirror of `Process::it_ptr`, readable without locking the process (K-only, not projected to U).
+    pub it_ptr: Option<RwLockPageTableRoot>,
     pub pcid: Pcid,
 }
 
 impl UserViewHasKillState for ProcessU {
-    open spec fn killed(&self) -> bool { self.killed }
+    open spec fn killed(&self) -> bool { self.being_killed }
 }
 
 impl LockInvTrait for Process {
@@ -103,20 +103,20 @@ impl Process {
             !ret.zombie,
             ret.state.view() == ProcessState::Running,
             ret.pcid == 1,
-            ret.pagetable == pagetable,
-            ret.iommu_table == Some(iommu_table),
+            ret.pt_ptr == pagetable,
+            ret.it_ptr == Some(iommu_table),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
             ret.quota_1g == 0,
             ret.parent_linkedlist_node.is_init(),
             ret.parent_linkedlist_node == parent_linkedlist_node,
             ret.children.view() == Seq::<RwLockProcessPtr>::empty(),
-            ret.owned_threads.view() =~= seq![root_thread],
-            ret.owned_threads.map() =~= Map::<usize, RwLockThreadPtr>::empty().insert(thread_node_addr, root_thread),
+            ret.owned_thrds.view() =~= seq![root_thread],
+            ret.owned_thrds.map() =~= Map::<usize, RwLockThreadPtr>::empty().insert(thread_node_addr, root_thread),
     {
         let mut ret = Self::new_fresh(parent_linkedlist_node, 1, pagetable, 0, 0);
-        ret.iommu_table = Some(iommu_table);
-        ret.owned_threads.push_tail(thread_node_addr, thread_node_perm);
+        ret.it_ptr = Some(iommu_table);
+        ret.owned_thrds.push_tail(thread_node_addr, thread_node_perm);
         ret.state = Ghost(ProcessState::Running);
         ret
     }
@@ -131,22 +131,22 @@ impl Process {
             !ret.zombie,
             ret.state.view() == ProcessState::Creating,
             ret.pcid == pcid,
-            ret.pagetable == pagetable,
-            ret.iommu_table is None,
+            ret.pt_ptr == pagetable,
+            ret.it_ptr is None,
             ret.quota_4k == 0,
             ret.quota_2m == 0,
             ret.quota_1g == 0,
             ret.parent_linkedlist_node.is_init(),
             ret.parent_linkedlist_node == parent_linkedlist_node,
             ret.children.view() == Seq::<RwLockProcessPtr>::empty(),
-            ret.owned_threads.view() == Seq::<RwLockThreadPtr>::empty(),
-            ret.owned_threads.map() == Map::<usize, RwLockThreadPtr>::empty(),
-            ret.owned_threads.length == 0,
+            ret.owned_thrds.view() == Seq::<RwLockThreadPtr>::empty(),
+            ret.owned_thrds.map() == Map::<usize, RwLockThreadPtr>::empty(),
+            ret.owned_thrds.length == 0,
     {
         let children = LinkedList::new(Some(container_depth), Some(depth));
         let owned_threads = LinkedList::new(Some(container_depth), Some(depth));
-        Self { uppertree_seq: Ghost(Seq::empty()), zombie: false, state: Ghost(ProcessState::Creating), pcid, pagetable, iommu_table: None,
-            quota_4k: 0, quota_2m: 0, quota_1g: 0, parent_linkedlist_node, children, owned_threads }
+        Self { uppertree_seq: Ghost(Seq::empty()), zombie: false, state: Ghost(ProcessState::Creating), pcid, pt_ptr: pagetable, it_ptr: None,
+            quota_4k: 0, quota_2m: 0, quota_1g: 0, parent_linkedlist_node, children, owned_thrds: owned_threads }
     }
 
     /// The child and thread lists are well formed, and the lifecycle state agrees with the threads, quota, and `zombie`.
@@ -154,22 +154,22 @@ impl Process {
         // A process never uses the kernel PCID.
         &&& self.pcid != KERNEL_DEFAULT_PCID
         &&& self.children.wf()
-        &&& self.owned_threads.wf()
+        &&& self.owned_thrds.wf()
         &&& self.pagetable_iommu_table_different()
         // A running process has at least one thread.
-        &&& self.state.view() is Running ==> self.owned_threads.view().len() > 0
+        &&& self.state.view() is Running ==> self.owned_thrds.view().len() > 0
         // `zombie` mirrors the ghost Zombie state.
         &&& self.zombie <==> self.state.view() is Zombie
         // A zombie has no thread and no quota left.
         &&& self.zombie ==> {
-            &&& self.owned_threads.view().len() == 0
+            &&& self.owned_thrds.view().len() == 0
             &&& self.quota_4k == 0
             &&& self.quota_2m == 0
             &&& self.quota_1g == 0
         }
     }
     pub open spec fn pagetable_iommu_table_different(&self) -> bool {
-        &&& self.iommu_table is Some ==> self.iommu_table->Some_0 != self.pagetable
+        &&& self.it_ptr is Some ==> self.it_ptr->Some_0 != self.pt_ptr
     }
 
     pub fn add_owned_thread(&mut self, thrd_ptr: RwLockThreadPtr, node_addr: usize, node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
@@ -178,22 +178,22 @@ impl Process {
             old(self).state.view() is Creating || old(self).state.view() is Running,
             node_perm.is_init(),
             node_perm.addr() == node_addr,
-            !old(self).owned_threads.view().contains(thrd_ptr),
-            old(self).owned_threads.view().len() < usize::MAX,
+            !old(self).owned_thrds.view().contains(thrd_ptr),
+            old(self).owned_thrds.view().len() < usize::MAX,
         ensures
             final(self).inv(),
-            *final(self) == (Process { owned_threads: final(self).owned_threads, state: Ghost(ProcessState::Running), ..*old(self) }),
-            final(self).owned_threads.view() == old(self).owned_threads.view().push(thrd_ptr),
-            final(self).owned_threads.dom() == old(self).owned_threads.dom().insert(node_addr),
-            final(self).owned_threads.map() == old(self).owned_threads.map().insert(node_addr, thrd_ptr),
-            final(self).owned_threads.length == old(self).owned_threads.length + 1,
-            !old(self).owned_threads.dom().contains(node_addr),
-            !old(self).owned_threads.map().dom().contains(node_addr),
+            *final(self) == (Process { owned_thrds: final(self).owned_thrds, state: Ghost(ProcessState::Running), ..*old(self) }),
+            final(self).owned_thrds.view() == old(self).owned_thrds.view().push(thrd_ptr),
+            final(self).owned_thrds.dom() == old(self).owned_thrds.dom().insert(node_addr),
+            final(self).owned_thrds.map() == old(self).owned_thrds.map().insert(node_addr, thrd_ptr),
+            final(self).owned_thrds.length == old(self).owned_thrds.length + 1,
+            !old(self).owned_thrds.dom().contains(node_addr),
+            !old(self).owned_thrds.map().dom().contains(node_addr),
     {
         let mut node_perm = node_perm;
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
-        proof { assert(self.owned_threads.length != usize::MAX) by { self.owned_threads.wf_implies_view_len_eq_len(); }; }
-        self.owned_threads.push_tail(node_addr, node_perm);
+        proof { assert(self.owned_thrds.length != usize::MAX) by { self.owned_thrds.wf_implies_view_len_eq_len(); }; }
+        self.owned_thrds.push_tail(node_addr, node_perm);
         self.state = Ghost(ProcessState::Running);
     }
 
@@ -202,33 +202,33 @@ impl Process {
     pub fn remove_exiting_thread(&mut self, node_addr: usize, quota_4k: usize, quota_2m: usize, quota_1g: usize) -> (ret: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
         requires
             old(self).inv(),
-            old(self).owned_threads.dom().contains(node_addr),
+            old(self).owned_thrds.dom().contains(node_addr),
             old(self).quota_4k + quota_4k <= usize::MAX,
             old(self).quota_2m + quota_2m <= usize::MAX,
             old(self).quota_1g + quota_1g <= usize::MAX,
-            old(self).owned_threads.view().len() == 1 ==> old(self).quota_4k + quota_4k == 0 && old(self).quota_2m + quota_2m == 0 && old(self).quota_1g + quota_1g == 0,
-            old(self).owned_threads.view().len() == 1 ==> old(self).state.view() is TablesEmptied,
-            old(self).owned_threads.view().len() != 1 ==> old(self).state.view() is Running,
+            old(self).owned_thrds.view().len() == 1 ==> old(self).quota_4k + quota_4k == 0 && old(self).quota_2m + quota_2m == 0 && old(self).quota_1g + quota_1g == 0,
+            old(self).owned_thrds.view().len() == 1 ==> old(self).state.view() is TablesEmptied,
+            old(self).owned_thrds.view().len() != 1 ==> old(self).state.view() is Running,
         ensures
             final(self).inv(),
             *final(self) == (Process {
-                zombie: final(self).owned_threads.view().len() == 0, state: if final(self).owned_threads.view().len() == 0 { Ghost(ProcessState::Zombie) } else { old(self).state },
+                zombie: final(self).owned_thrds.view().len() == 0, state: if final(self).owned_thrds.view().len() == 0 { Ghost(ProcessState::Zombie) } else { old(self).state },
                 quota_4k: (old(self).quota_4k + quota_4k) as usize, quota_2m: (old(self).quota_2m + quota_2m) as usize, quota_1g: (old(self).quota_1g + quota_1g) as usize,
-                owned_threads: final(self).owned_threads, ..*old(self)
+                owned_thrds: final(self).owned_thrds, ..*old(self)
             }),
-            final(self).owned_threads.view() == old(self).owned_threads.view().remove_value(old(self).owned_threads.map().spec_index(node_addr)),
-            final(self).owned_threads.dom() == old(self).owned_threads.dom().remove(node_addr),
-            final(self).owned_threads.map() == old(self).owned_threads.map().remove(node_addr),
+            final(self).owned_thrds.view() == old(self).owned_thrds.view().remove_value(old(self).owned_thrds.map().spec_index(node_addr)),
+            final(self).owned_thrds.dom() == old(self).owned_thrds.dom().remove(node_addr),
+            final(self).owned_thrds.map() == old(self).owned_thrds.map().remove(node_addr),
             ret.view().is_init(),
             ret.view().addr() == node_addr,
-            ret.view().value().view() == old(self).owned_threads.map().spec_index(node_addr),
+            ret.view().value().view() == old(self).owned_thrds.map().spec_index(node_addr),
     {
-        let (_, node_perm) = self.owned_threads.remove(node_addr);
-        proof { assert(self.owned_threads.view().len() == self.owned_threads.length && old(self).owned_threads.view().len() == old(self).owned_threads.length) by { self.owned_threads.wf_implies_view_len_eq_len(); old(self).owned_threads.wf_implies_view_len_eq_len(); }; }
+        let (_, node_perm) = self.owned_thrds.remove(node_addr);
+        proof { assert(self.owned_thrds.view().len() == self.owned_thrds.length && old(self).owned_thrds.view().len() == old(self).owned_thrds.length) by { self.owned_thrds.wf_implies_view_len_eq_len(); old(self).owned_thrds.wf_implies_view_len_eq_len(); }; }
         self.quota_4k = self.quota_4k + quota_4k;
         self.quota_2m = self.quota_2m + quota_2m;
         self.quota_1g = self.quota_1g + quota_1g;
-        self.zombie = self.owned_threads.len() == 0;
+        self.zombie = self.owned_thrds.len() == 0;
         if self.zombie { self.state = Ghost(ProcessState::Zombie); }
         node_perm
     }
@@ -238,7 +238,7 @@ impl Process {
         requires
             old(self).inv(),
             old(self).state.view() is Killing,
-            old(self).owned_threads.dom().contains(node_addr),
+            old(self).owned_thrds.dom().contains(node_addr),
             old(self).quota_4k + quota_4k <= usize::MAX,
             old(self).quota_2m + quota_2m <= usize::MAX,
             old(self).quota_1g + quota_1g <= usize::MAX,
@@ -246,16 +246,16 @@ impl Process {
             final(self).inv(),
             *final(self) == (Process {
                 quota_4k: (old(self).quota_4k + quota_4k) as usize, quota_2m: (old(self).quota_2m + quota_2m) as usize, quota_1g: (old(self).quota_1g + quota_1g) as usize,
-                owned_threads: final(self).owned_threads, ..*old(self)
+                owned_thrds: final(self).owned_thrds, ..*old(self)
             }),
-            final(self).owned_threads.view() == old(self).owned_threads.view().remove_value(old(self).owned_threads.map().spec_index(node_addr)),
-            final(self).owned_threads.dom() == old(self).owned_threads.dom().remove(node_addr),
-            final(self).owned_threads.map() == old(self).owned_threads.map().remove(node_addr),
+            final(self).owned_thrds.view() == old(self).owned_thrds.view().remove_value(old(self).owned_thrds.map().spec_index(node_addr)),
+            final(self).owned_thrds.dom() == old(self).owned_thrds.dom().remove(node_addr),
+            final(self).owned_thrds.map() == old(self).owned_thrds.map().remove(node_addr),
             ret.view().is_init(),
             ret.view().addr() == node_addr,
-            ret.view().value().view() == old(self).owned_threads.map().spec_index(node_addr),
+            ret.view().value().view() == old(self).owned_thrds.map().spec_index(node_addr),
     {
-        let (_, node_perm) = self.owned_threads.remove(node_addr);
+        let (_, node_perm) = self.owned_thrds.remove(node_addr);
         self.quota_4k = self.quota_4k + quota_4k;
         self.quota_2m = self.quota_2m + quota_2m;
         self.quota_1g = self.quota_1g + quota_1g;
@@ -323,7 +323,7 @@ impl LockOwnerIdTrait for Process {
 }
 
 impl LockOwnerIdTrait for ProcessRO {
-    open spec fn container_depth(&self) -> LockOwnerId { LockOwnerId::Some(self.container_depth) }
+    open spec fn container_depth(&self) -> LockOwnerId { LockOwnerId::Some(self.ctn_depth) }
     open spec fn process_depth(&self) -> LockOwnerId { LockOwnerId::Some(self.depth) }
 }
 

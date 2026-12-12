@@ -49,10 +49,10 @@ proof fn wake_waiting_reply_caller_eof_dangling_chain_end_wf(
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         pre.sched_mp.dom().contains(sched_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
+        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
         thread_caller_callee_wf(post.thrd_mp),
@@ -76,10 +76,10 @@ proof fn wake_waiting_reply_caller_eof_call_chain_wf(
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         pre.sched_mp.dom().contains(sched_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
+        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures
@@ -100,10 +100,10 @@ proof fn wake_waiting_reply_caller_eof_thread_owner_wf(
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         pre.sched_mp.dom().contains(sched_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
+        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures
@@ -129,10 +129,10 @@ proof fn wake_waiting_reply_caller_eof_process_management_inv(
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         pre.sched_mp.dom().contains(sched_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
+        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
@@ -143,10 +143,10 @@ proof fn wake_waiting_reply_caller_eof_process_management_inv(
     reveal(wake_waiting_reply_caller_eof_transition_framing);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             seq_push_implies_contains::<RwLockThreadPtr>();
@@ -166,10 +166,10 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         pre.sched_mp.dom().contains(sched_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node.addr()),
+        !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.thrd_mp.perms_wf(),
         scheduler_objects_wf(post.sched_mp),

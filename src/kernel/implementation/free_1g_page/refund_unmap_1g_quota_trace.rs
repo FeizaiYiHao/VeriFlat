@@ -14,7 +14,7 @@ pub proof fn refund_unmap_1g_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
         index_valid(NUM_CPUS, held.cpu_id()),
         typed_lock_map_contains_mode(held.cpu_lock_map(), held.cpu_id(), TypedLockMode::Write),
         typed_lock_map_contains_mode(held.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
+        typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
         entry.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_1g: krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g,
@@ -27,49 +27,49 @@ pub proof fn refund_unmap_1g_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
             let u = kernel_k_to_kernel_u(*krnl);
             let entry_u = kernel_k_to_kernel_u(*entry);
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
-            &&& u.cpu_array[held.cpu_id() as int].lock_state is WriteLocked
-            &&& u.cpu_array[held.cpu_id() as int].current_thread == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thread
-            &&& u.thread_map.dom().contains(thrd_ptr)
-            &&& u.thread_map[thrd_ptr].lock_state is WriteLocked
-            &&& u.thread_map[thrd_ptr].owning_container == thread.owning_container
-            &&& u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
-            &&& u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
-            &&& u.thread_map[thrd_ptr].quota_1g == thread.quota_1g
-            &&& u.process_map.dom().contains(thread.owning_proc)
-            &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_proc, TypedLockMode::Write) ==> u.process_map[thread.owning_proc].lock_state is WriteLocked
-            &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Write) ==> {
-                &&& u.process_map[thread.owning_proc].pagetable is Some
-                &&& u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is WriteLocked
+            &&& u.cpu_arr[held.cpu_id() as int].lock_state is WriteLocked
+            &&& u.cpu_arr[held.cpu_id() as int].current_thrd == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thrd
+            &&& u.thrd_mp.dom().contains(thrd_ptr)
+            &&& u.thrd_mp[thrd_ptr].lock_state is WriteLocked
+            &&& u.thrd_mp[thrd_ptr].owning_ctn == thread.owning_ctn
+            &&& u.thrd_mp[thrd_ptr].owning_prc == thread.owning_prc
+            &&& u.thrd_mp[thrd_ptr].syscall_progress == thread.syscall_progress.view()
+            &&& u.thrd_mp[thrd_ptr].quota_1g == thread.quota_1g
+            &&& u.prc_mp.dom().contains(thread.owning_prc)
+            &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_prc, TypedLockMode::Write) ==> u.prc_mp[thread.owning_prc].lock_state is WriteLocked
+            &&& !entry.prc_mp.spec_index(thread.owning_prc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_prc).view().pt_ptr, TypedLockMode::Write) ==> {
+                &&& u.prc_mp[thread.owning_prc].pt is Some
+                &&& u.prc_mp[thread.owning_prc].pt->Some_0.lock_state is WriteLocked
             }
-            &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Read) ==> {
-                &&& u.process_map[thread.owning_proc].pagetable is Some
-                &&& u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is ReadLocked
+            &&& !entry.prc_mp.spec_index(thread.owning_prc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_prc).view().pt_ptr, TypedLockMode::Read) ==> {
+                &&& u.prc_mp[thread.owning_prc].pt is Some
+                &&& u.prc_mp[thread.owning_prc].pt->Some_0.lock_state is ReadLocked
             }
-            &&& u.container_map.dom().contains(thread.owning_container)
-            &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_container, TypedLockMode::Write) ==> {
-                &&& u.container_map.dom().contains(thread.owning_container)
-                &&& u.container_map[thread.owning_container].lock_state is WriteLocked
+            &&& u.ctn_mp.dom().contains(thread.owning_ctn)
+            &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_ctn, TypedLockMode::Write) ==> {
+                &&& u.ctn_mp.dom().contains(thread.owning_ctn)
+                &&& u.ctn_mp[thread.owning_ctn].lock_state is WriteLocked
             }
-            &&& u.cpu_array[held.cpu_id() as int] == entry_u.cpu_array[held.cpu_id() as int]
+            &&& u.cpu_arr[held.cpu_id() as int] == entry_u.cpu_arr[held.cpu_id() as int]
             &&& forall|p: RwLockProcessPtr| #![trigger held.process_lock_map().dom().contains(p)] held.process_lock_map().dom().contains(p) ==> {
-                &&& u.process_map.dom().contains(p)
-                &&& u.process_map[p].lock_state == entry_u.process_map[p].lock_state
-                &&& u.process_map[p].killed == entry_u.process_map[p].killed
-                &&& u.process_map[p].owning_container == entry_u.process_map[p].owning_container
-                &&& u.process_map[p].depth == entry_u.process_map[p].depth
+                &&& u.prc_mp.dom().contains(p)
+                &&& u.prc_mp[p].lock_state == entry_u.prc_mp[p].lock_state
+                &&& u.prc_mp[p].being_killed == entry_u.prc_mp[p].being_killed
+                &&& u.prc_mp[p].owning_ctn == entry_u.prc_mp[p].owning_ctn
+                &&& u.prc_mp[p].depth == entry_u.prc_mp[p].depth
             }
         }),
 {
-    if !typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) {
+    if !typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc, TypedLockMode::Write) {
         process_thread_wf_thread_at(entry.prc_mp, entry.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
     }
-    write_held_context_implies_projected_context_write_locked(krnl, lctx, held.cpu_id(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, thrd_ptr, None);
-    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
+    write_held_context_implies_projected_context_write_locked(krnl, lctx, held.cpu_id(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc, thrd_ptr, None);
+    container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_container_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
     kernel_cpu_projection_at(krnl, held.cpu_id()); kernel_cpu_projection_at(entry, held.cpu_id()); kernel_thread_projection_at(krnl, thrd_ptr);
     entry.prc_mp.typed_lock_map_aligned_held_in_dom(held.process_lock_map(), held.thread_id()); broadcast use kernel_process_lock_state_projection_at;
-    let owner_table = entry.prc_mp.spec_index(entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc).view().pagetable;
+    let owner_table = entry.prc_mp.spec_index(entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc).view().pt_ptr;
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), owner_table, TypedLockMode::Read) {
-        krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), owner_table); kernel_process_projection_at(krnl, entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc);
+        krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), owner_table); kernel_process_projection_at(krnl, entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc);
     }
 }
 
@@ -87,14 +87,14 @@ pub proof fn refund_unmap_1g_steps_from_k(steps: Seq<KernelStep>, start: int, re
         index_valid(NUM_CPUS, held.cpu_id()),
         typed_lock_map_contains_mode(held.cpu_lock_map(), held.cpu_id(), TypedLockMode::Write),
         typed_lock_map_contains_mode(held.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
+        typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
         entry.thrd_mp.dom().contains(thrd_ptr),
         forall|k: int| #![trigger refunds[k]] 0 <= k < refunds.len() ==> {
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
-            let q_pre = refunds[k].allc_1g_mp.spec_index(refunds[k].ctn_mp.spec_index(thread.owning_container).view_rodata().view().allocator_ptr_1g).quota.view().view();
-            let q_post = posts[k].allc_1g_mp.spec_index(posts[k].ctn_mp.spec_index(thread.owning_container).view_rodata().view().allocator_ptr_1g).quota.view().view();
+            let q_pre = refunds[k].allc_1g_mp.spec_index(refunds[k].ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().allc_ptr_1g).quota.view().view();
+            let q_post = posts[k].allc_1g_mp.spec_index(posts[k].ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().allc_ptr_1g).quota.view().view();
             &&& steps[start + k].old_u == kernel_k_to_kernel_u(refunds[k])
-            &&& kernel_u_container_quota_1g_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_container)
+            &&& kernel_u_container_quota_1g_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_ctn)
             &&& steps[start + k].new_u == kernel_k_to_kernel_u(posts[k])
             &&& q_post != q_pre ==> 0 < thread.direct_free_quota_pending_1g.view() && q_post == q_pre + thread.direct_free_quota_pending_1g.view()
             &&& refunds[k].inv()
@@ -110,39 +110,39 @@ pub proof fn refund_unmap_1g_steps_from_k(steps: Seq<KernelStep>, start: int, re
         forall|j: int| #![trigger steps[j]] start <= j < start + count ==> {
             let old_u = steps[j].old_u;
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
-            &&& kernel_u_container_quota_1g_increased(old_u, steps[j].new_u, thread.owning_container)
-            &&& old_u.cpu_array[held.cpu_id() as int].lock_state is WriteLocked
-            &&& old_u.cpu_array[held.cpu_id() as int].current_thread == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thread
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
-            &&& old_u.thread_map[thrd_ptr].owning_container == thread.owning_container
-            &&& old_u.thread_map[thrd_ptr].owning_proc == thread.owning_proc
-            &&& old_u.thread_map[thrd_ptr].syscall_progress == thread.syscall_progress.view()
-            &&& old_u.thread_map[thrd_ptr].quota_1g == thread.quota_1g
-            &&& steps[j].new_u.container_map[thread.owning_container] != old_u.container_map[thread.owning_container]
-                ==> 0 < thread.direct_free_quota_pending_1g.view() && steps[j].new_u.container_map[thread.owning_container].quota_1g == old_u.container_map[thread.owning_container].quota_1g + thread.direct_free_quota_pending_1g.view()
-            &&& old_u.process_map.dom().contains(thread.owning_proc)
-            &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_proc, TypedLockMode::Write) ==> old_u.process_map[thread.owning_proc].lock_state is WriteLocked
-            &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Write) ==> {
-                &&& old_u.process_map[thread.owning_proc].pagetable is Some
-                &&& old_u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is WriteLocked
+            &&& kernel_u_container_quota_1g_increased(old_u, steps[j].new_u, thread.owning_ctn)
+            &&& old_u.cpu_arr[held.cpu_id() as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[held.cpu_id() as int].current_thrd == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thrd
+            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
+            &&& old_u.thrd_mp[thrd_ptr].owning_ctn == thread.owning_ctn
+            &&& old_u.thrd_mp[thrd_ptr].owning_prc == thread.owning_prc
+            &&& old_u.thrd_mp[thrd_ptr].syscall_progress == thread.syscall_progress.view()
+            &&& old_u.thrd_mp[thrd_ptr].quota_1g == thread.quota_1g
+            &&& steps[j].new_u.ctn_mp[thread.owning_ctn] != old_u.ctn_mp[thread.owning_ctn]
+                ==> 0 < thread.direct_free_quota_pending_1g.view() && steps[j].new_u.ctn_mp[thread.owning_ctn].quota_1g == old_u.ctn_mp[thread.owning_ctn].quota_1g + thread.direct_free_quota_pending_1g.view()
+            &&& old_u.prc_mp.dom().contains(thread.owning_prc)
+            &&& typed_lock_map_contains_mode(held.process_lock_map(), thread.owning_prc, TypedLockMode::Write) ==> old_u.prc_mp[thread.owning_prc].lock_state is WriteLocked
+            &&& !entry.prc_mp.spec_index(thread.owning_prc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_prc).view().pt_ptr, TypedLockMode::Write) ==> {
+                &&& old_u.prc_mp[thread.owning_prc].pt is Some
+                &&& old_u.prc_mp[thread.owning_prc].pt->Some_0.lock_state is WriteLocked
             }
-            &&& !entry.prc_mp.spec_index(thread.owning_proc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_proc).view().pagetable, TypedLockMode::Read) ==> {
-                &&& old_u.process_map[thread.owning_proc].pagetable is Some
-                &&& old_u.process_map[thread.owning_proc].pagetable->Some_0.lock_state is ReadLocked
+            &&& !entry.prc_mp.spec_index(thread.owning_prc).view().zombie && typed_lock_map_contains_mode(held.pagetable_lock_map(), entry.prc_mp.spec_index(thread.owning_prc).view().pt_ptr, TypedLockMode::Read) ==> {
+                &&& old_u.prc_mp[thread.owning_prc].pt is Some
+                &&& old_u.prc_mp[thread.owning_prc].pt->Some_0.lock_state is ReadLocked
             }
-            &&& old_u.container_map.dom().contains(thread.owning_container)
-            &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_container, TypedLockMode::Write) ==> {
-                &&& old_u.container_map.dom().contains(thread.owning_container)
-                &&& old_u.container_map[thread.owning_container].lock_state is WriteLocked
+            &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
+            &&& typed_lock_map_contains_mode(held.container_lock_map(), thread.owning_ctn, TypedLockMode::Write) ==> {
+                &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
+                &&& old_u.ctn_mp[thread.owning_ctn].lock_state is WriteLocked
             }
-            &&& old_u.cpu_array[held.cpu_id() as int] == kernel_k_to_kernel_u(*entry).cpu_array[held.cpu_id() as int]
+            &&& old_u.cpu_arr[held.cpu_id() as int] == kernel_k_to_kernel_u(*entry).cpu_arr[held.cpu_id() as int]
             &&& forall|p: RwLockProcessPtr| #![trigger held.process_lock_map().dom().contains(p)] held.process_lock_map().dom().contains(p) ==> {
-                &&& old_u.process_map.dom().contains(p)
-                &&& old_u.process_map[p].lock_state == kernel_k_to_kernel_u(*entry).process_map[p].lock_state
-                &&& old_u.process_map[p].killed == kernel_k_to_kernel_u(*entry).process_map[p].killed
-                &&& old_u.process_map[p].owning_container == kernel_k_to_kernel_u(*entry).process_map[p].owning_container
-                &&& old_u.process_map[p].depth == kernel_k_to_kernel_u(*entry).process_map[p].depth
+                &&& old_u.prc_mp.dom().contains(p)
+                &&& old_u.prc_mp[p].lock_state == kernel_k_to_kernel_u(*entry).prc_mp[p].lock_state
+                &&& old_u.prc_mp[p].being_killed == kernel_k_to_kernel_u(*entry).prc_mp[p].being_killed
+                &&& old_u.prc_mp[p].owning_ctn == kernel_k_to_kernel_u(*entry).prc_mp[p].owning_ctn
+                &&& old_u.prc_mp[p].depth == kernel_k_to_kernel_u(*entry).prc_mp[p].depth
             }
         },
     decreases count,
@@ -150,7 +150,7 @@ pub proof fn refund_unmap_1g_steps_from_k(steps: Seq<KernelStep>, start: int, re
     if count > 0 {
         refund_unmap_1g_steps_from_k(steps, start, refunds, posts, entry, held, thrd_ptr, count - 1);
         refund_unmap_1g_step_pre_from_k(&refunds[count - 1], entry, held, held, thrd_ptr);
-        let own = entry.thrd_mp.spec_index(thrd_ptr).view().owning_container;
+        let own = entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
         reveal(kernel_u_container_quota_1g_increased); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&refunds[count - 1]);
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&posts[count - 1]);
         kernel_container_projection_at(&refunds[count - 1], own); kernel_container_projection_at(&posts[count - 1], own);

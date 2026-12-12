@@ -18,9 +18,9 @@ pub(crate) proof fn kill_retire_eof_container_relations(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == parent,
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         parent is Some ==> {
             let parent_ptr = parent->Some_0;
             &&& pre.prc_mp.dom().contains(parent_ptr)
@@ -32,13 +32,13 @@ pub(crate) proof fn kill_retire_eof_container_relations(
         pre.ctn_mp.dom().contains(ctn_ptr),
     ensures
         container_tree_wf(post.rt_ctn, post.ctn_mp),
-        container_endpoint_wf(post.ctn_mp, post.ep_mp),
-        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
-        thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
+        container_endpoint_wf(post.ctn_mp, post.edp_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
+        thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp),
         thread_caller_callee_wf(post.thrd_mp),
         thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
-        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
+        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
         container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp),
@@ -49,8 +49,8 @@ pub(crate) proof fn kill_retire_eof_container_relations(
 {
     reveal(kill_retire_eof_transition_framing);
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.edp_mp, post.edp_mp); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
@@ -74,9 +74,9 @@ pub(crate) proof fn kill_retire_eof_process_relations(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == parent,
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         parent is Some ==> {
             let parent_ptr = parent->Some_0;
             &&& pre.prc_mp.dom().contains(parent_ptr)
@@ -85,17 +85,17 @@ pub(crate) proof fn kill_retire_eof_process_relations(
             &&& pre.prc_mp.spec_index(parent_ptr).view().children.map().dom().contains(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr())
             &&& pre.prc_mp.spec_index(parent_ptr).view().children.map().spec_index(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr()) == target
         },
-        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).locking_thread() is Write,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).locking_thread() is Write,
         kill_retire_tables_emptied(pre, target),
-        pre.prc_mp.spec_index(target).view().iommu_table is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().iommu_table->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
         forall|d: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(d)] lctx.process_lock_map().dom().contains(d) && pre.prc_mp.spec_index(d).killer_info() is Some
-            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.process != target && pre.prc_mp.spec_index(d).view_rodata().view().owning_container == ctn_ptr,
+            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.prc_ptr != target && pre.prc_mp.spec_index(d).view_rodata().view().owning_ctn == ctn_ptr,
         pre.ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id()),
-        forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.process != target,
+        forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr != target,
         forall|u: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(u).locking_thread()]
             pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(lctx.thread_id()) ==> !pre.thrd_mp.spec_index(u).being_killed(),
     ensures
@@ -135,12 +135,12 @@ pub(crate) proof fn kill_retire_eof_iommu(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
-        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).locking_thread() is Write,
         kill_retire_tables_emptied(pre, target),
-        pre.prc_mp.spec_index(target).view().iommu_table is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().iommu_table->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().iommu_table->Some_0).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
         pre.ctn_mp.dom().contains(ctn_ptr),
     ensures
         process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
@@ -182,9 +182,9 @@ broadcast proof fn kill_retire_eof_tlb_entry(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
-        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).locking_thread() is Write,
         kill_retire_tables_emptied(pre, target),
         index_valid(NUM_CPUS, c),
         pcid_valid(p),
@@ -198,10 +198,10 @@ broadcast proof fn kill_retire_eof_tlb_entry(
             let cache = post.cpu_tlb.structure_cache((c, p));
             let cpu = post.cpu_arr.spec_index(c).view().view();
             let dirty = cpu.tlb_dirty_map().spec_index(p);
-            let pagetable = pre.prc_mp.spec_index(target).view().pagetable;
+            let pagetable = pre.prc_mp.spec_index(target).view().pt_ptr;
             let needflush = post.pcid_needflush.spec_index(c, p).view().needflush;
-            &&& (!tlb.is_empty() || !cache.is_empty()) && (!needflush || cpu.view().current_pcid == p) ==> dirty is Some && dirty.unwrap().pagetable_ptr != pagetable
-            &&& dirty is Some && ((!needflush && (!tlb.is_empty() || !cache.is_empty())) || cpu.view().current_pcid == p) ==> dirty.unwrap().process_ptr != target && dirty.unwrap().pagetable_ptr != pagetable
+            &&& (!tlb.is_empty() || !cache.is_empty()) && (!needflush || cpu.view().current_pcid == p) ==> dirty is Some && dirty.unwrap().pt_ptr != pagetable
+            &&& dirty is Some && ((!needflush && (!tlb.is_empty() || !cache.is_empty())) || cpu.view().current_pcid == p) ==> dirty.unwrap().prc_ptr != target && dirty.unwrap().pt_ptr != pagetable
         }),
 {
     reveal(kill_retire_eof_transition_framing);
@@ -209,19 +209,19 @@ broadcast proof fn kill_retire_eof_tlb_entry(
     let cache = pre.cpu_tlb.structure_cache((c, p));
     let cpu = pre.cpu_arr.spec_index(c).view().view();
     let dirty = cpu.tlb_dirty_map().spec_index(p);
-    let pagetable = pre.prc_mp.spec_index(target).view().pagetable;
+    let pagetable = pre.prc_mp.spec_index(target).view().pt_ptr;
     if cpu.view().current_pcid == p {
         cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), c); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, c);
-        process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, target); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, cpu.view().current_process.unwrap());
+        process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, target); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, cpu.view().current_prc.unwrap());
     } else if (!tlb.is_empty() || !cache.is_empty()) && !pre.pcid_needflush.spec_index(c, p).view().needflush {
         process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
         assert(dirty is Some) by { reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
-        assert(dirty.unwrap().pagetable_ptr == pagetable
+        assert(dirty.unwrap().pt_ptr == pagetable
             ==> tlb.tlb_4k().dom() =~= Set::<VAddr>::empty() && tlb.tlb_2m().dom() =~= Set::<VAddr>::empty() && tlb.tlb_1g().dom() =~= Set::<VAddr>::empty()) by {
             reveal(cpu_tlb_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
         };
-        assert(dirty.unwrap().pagetable_ptr == pagetable ==> cache.pml4e.dom() =~= Set::<L4Index>::empty() && cache.pdpte.dom() =~= Set::<(L4Index, L3Index)>::empty() && cache.pde.dom() =~= Set::<(L4Index, L3Index, L2Index)>::empty()) by { reveal(cpu_structure_cache_wf); };
-        assert(dirty.unwrap().process_ptr != target) by { reveal(cpu_dirty_map_process_pcid_match); };
+        assert(dirty.unwrap().pt_ptr == pagetable ==> cache.l4_entries.dom() =~= Set::<L4Index>::empty() && cache.l3_entries.dom() =~= Set::<(L4Index, L3Index)>::empty() && cache.l2_entries.dom() =~= Set::<(L4Index, L3Index, L2Index)>::empty()) by { reveal(cpu_structure_cache_wf); };
+        assert(dirty.unwrap().prc_ptr != target) by { reveal(cpu_dirty_map_process_pcid_match); };
     }
 }
 
@@ -238,9 +238,9 @@ pub(crate) proof fn kill_retire_eof_tlb(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
-        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pagetable),
-        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pagetable).locking_thread() is Write,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).locking_thread() is Write,
         kill_retire_tables_emptied(pre, target),
     ensures
         cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush),

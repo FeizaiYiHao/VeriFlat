@@ -14,20 +14,20 @@ verus! {
 /// the variant's success value, whose fresh process, IOMMU table, and thread pointers the state does
 /// not determine.
 pub open spec fn new_process_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let mapping = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_4k;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let mapping = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_4k;
     // The child's own 4K pages: its process, page-table object, L4 page, and first thread, plus the IOMMU table object and
     // its root page with an IOMMU table; every shared page may add three directory pages (L3, L2, L1) to the child's table.
     let base: usize = if with_iommu { 6 } else { 4 };
     let va_range = spec_va_range_4k(va, len);
     if len == 0 || len > usize::MAX / 4096 || len > (usize::MAX - base) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(va, len) {
         RetValueType::Error
-    } else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if pre.process_map.spec_index(thread.owning_proc).killed { RetValueType::ErrorProcessKilled }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
-    else if pre.container_map.spec_index(thread.owning_container).free_pcids.is_empty() { RetValueType::ErrorNoPcid }
-    else if edp_idx is Some && thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
+    } else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if pre.prc_mp.spec_index(thread.owning_prc).being_killed { RetValueType::ErrorProcessKilled }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
+    else if pre.ctn_mp.spec_index(thread.owning_ctn).free_pcids.is_empty() { RetValueType::ErrorNoPcid }
+    else if edp_idx is Some && thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
     else if thread.quota_4k < base + 3 * len { RetValueType::ErrorNoQuota }
     else if user_va_range(pre, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io {
         RetValueType::Success
@@ -42,25 +42,25 @@ pub open spec fn new_process_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAd
 /// container's PCID allocator is unlocked.
 #[verifier::opaque]
 pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let container = old_u.container_map.spec_index(thread.owning_container);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
-    let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let container = old_u.ctn_mp.spec_index(thread.owning_ctn);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     // The child's own pages, as in `new_process_syscall_result`; each shared page may cost three directory pages.
     let base: usize = if with_iommu { 6 } else { 4 };
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& !container.free_pcids.is_empty()
-    &&& container.pcid_allocator_lock is Unlocked
+    &&& container.pcid_allc_lock is Unlocked
     &&& process.lock_state is Unlocked
-    &&& !process.killed
-    &&& process.pagetable is Some
+    &&& !process.being_killed
+    &&& process.pt is Some
     &&& !(pagetable.lock_state is WriteLocked)
-    &&& pagetable_range_windows_unlocked(pagetable.pagetable_window_locks, range)
+    &&& pagetable_range_windows_unlocked(pagetable.pt_window_locks, range)
     &&& range.wf()
     &&& 0 < range.len <= (usize::MAX - base) / 3
     &&& user_va_range(old_u, range)
@@ -68,9 +68,9 @@ pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range
     &&& forall|i: int| #![trigger range.view().spec_index(i)] 0 <= i < range.len ==> pagetable.mapping_4k.dom().contains(range.view().spec_index(i)) && !pagetable.mapping_4k.spec_index(range.view().spec_index(i)).is_io
     &&& edp_idx is Some ==> {
         &&& edp_idx_valid(edp_idx->Some_0)
-        &&& thread.endpoint_descriptors.spec_index(edp_idx->Some_0 as int) is Some
-        &&& old_u.endpoint_map.dom().contains(edp_ptr)
-        &&& old_u.endpoint_map.spec_index(edp_ptr).lock_state is Unlocked
+        &&& thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is Some
+        &&& old_u.edp_mp.dom().contains(edp_ptr)
+        &&& old_u.edp_mp.spec_index(edp_ptr).lock_state is Unlocked
     }
 }
 
@@ -79,27 +79,27 @@ pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range
 /// the thread's progress.
 #[verifier::opaque]
 pub open spec fn new_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
-    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, endpoint_index: edp_idx, with_iommu, child: None });
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
+    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, child: None });
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        container_map: old_u.container_map.insert(thread.owning_container, ContainerU {
-            pcid_allocator_lock: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.container_map.spec_index(thread.owning_container)
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU {
+            pcid_allc_lock: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.ctn_mp.spec_index(thread.owning_ctn)
         }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, pagetable: Some(PageTableU {
-                lock_state: pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, range, cpu_id),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            lock_state: LockStateU::WriteLocked { writer: cpu_id }, pt: Some(PageTableU {
+                lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, range, cpu_id),
                 ..pagetable
             }), ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
-        endpoint_map: match edp_idx {
-            Some(edp_idx) => old_u.endpoint_map.insert(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0) }),
-            None => old_u.endpoint_map,
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
+        edp_mp: match edp_idx {
+            Some(edp_idx) => old_u.edp_mp.insert(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0) }),
+            None => old_u.edp_mp,
         },
         ..old_u
     })
@@ -110,23 +110,23 @@ pub open spec fn new_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// process's depth leaves room for a child.
 #[verifier::opaque]
 pub open spec fn new_process_publish_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& thread.syscall_progress->Some_0 is NewProcess
-    &&& old_u.container_map.dom().contains(thread.owning_container)
-    &&& old_u.container_map.spec_index(thread.owning_container).pcid_allocator_lock == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& old_u.process_map.dom().contains(thread.owning_proc)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
+    &&& old_u.ctn_mp.spec_index(thread.owning_ctn).pcid_allc_lock == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.prc_mp.dom().contains(thread.owning_prc)
     &&& process.lock_state is WriteLocked
     &&& process.depth < usize::MAX
-    &&& process.pagetable is Some
-    &&& process.pagetable->Some_0.lock_state is ReadLocked
+    &&& process.pt is Some
+    &&& process.pt->Some_0.lock_state is ReadLocked
 }
 
 /// Publication creates the child as the process's last child with empty write-locked tables,
@@ -134,47 +134,47 @@ pub open spec fn new_process_publish_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
 /// releases the process and the PCID allocator, and starts sharing the recorded range into the child.
 #[verifier::opaque]
 pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let parent_prc_ptr = thread.owning_proc;
-    let ctn_ptr = thread.owning_container;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let parent_prc_ptr = thread.owning_prc;
+    let ctn_ptr = thread.owning_ctn;
     let progress = thread.syscall_progress->Some_0;
-    let child_prc_ptr = new_u.process_map.spec_index(parent_prc_ptr).children.last();
-    let child_pcid = new_u.process_map.spec_index(child_prc_ptr).pcid;
-    let ancestors = old_u.process_map.spec_index(parent_prc_ptr).uppertree_seq.push(parent_prc_ptr);
+    let child_prc_ptr = new_u.prc_mp.spec_index(parent_prc_ptr).children.last();
+    let child_pcid = new_u.prc_mp.spec_index(child_prc_ptr).pcid;
+    let ancestors = old_u.prc_mp.spec_index(parent_prc_ptr).uppertree_seq.push(parent_prc_ptr);
     let empty_table = PageTableU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, mapping_4k: Map::empty(), mapping_2m: Map::empty(), mapping_1g: Map::empty(),
-        pagetable_window_locks: Map::empty(), pci_functions: Map::empty(),
+        pt_window_locks: Map::empty(), pci_functions: Map::empty(),
     };
     // The child's process, page-table object, and L4 page, plus the IOMMU table object and its root page with an IOMMU table.
     let cost: usize = if progress->NewProcess_0.with_iommu { 5 } else { 3 };
     let range = progress->NewProcess_0.range;
     let origin = Share4kOrigin::NewProcess(NewProcessProgress { child: Some(child_prc_ptr), ..progress->NewProcess_0 });
     let new_progress = SyscallProgress::Share4k { source_range: range, target_range: range, shared: 0, directory: Map4kDirectory::None, origin };
-    &&& !old_u.process_map.dom().contains(child_prc_ptr)
+    &&& !old_u.prc_mp.dom().contains(child_prc_ptr)
     &&& thread.quota_4k >= cost
-    &&& old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(child_pcid)
-    &&& forall|free_pcid: Pcid| #![trigger old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(free_pcid)] old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(free_pcid) ==> child_pcid <= free_pcid
-    &&& new_u.process_map.dom() == old_u.process_map.dom().insert(child_prc_ptr)
-    &&& forall|p: RwLockProcessPtr| #![trigger new_u.process_map.spec_index(p)] old_u.process_map.dom().contains(p) ==> new_u.process_map.spec_index(p) == (ProcessU {
-        lock_state: if p == parent_prc_ptr { LockStateU::Unlocked } else { old_u.process_map.spec_index(p).lock_state },
-        children: if p == parent_prc_ptr { old_u.process_map.spec_index(p).children.push(child_prc_ptr) } else { old_u.process_map.spec_index(p).children },
-        subtree_set: if ancestors.contains(p) { old_u.process_map.spec_index(p).subtree_set.insert(child_prc_ptr) } else { old_u.process_map.spec_index(p).subtree_set },
-        ..old_u.process_map.spec_index(p)
+    &&& old_u.ctn_mp.spec_index(ctn_ptr).free_pcids.contains(child_pcid)
+    &&& forall|free_pcid: Pcid| #![trigger old_u.ctn_mp.spec_index(ctn_ptr).free_pcids.contains(free_pcid)] old_u.ctn_mp.spec_index(ctn_ptr).free_pcids.contains(free_pcid) ==> child_pcid <= free_pcid
+    &&& new_u.prc_mp.dom() == old_u.prc_mp.dom().insert(child_prc_ptr)
+    &&& forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp.spec_index(p)] old_u.prc_mp.dom().contains(p) ==> new_u.prc_mp.spec_index(p) == (ProcessU {
+        lock_state: if p == parent_prc_ptr { LockStateU::Unlocked } else { old_u.prc_mp.spec_index(p).lock_state },
+        children: if p == parent_prc_ptr { old_u.prc_mp.spec_index(p).children.push(child_prc_ptr) } else { old_u.prc_mp.spec_index(p).children },
+        subtree_set: if ancestors.contains(p) { old_u.prc_mp.spec_index(p).subtree_set.insert(child_prc_ptr) } else { old_u.prc_mp.spec_index(p).subtree_set },
+        ..old_u.prc_mp.spec_index(p)
     })
-    &&& new_u.process_map.spec_index(child_prc_ptr) == (ProcessU {
-        lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false, pagetable: Some(empty_table),
-        iommu_table: if progress->NewProcess_0.with_iommu { Some(empty_table) } else { None }, pcid: child_pcid, owning_container: ctn_ptr,
+    &&& new_u.prc_mp.spec_index(child_prc_ptr) == (ProcessU {
+        lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false, pt: Some(empty_table),
+        it: if progress->NewProcess_0.with_iommu { Some(empty_table) } else { None }, pcid: child_pcid, owning_ctn: ctn_ptr,
         quota_4k: 0, quota_2m: 0, quota_1g: 0, parent: Some(parent_prc_ptr), children: Seq::empty(),
-        depth: (old_u.process_map.spec_index(parent_prc_ptr).depth + 1) as usize, uppertree_seq: ancestors, subtree_set: Set::empty(), owned_threads: Seq::empty(), killed: false,
+        depth: (old_u.prc_mp.spec_index(parent_prc_ptr).depth + 1) as usize, uppertree_seq: ancestors, subtree_set: Set::empty(), owned_thrds: Seq::empty(), being_killed: false,
     })
     &&& new_u == (KernelU {
-        process_map: new_u.process_map,
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU {
-            owned_processes: old_u.container_map.spec_index(ctn_ptr).owned_processes.insert(child_prc_ptr), free_pcids: old_u.container_map.spec_index(ctn_ptr).free_pcids.remove(child_pcid),
-            pcid_allocator_lock: LockStateU::Unlocked, ..old_u.container_map.spec_index(ctn_ptr)
+        prc_mp: new_u.prc_mp,
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU {
+            owned_prcs: old_u.ctn_mp.spec_index(ctn_ptr).owned_prcs.insert(child_prc_ptr), free_pcids: old_u.ctn_mp.spec_index(ctn_ptr).free_pcids.remove(child_pcid),
+            pcid_allc_lock: LockStateU::Unlocked, ..old_u.ctn_mp.spec_index(ctn_ptr)
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - cost) as usize, syscall_progress: Some(new_progress), ..thread }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - cost) as usize, syscall_progress: Some(new_progress), ..thread }),
         ..old_u
     })
 }
@@ -184,36 +184,36 @@ pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// the child and its tables, itself, and the endpoint at the recorded valid descriptor index.
 #[verifier::opaque]
 pub open spec fn new_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     let origin = progress->Share4k_origin;
-    let parent_process = old_u.process_map.spec_index(thread.owning_proc);
-    let child_process = old_u.process_map.spec_index(origin->NewProcess_0.child->Some_0);
-    let edp_ptr = thread.endpoint_descriptors.spec_index(origin->NewProcess_0.endpoint_index->Some_0 as int)->Some_0;
+    let parent_process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let child_process = old_u.prc_mp.spec_index(origin->NewProcess_0.child->Some_0);
+    let edp_ptr = thread.edp_descriptors.spec_index(origin->NewProcess_0.edp_idx->Some_0 as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& progress is Share4k
     &&& origin is NewProcess
     &&& progress->Share4k_shared == progress->Share4k_source_range.len
-    &&& old_u.container_map.dom().contains(thread.owning_container)
-    &&& old_u.process_map.dom().contains(thread.owning_proc)
-    &&& parent_process.pagetable is Some
-    &&& parent_process.pagetable->Some_0.lock_state.read_held_by(cpu_id)
-    &&& old_u.process_map.dom().contains(origin->NewProcess_0.child->Some_0)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
+    &&& old_u.prc_mp.dom().contains(thread.owning_prc)
+    &&& parent_process.pt is Some
+    &&& parent_process.pt->Some_0.lock_state.read_held_by(cpu_id)
+    &&& old_u.prc_mp.dom().contains(origin->NewProcess_0.child->Some_0)
     &&& child_process.lock_state is WriteLocked
-    &&& child_process.pagetable is Some
-    &&& child_process.pagetable->Some_0.lock_state is WriteLocked
-    &&& child_process.iommu_table is Some ==> child_process.iommu_table->Some_0.lock_state is WriteLocked
-    &&& child_process.owning_container == thread.owning_container
-    &&& origin->NewProcess_0.endpoint_index is Some ==> {
-        &&& edp_idx_valid(origin->NewProcess_0.endpoint_index->Some_0)
-        &&& old_u.endpoint_map.dom().contains(edp_ptr)
-        &&& old_u.endpoint_map.spec_index(edp_ptr).lock_state is WriteLocked
+    &&& child_process.pt is Some
+    &&& child_process.pt->Some_0.lock_state is WriteLocked
+    &&& child_process.it is Some ==> child_process.it->Some_0.lock_state is WriteLocked
+    &&& child_process.owning_ctn == thread.owning_ctn
+    &&& origin->NewProcess_0.edp_idx is Some ==> {
+        &&& edp_idx_valid(origin->NewProcess_0.edp_idx->Some_0)
+        &&& old_u.edp_mp.dom().contains(edp_ptr)
+        &&& old_u.edp_mp.spec_index(edp_ptr).lock_state is WriteLocked
     }
 }
 
@@ -222,36 +222,36 @@ pub open spec fn new_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
 /// of both page tables, and drops the cpu's read hold on the parent's page table (other readers may remain).
 #[verifier::opaque]
 pub open spec fn new_process_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let origin = thread.syscall_progress->Some_0->Share4k_origin;
-    let parent_prc_ptr = thread.owning_proc;
+    let parent_prc_ptr = thread.owning_prc;
     let child_prc_ptr = origin->NewProcess_0.child->Some_0;
-    let child_process = old_u.process_map.spec_index(child_prc_ptr);
-    let edp_ptr = match origin->NewProcess_0.endpoint_index { Some(edp_idx) => thread.endpoint_descriptors.spec_index(edp_idx as int), None => None };
+    let child_process = old_u.prc_mp.spec_index(child_prc_ptr);
+    let edp_ptr = match origin->NewProcess_0.edp_idx { Some(edp_idx) => thread.edp_descriptors.spec_index(edp_idx as int), None => None };
     let range = origin->NewProcess_0.range;
-    let parent_pagetable = old_u.process_map.spec_index(parent_prc_ptr).pagetable->Some_0;
-    let child_pagetable = child_process.pagetable->Some_0;
+    let parent_pagetable = old_u.prc_mp.spec_index(parent_prc_ptr).pt->Some_0;
+    let child_pagetable = child_process.pt->Some_0;
     kernel_u_new_thread_changed(KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        process_map: old_u.process_map.insert(parent_prc_ptr, ProcessU {
-            pagetable: Some(PageTableU {
-                lock_state: parent_pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: pagetable_window_locks_after_unlocking_range(parent_pagetable.pagetable_window_locks, range), ..parent_pagetable
-            }), ..old_u.process_map.spec_index(parent_prc_ptr)
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        prc_mp: old_u.prc_mp.insert(parent_prc_ptr, ProcessU {
+            pt: Some(PageTableU {
+                lock_state: parent_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(parent_pagetable.pt_window_locks, range), ..parent_pagetable
+            }), ..old_u.prc_mp.spec_index(parent_prc_ptr)
         }).insert(child_prc_ptr, ProcessU {
-            lock_state: LockStateU::Unlocked, pagetable: Some(PageTableU {
-                lock_state: LockStateU::Unlocked, pagetable_window_locks: pagetable_window_locks_after_unlocking_range(child_pagetable.pagetable_window_locks, range), ..child_pagetable
+            lock_state: LockStateU::Unlocked, pt: Some(PageTableU {
+                lock_state: LockStateU::Unlocked, pt_window_locks: pagetable_window_locks_after_unlocking_range(child_pagetable.pt_window_locks, range), ..child_pagetable
             }),
-            iommu_table: match child_process.iommu_table { Some(iommu_table) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..iommu_table }), None => None }, ..child_process
+            it: match child_process.it { Some(iommu_table) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..iommu_table }), None => None }, ..child_process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread }),
-        endpoint_map: match edp_ptr {
-            Some(e) => old_u.endpoint_map.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map.spec_index(e) }),
-            None => old_u.endpoint_map,
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread }),
+        edp_mp: match edp_ptr {
+            Some(e) => old_u.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.edp_mp.spec_index(e) }),
+            None => old_u.edp_mp,
         },
         ..old_u
-    }, new_u, child_prc_ptr, thrd_ptr, thread.owning_container, cpu_id, new_u.process_map.spec_index(child_prc_ptr).owned_threads.last(), origin->NewProcess_0.regs, edp_ptr, None)
+    }, new_u, child_prc_ptr, thrd_ptr, thread.owning_ctn, cpu_id, new_u.prc_mp.spec_index(child_prc_ptr).owned_thrds.last(), origin->NewProcess_0.regs, edp_ptr, None)
 }
 
 /// The partial trace after entering: one enter step from `pre`.

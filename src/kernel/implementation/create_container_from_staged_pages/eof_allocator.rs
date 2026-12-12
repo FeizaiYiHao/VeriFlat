@@ -45,8 +45,8 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_allocator_free_4
             post.allc_4k_mp.spec_index(alloc_ptr).global_pool.view().view().contains(pg_ptr)
         ]
         {
-            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == PageState::Free4k { allocator_ptr: Ghost(alloc_ptr), state: FreePageAllocatorState::GlobalList }
-            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == post.allc_4k_mp.spec_index(alloc_ptr).owning_container
+            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == PageState::Free4k { allc_ptr: Ghost(alloc_ptr), state: FreePageAllocatorState::GlobalList }
+            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == post.allc_4k_mp.spec_index(alloc_ptr).owning_ctn
         },
 {
     reveal(publish_staged_container_root_eof_transition_framing);
@@ -79,7 +79,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_allocator_free_4
             allocator_quota_4k, process_quota_4k
         ),
         index_valid(NUM_PAGES, pg_idx),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Free4k { allocator_ptr: _, state: FreePageAllocatorState::GlobalList },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Free4k { allc_ptr: _, state: FreePageAllocatorState::GlobalList },
     ensures
         #![trigger
             publish_staged_container_root_eof_transition_framing(
@@ -90,10 +90,10 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_allocator_free_4
             post.pg_arr.spec_index(pg_idx).view().view().state
         ]
         ({
-            let allocator_ptr_4k = post.pg_arr.spec_index(pg_idx).view().view().state->Free4k_allocator_ptr.view();
+            let allocator_ptr_4k = post.pg_arr.spec_index(pg_idx).view().view().state->Free4k_allc_ptr.view();
             let node_addr = post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr();
             &&& post.allc_4k_mp.dom().contains(allocator_ptr_4k)
-            &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).owning_container == post.pg_arr.spec_index(pg_idx).view().view().owning_container
+            &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).owning_ctn == post.pg_arr.spec_index(pg_idx).view().view().owning_ctn
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().map().dom().contains(node_addr)
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().map().spec_index(node_addr) == page_index2page_ptr(pg_idx)
@@ -137,9 +137,9 @@ pub(super) proof fn publish_staged_container_root_eof_allocator_quota_wf(
         container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
-    let child_processes = post.ctn_mp.spec_index(container_page).view_ghost().owned_processes.view();
-    let child_threads = post.ctn_mp.spec_index(container_page).view_ghost().owned_threads.view();
-    let child_indirect_threads = post.ctn_mp.spec_index(container_page).view_ghost().owned_indirect_threads.view();
+    let child_processes = post.ctn_mp.spec_index(container_page).view_ghost().owned_prcs.view();
+    let child_threads = post.ctn_mp.spec_index(container_page).view_ghost().owned_thrds.view();
+    let child_indirect_threads = post.ctn_mp.spec_index(container_page).view_ghost().owned_indirect_thrds.view();
     let child_depth = post.ctn_mp.spec_index(container_page).view_rodata().view().depth as int;
     assert(container_process_wf(pre.ctn_mp, pre.prc_mp) && container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp) && container_thread_wf(post.ctn_mp, pre.thrd_mp)) by { reveal(container_thread_wf); };
     singleton_set_implies_process_effective_quota_fold_sums_eq_member(child_processes, post.prc_mp, process_page);

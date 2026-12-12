@@ -39,10 +39,10 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         old(flag_perms).dom().is_empty(),
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
-            &&& cpu.container_depth < old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
-            &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_process != Some(p) ==> old(krnl).prc_mp.spec_index(p).being_killed()
-            &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thread != Some(t) ==> old(krnl).thrd_mp.spec_index(t).being_killed()
-            &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_container ==> old(krnl).ctn_mp.spec_index(c).being_killed()
+            &&& cpu.ctn_depth < old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
+            &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_prc != Some(p) ==> old(krnl).prc_mp.spec_index(p).being_killed()
+            &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thrd != Some(t) ==> old(krnl).thrd_mp.spec_index(t).being_killed()
+            &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_ctn ==> old(krnl).ctn_mp.spec_index(c).being_killed()
         }),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).page_lock_map().dom().is_empty(),
@@ -59,7 +59,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { cpu_offline_mp: final(krnl).cpu_offline_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..*final(krnl) }),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -79,7 +79,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         ({
             let flags_ptr = cpu_offline_flags_ptr(ctn_ptr);
-            let pcid_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+            let pcid_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
             &&& final(krnl).cpu_offline_mp.dom() == old(krnl).cpu_offline_mp.dom()
             &&& final(krnl).pcid_allc_mp.dom() == old(krnl).pcid_allc_mp.dom()
             &&& final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_ptr)
@@ -105,11 +105,11 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
         cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr); cpu_offline_flags_wf_at(krnl.cpu_offline_mp, krnl.cpu_arr, cpu_offline_flags_ptr(ctn_ptr));
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_for_equal; };
     }
     let flags_ptr = ctn_ptr + 4096;
-    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
+    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
@@ -138,10 +138,10 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
                 old(lctx).cpu_offline_flag_lock_map().dom().contains(x) ==> x.0 == cpu_offline_flags_ptr(ctn_ptr),
                     ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
-                &&& cpu.container_depth < old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
-                &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_process != Some(p) ==> old(krnl).prc_mp.spec_index(p).being_killed()
-                &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thread != Some(t) ==> old(krnl).thrd_mp.spec_index(t).being_killed()
-                &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_container ==> old(krnl).ctn_mp.spec_index(c).being_killed()
+                &&& cpu.ctn_depth < old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
+                &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_prc != Some(p) ==> old(krnl).prc_mp.spec_index(p).being_killed()
+                &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thrd != Some(t) ==> old(krnl).thrd_mp.spec_index(t).being_killed()
+                &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_ctn ==> old(krnl).ctn_mp.spec_index(c).being_killed()
             }),
             old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
             old(lctx).page_lock_map().dom().is_empty(),
@@ -159,14 +159,14 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { cpu_offline_mp: krnl.cpu_offline_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.cpu_offline_mp.dom() == old(krnl).cpu_offline_mp.dom(),
             krnl.cpu_offline_mp.dom().contains(flags_ptr),
             krnl.cpu_offline_mp.spec_index(flags_ptr).inv(),
-            krnl.cpu_offline_mp.spec_index(flags_ptr).owning_container == old(krnl).cpu_offline_mp.spec_index(flags_ptr).owning_container,
-            krnl.cpu_offline_mp.spec_index(flags_ptr).container_depth == old(krnl).cpu_offline_mp.spec_index(flags_ptr).container_depth,
-            old(krnl).cpu_offline_mp.spec_index(flags_ptr).container_depth.view() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth,
+            krnl.cpu_offline_mp.spec_index(flags_ptr).owning_ctn == old(krnl).cpu_offline_mp.spec_index(flags_ptr).owning_ctn,
+            krnl.cpu_offline_mp.spec_index(flags_ptr).ctn_depth == old(krnl).cpu_offline_mp.spec_index(flags_ptr).ctn_depth,
+            old(krnl).cpu_offline_mp.spec_index(flags_ptr).ctn_depth.view() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth,
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
             lctx.pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -201,7 +201,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         proof {
             flag_perms.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -209,7 +209,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
     let ret = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
     }
     ret
 }
@@ -256,7 +256,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -301,17 +301,17 @@ pub(crate) fn kill_container_retire_lock_object_pages(
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr);
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr);
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_ptr_roundtrip();
-        scheduler_pages_wf_at(krnl.sched_mp, krnl.pg_arr, ro.scheduler); cpu_set_pages_wf_at(krnl.cpu_set_mp, krnl.pg_arr, ro.cpu_set);
-        allocator_4k_pages_wf_at(krnl.allc_4k_mp, krnl.pg_arr, ro.allocator_ptr_4k); allocator_2m_pages_wf_at(krnl.allc_2m_mp, krnl.pg_arr, ro.allocator_ptr_2m);
-        allocator_1g_pages_wf_at(krnl.allc_1g_mp, krnl.pg_arr, ro.allocator_ptr_1g); pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, ro.pcid_allocator);
-        hugepage_2m_wf_head_at(krnl.pg_arr, page_ptr2page_index(ro.pcid_allocator)); hugepage_2m_wf_head_at(krnl.pg_arr, page_ptr2page_index(ctn_ptr));
+        scheduler_pages_wf_at(krnl.sched_mp, krnl.pg_arr, ro.sched_ptr); cpu_set_pages_wf_at(krnl.cpu_set_mp, krnl.pg_arr, ro.cpu_set);
+        allocator_4k_pages_wf_at(krnl.allc_4k_mp, krnl.pg_arr, ro.allc_ptr_4k); allocator_2m_pages_wf_at(krnl.allc_2m_mp, krnl.pg_arr, ro.allc_ptr_2m);
+        allocator_1g_pages_wf_at(krnl.allc_1g_mp, krnl.pg_arr, ro.allc_ptr_1g); pcid_allocator_pages_wf_at(krnl.pcid_allc_mp, krnl.pg_arr, ro.pcid_allc_ptr);
+        hugepage_2m_wf_head_at(krnl.pg_arr, page_ptr2page_index(ro.pcid_allc_ptr)); hugepage_2m_wf_head_at(krnl.pg_arr, page_ptr2page_index(ctn_ptr));
     }
-    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
+    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
     let cpu_set_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().cpu_set;
-    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
-    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
-    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
-    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
+    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_4k;
+    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_2m;
+    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_1g;
+    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
     let mut pages = ArrayVec::<PageIndex, 7>::new_with_init_value(0);
     pages.push(page_ptr2page_index(sched_ptr));
     pages.push(page_ptr2page_index(cpu_set_ptr));
@@ -361,7 +361,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(shard_perms).dom().is_empty(),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty(),
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty(),
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -370,7 +370,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -391,7 +391,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
         ({
-            let sched = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler;
+            let sched = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr;
             &&& forall|i: CpuId| #![trigger final(krnl).sched_mp.spec_index(sched).shards.spec_index(i)]
                 index_valid(NUM_CPUS, i) ==> final(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().view() == old(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().view()
             &&& forall|i: CpuId| #![trigger final(krnl).sched_mp.spec_index(sched).shards.spec_index(i)]
@@ -402,7 +402,7 @@ pub(crate) fn kill_container_retire_lock_shards(
                 &&& final(shard_perms).dom().contains(i)
                 &&& final(shard_perms)[i].state() is WriteLock
                 &&& final(shard_perms)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(shard_perms)[i].token() })
+                &&& final(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: final(shard_perms)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (sched, i), TypedLockMode::Write)
             }
         }),
@@ -410,10 +410,10 @@ pub(crate) fn kill_container_retire_lock_shards(
     proof {
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_for_equal; };
     }
-    let sched = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
+    let sched = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
@@ -448,15 +448,15 @@ pub(crate) fn kill_container_retire_lock_shards(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { sched_mp: krnl.sched_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.sched_mp.dom() == old(krnl).sched_mp.dom(),
             krnl.sched_mp.dom().contains(sched),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched,
             forall|i: CpuId| #![trigger krnl.sched_mp.spec_index(sched).shards.spec_index(i)]
                 index_valid(NUM_CPUS, i) ==> krnl.sched_mp.spec_index(sched).shards.spec_index(i).view().view() == old(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().view(),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty(),
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty(),
             forall|i: CpuId| #![trigger old(krnl).sched_mp.spec_index(sched).shards.spec_index(i)]
                 index_valid(NUM_CPUS, i) && i < c ==> old(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().view().queue.view().len() == 0,
             lctx.page_lock_map() == old(lctx).page_lock_map(),
@@ -484,7 +484,7 @@ pub(crate) fn kill_container_retire_lock_shards(
                 &&& shard_perms.dom().contains(i)
                 &&& shard_perms[i].state() is WriteLock
                 &&& shard_perms[i].thread_id() == lctx.thread_id()
-                &&& krnl.sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: shard_perms[i].token() })
+                &&& krnl.sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: shard_perms[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -494,7 +494,7 @@ pub(crate) fn kill_container_retire_lock_shards(
             shard_perms.tracked_insert(c, perm);
             container_owns_no_thread_implies_shard_empty(*old(krnl), ctn_ptr, c);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -541,7 +541,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -564,21 +564,21 @@ pub(crate) fn kill_container_retire_lock_caches(
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_4k_mp.spec_index(a)] final(krnl).allc_4k_mp.dom().contains(a) ==> {
             &&& final(krnl).allc_4k_mp.spec_index(a).quota == old(krnl).allc_4k_mp.spec_index(a).quota
             &&& final(krnl).allc_4k_mp.spec_index(a).global_pool == old(krnl).allc_4k_mp.spec_index(a).global_pool
-            &&& final(krnl).allc_4k_mp.spec_index(a).owning_container == old(krnl).allc_4k_mp.spec_index(a).owning_container
+            &&& final(krnl).allc_4k_mp.spec_index(a).owning_ctn == old(krnl).allc_4k_mp.spec_index(a).owning_ctn
         },
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_2m_mp.spec_index(a)] final(krnl).allc_2m_mp.dom().contains(a) ==> {
             &&& final(krnl).allc_2m_mp.spec_index(a).quota == old(krnl).allc_2m_mp.spec_index(a).quota
             &&& final(krnl).allc_2m_mp.spec_index(a).global_pool == old(krnl).allc_2m_mp.spec_index(a).global_pool
-            &&& final(krnl).allc_2m_mp.spec_index(a).owning_container == old(krnl).allc_2m_mp.spec_index(a).owning_container
+            &&& final(krnl).allc_2m_mp.spec_index(a).owning_ctn == old(krnl).allc_2m_mp.spec_index(a).owning_ctn
         },
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_1g_mp.spec_index(a)] final(krnl).allc_1g_mp.dom().contains(a) ==> {
             &&& final(krnl).allc_1g_mp.spec_index(a).quota == old(krnl).allc_1g_mp.spec_index(a).quota
             &&& final(krnl).allc_1g_mp.spec_index(a).global_pool == old(krnl).allc_1g_mp.spec_index(a).global_pool
-            &&& final(krnl).allc_1g_mp.spec_index(a).owning_container == old(krnl).allc_1g_mp.spec_index(a).owning_container
+            &&& final(krnl).allc_1g_mp.spec_index(a).owning_ctn == old(krnl).allc_1g_mp.spec_index(a).owning_ctn
         },
         ({
             let ro = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view();
-            let (a4, a2, a1) = (ro.allocator_ptr_4k, ro.allocator_ptr_2m, ro.allocator_ptr_1g);
+            let (a4, a2, a1) = (ro.allc_ptr_4k, ro.allc_ptr_2m, ro.allc_ptr_1g);
             &&& forall|i: CpuId| #![trigger final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
                 ==> final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view() == old(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view()
             &&& forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger final(lctx).allocator_cache_4k_lock_map().dom().contains(x)]
@@ -587,7 +587,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_4k).dom().contains(i)
                 &&& final(caches_4k)[i].state() is WriteLock
                 &&& final(caches_4k)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_4k)[i].token() })
+                &&& final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: final(caches_4k)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             }
             &&& forall|i: CpuId| #![trigger final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -598,7 +598,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_2m).dom().contains(i)
                 &&& final(caches_2m)[i].state() is WriteLock
                 &&& final(caches_2m)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_2m)[i].token() })
+                &&& final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: final(caches_2m)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             }
             &&& forall|i: CpuId| #![trigger final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -609,7 +609,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_1g).dom().contains(i)
                 &&& final(caches_1g)[i].state() is WriteLock
                 &&& final(caches_1g)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_1g)[i].token() })
+                &&& final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: final(caches_1g)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_1g_lock_map(), (a1, i), TypedLockMode::Write)
             }
             &&& final(lctx).allocator_quota_4k_lock_map().dom().is_empty() && final(lctx).allocator_global_pool_4k_lock_map().dom().is_empty()
@@ -621,12 +621,12 @@ pub(crate) fn kill_container_retire_lock_caches(
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_for_equal; };
     }
-    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
-    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
-    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
+    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_4k;
+    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_2m;
+    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_1g;
     let mut c: usize = 0;
     while c < NUM_CPUS
         invariant
@@ -660,12 +660,12 @@ pub(crate) fn kill_container_retire_lock_caches(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g == a1,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g == a1,
             old(krnl).allc_4k_mp.dom().contains(a4) && old(krnl).allc_2m_mp.dom().contains(a2) && old(krnl).allc_1g_mp.dom().contains(a1),
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -673,7 +673,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_4k_mp.spec_index(a)] krnl.allc_4k_mp.dom().contains(a) ==> {
                 &&& krnl.allc_4k_mp.spec_index(a).quota == old(krnl).allc_4k_mp.spec_index(a).quota
                 &&& krnl.allc_4k_mp.spec_index(a).global_pool == old(krnl).allc_4k_mp.spec_index(a).global_pool
-                &&& krnl.allc_4k_mp.spec_index(a).owning_container == old(krnl).allc_4k_mp.spec_index(a).owning_container
+                &&& krnl.allc_4k_mp.spec_index(a).owning_ctn == old(krnl).allc_4k_mp.spec_index(a).owning_ctn
             },
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -700,7 +700,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -709,7 +709,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         proof {
             caches_4k.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -747,12 +747,12 @@ pub(crate) fn kill_container_retire_lock_caches(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g == a1,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g == a1,
             old(krnl).allc_4k_mp.dom().contains(a4) && old(krnl).allc_2m_mp.dom().contains(a2) && old(krnl).allc_1g_mp.dom().contains(a1),
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -760,7 +760,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_4k_mp.spec_index(a)] krnl.allc_4k_mp.dom().contains(a) ==> {
                 &&& krnl.allc_4k_mp.spec_index(a).quota == old(krnl).allc_4k_mp.spec_index(a).quota
                 &&& krnl.allc_4k_mp.spec_index(a).global_pool == old(krnl).allc_4k_mp.spec_index(a).global_pool
-                &&& krnl.allc_4k_mp.spec_index(a).owning_container == old(krnl).allc_4k_mp.spec_index(a).owning_container
+                &&& krnl.allc_4k_mp.spec_index(a).owning_ctn == old(krnl).allc_4k_mp.spec_index(a).owning_ctn
             },
             krnl.allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -768,7 +768,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_2m_mp.spec_index(a)] krnl.allc_2m_mp.dom().contains(a) ==> {
                 &&& krnl.allc_2m_mp.spec_index(a).quota == old(krnl).allc_2m_mp.spec_index(a).quota
                 &&& krnl.allc_2m_mp.spec_index(a).global_pool == old(krnl).allc_2m_mp.spec_index(a).global_pool
-                &&& krnl.allc_2m_mp.spec_index(a).owning_container == old(krnl).allc_2m_mp.spec_index(a).owning_container
+                &&& krnl.allc_2m_mp.spec_index(a).owning_ctn == old(krnl).allc_2m_mp.spec_index(a).owning_ctn
             },
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -794,7 +794,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(x)] lctx.allocator_cache_2m_lock_map().dom().contains(x) ==> x.0 == a2 && x.1 < c,
@@ -802,7 +802,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_2m.dom().contains(i)
                 &&& caches_2m[i].state() is WriteLock
                 &&& caches_2m[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
+                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -811,7 +811,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         proof {
             caches_2m.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -849,12 +849,12 @@ pub(crate) fn kill_container_retire_lock_caches(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g == a1,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g == a1,
             old(krnl).allc_4k_mp.dom().contains(a4) && old(krnl).allc_2m_mp.dom().contains(a2) && old(krnl).allc_1g_mp.dom().contains(a1),
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -862,7 +862,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_4k_mp.spec_index(a)] krnl.allc_4k_mp.dom().contains(a) ==> {
                 &&& krnl.allc_4k_mp.spec_index(a).quota == old(krnl).allc_4k_mp.spec_index(a).quota
                 &&& krnl.allc_4k_mp.spec_index(a).global_pool == old(krnl).allc_4k_mp.spec_index(a).global_pool
-                &&& krnl.allc_4k_mp.spec_index(a).owning_container == old(krnl).allc_4k_mp.spec_index(a).owning_container
+                &&& krnl.allc_4k_mp.spec_index(a).owning_ctn == old(krnl).allc_4k_mp.spec_index(a).owning_ctn
             },
             krnl.allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -870,7 +870,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_2m_mp.spec_index(a)] krnl.allc_2m_mp.dom().contains(a) ==> {
                 &&& krnl.allc_2m_mp.spec_index(a).quota == old(krnl).allc_2m_mp.spec_index(a).quota
                 &&& krnl.allc_2m_mp.spec_index(a).global_pool == old(krnl).allc_2m_mp.spec_index(a).global_pool
-                &&& krnl.allc_2m_mp.spec_index(a).owning_container == old(krnl).allc_2m_mp.spec_index(a).owning_container
+                &&& krnl.allc_2m_mp.spec_index(a).owning_ctn == old(krnl).allc_2m_mp.spec_index(a).owning_ctn
             },
             krnl.allc_1g_mp.dom() == old(krnl).allc_1g_mp.dom(),
             forall|i: CpuId| #![trigger krnl.allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -878,7 +878,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             forall|a: RwLockPageAllocatorPtr| #![trigger krnl.allc_1g_mp.spec_index(a)] krnl.allc_1g_mp.dom().contains(a) ==> {
                 &&& krnl.allc_1g_mp.spec_index(a).quota == old(krnl).allc_1g_mp.spec_index(a).quota
                 &&& krnl.allc_1g_mp.spec_index(a).global_pool == old(krnl).allc_1g_mp.spec_index(a).global_pool
-                &&& krnl.allc_1g_mp.spec_index(a).owning_container == old(krnl).allc_1g_mp.spec_index(a).owning_container
+                &&& krnl.allc_1g_mp.spec_index(a).owning_ctn == old(krnl).allc_1g_mp.spec_index(a).owning_ctn
             },
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -903,7 +903,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(x)] lctx.allocator_cache_2m_lock_map().dom().contains(x) ==> x.0 == a2 && index_valid(NUM_CPUS, x.1),
@@ -911,7 +911,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_2m.dom().contains(i)
                 &&& caches_2m[i].state() is WriteLock
                 &&& caches_2m[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
+                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_1g_lock_map().dom().contains(x)] lctx.allocator_cache_1g_lock_map().dom().contains(x) ==> x.0 == a1 && x.1 < c,
@@ -919,7 +919,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_1g.dom().contains(i)
                 &&& caches_1g[i].state() is WriteLock
                 &&& caches_1g[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_1g[i].token() })
+                &&& krnl.allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: caches_1g[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_1g_lock_map(), (a1, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -928,7 +928,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         proof {
             caches_1g.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -977,7 +977,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -1009,7 +1009,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
         ({
             let ro = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view();
             let owner_ro = old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view();
-            let (a4, a2, a1, o4, o2) = (ro.allocator_ptr_4k, ro.allocator_ptr_2m, ro.allocator_ptr_1g, owner_ro.allocator_ptr_4k, owner_ro.allocator_ptr_2m);
+            let (a4, a2, a1, o4, o2) = (ro.allc_ptr_4k, ro.allc_ptr_2m, ro.allc_ptr_1g, owner_ro.allc_ptr_4k, owner_ro.allc_ptr_2m);
             &&& final(krnl).allc_4k_mp.spec_index(a4).quota.view() == old(krnl).allc_4k_mp.spec_index(a4).quota.view()
             &&& final(krnl).allc_2m_mp.spec_index(a2).quota.view() == old(krnl).allc_2m_mp.spec_index(a2).quota.view()
             &&& final(krnl).allc_1g_mp.spec_index(a1).quota.view() == old(krnl).allc_1g_mp.spec_index(a1).quota.view()
@@ -1060,18 +1060,18 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner_ptr);
     }
-    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
-    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
-    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
-    let o4 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allocator_ptr_4k;
-    let o2 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allocator_ptr_2m;
+    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_4k;
+    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_2m;
+    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_1g;
+    let o4 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allc_ptr_4k;
+    let o2 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allc_ptr_2m;
     kill_container_wlock_pool_pairs(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, Tracked(&mut *pools_4k), Tracked(&mut *pools_2m));
     let pool_1g = krnl.wlock_allocator_global_pool_1g_ordered(a1, Tracked(&mut *lctx));
     kill_container_wlock_quota_pairs(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a4, o4, a2, o2, Tracked(&mut *quotas_4k), Tracked(&mut *quotas_2m));
     let quota_1g = krnl.wlock_allocator_quota_1g_ordered(a1, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
     (pool_1g, quota_1g)

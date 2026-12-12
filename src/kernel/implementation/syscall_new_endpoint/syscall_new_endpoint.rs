@@ -50,21 +50,21 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         &&& krnl.ctn_mp.dom().contains(cpu.owning_container())
         &&& krnl.prc_mp.dom().contains(cpu.current_process().unwrap())
         &&& krnl.thrd_mp.dom().contains(cpu.current_thread().unwrap())
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().owning_container == cpu.owning_container()
-        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_ghost().owned_processes.view().contains(cpu.current_process().unwrap())
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_proc == cpu.current_process().unwrap()
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_container == cpu.owning_container()
+        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().owning_ctn == cpu.owning_container()
+        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_ghost().owned_prcs.view().contains(cpu.current_process().unwrap())
+        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_prc == cpu.current_process().unwrap()
+        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_ctn == cpu.owning_container()
         &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().state == (ThreadState::RUNNING { cpu_id })
         &&& !krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view().zombie
-        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().container_depth
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().container_depth == cpu.view().container_depth
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().depth == cpu.view().process_depth
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().container_depth == cpu.view().container_depth
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().process_depth == cpu.view().process_depth
+        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().ctn_depth
+        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().ctn_depth == cpu.view().ctn_depth
+        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().depth == cpu.view().prc_depth
+        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().ctn_depth == cpu.view().ctn_depth
+        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().prc_depth == cpu.view().prc_depth
     }) by {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap());
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap());
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap());
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
     };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
@@ -130,7 +130,7 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
     }
     let Tracked(thread_lock_perm) = thread_res.unwrap();
     let thread_ref = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
-    let target_in_use = thread_ref.endpoint_descriptors.get(edp_idx).is_some();
+    let target_in_use = thread_ref.edp_descriptors.get(edp_idx).is_some();
     let no_quota = thread_ref.quota_4k == 0;
     if target_in_use || no_quota {
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));

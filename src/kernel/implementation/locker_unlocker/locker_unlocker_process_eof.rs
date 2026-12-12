@@ -44,15 +44,15 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(killer_process),
         killer_held_context(pre, pre_lctx, killer_process, killer_thread, pre_lctx.container_lock_map().dom()),
-        killer_info.process == killer_process,
+        killer_info.prc_ptr == killer_process,
         ({
             let process = pre.prc_mp.spec_index(prc_ptr).view_rodata().view();
             ||| process.parent is Some && typed_lock_map_contains_mode(pre_lctx.process_lock_map(), process.parent->Some_0, TypedLockMode::Write)
             ||| {
                 &&& process.parent is None
-                &&& pre.ctn_mp.spec_index(process.owning_container).view().root_process == prc_ptr
-                &&& pre.ctn_mp.spec_index(process.owning_container).killer_info() == Some(killer_info)
-                &&& typed_lock_map_contains_mode(pre_lctx.container_lock_map(), process.owning_container, TypedLockMode::Write)
+                &&& pre.ctn_mp.spec_index(process.owning_ctn).view().root_prc == prc_ptr
+                &&& pre.ctn_mp.spec_index(process.owning_ctn).killer_info() == Some(killer_info)
+                &&& typed_lock_map_contains_mode(pre_lctx.container_lock_map(), process.owning_ctn, TypedLockMode::Write)
             }
         }),
         typed_lock_maps_aligned(&pre, &pre_lctx),
@@ -70,7 +70,7 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
             &&& post.prc_mp.spec_index(prc_ptr).killer_info() == Some(killer_info)
             &&& post.prc_mp.spec_index(prc_ptr).inv()
             &&& post.prc_mp.spec_index(prc_ptr).locking_thread() is Write
-            &&& post.prc_mp.spec_index(prc_ptr).locking_thread()->Write_thread_id == pre_lctx.thread_id()
+            &&& post.prc_mp.spec_index(prc_ptr).locking_thread()->Write_thrd_id == pre_lctx.thread_id()
             &&& post.prc_mp.spec_index(prc_ptr).view().state.view() == if pre.prc_mp.spec_index(prc_ptr).view().zombie { pre.prc_mp.spec_index(prc_ptr).view().state.view() } else { ProcessState::Killing }
         },
     ensures
@@ -94,7 +94,7 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
         if process.parent is Some {
             pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), process.parent->Some_0);
         } else {
-            pre.ctn_mp.typed_lock_map_aligned_write_at(pre_lctx.container_lock_map(), pre_lctx.thread_id(), process.owning_container);
+            pre.ctn_mp.typed_lock_map_aligned_write_at(pre_lctx.container_lock_map(), pre_lctx.thread_id(), process.owning_ctn);
         }
     };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
@@ -117,9 +117,9 @@ pub(super) proof fn wunlock_process_eof(pre: KernelK, post: KernelK, pre_lctx: L
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.spec_index(prc_ptr).being_killed() == false,
         forall|d: RwLockProcessPtr| #![trigger pre_lctx.process_lock_map().dom().contains(d)] pre_lctx.process_lock_map().dom().contains(d) && pre.prc_mp.spec_index(d).killer_info() is Some
-            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.process != prc_ptr && pre.prc_mp.spec_index(d).view_rodata().view().parent != Some(prc_ptr),
+            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.prc_ptr != prc_ptr && pre.prc_mp.spec_index(d).view_rodata().view().parent != Some(prc_ptr),
         forall|c: RwLockContainerPtr| #![trigger pre_lctx.container_lock_map().dom().contains(c)] pre_lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some
-            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.process != prc_ptr,
+            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr != prc_ptr,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running || pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
         typed_lock_map_contains_mode(pre_lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_maps_aligned(&pre, &pre_lctx),

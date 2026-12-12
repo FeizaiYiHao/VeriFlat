@@ -12,9 +12,9 @@ pub fn return_free_quota_4k(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(owner),
         old(krnl).ctn_mp.spec_index(owner).view_rodata().view().depth == depth,
-        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
-        depth <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth,
-        if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { owner == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
+        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
+        depth <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth,
+        if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { owner == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_ctn_seq.view().spec_index(depth as int) == owner },
         old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.is_init(),
         *old(counter) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -42,22 +42,22 @@ pub fn return_free_quota_4k(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner
         final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
             indirect_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { 0usize } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() },
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 0usize } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() },
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()
-            == if depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, 0usize) }
+            == if depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, 0usize) }
             else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() },
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.inv(),
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread(),
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.lock_id(),
         final(krnl).allc_4k_mp.unchanged_except(&old(krnl).allc_4k_mp, allc_ptr),
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().value == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().value + *old(counter),
-        final(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages == old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages,
+        final(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs == old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs,
         final(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches,
         final(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool,
         *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         kernel_container_quota_4k_changed(old(krnl), final(krnl), owner, *old(counter) as int),
 {
-    assert(krnl.allc_4k_mp.spec_index(allc_ptr).quota.view().value as int + *counter as int <= krnl.allc_4k_mp.spec_index(allc_ptr).total_free_pages.view()) by { kernel_inv_implies_allocator_4k_quota_plus_thread_pending_le_total_free_pages(krnl, thrd_ptr, owner, depth); };
+    assert(krnl.allc_4k_mp.spec_index(allc_ptr).quota.view().value as int + *counter as int <= krnl.allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view()) by { kernel_inv_implies_allocator_4k_quota_plus_thread_pending_le_total_free_pages(krnl, thrd_ptr, owner, depth); };
     let amount = *counter;
     assert(krnl.allc_4k_mp.perms_wf() && krnl.allc_4k_mp.dom().contains(allc_ptr)) by {
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);

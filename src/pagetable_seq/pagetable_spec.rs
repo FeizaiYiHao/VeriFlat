@@ -8,7 +8,7 @@ use super::pagemap::*;
 
 /// A sequential page table (the kernel's default table). `mapping_4k`, `mapping_2m` and `mapping_1g` hold every user leaf
 /// whose kernel_present bit is set; a leaf whose present bit is also set is visible to page walks.
-/// `l3_rev_map`, `l2_rev_map` and `l1_rev_map` give, for each L3, L2 and L1 page, the path of the entry that links it.
+/// `l3_rev_mp`, `l2_rev_mp` and `l1_rev_mp` give, for each L3, L2 and L1 page, the path of the entry that links it.
 /// `kernel_entries` are the root's kernel L4 entries `[0, kernel_l4_end)`; the user L4 entries start at `kernel_l4_end`.
 /// The `PointsTo` maps are public only because public open specs name them; they are not a write interface.
 pub struct PageTable {
@@ -16,17 +16,17 @@ pub struct PageTable {
     pub pcid: Option<Pcid>,
     pub kernel_l4_end: usize,
     pub l4_table: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l3_rev_map: Ghost<Map<PageMapPtr, (L4Index)>>,
+    pub l3_rev_mp: Ghost<Map<PageMapPtr, (L4Index)>>,
     pub l3_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l2_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
+    pub l2_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
     pub l2_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l1_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
+    pub l1_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
     pub l1_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
     pub mapping_4k: Ghost<Map<VAddr, MapEntry>>,
     pub mapping_2m: Ghost<Map<VAddr, MapEntry>>,
     pub mapping_1g: Ghost<Map<VAddr, MapEntry>>,
     pub kernel_entries: Ghost<Seq<PageEntry>>,
-    pub proc_ptr: RwLockProcessPtr
+    pub prc_ptr: RwLockProcessPtr
 }
 
 /// The page-table mappings, VT-d domain id, and outer lock mode visible through a process.
@@ -34,7 +34,7 @@ pub struct PageTable {
 /// Directory topology, backing page-map pages, CR3/PCID bookkeeping, and the
 /// owning process pointer are kernel implementation state. A CPU table never has a domain id.  Publishing or
 /// removing an abstract mapping changes this view; preparing an empty walk
-/// does not. `pagetable_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
+/// does not. `pt_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
 /// table; it is empty for an IOMMU table.
 pub ghost struct PageTableU {
     pub lock_state: LockStateU,
@@ -42,7 +42,7 @@ pub ghost struct PageTableU {
     pub mapping_4k: Map<VAddr, MapEntry>,
     pub mapping_2m: Map<VAddr, MapEntry>,
     pub mapping_1g: Map<VAddr, MapEntry>,
-    pub pagetable_window_locks: Map<WindowVa, LockStateU>,
+    pub pt_window_locks: Map<WindowVa, LockStateU>,
     /// Each PCI function the process owns, with its number of BAR mappings; empty for an IOMMU table.
     pub pci_functions: Map<PciBdf, nat>,
 }
@@ -97,24 +97,24 @@ impl PageTable {
             ret.kernel_entries =~= kernel_entries_ghost,
             ret.is_empty(),
             ret.page_closure() =~= set![page_map_ptr],
-            ret.proc_ptr == proc_ptr,
+            ret.prc_ptr == proc_ptr,
     {
         let mut ret = Self {
             cr3: page_map_ptr,
             pcid,
             kernel_l4_end: mem_end_l4_index,
             l4_table: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l3_rev_map: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
+            l3_rev_mp: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
             l3_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l2_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
+            l2_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
             l2_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l1_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
+            l1_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
             l1_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
             mapping_4k: Ghost(Map::<VAddr, MapEntry>::empty()),
             mapping_2m: Ghost(Map::<VAddr, MapEntry>::empty()),
             mapping_1g: Ghost(Map::<VAddr, MapEntry>::empty()),
             kernel_entries: kernel_entries_ghost,
-            proc_ptr: proc_ptr,
+            prc_ptr: proc_ptr,
         };
         proof {
             ret.l4_table.borrow_mut().tracked_insert(page_map_ptr, page_map_perm);
@@ -567,21 +567,21 @@ impl PageTable {
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> {
-                let l4i = self.l3_rev_map.view().spec_index(p);
+                let l4i = self.l3_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i)
                 &&& self.spec_resolve_mapping_l4(l4i) is Some && self.spec_resolve_mapping_l4(l4i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i) = self.l2_rev_map.view().spec_index(p);
+                let (l4i, l3i) = self.l2_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 &&& self.spec_resolve_mapping_l3(l4i, l3i) is Some && self.spec_resolve_mapping_l3(l4i, l3i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l1_tables.view().dom().contains(p)]
             self.l1_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i, l2i) = self.l1_rev_map.view().spec_index(p);
+                let (l4i, l3i, l2i) = self.l1_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 &&& self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == p
             }

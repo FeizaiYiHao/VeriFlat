@@ -64,7 +64,7 @@ impl IommuTLB {
         let ret = Self {
             domain_tlbs: Ghost(Map::new(domain_ids, |_did: VtdDomainId| SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })),
             context_cache: Ghost(Map::empty()),
-            structure_caches: Ghost(Map::new(domain_ids, |_did: VtdDomainId| PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() })),
+            structure_caches: Ghost(Map::new(domain_ids, |_did: VtdDomainId| PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() })),
             pending_dma: Ghost(Set::empty()),
         };
         assert(ret.inv()) by { reveal(IommuTLB::inv); }
@@ -100,7 +100,7 @@ impl IommuTLB {
     {
         unsafe { veriflat_iommu_invalidate_domain(did); }
         self.domain_tlbs = Ghost(self.domain_tlbs.view().insert(did, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
         self.context_cache = Ghost(Map::new(self.context_cache.view().dom().filter(|bdf: PciBdf| self.context_cache.view()[bdf].1 != did), |bdf: PciBdf| self.context_cache.view()[bdf]));
         self.pending_dma = Ghost(self.pending_dma.view().filter(|r: PendingDma| r.did != did));
     }
@@ -130,7 +130,7 @@ impl IommuTLB {
     {
         unsafe { veriflat_iommu_invalidate_iotlb_domain(did); }
         self.domain_tlbs = Ghost(self.domain_tlbs.view().insert(did, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
         self.pending_dma = Ghost(self.pending_dma.view().filter(|r: PendingDma| r.did != did));
     }
 

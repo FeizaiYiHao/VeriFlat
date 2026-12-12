@@ -22,7 +22,7 @@ pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
 /// gets an IOMMU table, and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4k, pub regs: Registers, pub endpoint_index: Option<EndpointIdx>, pub with_iommu: bool,
+    pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool,
     pub child: Option<RwLockProcessPtr>,
 }
 
@@ -30,8 +30,8 @@ pub ghost struct NewProcessProgress {
 /// registers, the caller's descriptor whose endpoint seeds the root thread, and the child container
 /// once it is published.
 pub ghost struct NewContainerProgress {
-    pub range: VaRange4k, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers,
-    pub endpoint_index: Option<EndpointIdx>, pub child_container: Option<RwLockContainerPtr>,
+    pub range: VaRange4k, pub funding: usize, pub prc_quota: usize, pub transfer_cpu_id: CpuId, pub regs: Registers,
+    pub edp_idx: Option<EndpointIdx>, pub child_ctn: Option<RwLockContainerPtr>,
 }
 
 /// The syscall a share belongs to, with the objects and arguments its later steps need.
@@ -48,8 +48,8 @@ pub ghost enum Share4kOrigin {
 pub ghost enum KillStage {
     /// No thread of the process is marked: the kill descends into a child, marks a thread, or reclaims the process.
     Walk,
-    /// The process's first thread `thread` is marked and write-held until it leaves the process.
-    Thread { thread: RwLockThreadPtr },
+    /// The process's first thread `thrd_ptr` is marked and write-held until it leaves the process.
+    Thread { thrd_ptr: RwLockThreadPtr },
     /// The process's page table and IOMMU table are write-locked while its leaves are reclaimed; `flushed` records that
     /// the released translations are gone from every cpu.
     Reclaim { flushed: bool },
@@ -65,8 +65,8 @@ pub ghost enum KillStage {
 pub ghost enum ContainerKillStage {
     /// The kill descends into a child container, marks the container's root process, or moves on to its cpus.
     Walk,
-    /// The kill works on the marked process `process` of the container at `stage`.
-    Process { process: RwLockProcessPtr, stage: KillStage },
+    /// The kill works on the marked process `prc_ptr` of the container at `stage`.
+    Process { prc_ptr: RwLockProcessPtr, stage: KillStage },
     /// The container owns neither children nor processes: its cpus move to the killer's container.
     Cpus,
     /// No cpu belongs to the container: its free pages move to the killer's container.
@@ -114,19 +114,19 @@ pub ghost enum SyscallProgress {
     /// Sharing the first `shared` pages of `source_range` into `target_range` for `origin`; `directory` is the
     /// target-table directory level installed for the next page.
     Share4k { source_range: VaRange4k, target_range: VaRange4k, shared: usize, directory: Map4kDirectory, origin: Share4kOrigin },
-    /// A pages rendezvous with `peer` before its checks, with both page tables locked as `tables`, or
+    /// A pages rendezvous with `peer` before its checks, with both page tables locked as `phase`, or
     /// after its page tables are released with the recorded result.
-    IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, tables: IpcPagesPhase, released: Option<RetValueType> },
+    IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, phase: IpcPagesPhase, result: Option<RetValueType> },
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
-    /// own payload names descriptor `payload_index`.
-    IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_index: EndpointIdx },
+    /// own payload names descriptor `payload_edp_idx`.
+    IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_edp_idx: EndpointIdx },
     /// A reply whose recorded caller is dangling (killed): the callee has taken over `caller` and is reclaiming the
     /// dangling chain before releasing.
     ReplyDangling { caller: RwLockThreadPtr },
-    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `endpoint_index`.
-    NewThread { regs: Registers, endpoint_index: Option<EndpointIdx> },
-    /// Endpoint creation that installs the new endpoint at descriptor `slot`.
-    NewEndpoint { slot: EndpointIdx },
+    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `edp_idx`.
+    NewThread { regs: Registers, edp_idx: Option<EndpointIdx> },
+    /// Endpoint creation that installs the new endpoint at descriptor `edp_idx`.
+    NewEndpoint { edp_idx: EndpointIdx },
     /// Thread exit that has released every descriptor below `next`.
     ThreadExit { next: EndpointIdx },
     /// Exit of a process's last thread while its page table is write-locked: 4k leaves are being unmapped,
@@ -138,10 +138,10 @@ pub ghost enum SyscallProgress {
 
     /// Exit of a process's last thread after its page table is empty and unlocked, before the thread is destroyed.
     ThreadExitTablesEmptied,
-    /// Kill of a child's subtree while the killer works on the marked process `process`.
-    KillProcess { process: RwLockProcessPtr, stage: KillStage },
-    /// Kill of a child container's subtree while the killer works on the marked container `container`.
-    KillContainer { container: RwLockContainerPtr, stage: ContainerKillStage },
+    /// Kill of a child's subtree while the killer works on the marked process `prc_ptr`.
+    KillProcess { prc_ptr: RwLockProcessPtr, stage: KillStage },
+    /// Kill of a child container's subtree while the killer works on the marked container `ctn_ptr`.
+    KillContainer { ctn_ptr: RwLockContainerPtr, stage: ContainerKillStage },
 }
 
 /// The peer of the IPC rendezvous that `progress` records in flight.
@@ -165,16 +165,16 @@ pub struct Thread {
     /// Position in the IPC call chain: one more than its caller's.
     pub call_depth: Ghost<nat>,
 
-    pub owning_container: RwLockContainerPtr,
-    pub container_depth: usize,
-    pub scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>,
+    pub owning_ctn: RwLockContainerPtr,
+    pub ctn_depth: usize,
+    pub sched_linkedlist_node: ExternalNode<RwLockThreadPtr>,
     /// The cpu this thread last ran on; a cross-container wakeup queues it on that cpu's shard.
     pub last_cpu: CpuId,
 
-    pub owning_proc: RwLockProcessPtr,
-    pub process_depth: usize,
-    pub proc_pagetable_ptr: RwLockPageTableRoot,
-    pub proc_linkedlist_node: ExternalNode<RwLockThreadPtr>,
+    pub owning_prc: RwLockProcessPtr,
+    pub prc_depth: usize,
+    pub prc_pt_ptr: RwLockPageTableRoot,
+    pub prc_linkedlist_node: ExternalNode<RwLockThreadPtr>,
 
     /// The thread's own quota, separate from its process's quota; `syscall_alloc_thread_quota_4k`, `_2m` and `_1g` move
     /// quota from the process to the thread.
@@ -184,26 +184,26 @@ pub struct Thread {
 
     /// Pages pulled from the allocator but not yet retyped. These caches may
     /// be non-empty only while this thread is write-locked.
-    pub temp_alloc_cache_4k: Ghost<Set<PagePtr>>,
-    pub temp_alloc_cache_2m: Ghost<Set<PagePtr>>,
-    pub temp_alloc_cache_1g: Ghost<Set<PagePtr>>,
+    pub temp_allc_cache_4k: Ghost<Set<PagePtr>>,
+    pub temp_allc_cache_2m: Ghost<Set<PagePtr>>,
+    pub temp_allc_cache_1g: Ghost<Set<PagePtr>>,
 
-    pub endpoint_descriptors: Array<Option<RwLockEndpointPtr>, MAX_NUM_ENDPOINT_DESCRIPTORS>,
-    pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
-    pub blocking_endpoint_index: Option<EndpointIdx>,
-    pub endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>,
+    pub edp_descriptors: Array<Option<RwLockEndpointPtr>, MAX_NUM_ENDPOINT_DESCRIPTORS>,
+    pub blocking_edp_ptr: Option<RwLockEndpointPtr>,
+    pub blocking_edp_idx: Option<EndpointIdx>,
+    pub edp_linkedlist_node: ExternalNode<RwLockThreadPtr>,
     pub ipc_payload: IpcPayload,
     /// The descriptor slot whose endpoint receives this thread's page faults as calls; None ends the thread at a page fault.
     /// Written only by the thread itself (`set_pager`) under its own lock.
-    pub pager_endpoint_index: Option<EndpointIdx>,
+    pub pager_edp_idx: Option<EndpointIdx>,
 
     /// The syscall result left for this thread when another thread scheduled it out of an endpoint queue or a reply wait;
     /// `Some` only while it is SCHEDULED.
-    pub error_code: Option<RetValueType>,
+    pub pending_ret: Option<RetValueType>,
     /// The saved user registers; the permission is parked here whenever the thread is not RUNNING.
     pub trap_frame: TrapFrameSlot,
 
-    pub upper_container_seq: Ghost<Seq<RwLockContainerPtr>>,
+    pub upper_ctn_seq: Ghost<Seq<RwLockContainerPtr>>,
 
     /// Pages freed to the direct container whose quota has not yet been
     /// batch-returned (free path; batched on wunlock).
@@ -235,24 +235,24 @@ pub ghost struct ThreadU {
     pub state: ThreadState,
     pub caller: Option<RwLockThreadPtr>,
     pub callee: Option<RwLockThreadPtr>,
-    pub owning_container: RwLockContainerPtr,
-    pub owning_proc: RwLockProcessPtr,
+    pub owning_ctn: RwLockContainerPtr,
+    pub owning_prc: RwLockProcessPtr,
     pub last_cpu: CpuId,
     pub quota_4k: usize,
     pub quota_2m: usize,
     pub quota_1g: usize,
-    pub endpoint_descriptors: Seq<Option<RwLockEndpointPtr>>,
-    pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
+    pub edp_descriptors: Seq<Option<RwLockEndpointPtr>>,
+    pub blocking_edp_ptr: Option<RwLockEndpointPtr>,
     pub ipc_payload: IpcPayload,
-    pub pager_endpoint_index: Option<EndpointIdx>,
-    pub error_code: Option<RetValueType>,
+    pub pager_edp_idx: Option<EndpointIdx>,
+    pub pending_ret: Option<RetValueType>,
     pub regs: Registers,
     pub syscall_progress: Option<SyscallProgress>,
-    pub killed: bool,
+    pub being_killed: bool,
 }
 
 impl UserViewHasKillState for ThreadU {
-    open spec fn killed(&self) -> bool { self.killed }
+    open spec fn killed(&self) -> bool { self.being_killed }
 }
 
 impl Thread {
@@ -272,65 +272,65 @@ impl Thread {
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
             ret.last_cpu == 0,
             ret.current_lock_major() == THREAD_LOCK_MAJOR,
-            ret.owning_container == owning_container,
-            ret.container_depth == 0,
-            ret.owning_proc == owning_proc,
-            ret.process_depth == 0,
-            ret.proc_pagetable_ptr == proc_pagetable_ptr,
-            ret.upper_container_seq.view() == Seq::<RwLockContainerPtr>::empty(),
-            ret.endpoint_descriptors.spec_index(0) == Some(edp_ptr),
-            forall|edp_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) && edp_idx != 0 ==> ret.endpoint_descriptors.spec_index(edp_idx) is None,
+            ret.owning_ctn == owning_container,
+            ret.ctn_depth == 0,
+            ret.owning_prc == owning_proc,
+            ret.prc_depth == 0,
+            ret.prc_pt_ptr == proc_pagetable_ptr,
+            ret.upper_ctn_seq.view() == Seq::<RwLockContainerPtr>::empty(),
+            ret.edp_descriptors.spec_index(0) == Some(edp_ptr),
+            forall|edp_idx: EndpointIdx| #![trigger ret.edp_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) && edp_idx != 0 ==> ret.edp_descriptors.spec_index(edp_idx) is None,
             ret.ipc_payload is Empty,
-            ret.pager_endpoint_index is None,
-            ret.error_code is None,
+            ret.pager_edp_idx is None,
+            ret.pending_ret is None,
             ret.caller is None,
             ret.callee is None,
             ret.trap_frame.is_none(),
             ret.trap_frame.addr() == trap_frame.addr(),
-            ret.blocking_endpoint_ptr is None,
-            ret.blocking_endpoint_index is None,
+            ret.blocking_edp_ptr is None,
+            ret.blocking_edp_idx is None,
             ret.free_quota_pending_empty(),
             ret.syscall_progress.view() is None,
             ret.temp_alloc_empty(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
             ret.quota_1g == 0,
-            ret.endpoint_linkedlist_node.is_init(),
-            ret.scheduler_linkedlist_node.is_init(),
-            ret.proc_linkedlist_node.is_init(),
-            ret.scheduler_linkedlist_node == scheduler_linkedlist_node,
-            ret.proc_linkedlist_node == proc_linkedlist_node,
-            ret.endpoint_linkedlist_node == endpoint_linkedlist_node,
+            ret.edp_linkedlist_node.is_init(),
+            ret.sched_linkedlist_node.is_init(),
+            ret.prc_linkedlist_node.is_init(),
+            ret.sched_linkedlist_node == scheduler_linkedlist_node,
+            ret.prc_linkedlist_node == proc_linkedlist_node,
+            ret.edp_linkedlist_node == endpoint_linkedlist_node,
     {
         let mut thread = Self::new_fresh(owning_container, 0, owning_proc, 0, proc_pagetable_ptr, Ghost(Seq::empty()), scheduler_linkedlist_node, proc_linkedlist_node, endpoint_linkedlist_node,
             trap_frame);
-        thread.endpoint_descriptors.set(0, Some(edp_ptr));
+        thread.edp_descriptors.set(0, Some(edp_ptr));
         thread
     }
 
     pub open spec fn non_ipc_fields_unchanged(&self, other: &Self) -> bool {
         &&& self.exited == other.exited
-        &&& self.owning_container == other.owning_container
+        &&& self.owning_ctn == other.owning_ctn
         &&& self.call_depth == other.call_depth
         &&& self.syscall_progress == other.syscall_progress
-        &&& self.container_depth == other.container_depth
-        &&& self.scheduler_linkedlist_node.addr() == other.scheduler_linkedlist_node.addr()
+        &&& self.ctn_depth == other.ctn_depth
+        &&& self.sched_linkedlist_node.addr() == other.sched_linkedlist_node.addr()
         &&& self.last_cpu == other.last_cpu
-        &&& self.owning_proc == other.owning_proc
-        &&& self.process_depth == other.process_depth
-        &&& self.proc_pagetable_ptr == other.proc_pagetable_ptr
-        &&& self.proc_linkedlist_node.addr() == other.proc_linkedlist_node.addr()
-        &&& self.proc_linkedlist_node.is_init() == other.proc_linkedlist_node.is_init()
+        &&& self.owning_prc == other.owning_prc
+        &&& self.prc_depth == other.prc_depth
+        &&& self.prc_pt_ptr == other.prc_pt_ptr
+        &&& self.prc_linkedlist_node.addr() == other.prc_linkedlist_node.addr()
+        &&& self.prc_linkedlist_node.is_init() == other.prc_linkedlist_node.is_init()
         &&& self.quota_4k == other.quota_4k
         &&& self.quota_2m == other.quota_2m
         &&& self.quota_1g == other.quota_1g
-        &&& self.temp_alloc_cache_4k == other.temp_alloc_cache_4k
-        &&& self.temp_alloc_cache_2m == other.temp_alloc_cache_2m
-        &&& self.temp_alloc_cache_1g == other.temp_alloc_cache_1g
-        &&& self.endpoint_descriptors == other.endpoint_descriptors
-        &&& self.pager_endpoint_index == other.pager_endpoint_index
-        &&& self.endpoint_linkedlist_node.addr() == other.endpoint_linkedlist_node.addr()
-        &&& self.upper_container_seq == other.upper_container_seq
+        &&& self.temp_allc_cache_4k == other.temp_allc_cache_4k
+        &&& self.temp_allc_cache_2m == other.temp_allc_cache_2m
+        &&& self.temp_allc_cache_1g == other.temp_allc_cache_1g
+        &&& self.edp_descriptors == other.edp_descriptors
+        &&& self.pager_edp_idx == other.pager_edp_idx
+        &&& self.edp_linkedlist_node.addr() == other.edp_linkedlist_node.addr()
+        &&& self.upper_ctn_seq == other.upper_ctn_seq
         &&& self.free_quota_pending_fields_unchanged(other)
     }
 
@@ -384,29 +384,29 @@ impl Thread {
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
             ret.last_cpu == 0,
             ret.current_lock_major() == THREAD_LOCK_MAJOR,
-            ret.owning_container == owning_container,
-            ret.container_depth == container_depth,
-            ret.owning_proc == owning_proc,
-            ret.process_depth == process_depth,
-            ret.proc_pagetable_ptr == proc_pagetable_ptr,
-            ret.upper_container_seq.view() == upper_container_seq.view(),
+            ret.owning_ctn == owning_container,
+            ret.ctn_depth == container_depth,
+            ret.owning_prc == owning_proc,
+            ret.prc_depth == process_depth,
+            ret.prc_pt_ptr == proc_pagetable_ptr,
+            ret.upper_ctn_seq.view() == upper_container_seq.view(),
             !ret.state.is_endpoint_waiting(),
             (ret.state is WAITING_REPLY) == false,
             (ret.state is SCHEDULED) == false,
             ret.caller is None,
             ret.callee is None,
-            ret.proc_linkedlist_node.is_init(),
-            ret.scheduler_linkedlist_node.is_init(),
-            ret.scheduler_linkedlist_node == scheduler_linkedlist_node,
-            ret.proc_linkedlist_node == proc_linkedlist_node,
-            ret.endpoint_linkedlist_node == endpoint_linkedlist_node,
-            ret.blocking_endpoint_ptr is None,
-            ret.blocking_endpoint_index is None,
-            forall|edp_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) ==> ret.endpoint_descriptors.spec_index(edp_idx) is None,
-            ret.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None),
+            ret.prc_linkedlist_node.is_init(),
+            ret.sched_linkedlist_node.is_init(),
+            ret.sched_linkedlist_node == scheduler_linkedlist_node,
+            ret.prc_linkedlist_node == proc_linkedlist_node,
+            ret.edp_linkedlist_node == endpoint_linkedlist_node,
+            ret.blocking_edp_ptr is None,
+            ret.blocking_edp_idx is None,
+            forall|edp_idx: EndpointIdx| #![trigger ret.edp_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) ==> ret.edp_descriptors.spec_index(edp_idx) is None,
+            ret.edp_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None),
             ret.ipc_payload is Empty,
-            ret.pager_endpoint_index is None,
-            ret.error_code is None,
+            ret.pager_edp_idx is None,
+            ret.pending_ret is None,
             ret.trap_frame.is_none(),
             ret.trap_frame.addr() == trap_frame.addr(),
             ret.free_quota_pending_empty(),
@@ -420,12 +420,12 @@ impl Thread {
         proof { assert_seqs_equal!(endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None), i => {}); }
         let ret = Self {
             exited: Ghost(false),
-            state: ThreadState::RUNNING { cpu_id: 0 }, caller: None, callee: None, call_depth: Ghost(0), owning_container, container_depth,
-            scheduler_linkedlist_node, last_cpu: 0, owning_proc, process_depth, proc_pagetable_ptr,
-            proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_alloc_cache_4k: Ghost(Set::empty()),
-            temp_alloc_cache_2m: Ghost(Set::empty()), temp_alloc_cache_1g: Ghost(Set::empty()), endpoint_descriptors, blocking_endpoint_ptr: None,
-            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IpcPayload::Empty, pager_endpoint_index: None, error_code: None,
-            trap_frame, upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
+            state: ThreadState::RUNNING { cpu_id: 0 }, caller: None, callee: None, call_depth: Ghost(0), owning_ctn: owning_container, ctn_depth: container_depth,
+            sched_linkedlist_node: scheduler_linkedlist_node, last_cpu: 0, owning_prc: owning_proc, prc_depth: process_depth, prc_pt_ptr: proc_pagetable_ptr,
+            prc_linkedlist_node: proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_allc_cache_4k: Ghost(Set::empty()),
+            temp_allc_cache_2m: Ghost(Set::empty()), temp_allc_cache_1g: Ghost(Set::empty()), edp_descriptors: endpoint_descriptors, blocking_edp_ptr: None,
+            blocking_edp_idx: None, edp_linkedlist_node: endpoint_linkedlist_node, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None,
+            trap_frame, upper_ctn_seq: upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_1g: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)), syscall_progress: Ghost(None),
@@ -441,15 +441,15 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
-            old(self).scheduler_linkedlist_node.is_init(),
-            old(self).proc_linkedlist_node.is_init(),
+            old(self).sched_linkedlist_node.is_init(),
+            old(self).prc_linkedlist_node.is_init(),
             index_valid(NUM_CPUS, cpu_id),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
             final(self).inv(),
             *final(self) == (Thread {
                 state: final(self).state, last_cpu: final(self).last_cpu, trap_frame: final(self).trap_frame,
-                scheduler_linkedlist_node: final(self).scheduler_linkedlist_node, proc_linkedlist_node: final(self).proc_linkedlist_node,
+                sched_linkedlist_node: final(self).sched_linkedlist_node, prc_linkedlist_node: final(self).prc_linkedlist_node,
                 ..*old(self)
             }),
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
@@ -457,22 +457,22 @@ impl Thread {
             final(self).current_lock_major() == THREAD_SCHEDULED_LOCK_MAJOR,
             final(self).trap_frame.view() == Some(*initial_regs),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
-            !final(self).scheduler_linkedlist_node.is_init(),
-            !final(self).proc_linkedlist_node.is_init(),
-            final(self).scheduler_linkedlist_node.addr() == old(self).scheduler_linkedlist_node.addr(),
-            final(self).proc_linkedlist_node.addr() == old(self).proc_linkedlist_node.addr(),
-            ret.0 == final(self).scheduler_linkedlist_node.addr(),
+            !final(self).sched_linkedlist_node.is_init(),
+            !final(self).prc_linkedlist_node.is_init(),
+            final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
+            final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
+            ret.0 == final(self).sched_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
-            ret.2 == final(self).proc_linkedlist_node.addr(),
+            ret.2 == final(self).prc_linkedlist_node.addr(),
             ret.3.view().is_init(),
             ret.3.view().addr() == ret.2,
             ret.3.view().value().view() == thrd_ptr,
     {
-        let (sched_node_addr, mut sched_node_perm) = self.scheduler_linkedlist_node.take();
+        let (sched_node_addr, mut sched_node_perm) = self.sched_linkedlist_node.take();
         node_update_value(sched_node_addr, &mut sched_node_perm, thrd_ptr);
-        let (process_node_addr, mut process_node_perm) = self.proc_linkedlist_node.take();
+        let (process_node_addr, mut process_node_perm) = self.prc_linkedlist_node.take();
         node_update_value(process_node_addr, &mut process_node_perm, thrd_ptr);
         let tracked mut frame_perm = frame.get();
         PPtr::<Registers>::from_usize(self.trap_frame.addr()).write(Tracked(&mut frame_perm), *initial_regs);
@@ -487,17 +487,17 @@ impl Thread {
 impl Thread {
     pub fn consume_staged_4k(&mut self, pg_ptr: PagePtr)
         requires
-            old(self).temp_alloc_cache_4k.view().contains(pg_ptr),
+            old(self).temp_allc_cache_4k.view().contains(pg_ptr),
             old(self).quota_4k >= 1,
         ensures
             old(self).inv() ==> final(self).inv(),
-            *final(self) == (Thread { quota_4k: final(self).quota_4k, temp_alloc_cache_4k: final(self).temp_alloc_cache_4k, ..*old(self) }),
-            final(self).temp_alloc_cache_4k.view() == old(self).temp_alloc_cache_4k.view().remove(pg_ptr),
-            final(self).temp_alloc_cache_4k.view().len() == old(self).temp_alloc_cache_4k.view().len() - 1,
+            *final(self) == (Thread { quota_4k: final(self).quota_4k, temp_allc_cache_4k: final(self).temp_allc_cache_4k, ..*old(self) }),
+            final(self).temp_allc_cache_4k.view() == old(self).temp_allc_cache_4k.view().remove(pg_ptr),
+            final(self).temp_allc_cache_4k.view().len() == old(self).temp_allc_cache_4k.view().len() - 1,
             final(self).quota_4k == old(self).quota_4k - 1,
     {
-        let ghost old_cache = self.temp_alloc_cache_4k.view();
-        self.temp_alloc_cache_4k = Ghost(old_cache.remove(pg_ptr));
+        let ghost old_cache = self.temp_allc_cache_4k.view();
+        self.temp_allc_cache_4k = Ghost(old_cache.remove(pg_ptr));
         self.quota_4k = self.quota_4k - 1;
     }
 
@@ -509,19 +509,19 @@ impl Thread {
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { state: final(self).state, error_code: final(self).error_code, trap_frame: final(self).trap_frame, scheduler_linkedlist_node: final(self).scheduler_linkedlist_node, ..*old(self) }),
-            final(self).scheduler_linkedlist_node.addr() == old(self).scheduler_linkedlist_node.addr(),
-            final(self).error_code is None,
+            *final(self) == (Thread { state: final(self).state, pending_ret: final(self).pending_ret, trap_frame: final(self).trap_frame, sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self) }),
+            final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
+            final(self).pending_ret is None,
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
-            ret.0 == final(self).scheduler_linkedlist_node.addr(),
+            ret.0 == final(self).sched_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
         self.trap_frame.put(frame);
-        let (node_addr, mut node_perm) = self.scheduler_linkedlist_node.take();
+        let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
@@ -533,16 +533,16 @@ impl Thread {
             old(self).state is SCHEDULED,
             index_valid(NUM_CPUS, cpu_id),
             node_perm.view().is_init(),
-            node_perm.view().addr() == old(self).scheduler_linkedlist_node.addr(),
+            node_perm.view().addr() == old(self).sched_linkedlist_node.addr(),
         ensures
             final(self).inv(),
             *final(self) == (Thread {
-                state: final(self).state, error_code: final(self).error_code, trap_frame: final(self).trap_frame, scheduler_linkedlist_node: final(self).scheduler_linkedlist_node,
+                state: final(self).state, pending_ret: final(self).pending_ret, trap_frame: final(self).trap_frame, sched_linkedlist_node: final(self).sched_linkedlist_node,
                 last_cpu: cpu_id, ..*old(self)
             }),
-            final(self).scheduler_linkedlist_node.addr() == old(self).scheduler_linkedlist_node.addr(),
-            final(self).error_code is None,
-            ret.0 == old(self).error_code,
+            final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
+            final(self).pending_ret is None,
+            ret.0 == old(self).pending_ret,
             final(self).state == (ThreadState::RUNNING { cpu_id }),
             final(self).trap_frame.is_none(),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
@@ -550,10 +550,10 @@ impl Thread {
             ret.2.view().addr() == old(self).trap_frame.addr(),
             ret.2.view().value() == old(self).trap_frame.view()->Some_0,
     {
-        self.scheduler_linkedlist_node.put(node_perm);
+        self.sched_linkedlist_node.put(node_perm);
         let (frame_addr, frame) = self.trap_frame.take();
-        let ret = self.error_code;
-        self.error_code = None;
+        let ret = self.pending_ret;
+        self.pending_ret = None;
         self.state = ThreadState::RUNNING { cpu_id };
         self.last_cpu = cpu_id;
         (ret, frame_addr, frame)
@@ -582,34 +582,34 @@ impl Thread {
             waiting_state is RECEIVING_CALL ==> old(self).caller is None,
             payload.wf(),
             edp_idx_valid(edp_idx),
-            old(self).endpoint_descriptors.spec_index(edp_idx) == Some(edp_ptr),
+            old(self).edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
         ensures
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
-                state: waiting_state, blocking_endpoint_ptr: Some(edp_ptr), blocking_endpoint_index: Some(edp_idx), ipc_payload: payload,
-                trap_frame: final(self).trap_frame, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
+                state: waiting_state, blocking_edp_ptr: Some(edp_ptr), blocking_edp_idx: Some(edp_idx), ipc_payload: payload,
+                trap_frame: final(self).trap_frame, edp_linkedlist_node: final(self).edp_linkedlist_node, ..*old(self)
             }),
-            !final(self).endpoint_linkedlist_node.is_init(),
+            !final(self).edp_linkedlist_node.is_init(),
             final(self).state == waiting_state,
-            final(self).blocking_endpoint_ptr == Some(edp_ptr),
-            final(self).blocking_endpoint_index == Some(edp_idx),
+            final(self).blocking_edp_ptr == Some(edp_ptr),
+            final(self).blocking_edp_idx == Some(edp_idx),
             final(self).ipc_payload =~= payload,
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
             final(self).caller == old(self).caller,
             final(self).syscall_progress == old(self).syscall_progress,
             final(self).callee == old(self).callee,
-            final(self).error_code == old(self).error_code,
-            ret.0 == final(self).endpoint_linkedlist_node.addr(),
+            final(self).pending_ret == old(self).pending_ret,
+            ret.0 == final(self).edp_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
-        let (node_addr, mut node_perm) = self.endpoint_linkedlist_node.take();
+        let (node_addr, mut node_perm) = self.edp_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
-        self.blocking_endpoint_ptr = Some(edp_ptr);
-        self.blocking_endpoint_index = Some(edp_idx);
+        self.blocking_edp_ptr = Some(edp_ptr);
+        self.blocking_edp_idx = Some(edp_idx);
         self.ipc_payload = payload;
         self.trap_frame.put(frame);
         self.state = waiting_state;
@@ -624,35 +624,35 @@ impl Thread {
             old(self).state.is_endpoint_waiting(),
             index_valid(NUM_CPUS, cpu_id),
             endpoint_node_perm.view().is_init(),
-            endpoint_node_perm.view().addr() == old(self).endpoint_linkedlist_node.addr(),
+            endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
-            final(self).blocking_endpoint_ptr is None,
-            final(self).blocking_endpoint_index is None,
-            final(self).endpoint_linkedlist_node.is_init(),
-            final(self).scheduler_linkedlist_node.is_init() == false,
-            final(self).error_code == Some(result),
+            final(self).blocking_edp_ptr is None,
+            final(self).blocking_edp_idx is None,
+            final(self).edp_linkedlist_node.is_init(),
+            final(self).sched_linkedlist_node.is_init() == false,
+            final(self).pending_ret == Some(result),
             final(self).ipc_payload is Empty,
             final(self).trap_frame == old(self).trap_frame,
-            final(self).proc_linkedlist_node == old(self).proc_linkedlist_node,
+            final(self).prc_linkedlist_node == old(self).prc_linkedlist_node,
             final(self).caller == old(self).caller,
             final(self).syscall_progress == old(self).syscall_progress,
             final(self).callee == old(self).callee,
-            ret.0 == final(self).scheduler_linkedlist_node.addr(),
+            ret.0 == final(self).sched_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
-        self.endpoint_linkedlist_node.put(endpoint_node_perm);
-        let (node_addr, mut node_perm) = self.scheduler_linkedlist_node.take();
+        self.edp_linkedlist_node.put(endpoint_node_perm);
+        let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
-        self.blocking_endpoint_ptr = None;
-        self.blocking_endpoint_index = None;
+        self.blocking_edp_ptr = None;
+        self.blocking_edp_idx = None;
         self.ipc_payload = IpcPayload::Empty;
-        self.error_code = Some(result);
+        self.pending_ret = Some(result);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
     }
@@ -663,27 +663,27 @@ impl Thread {
             old(self).inv(),
             old(self).state is SENDING || old(self).state is RECEIVING,
             endpoint_node_perm.view().is_init(),
-            endpoint_node_perm.view().addr() == old(self).endpoint_linkedlist_node.addr(),
+            endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::IPC_TRANSIT { partner, wait: if old(self).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
-            final(self).blocking_endpoint_ptr is None,
-            final(self).blocking_endpoint_index is None,
-            final(self).endpoint_linkedlist_node.is_init(),
-            final(self).scheduler_linkedlist_node == old(self).scheduler_linkedlist_node,
+            final(self).blocking_edp_ptr is None,
+            final(self).blocking_edp_idx is None,
+            final(self).edp_linkedlist_node.is_init(),
+            final(self).sched_linkedlist_node == old(self).sched_linkedlist_node,
             final(self).ipc_payload == old(self).ipc_payload,
-            final(self).error_code == old(self).error_code,
+            final(self).pending_ret == old(self).pending_ret,
             final(self).trap_frame == old(self).trap_frame,
             final(self).caller == old(self).caller,
             final(self).syscall_progress == old(self).syscall_progress,
             final(self).callee == old(self).callee,
     {
         let wait = match self.state { ThreadState::SENDING => IpcWait::Send, _ => IpcWait::Receive };
-        self.endpoint_linkedlist_node.put(endpoint_node_perm);
-        self.blocking_endpoint_ptr = None;
-        self.blocking_endpoint_index = None;
+        self.edp_linkedlist_node.put(endpoint_node_perm);
+        self.blocking_edp_ptr = None;
+        self.blocking_edp_idx = None;
         self.state = ThreadState::IPC_TRANSIT { partner, wait };
     }
 
@@ -697,25 +697,25 @@ impl Thread {
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
-            final(self).blocking_endpoint_ptr is None,
-            final(self).blocking_endpoint_index is None,
-            final(self).endpoint_linkedlist_node == old(self).endpoint_linkedlist_node,
-            final(self).scheduler_linkedlist_node.is_init() == false,
-            final(self).error_code == Some(result),
+            final(self).blocking_edp_ptr is None,
+            final(self).blocking_edp_idx is None,
+            final(self).edp_linkedlist_node == old(self).edp_linkedlist_node,
+            final(self).sched_linkedlist_node.is_init() == false,
+            final(self).pending_ret == Some(result),
             final(self).ipc_payload is Empty,
             final(self).trap_frame == old(self).trap_frame,
             final(self).caller == old(self).caller,
             final(self).syscall_progress == old(self).syscall_progress,
             final(self).callee == old(self).callee,
-            ret.0 == final(self).scheduler_linkedlist_node.addr(),
+            ret.0 == final(self).sched_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
-        let (node_addr, mut node_perm) = self.scheduler_linkedlist_node.take();
+        let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.ipc_payload = IpcPayload::Empty;
-        self.error_code = Some(result);
+        self.pending_ret = Some(result);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
     }
@@ -728,22 +728,22 @@ impl Thread {
             old(self).state is CALLING,
             thrd_ptr != callee_ptr,
             endpoint_node_perm.view().is_init(),
-            endpoint_node_perm.view().addr() == old(self).endpoint_linkedlist_node.addr(),
+            endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
-                state: ThreadState::WAITING_REPLY { in_interrupt: old(self).state->CALLING_in_interrupt }, callee: Some(callee_ptr), blocking_endpoint_ptr: None,
-                blocking_endpoint_index: None, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
+                state: ThreadState::WAITING_REPLY { in_interrupt: old(self).state->CALLING_in_interrupt }, callee: Some(callee_ptr), blocking_edp_ptr: None,
+                blocking_edp_idx: None, edp_linkedlist_node: final(self).edp_linkedlist_node, ..*old(self)
             }),
-            final(self).endpoint_linkedlist_node.is_init(),
-            final(self).endpoint_linkedlist_node.addr() == old(self).endpoint_linkedlist_node.addr(),
+            final(self).edp_linkedlist_node.is_init(),
+            final(self).edp_linkedlist_node.addr() == old(self).edp_linkedlist_node.addr(),
     {
         let in_interrupt = match self.state { ThreadState::CALLING { in_interrupt } => in_interrupt, _ => false };
-        self.endpoint_linkedlist_node.put(endpoint_node_perm);
-        self.blocking_endpoint_ptr = None;
-        self.blocking_endpoint_index = None;
+        self.edp_linkedlist_node.put(endpoint_node_perm);
+        self.blocking_edp_ptr = None;
+        self.blocking_edp_idx = None;
         self.callee = Some(callee_ptr);
         self.state = ThreadState::WAITING_REPLY { in_interrupt };
     }
@@ -796,26 +796,26 @@ impl Thread {
             thrd_ptr != caller_ptr,
             index_valid(NUM_CPUS, cpu_id),
             endpoint_node_perm.view().is_init(),
-            endpoint_node_perm.view().addr() == old(self).endpoint_linkedlist_node.addr(),
+            endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
             final(self).inv(),
             *final(self) == (Thread {
-                state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), call_depth: Ghost(caller_depth.view() + 1), blocking_endpoint_ptr: None,
-                blocking_endpoint_index: None, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, last_cpu: cpu_id, trap_frame: final(self).trap_frame, ..*old(self)
+                state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), call_depth: Ghost(caller_depth.view() + 1), blocking_edp_ptr: None,
+                blocking_edp_idx: None, edp_linkedlist_node: final(self).edp_linkedlist_node, last_cpu: cpu_id, trap_frame: final(self).trap_frame, ..*old(self)
             }),
-            final(self).endpoint_linkedlist_node.is_init(),
-            final(self).endpoint_linkedlist_node.addr() == old(self).endpoint_linkedlist_node.addr(),
+            final(self).edp_linkedlist_node.is_init(),
+            final(self).edp_linkedlist_node.addr() == old(self).edp_linkedlist_node.addr(),
             final(self).trap_frame.is_none(),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
             ret.0 == old(self).trap_frame.addr(),
             ret.1.view().addr() == old(self).trap_frame.addr(),
             ret.1.view().value() == old(self).trap_frame.view()->Some_0,
     {
-        self.endpoint_linkedlist_node.put(endpoint_node_perm);
+        self.edp_linkedlist_node.put(endpoint_node_perm);
         let (frame_addr, frame) = self.trap_frame.take();
-        self.blocking_endpoint_ptr = None;
-        self.blocking_endpoint_index = None;
+        self.blocking_edp_ptr = None;
+        self.blocking_edp_idx = None;
         self.caller = Some(caller_ptr);
         self.call_depth = Ghost(caller_depth.view() + 1);
         self.last_cpu = cpu_id;
@@ -855,19 +855,19 @@ impl Thread {
         ensures
             final(self).inv(),
             *final(self) == (Thread {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result), scheduler_linkedlist_node: final(self).scheduler_linkedlist_node, ..*old(self)
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(result), sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self)
             }),
-            !final(self).scheduler_linkedlist_node.is_init(),
-            final(self).scheduler_linkedlist_node.addr() == old(self).scheduler_linkedlist_node.addr(),
-            ret.0 == final(self).scheduler_linkedlist_node.addr(),
+            !final(self).sched_linkedlist_node.is_init(),
+            final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
+            ret.0 == final(self).sched_linkedlist_node.addr(),
             ret.1.view().is_init(),
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
-        let (node_addr, mut node_perm) = self.scheduler_linkedlist_node.take();
+        let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.callee = None;
-        self.error_code = Some(result);
+        self.pending_ret = Some(result);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
     }
@@ -892,15 +892,15 @@ impl Thread {
             old(self).inv(),
             old(self).state is SCHEDULED,
             scheduler_node_perm.view().is_init(),
-            scheduler_node_perm.view().addr() == old(self).scheduler_linkedlist_node.addr(),
+            scheduler_node_perm.view().addr() == old(self).sched_linkedlist_node.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { state: ThreadState::KILLED, error_code: None, scheduler_linkedlist_node: final(self).scheduler_linkedlist_node, ..*old(self) }),
-            final(self).scheduler_linkedlist_node.is_init(),
-            final(self).scheduler_linkedlist_node.addr() == old(self).scheduler_linkedlist_node.addr(),
+            *final(self) == (Thread { state: ThreadState::KILLED, pending_ret: None, sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self) }),
+            final(self).sched_linkedlist_node.is_init(),
+            final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
     {
-        self.scheduler_linkedlist_node.put(scheduler_node_perm);
-        self.error_code = None;
+        self.sched_linkedlist_node.put(scheduler_node_perm);
+        self.pending_ret = None;
         self.state = ThreadState::KILLED;
     }
 
@@ -910,18 +910,18 @@ impl Thread {
             old(self).inv(),
             old(self).state.is_endpoint_waiting(),
             endpoint_node_perm.view().is_init(),
-            endpoint_node_perm.view().addr() == old(self).endpoint_linkedlist_node.addr(),
+            endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
         ensures
             final(self).inv(),
             *final(self) == (Thread {
-                state: ThreadState::KILLED, blocking_endpoint_ptr: None, blocking_endpoint_index: None, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
+                state: ThreadState::KILLED, blocking_edp_ptr: None, blocking_edp_idx: None, edp_linkedlist_node: final(self).edp_linkedlist_node, ..*old(self)
             }),
-            final(self).endpoint_linkedlist_node.is_init(),
-            final(self).endpoint_linkedlist_node.addr() == old(self).endpoint_linkedlist_node.addr(),
+            final(self).edp_linkedlist_node.is_init(),
+            final(self).edp_linkedlist_node.addr() == old(self).edp_linkedlist_node.addr(),
     {
-        self.endpoint_linkedlist_node.put(endpoint_node_perm);
-        self.blocking_endpoint_ptr = None;
-        self.blocking_endpoint_index = None;
+        self.edp_linkedlist_node.put(endpoint_node_perm);
+        self.blocking_edp_ptr = None;
+        self.blocking_edp_idx = None;
         self.state = ThreadState::KILLED;
     }
 
@@ -974,16 +974,16 @@ impl Thread {
             old(self).inv(),
             old(self).state is WAITING_REPLY,
             old(self).temp_alloc_empty(),
-            !old(self).proc_linkedlist_node.is_init(),
+            !old(self).prc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
-            proc_node_perm.view().addr() == old(self).proc_linkedlist_node.addr(),
+            proc_node_perm.view().addr() == old(self).prc_linkedlist_node.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, proc_linkedlist_node: final(self).proc_linkedlist_node, ..*old(self) }),
-            final(self).proc_linkedlist_node.is_init(),
-            final(self).proc_linkedlist_node.addr() == old(self).proc_linkedlist_node.addr(),
+            *final(self) == (Thread { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
+            final(self).prc_linkedlist_node.is_init(),
+            final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
     {
-        self.proc_linkedlist_node.put(proc_node_perm);
+        self.prc_linkedlist_node.put(proc_node_perm);
         self.quota_4k = 0;
         self.quota_2m = 0;
         self.quota_1g = 0;
@@ -995,16 +995,16 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is KILLED,
-            old(self).proc_linkedlist_node.is_init(),
+            old(self).prc_linkedlist_node.is_init(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { proc_linkedlist_node: final(self).proc_linkedlist_node, ..*old(self) }),
-            !final(self).proc_linkedlist_node.is_init(),
-            final(self).proc_linkedlist_node.addr() == old(self).proc_linkedlist_node.addr(),
+            *final(self) == (Thread { prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
+            !final(self).prc_linkedlist_node.is_init(),
+            final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
             ret.view().is_init(),
-            ret.view().addr() == old(self).proc_linkedlist_node.addr(),
+            ret.view().addr() == old(self).prc_linkedlist_node.addr(),
     {
-        let (_node_addr, node_perm) = self.proc_linkedlist_node.take();
+        let (_node_addr, node_perm) = self.prc_linkedlist_node.take();
         node_perm
     }
 
@@ -1014,16 +1014,16 @@ impl Thread {
             old(self).inv(),
             old(self).state is KILLED,
             old(self).temp_alloc_empty(),
-            !old(self).proc_linkedlist_node.is_init(),
+            !old(self).prc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
-            proc_node_perm.view().addr() == old(self).proc_linkedlist_node.addr(),
+            proc_node_perm.view().addr() == old(self).prc_linkedlist_node.addr(),
         ensures
             final(self).inv(),
-            *final(self) == (Thread { quota_4k: 0, quota_2m: 0, quota_1g: 0, proc_linkedlist_node: final(self).proc_linkedlist_node, ..*old(self) }),
-            final(self).proc_linkedlist_node.is_init(),
-            final(self).proc_linkedlist_node.addr() == old(self).proc_linkedlist_node.addr(),
+            *final(self) == (Thread { quota_4k: 0, quota_2m: 0, quota_1g: 0, prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
+            final(self).prc_linkedlist_node.is_init(),
+            final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
     {
-        self.proc_linkedlist_node.put(proc_node_perm);
+        self.prc_linkedlist_node.put(proc_node_perm);
         self.quota_4k = 0;
         self.quota_2m = 0;
         self.quota_1g = 0;
@@ -1047,7 +1047,7 @@ impl Thread {
 /// callee (DANGLING) or is being reclaimed by it (KILLED). A thread a killer marked is still linked into its process.
 pub open spec fn thread_is_dangling(thread_lock: ThreadRwLock) -> bool {
     let thread = thread_lock.view();
-    thread.state is DANGLING || (thread.state is KILLED && thread.proc_linkedlist_node.is_init())
+    thread.state is DANGLING || (thread.state is KILLED && thread.prc_linkedlist_node.is_init())
 }
 
 /// Free-quota pending counters must be zero unless the thread is write-locked.
@@ -1066,35 +1066,35 @@ pub open spec fn thread_free_quota_pending_empty_unless_wlocked(thrd_mp: ThreadL
 impl LockInvTrait for Thread {
     /// The thread's state agrees with its saved registers, its queue nodes, its blocking endpoint, its callee, and its quota.
     open spec fn inv(&self) -> bool {
-        let blocking_edp_idx = self.blocking_endpoint_index->Some_0;
-        let upper_ctn_ptrs = self.upper_container_seq.view();
-        &&& self.endpoint_descriptors.wf()
+        let blocking_edp_idx = self.blocking_edp_idx->Some_0;
+        let upper_ctn_ptrs = self.upper_ctn_seq.view();
+        &&& self.edp_descriptors.wf()
         &&& self.ipc_payload.wf()
-        &&& self.error_code is Some ==> self.state is SCHEDULED
+        &&& self.pending_ret is Some ==> self.state is SCHEDULED
         // The frame permission is parked in the thread whenever it is not RUNNING.
         &&& !(self.state is RUNNING) ==> self.trap_frame.is_some()
         &&& self.state is SCHEDULED ==> index_valid(NUM_CPUS, self.state->SCHEDULED_cpu_id)
         &&& index_valid(NUM_CPUS, self.last_cpu)
         // A thread waiting on an endpoint names it through a valid descriptor.
-        &&& self.state.is_endpoint_waiting() == (self.blocking_endpoint_ptr is Some)
-        &&& self.state.is_endpoint_waiting() == (self.blocking_endpoint_index is Some)
+        &&& self.state.is_endpoint_waiting() == (self.blocking_edp_ptr is Some)
+        &&& self.state.is_endpoint_waiting() == (self.blocking_edp_idx is Some)
         &&& self.state.is_endpoint_waiting() ==> edp_idx_valid(blocking_edp_idx)
-        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(blocking_edp_idx) is Some
-        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(blocking_edp_idx)->Some_0 == self.blocking_endpoint_ptr->Some_0
+        &&& self.state.is_endpoint_waiting() ==> self.edp_descriptors.spec_index(blocking_edp_idx) is Some
+        &&& self.state.is_endpoint_waiting() ==> self.edp_descriptors.spec_index(blocking_edp_idx)->Some_0 == self.blocking_edp_ptr->Some_0
         // The endpoint-queue node is linked exactly while the thread waits on an endpoint, and the scheduler node exactly
         // while the thread is scheduled.
-        &&& self.state.is_endpoint_waiting() == !self.endpoint_linkedlist_node.is_init()
-        &&& (self.state is SCHEDULED) == !self.scheduler_linkedlist_node.is_init()
+        &&& self.state.is_endpoint_waiting() == !self.edp_linkedlist_node.is_init()
+        &&& (self.state is SCHEDULED) == !self.sched_linkedlist_node.is_init()
         // A thread has a callee exactly while it waits for that callee's reply.
         &&& self.state.is_reply_waiting() == (self.callee is Some)
         // A dangling thread has no quota and is off its process's thread list.
-        &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.proc_linkedlist_node.is_init()
+        &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.prc_linkedlist_node.is_init()
         // A thread waiting for a call serves no caller.
         &&& self.state is RECEIVING_CALL ==> self.caller is None
         // The pager endpoint names a valid descriptor slot, which may be empty.
-        &&& self.pager_endpoint_index matches Some(pager_edp_idx) ==> edp_idx_valid(pager_edp_idx)
+        &&& self.pager_edp_idx matches Some(pager_edp_idx) ==> edp_idx_valid(pager_edp_idx)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
-        &&& upper_ctn_ptrs.len() == self.container_depth
+        &&& upper_ctn_ptrs.len() == self.ctn_depth
         &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_4k.view().len()
         &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_2m.view().len()
         &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_1g.view().len()
@@ -1104,29 +1104,29 @@ impl LockInvTrait for Thread {
 
 impl Thread {
     pub open spec fn temp_alloc_empty(&self) -> bool {
-        &&& self.temp_alloc_cache_4k.view().len() == 0
-        &&& self.temp_alloc_cache_2m.view().len() == 0
-        &&& self.temp_alloc_cache_1g.view().len() == 0
+        &&& self.temp_allc_cache_4k.view().len() == 0
+        &&& self.temp_allc_cache_2m.view().len() == 0
+        &&& self.temp_allc_cache_1g.view().len() == 0
     }
 
     /// Each size's quota covers the pages held in that size's temporary allocation cache.
     pub open spec fn quota_covers_temp_alloc(&self) -> bool {
-        &&& self.quota_4k >= self.temp_alloc_cache_4k.view().len()
-        &&& self.quota_2m >= self.temp_alloc_cache_2m.view().len()
-        &&& self.quota_1g >= self.temp_alloc_cache_1g.view().len()
+        &&& self.quota_4k >= self.temp_allc_cache_4k.view().len()
+        &&& self.quota_2m >= self.temp_allc_cache_2m.view().len()
+        &&& self.quota_1g >= self.temp_allc_cache_1g.view().len()
     }
 }
 
 pub open spec fn thread_effective_quota_4k(thread_lock: ThreadRwLock) -> int {
-    thread_lock.view().quota_4k as int - thread_lock.view().temp_alloc_cache_4k.view().len() as int
+    thread_lock.view().quota_4k as int - thread_lock.view().temp_allc_cache_4k.view().len() as int
 }
 
 pub open spec fn thread_effective_quota_2m(thread_lock: ThreadRwLock) -> int {
-    thread_lock.view().quota_2m as int - thread_lock.view().temp_alloc_cache_2m.view().len() as int
+    thread_lock.view().quota_2m as int - thread_lock.view().temp_allc_cache_2m.view().len() as int
 }
 
 pub open spec fn thread_effective_quota_1g(thread_lock: ThreadRwLock) -> int {
-    thread_lock.view().quota_1g as int - thread_lock.view().temp_alloc_cache_1g.view().len() as int
+    thread_lock.view().quota_1g as int - thread_lock.view().temp_allc_cache_1g.view().len() as int
 }
 
 /// Temporary allocation caches must be empty unless the thread is write-locked.
@@ -1146,7 +1146,7 @@ pub open spec fn thread_temp_alloc_empty_unless_wlocked(thrd_mp: ThreadLockedMap
 pub enum IpcPayload {
     Message { va: VAddr, len: usize },
     Pages { va_range: VaRange4k },
-    Endpoint { endpoint_index: EndpointIdx },
+    Endpoint { edp_idx: EndpointIdx },
     Cpu { cpu_id: CpuId },
     ReceiveCpu,
     Pci { bus: u8, dev: u8, fun: u8 },
@@ -1162,7 +1162,7 @@ impl IpcPayload {
         match self {
             IpcPayload::Pages { va_range } => va_range.wf(),
             IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, *cpu_id),
-            IpcPayload::Endpoint { endpoint_index: edp_idx } => edp_idx_valid(*edp_idx),
+            IpcPayload::Endpoint { edp_idx } => edp_idx_valid(*edp_idx),
             IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(*bus as usize, *dev as usize, *fun as usize),
             _ => true,
         }
@@ -1195,11 +1195,11 @@ impl LockMajorTrait for Thread {
 impl LockOwnerIdTrait for Thread {
     // Only a running thread and an unmarked killed thread carry their container; only a running thread its process.
     open spec fn container_depth(&self) -> LockOwnerId {
-        if self.state is RUNNING || self.state is KILLED { LockOwnerId::Some(self.container_depth) } else { LockOwnerId::None }
+        if self.state is RUNNING || self.state is KILLED { LockOwnerId::Some(self.ctn_depth) } else { LockOwnerId::None }
     }
 
     open spec fn process_depth(&self) -> LockOwnerId {
-        if self.state is RUNNING { LockOwnerId::Some(self.process_depth) } else { LockOwnerId::None }
+        if self.state is RUNNING { LockOwnerId::Some(self.prc_depth) } else { LockOwnerId::None }
     }
 }
 } // verus!

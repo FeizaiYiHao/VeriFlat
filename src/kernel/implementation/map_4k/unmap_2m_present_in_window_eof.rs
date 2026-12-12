@@ -19,7 +19,7 @@ pub(super) open spec fn clear_2m_mapping_present_in_window_eof_transition_framin
     &&& new_c.mapping_1g() == old_c.mapping_1g()
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& new_c.lower.l2_entry(l2_ptr, target.2) == (PageEntry { perm: PageEntryPerm { present: false, ..old_c.lower.l2_entry(l2_ptr, target.2).perm }, ..old_c.lower.l2_entry(l2_ptr, target.2) })
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]

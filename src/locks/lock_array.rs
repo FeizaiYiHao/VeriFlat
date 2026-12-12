@@ -187,7 +187,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(index).view().locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(index).view().view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
@@ -257,7 +257,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(index).view().locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(index).view().view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),

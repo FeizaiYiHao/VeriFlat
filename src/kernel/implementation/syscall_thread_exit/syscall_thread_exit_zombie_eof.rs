@@ -12,18 +12,18 @@ pub(super) proof fn thread_exit_running_to_zombie_eof(pre: KernelK, post: Kernel
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
         pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() is Write,
-        if pre.thrd_mp.spec_index(thrd_ptr).view().process_depth == 0 { pre.ctn_mp.spec_index(ctn_ptr).being_killed() } else { pre.prc_mp.spec_index(prc_ptr).being_killed() },
+        if pre.thrd_mp.spec_index(thrd_ptr).view().prc_depth == 0 { pre.ctn_mp.spec_index(ctn_ptr).being_killed() } else { pre.prc_mp.spec_index(prc_ptr).being_killed() },
         thread_exit_running_to_zombie_eof_transition_framing(pre, post, cpu_id, thrd_ptr),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).is_init(),
@@ -53,15 +53,15 @@ pub(super) proof fn thread_exit_running_to_zombie_eof(pre: KernelK, post: Kernel
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
         assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
         assert({
             &&& thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)
             &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
             &&& process_thread_wf(post.prc_mp, post.thrd_mp)
         }) by { reveal(thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_thread_endpoint_wf); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(container_thread_endpoint_wf); };
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
@@ -121,10 +121,10 @@ pub(super) proof fn thread_exit_running_to_zombie_eof_fields(snap: KernelK, entr
         ({
             let a = snap.cpu_arr.spec_index(cpu_id).value.view().view();
             let b = post.cpu_arr.spec_index(cpu_id).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == CpuState::Idle
-            &&& b.current_process is None
-            &&& b.current_thread is None
+            &&& b.current_prc is None
+            &&& b.current_thrd is None
         }),
         post.thrd_mp.unchanged_except(&snap.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::ZOMBIE, trap_frame: post.thrd_mp.spec_index(thrd_ptr).view().trap_frame, ..snap.thrd_mp.spec_index(thrd_ptr).view() }),

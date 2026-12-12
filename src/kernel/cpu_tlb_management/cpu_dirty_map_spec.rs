@@ -35,7 +35,7 @@ pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedM
         cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
-                &&& ctn_mp.spec_index(cpu.owning_container).view_ghost().owned_processes.contains(dirty_entry.process_ptr)
+                &&& ctn_mp.spec_index(cpu.owning_ctn).view_ghost().owned_prcs.contains(dirty_entry.prc_ptr)
             }
 }
 
@@ -48,8 +48,8 @@ pub open spec fn cpu_dirty_map_pagetable_pcid_match(pt_mp: PageTableLockedMap, c
         #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)]
         cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
-                &&& pt_mp.dom().contains(dirty_entry.pagetable_ptr)
-                &&& pt_mp.spec_index(dirty_entry.pagetable_ptr).view().higher.pcid_value() == pcid
+                &&& pt_mp.dom().contains(dirty_entry.pt_ptr)
+                &&& pt_mp.spec_index(dirty_entry.pt_ptr).view().higher.pcid_value() == pcid
             }
 }
 
@@ -85,9 +85,9 @@ pub open spec fn cpu_dirty_map_process_pcid_match(prc_mp: ProcessLockedMap, cpu_
         #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)]
         cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
-                &&& prc_mp.dom().contains(dirty_entry.process_ptr)
-                &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pcid == pcid
-                &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pagetable == dirty_entry.pagetable_ptr
+                &&& prc_mp.dom().contains(dirty_entry.prc_ptr)
+                &&& prc_mp.spec_index(dirty_entry.prc_ptr).view().pcid == pcid
+                &&& prc_mp.spec_index(dirty_entry.prc_ptr).view().pt_ptr == dirty_entry.pt_ptr
             }
 }
 }
