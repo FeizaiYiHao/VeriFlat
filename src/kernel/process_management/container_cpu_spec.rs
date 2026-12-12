@@ -21,8 +21,8 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
                 &&& cpu.owning_container == c
                 // an owned cpu is in the closed part of the set iff it is Off
                 &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
-                &&& cpu.current_process is Some ==> ctn_mp.spec_index(c).view_ghost().owned_processes.contains(cpu.current_process.unwrap())
-                &&& cpu.current_thread is Some ==> ctn_mp.spec_index(c).view_ghost().owned_threads.contains(cpu.current_thread.unwrap())
+                &&& cpu.current_process is Some ==> ctn_mp.spec_index(c).view_ghost().owned_processes.contains(cpu.current_process->Some_0)
+                &&& cpu.current_thread is Some ==> ctn_mp.spec_index(c).view_ghost().owned_threads.contains(cpu.current_thread->Some_0)
             }
     // Cpu -> owning container.
     &&& forall|cpu_id: CpuId|

@@ -325,19 +325,20 @@ impl Cpu {
 
     /// The cpu's current process, thread, and page table agree with its state, and an off cpu has no dirty entry.
     pub open spec fn wf(&self) -> bool {
+        let cpu = self.view();
         &&& self.cr3_matches_hardware()
         // An off or idle cpu runs no process and no thread.
-        &&& self.view().state is Off ==> (self.view().current_process is None && self.view().current_thread is None)
-        &&& self.view().state is Idle ==> (self.view().current_process is None && self.view().current_thread is None)
+        &&& cpu.state is Off ==> (cpu.current_process is None && cpu.current_thread is None)
+        &&& cpu.state is Idle ==> (cpu.current_process is None && cpu.current_thread is None)
         // An off cpu has no dirty entry for a user PCID.
-        &&& (self.view().state is Off ==> forall|pcid: Pcid|
+        &&& (cpu.state is Off ==> forall|pcid: Pcid|
             #![trigger self.tlb_dirty_bitmap().spec_index(pcid)]
             pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> self.tlb_dirty_bitmap().spec_index(pcid) is None)
-        &&& self.view().state is Running ==> (self.view().current_process is Some && self.view().current_thread is Some)
-        &&& (self.view().current_process is None) == (self.view().current_thread is None)
+        &&& cpu.state is Running ==> (cpu.current_process is Some && cpu.current_thread is Some)
+        &&& (cpu.current_process is None) == (cpu.current_thread is None)
         // No current process means the kernel page table.
-        &&& (self.view().current_process is None) == (self.view().current_pagetable is None)
-        &&& self.view().tlb_dirty_bitmap.inv()
+        &&& (cpu.current_process is None) == (cpu.current_pagetable is None)
+        &&& cpu.tlb_dirty_bitmap.inv()
     }
 
     pub open spec fn tlb_dirty_bitmap(&self) -> Map<Pcid, Option<ProcessPageTablePair>> { self.view().tlb_dirty_bitmap.view() }

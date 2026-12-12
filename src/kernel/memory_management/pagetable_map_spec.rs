@@ -2,10 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 use super::*;
 verus! {
-/// The whole page table rooted at `root`: the part under the big lock (`pt_mp`) and the L2/L1 part under the small
+/// The whole page table rooted at `pt_ptr`: the part under the big lock (`pt_mp`) and the L2/L1 part under the small
 /// (window) locks (`pt_lower`).
-pub open spec fn whole_pagetable(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, root: RwLockPageTableRoot) -> WholePageTable {
-    WholePageTable { higher: pt_mp.spec_index(root).view().higher, lower: pt_lower.spec_index(root) }
+pub open spec fn whole_pagetable(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt_ptr: RwLockPageTableRoot) -> WholePageTable {
+    WholePageTable { higher: pt_mp.spec_index(pt_ptr).view().higher, lower: pt_lower.spec_index(pt_ptr) }
 }
 
 /// The page-table lock map is well-formed and every page table satisfies inv().
@@ -86,12 +86,12 @@ pub open spec fn pagetable_window_stale_cpus_only_when_locked(pt_mp: PageTableLo
         pt_mp.dom().contains(pt)
             && !(pt_mp.spec_index(pt).locking_thread() is Write)
             ==>
-            forall|p: PageMapPtr, i: L2Index|
-                #![trigger whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, i))]
-                whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, i)) ==> {
+            forall|p: PageMapPtr, l2i: L2Index|
+                #![trigger whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, l2i))]
+                whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, l2i)) ==> {
                     &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_perms.dom().contains(p)
-                    &&& pei_valid(i)
-                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_locking_thread(p, i) is Write
+                    &&& pei_valid(l2i)
+                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_locking_thread(p, l2i) is Write
                 }
 }
 

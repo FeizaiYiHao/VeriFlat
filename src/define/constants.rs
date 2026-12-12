@@ -28,7 +28,7 @@ pub const KERNEL_DEFAULT_PCID: Pcid = 0;
 
 pub open spec fn pcid_valid(pcid: Pcid) -> bool { 0 <= pcid < PCID_MAX }
 pub open spec fn usize_in_range<const RANGE: usize>(value: usize) -> bool { 0 <= value < RANGE }
-pub open spec fn index_valid(range: usize, index: usize) -> bool { 0 <= index < range }
+pub open spec fn index_valid(len: usize, index: usize) -> bool { 0 <= index < len }
 
 pub const MEM_MASK: u64 = 0x0000_ffff_ffff_f000;
 pub const MEM_4K_MASK: u64 = 0x0000_ffff_ffff_f000;

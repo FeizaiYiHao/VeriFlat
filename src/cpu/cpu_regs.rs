@@ -3,7 +3,7 @@
 //! TCB model of `CpuRegsArray`. Entry `cpu_id` is the general-purpose and interrupt-frame register state of cpu `cpu_id`.
 //! Only the unverified boot glue creates it, as the `Tracked::assume_new()` argument of `finish_init_from_boot`, whose
 //! `requires` the glue guarantees: every entry is the root thread's first frame. The kernel never writes it: after init only
-//! the trap-handler env events change it, user code through `kernel_k_regs_changed`, trap entry, which leaves it
+//! the trap-handler env events change it, user code through `kernel_k_regs_written`, trap entry, which leaves it
 //! unconstrained, through `kernel_k_trap_enter`, and trap return, which loads the frame of the thread the cpu runs, through
 //! `kernel_k_trap_return`.
 use vstd::prelude::*;

@@ -37,10 +37,10 @@ impl PciBarEntry {
         if p < self.base as int + self.size as int { Some(p as PAddr) } else { None }
     }
 
-    /// The `index`-th 2M chunk lying wholly in the BAR's byte range, counted from the first 2M-aligned address at or above
-    /// `base`, if the range holds it.
-    pub open spec fn spec_page_2m(&self, index: usize) -> Option<PAddr> {
-        let p = (self.base as int + PAGE_SZ_2M as int - 1) / PAGE_SZ_2M as int * PAGE_SZ_2M as int + index as int * PAGE_SZ_2M as int;
+    /// The `page_index`-th 2M chunk lying wholly in the BAR's byte range, counted from the first 2M-aligned address at or
+    /// above `base`, if the range holds it.
+    pub open spec fn spec_page_2m(&self, page_index: usize) -> Option<PAddr> {
+        let p = (self.base as int + PAGE_SZ_2M as int - 1) / PAGE_SZ_2M as int * PAGE_SZ_2M as int + page_index as int * PAGE_SZ_2M as int;
         if p + PAGE_SZ_2M as int <= self.base as int + self.size as int { Some(p as PAddr) } else { None }
     }
 }

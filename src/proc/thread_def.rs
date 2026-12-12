@@ -1043,7 +1043,8 @@ impl Thread {
 /// A killed caller's dangling thread has left its process and container and holds its own process node: it either waits for its
 /// callee (DANGLING) or is being reclaimed by it (KILLED). A thread a killer marked is still linked into its process.
 pub open spec fn thread_is_dangling(thread_lock: ThreadRwLock) -> bool {
-    thread_lock.view().state is DANGLING || (thread_lock.view().state is KILLED && thread_lock.view().proc_linkedlist_node.is_init())
+    let thread = thread_lock.view();
+    thread.state is DANGLING || (thread.state is KILLED && thread.proc_linkedlist_node.is_init())
 }
 
 /// Free-quota pending counters must be zero unless the thread is write-locked.
@@ -1062,6 +1063,8 @@ pub open spec fn thread_free_quota_pending_empty_unless_wlocked(thrd_mp: ThreadL
 impl LockInvTrait for Thread {
     /// The thread's state agrees with its saved registers, its queue nodes, its blocking endpoint, its callee, and its quota.
     open spec fn inv(&self) -> bool {
+        let blocking_edp_idx = self.blocking_endpoint_index->Some_0;
+        let upper_containers = self.upper_container_seq.view();
         &&& self.endpoint_descriptors.wf()
         &&& self.ipc_payload.wf()
         &&& self.error_code is Some ==> self.state is SCHEDULED
@@ -1072,9 +1075,9 @@ impl LockInvTrait for Thread {
         // A thread waiting on an endpoint names it through a valid descriptor.
         &&& self.state.is_endpoint_waiting() == (self.blocking_endpoint_ptr is Some)
         &&& self.state.is_endpoint_waiting() == (self.blocking_endpoint_index is Some)
-        &&& self.state.is_endpoint_waiting() ==> edp_idx_valid(self.blocking_endpoint_index.unwrap())
-        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(self.blocking_endpoint_index.unwrap()) is Some
-        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(self.blocking_endpoint_index.unwrap()).unwrap() == self.blocking_endpoint_ptr.unwrap()
+        &&& self.state.is_endpoint_waiting() ==> edp_idx_valid(blocking_edp_idx)
+        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(blocking_edp_idx) is Some
+        &&& self.state.is_endpoint_waiting() ==> self.endpoint_descriptors.spec_index(blocking_edp_idx)->Some_0 == self.blocking_endpoint_ptr->Some_0
         // The endpoint-queue node is linked exactly while the thread waits on an endpoint, and the scheduler node exactly
         // while the thread is scheduled.
         &&& self.state.is_endpoint_waiting() == !self.endpoint_linkedlist_node.is_init()
@@ -1088,10 +1091,10 @@ impl LockInvTrait for Thread {
         // The pager endpoint names a valid descriptor slot, which may be empty.
         &&& self.pager_endpoint_index matches Some(i) ==> edp_idx_valid(i)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
-        &&& self.upper_container_seq.view().len() == self.container_depth
-        &&& self.upper_container_seq.view().len() == self.indirect_free_quota_pending_4k.view().len()
-        &&& self.upper_container_seq.view().len() == self.indirect_free_quota_pending_2m.view().len()
-        &&& self.upper_container_seq.view().len() == self.indirect_free_quota_pending_1g.view().len()
+        &&& upper_containers.len() == self.container_depth
+        &&& upper_containers.len() == self.indirect_free_quota_pending_4k.view().len()
+        &&& upper_containers.len() == self.indirect_free_quota_pending_2m.view().len()
+        &&& upper_containers.len() == self.indirect_free_quota_pending_1g.view().len()
         &&& self.quota_covers_temp_alloc()
     }
 }
@@ -1156,7 +1159,7 @@ impl IpcPayload {
         match self {
             IpcPayload::Pages { va_range } => va_range.wf(),
             IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, *cpu_id),
-            IpcPayload::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(*ep_idx),
+            IpcPayload::Endpoint { endpoint_index: edp_idx } => edp_idx_valid(*edp_idx),
             IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(*bus as usize, *dev as usize, *fun as usize),
             _ => true,
         }

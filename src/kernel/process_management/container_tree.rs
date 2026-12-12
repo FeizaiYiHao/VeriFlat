@@ -74,26 +74,26 @@ pub open spec fn container_tree_fields_wf(ctn_mp: ContainerLockedMap) -> bool {
 
 /// The root container is at depth 0 and keeps its own list node; every other container has a parent and a nonzero depth.
 #[verifier::opaque]
-pub open spec fn container_root_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
-    &&& ctn_mp.dom().contains(root_container)
-    &&& ctn_mp.spec_index(root_container).view_rodata().view().depth == 0
+pub open spec fn container_root_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+    &&& ctn_mp.dom().contains(root_ctn_ptr)
+    &&& ctn_mp.spec_index(root_ctn_ptr).view_rodata().view().depth == 0
     // the root's list node is not linked into any child list
-    &&& ctn_mp.spec_index(root_container).view().parent_linkedlist_node.is_init()
+    &&& ctn_mp.spec_index(root_ctn_ptr).view().parent_linkedlist_node.is_init()
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_container ==> {
+        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> {
             &&& ctn_mp.spec_index(c).view_rodata().view().depth != 0
             // a non-root container's list node is linked into its parent's child list
             &&& !ctn_mp.spec_index(c).view().parent_linkedlist_node.is_init()
         }
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_container ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
+        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
 }
 
 /// A container's children are containers one level deeper that name it as parent; a container's parent lists it as a child.
 #[verifier::opaque]
-pub open spec fn container_children_parent_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+pub open spec fn container_children_parent_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     // Container -> children.
     &&& forall|c: RwLockContainerPtr, child: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().children.view().contains(child)]
@@ -101,15 +101,15 @@ pub open spec fn container_children_parent_wf(root_container: RwLockContainerPtr
     &&& forall|c: RwLockContainerPtr, child: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().children.view().contains(child)]
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().children.view().contains(child) ==> {
-            &&& ctn_mp.spec_index(child).view_rodata().view().parent.unwrap() == c
+            &&& ctn_mp.spec_index(child).view_rodata().view().parent->Some_0 == c
             &&& ctn_mp.spec_index(child).view_rodata().view().depth == ctn_mp.spec_index(c).view_rodata().view().depth + 1
         }
     // Container -> parent.
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_rodata().view().parent is Some ==> {
-            &&& ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap())
-            &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap()).view().children.view().contains(c)
+            &&& ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0)
+            &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.view().contains(c)
         }
 }
 
@@ -146,19 +146,19 @@ pub proof fn container_children_len_bounded_at(root_container: RwLockContainerPt
 
 /// Every non-root container has a parent, and sits in its parent's child list at its own list node.
 #[verifier::opaque]
-pub open spec fn container_linkedlist_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+pub open spec fn container_linkedlist_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_rodata().view().parent]
-        ctn_mp.dom().contains(c) && c != root_container ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
+        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
         ctn_mp.dom().contains(c)
-            && c != root_container
-            && ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap())
+            && c != root_ctn_ptr
+            && ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0)
             ==> {
-                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap()).view().children.view().contains(c)
-                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap()).view().children.map().dom().contains(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr())
-                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent.unwrap()).view().children.map().spec_index(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr()) == c
+                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.view().contains(c)
+                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.map().dom().contains(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr())
+                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.map().spec_index(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr()) == c
             }
 }
 
@@ -180,11 +180,11 @@ pub proof fn container_linkedlist_wf_at(root_container: RwLockContainerPtr, ctn_
 
 /// The last entry of a non-root container's upper-tree sequence is its parent.
 #[verifier::opaque]
-pub open spec fn container_uppertree_seq_parent_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+pub open spec fn container_uppertree_seq_parent_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_container
-            ==> ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth - 1) == ctn_mp.spec_index(c).view_rodata().view().parent.unwrap()
+        ctn_mp.dom().contains(c) && c != root_ctn_ptr
+            ==> ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth - 1) == ctn_mp.spec_index(c).view_rodata().view().parent->Some_0
 }
 
 /// The last entry of non-root container `ctn_ptr`'s upper-tree sequence is its parent.
@@ -199,7 +199,7 @@ pub proof fn container_uppertree_seq_parent_wf_at(root_container: RwLockContaine
 
 /// A member `sub` of the subtree of container `c` lists `c` at `c`'s depth in its upper-tree sequence.
 #[verifier::opaque]
-pub open spec fn container_subtree_set_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+pub open spec fn container_subtree_set_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr, sub: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub)]
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub) ==> {
@@ -223,17 +223,17 @@ pub proof fn container_subtree_set_wf_at(rt_ctn: RwLockContainerPtr, ctn_mp: Con
         },
 { reveal(container_subtree_set_wf); }
 
-/// An ancestor `u` of container `c` is a container at its own depth in `c`'s upper-tree sequence, whose subtree holds `c`.
+/// An ancestor `upper` of container `c` is a container at its own depth in `c`'s upper-tree sequence, whose subtree holds `c`.
 #[verifier::opaque]
-pub open spec fn container_uppertree_seq_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
-    forall|c: RwLockContainerPtr, u: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view().uppertree_seq.view().contains(u)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().uppertree_seq.view().contains(u) ==> {
-            &&& ctn_mp.dom().contains(u)
-            &&& ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(u).view_rodata().view().depth as int) == u
-            &&& ctn_mp.spec_index(u).view_rodata().view().depth == ctn_mp.spec_index(c).view().uppertree_seq.view().index_of(u)
-            &&& ctn_mp.spec_index(u).view_ghost().subtree_set.view().contains(c)
-            &&& ctn_mp.spec_index(u).view().uppertree_seq.view() =~= ctn_mp.spec_index(c).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(u).view_rodata().view().depth as int)
+pub open spec fn container_uppertree_seq_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+    forall|c: RwLockContainerPtr, upper: RwLockContainerPtr|
+        #![trigger ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper)]
+        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper) ==> {
+            &&& ctn_mp.dom().contains(upper)
+            &&& ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(upper).view_rodata().view().depth as int) == upper
+            &&& ctn_mp.spec_index(upper).view_rodata().view().depth == ctn_mp.spec_index(c).view().uppertree_seq.view().index_of(upper)
+            &&& ctn_mp.spec_index(upper).view_ghost().subtree_set.view().contains(c)
+            &&& ctn_mp.spec_index(upper).view().uppertree_seq.view() =~= ctn_mp.spec_index(c).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(upper).view_rodata().view().depth as int)
         }
 }
 
@@ -269,7 +269,7 @@ pub proof fn container_uppertree_seq_not_self(root_container: RwLockContainerPtr
 
 /// Container `sub` is in the subtree of container `c` iff `c` is in `sub`'s upper-tree sequence.
 #[verifier::opaque]
-pub open spec fn container_subtree_uppertree_agree_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+pub open spec fn container_subtree_uppertree_agree_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr, sub: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub), ctn_mp.spec_index(sub).view().uppertree_seq.view().contains(c)]
         ctn_mp.dom().contains(c) && ctn_mp.dom().contains(sub)
@@ -285,15 +285,15 @@ pub proof fn container_subtree_uppertree_agree_wf_at(root_container: RwLockConta
         ctn_mp.spec_index(ctn_ptr).view_ghost().subtree_set.view().contains(sub_ctn_ptr) == ctn_mp.spec_index(sub_ctn_ptr).view().uppertree_seq.view().contains(ctn_ptr),
 { reveal(container_subtree_uppertree_agree_wf); }
 
-/// The container tree rooted at `root_container` is well formed.
-pub open spec fn container_tree_wf(root_container: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
-    &&& container_root_wf(root_container, ctn_mp)
-    &&& container_children_parent_wf(root_container, ctn_mp)
-    &&& container_linkedlist_wf(root_container, ctn_mp)
-    &&& container_uppertree_seq_parent_wf(root_container, ctn_mp)
-    &&& container_subtree_set_wf(root_container, ctn_mp)
-    &&& container_uppertree_seq_wf(root_container, ctn_mp)
-    &&& container_subtree_uppertree_agree_wf(root_container, ctn_mp)
+/// The container tree rooted at `root_ctn_ptr` is well formed.
+pub open spec fn container_tree_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
+    &&& container_root_wf(root_ctn_ptr, ctn_mp)
+    &&& container_children_parent_wf(root_ctn_ptr, ctn_mp)
+    &&& container_linkedlist_wf(root_ctn_ptr, ctn_mp)
+    &&& container_uppertree_seq_parent_wf(root_ctn_ptr, ctn_mp)
+    &&& container_subtree_set_wf(root_ctn_ptr, ctn_mp)
+    &&& container_uppertree_seq_wf(root_ctn_ptr, ctn_mp)
+    &&& container_subtree_uppertree_agree_wf(root_ctn_ptr, ctn_mp)
 }
 
 /// If the domain and every container's children, parent list node, rodata, upper-tree sequence, and subtree set are

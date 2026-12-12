@@ -10,8 +10,8 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view().current_pagetable]
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            let prc_ptr = cpu.current_process.unwrap();
-            let slot = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
+            let prc_ptr = cpu.current_process->Some_0;
+            let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
             &&& prc_mp.dom().contains(prc_ptr)
             &&& !prc_mp.spec_index(prc_ptr).view().zombie
             &&& cpu.current_pagetable == Some(prc_mp.spec_index(prc_ptr).view().pagetable)
@@ -20,9 +20,9 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
             &&& cpu.process_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().depth
             &&& cpu.owning_container == prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
             // the current pcid's TLB slot names this process and page table
-            &&& slot is Some
-            &&& slot.unwrap().process_ptr == prc_ptr
-            &&& Some(slot.unwrap().pagetable_ptr) == cpu.current_pagetable
+            &&& dirty_entry is Some
+            &&& dirty_entry->Some_0.process_ptr == prc_ptr
+            &&& Some(dirty_entry->Some_0.pagetable_ptr) == cpu.current_pagetable
         }
 }
 

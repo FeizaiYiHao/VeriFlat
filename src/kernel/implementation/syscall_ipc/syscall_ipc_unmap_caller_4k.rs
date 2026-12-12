@@ -10,19 +10,19 @@ use super::syscall_ipc_unmap_caller_4k_trace::*;
 use super::syscall_ipc_unmap_caller_4k_exit::unmap_caller_4k_release_and_exit;
 
 verus! {
-/// `unmap_caller_4k(va, range)`: unmap the `range` 4K pages mapped at `va` in the process of the running thread's recorded caller, a
+/// `unmap_caller_4k(va, len)`: unmap the `len` 4K pages mapped at `va` in the process of the running thread's recorded caller, a
 /// thread of another process of its container blocked by the page-fault entry; the caller stays blocked. Success records an entering
 /// step that write-locks the cpu, the thread and the caller, read-locks the caller's page table and write-locks the range's existing 2M
 /// windows; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund to the running thread or its container chain;
 /// and an exiting step that releases them all.
 /// Failure records no step. The result is `unmap_caller_4k_syscall_result` of the state at entry.
-pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize)
+pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize)
     -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
@@ -38,17 +38,17 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
+        ret == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len),
         !(ret is Success) ==> final(steps).view().len() == 0,
-        ret is Success ==> unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, range),
+        ret is Success ==> unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, len),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-    if range == 0 || range > usize::MAX / 4096usize || !va_4k_valid(va) {
+    if len == 0 || len > usize::MAX / 4096usize || !va_4k_valid(va) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
-    let span = range * 4096usize;
-    if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
+    let span = len * 4096usize;
+    if va >= usize::MAX - span || !va_4k_range_valid(va, len) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
@@ -65,7 +65,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
     let Tracked(thread_perm) = locked.thread_lock_perm;
     let Tracked(caller_perm) = locked.caller_lock_perm;
-    let va_range = VaRange4k::new(va, range);
+    let va_range = VaRange4k::new(va, len);
     assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let cr3 = process.cr3;
@@ -91,13 +91,13 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let pt = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_perm));
     let indices = va2index(va);
     let l4_ok = pt.higher.kernel_l4_end <= indices.0;
-    proof { assert(va_range == spec_va_range_4k(va, range)) by { va_range.wf_implies_view_index_is_start_plus_offset(); }; }
+    proof { assert(va_range == spec_va_range_4k(va, len)) by { va_range.wf_implies_view_index_is_start_plus_offset(); }; }
     if l4_ok {
         let Tracked(window_perms) = krnl.lock_pagetable_range_existing_windows::<false>(pagetable, &va_range, Tracked(&pagetable_perm), Tracked(&mut *lctx));
         let (present, ram) = share_mapping_4k_source_precheck(krnl, &va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm));
         if present && ram {
-            proof { va_range_2m_windows_contains_window_of_first_n_pages(va_range, range as int); }
-            unmap_caller_4k_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(range), &va_range, Ghost(thrd_prc), thrd_ptr, caller_ptr,
+            proof { va_range_2m_windows_contains_window_of_first_n_pages(va_range, len as int); }
+            unmap_caller_4k_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(len), &va_range, Ghost(thrd_prc), thrd_ptr, caller_ptr,
                 Ghost(prc_ptr), pagetable, cr3, pcid, Ghost(*old(lctx)), Ghost(held_k), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm),
                 Tracked(window_perms));
             return RetValueType::Success;
@@ -113,7 +113,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     }
     unmap_caller_4k_unlock_all_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, pagetable, Ghost(held_k), Tracked(cpu_perm),
         Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm));
-    proof { unmap_caller_4k_result_from_k(&*old(krnl), cpu_id, va, range, caller_ptr, RetValueType::Error); }
+    proof { unmap_caller_4k_result_from_k(&*old(krnl), cpu_id, va, len, caller_ptr, RetValueType::Error); }
     RetValueType::Error
 }
 

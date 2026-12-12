@@ -3,20 +3,20 @@ use crate::*;
 
 verus! {
 /// The 2M head states (Free2m, Owned2m, Allocated2m, Mapped2m) and the 2M tail state Merged2m.
-pub open spec fn page_state_2m_head_or_tail(s: PageState) -> bool {
-    ||| s is Free2m
-    ||| s is Owned2m
-    ||| s is Allocated2m
-    ||| s is Mapped2m
-    ||| s is Merged2m
+pub open spec fn page_state_2m_head_or_tail(state: PageState) -> bool {
+    ||| state is Free2m
+    ||| state is Owned2m
+    ||| state is Allocated2m
+    ||| state is Mapped2m
+    ||| state is Merged2m
 }
 
 /// The 1G head states (Free1g, Owned1g, Mapped1g) and the 1G tail state Merged1g.
-pub open spec fn page_state_1g_head_or_tail(s: PageState) -> bool {
-    ||| s is Free1g
-    ||| s is Owned1g
-    ||| s is Mapped1g
-    ||| s is Merged1g
+pub open spec fn page_state_1g_head_or_tail(state: PageState) -> bool {
+    ||| state is Free1g
+    ||| state is Owned1g
+    ||| state is Mapped1g
+    ||| state is Merged1g
 }
 
 /// A 2M head page is 2M-aligned.

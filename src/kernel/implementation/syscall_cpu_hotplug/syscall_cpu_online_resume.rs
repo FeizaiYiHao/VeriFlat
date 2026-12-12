@@ -15,7 +15,7 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Off || old(krnl).cpu_op.view().view()[cpu_id as int] is Idle,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Off || old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Idle,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),

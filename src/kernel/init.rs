@@ -74,7 +74,7 @@ pub open spec fn boot_page_map_perms_wf(perms: Map<PageMapPtr, PointsTo<PageMap>
 
 /// Every dom0 boot mapping maps a valid 4K virtual address to a present, valid RAM page owned by the root container; dom0 gets
 /// no IO leaf at boot.
-pub open spec fn boot_dom0_manifest_wf(manifest: Map<VAddr, MapEntry>, root_container: RwLockContainerPtr) -> bool {
+pub open spec fn boot_dom0_manifest_wf(manifest: Map<VAddr, MapEntry>, root_ctn_ptr: RwLockContainerPtr) -> bool {
     forall|va: VAddr|
         #![trigger manifest.dom().contains(va)]
         manifest.dom().contains(va) ==> {
@@ -83,7 +83,7 @@ pub open spec fn boot_dom0_manifest_wf(manifest: Map<VAddr, MapEntry>, root_cont
             &&& !entry.is_io
             &&& page_ptr_valid(entry.addr)
             &&& entry.present
-            &&& entry.owning_container.view() == root_container
+            &&& entry.owning_container.view() == root_ctn_ptr
         }
 }
 
@@ -334,25 +334,25 @@ pub open spec fn boot_default_pagetable_ready(default_pagetable: ReadOnlyNode<Pa
     &&& kernel_l4_end == KERNEL_MEM_END_L4INDEX
 }
 
-pub open spec fn boot_pcid_needflush_ready(needflush: PcidNeedFlushArray) -> bool {
-    &&& pcid_needflush_wf(needflush)
+pub open spec fn boot_pcid_needflush_ready(pcid_needflush: PcidNeedFlushArray) -> bool {
+    &&& pcid_needflush_wf(pcid_needflush)
     &&& forall|cpu_id: CpuId, pcid: Pcid|
-        #![trigger needflush.spec_index(cpu_id, pcid)]
+        #![trigger pcid_needflush.spec_index(cpu_id, pcid)]
         index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) ==> {
-            &&& !needflush.spec_index(cpu_id, pcid).locked()
-            &&& needflush.spec_index(cpu_id, pcid).view_ghost() is None
-            &&& !needflush.spec_index(cpu_id, pcid).view().needflush
+            &&& !pcid_needflush.spec_index(cpu_id, pcid).locked()
+            &&& pcid_needflush.spec_index(cpu_id, pcid).view_ghost() is None
+            &&& !pcid_needflush.spec_index(cpu_id, pcid).view().needflush
         }
 }
 
-pub open spec fn boot_cpu_hw_cr3_pcid_ready(hw_cr3_pcid: CpuHwCr3PcidArray, default_cr3: PageTableRoot) -> bool {
+pub open spec fn boot_cpu_hw_cr3_pcid_ready(cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_cr3: PageTableRoot) -> bool {
     forall|cpu_id: CpuId|
-        #![trigger hw_cr3_pcid[cpu_id as int].view()]
-        #![trigger hw_cr3_pcid[cpu_id as int].owner_cpu()]
+        #![trigger cpu_hw_cr3_pcid.spec_index(cpu_id as int).view()]
+        #![trigger cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu()]
         index_valid(NUM_CPUS, cpu_id) ==> {
-            &&& hw_cr3_pcid[cpu_id as int].inv()
-            &&& hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id
-            &&& hw_cr3_pcid[cpu_id as int].view() == (default_cr3, KERNEL_DEFAULT_PCID)
+            &&& cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv()
+            &&& cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == cpu_id
+            &&& cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID)
         }
 }
 
@@ -859,12 +859,12 @@ pub open spec fn boot_kernel_state(
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_pagetable_ptr == layout.cpu_pagetable
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().upper_container_seq.view() == Seq::<RwLockContainerPtr>::empty()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_descriptors.spec_index(0) == Some(layout.root_endpoint)
-    &&& forall|ep_idx: EndpointIdx|
-        #![trigger krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_descriptors.spec_index(ep_idx)]
-        edp_idx_valid(ep_idx)
-            && ep_idx != 0
+    &&& forall|edp_idx: EndpointIdx|
+        #![trigger krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_descriptors.spec_index(edp_idx)]
+        edp_idx_valid(edp_idx)
+            && edp_idx != 0
             ==>
-            krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_descriptors.spec_index(ep_idx) is None
+            krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_descriptors.spec_index(edp_idx) is None
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().ipc_payload is Empty
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().error_code is None
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().caller is None
@@ -978,8 +978,8 @@ pub open spec fn boot_kernel_state(
 }
 
 pub fn finish_init_from_boot(
-    layout: BootKernelLayout, kernel_l4_end: usize, initial_regs: &Registers, page_array: PageLockedArray, pcid_needflush: PcidNeedFlushArray,
-    cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_pagetable: ReadOnlyNode<PageTable>, cpu_array: CpuLockedArray, cpu_tlb: CpuTLB, iommu_tlb: IommuTLB,
+    layout: BootKernelLayout, kernel_l4_end: usize, initial_regs: &Registers, pg_arr: PageLockedArray, pcid_needflush: PcidNeedFlushArray,
+    cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_pagetable: ReadOnlyNode<PageTable>, cpu_arr: CpuLockedArray, cpu_tlb: CpuTLB, iommu_tlb: IommuTLB,
     Tracked(cpu_op): Tracked<CpuOpArray>, Tracked(cpu_regs): Tracked<CpuRegsArray>, free_4k_pool: LinkedList<PagePtr, 233>,
     free_2m_pool: LinkedList<PagePtr, 233>, free_1g_pool: LinkedList<PagePtr, 233>,
     kernel_entries: Ghost<Seq<PageEntry>>, manifest_4k: Ghost<Map<VAddr, MapEntry>>, pci_bars: &'static PciBarTable, owned_pages: Ghost<Set<PagePtr>>,
@@ -1018,26 +1018,26 @@ pub fn finish_init_from_boot(
         cpu_l2_tables.dom().disjoint(cpu_l1_tables.dom()),
         boot_dom0_manifest_wf(manifest_4k.view(), layout.root_container),
         boot_dom0_pagetable_model(layout.cpu_cr3, layout.root_process, kernel_l4_end, kernel_entries.view(), manifest_4k.view(), cpu_l4_tables, cpu_l3_tables, cpu_l2_tables, cpu_l1_tables, cpu_rev_maps.view()).wf(),
-        boot_page_array_ready(page_array, layout, cpu_l4_tables.dom() + cpu_l3_tables.dom() + cpu_l2_tables.dom() + cpu_l1_tables.dom(), manifest_4k.view(), &free_4k_pool, &free_2m_pool, &free_1g_pool),
+        boot_page_array_ready(pg_arr, layout, cpu_l4_tables.dom() + cpu_l3_tables.dom() + cpu_l2_tables.dom() + cpu_l1_tables.dom(), manifest_4k.view(), &free_4k_pool, &free_2m_pool, &free_1g_pool),
         pci_bar_table_wf(pci_bars.view()),
-        pci_bar_pages_unavailable_wf(pci_bars.view(), page_array),
+        pci_bar_pages_unavailable_wf(pci_bars.view(), pg_arr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
         boot_pcid_needflush_ready(pcid_needflush),
         boot_cpu_hw_cr3_pcid_ready(cpu_hw_cr3_pcid, default_pagetable.view().cr3),
-        cpu_array.inv(),
+        cpu_arr.inv(),
         forall|cpu_id: CpuId|
-            #![trigger cpu_array.spec_index(cpu_id)]
+            #![trigger cpu_arr.spec_index(cpu_id)]
             index_valid(NUM_CPUS, cpu_id) ==> {
-                &&& cpu_array.spec_index(cpu_id).view().inv()
-                &&& !cpu_array.spec_index(cpu_id).view().locked()
-                &&& !cpu_array.spec_index(cpu_id).view().being_killed()
-                &&& cpu_array.spec_index(cpu_id).view().view_ghost() is None
-                &&& cpu_array.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id)
-                &&& cpu_array.spec_index(cpu_id).view().view().view().owning_container == layout.root_container
-                &&& cpu_array.spec_index(cpu_id).view().view().view().container_depth == 0
-                &&& cpu_array.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
-                &&& cpu_array.spec_index(cpu_id).view().view().view().current_cr3 == default_pagetable.view().cr3
-                &&& cpu_array.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
+                &&& cpu_arr.spec_index(cpu_id).view().inv()
+                &&& !cpu_arr.spec_index(cpu_id).view().locked()
+                &&& !cpu_arr.spec_index(cpu_id).view().being_killed()
+                &&& cpu_arr.spec_index(cpu_id).view().view_ghost() is None
+                &&& cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id)
+                &&& cpu_arr.spec_index(cpu_id).view().view().view().owning_container == layout.root_container
+                &&& cpu_arr.spec_index(cpu_id).view().view().view().container_depth == 0
+                &&& cpu_arr.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
+                &&& cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == default_pagetable.view().cr3
+                &&& cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
             },
         cpu_tlb.inv(),
         forall|cpu_id: CpuId, pcid: Pcid| #![trigger cpu_tlb.spec_index((cpu_id, pcid))] index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) ==> cpu_tlb.spec_index((cpu_id, pcid)).is_empty(),
@@ -1204,18 +1204,18 @@ pub fn finish_init_from_boot(
     proof { pt_lower.tracked_insert(layout.cpu_pagetable, cpu_pagetable_lower); }
     let dflt_pt = default_pagetable_cell_init(default_pagetable);
     let krnl = KernelK {
-        pt_mp, pt_lower: Tracked(pt_lower), it_mp, irt, pg_arr: page_array, cpu_arr: cpu_array, pcid_needflush, cpu_offline_mp, cpu_hw_cr3_pcid, cpu_op: Tracked(cpu_op),
+        pt_mp, pt_lower: Tracked(pt_lower), it_mp, irt, pg_arr, cpu_arr, pcid_needflush, cpu_offline_mp, cpu_hw_cr3_pcid, cpu_op: Tracked(cpu_op),
         cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, cpu_set_mp,
         prc_mp, thrd_mp, ep_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp, cpu_tlb, iommu_tlb, rt_ctn: layout.root_container, dflt_pt, pci_bars,
     };
     proof {
-        boot_subsystems_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
+        boot_subsystems_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), pg_arr, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             boot_cpu_page_closure, &free_4k_pool, &free_2m_pool, &free_1g_pool, owned_pages.view(), scheduler_node_addr, process_node_addr);
-        boot_memory_management_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
+        boot_memory_management_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), pg_arr, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             boot_cpu_page_closure, &free_4k_pool, &free_2m_pool, &free_1g_pool, owned_pages.view(), scheduler_node_addr, process_node_addr);
-        boot_process_management_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
+        boot_process_management_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), pg_arr, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             boot_cpu_page_closure, &free_4k_pool, &free_2m_pool, &free_1g_pool, owned_pages.view(), scheduler_node_addr, process_node_addr);
-        boot_kernel_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
+        boot_kernel_inv_eof(&krnl, layout, kernel_l4_end, *initial_regs, kernel_entries.view(), manifest_4k.view(), pg_arr, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             boot_cpu_page_closure, &free_4k_pool, &free_2m_pool, &free_1g_pool, owned_pages.view(), scheduler_node_addr, process_node_addr);
     }
     PPtr::<KernelK>::from_usize(layout.kernel_ptr).put(Tracked(&mut kernel_perm), krnl);

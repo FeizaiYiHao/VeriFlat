@@ -6,9 +6,9 @@ verus! {
 // Hardware environment events: a CPU or a remapping unit caches what its walker may read at any time, also inside a
 // kernel section. A walker reads only present leaves of the table it runs, so each event adds only such translations.
 
-/// `pre` with the entries of `added` cached on top; an entry `added` names wins.
-pub open spec fn single_tlb_union(pre: SingleTLB, added: SingleTLB) -> SingleTLB {
-    SingleTLB { tlb_4k: pre.tlb_4k.union_prefer_right(added.tlb_4k), tlb_2m: pre.tlb_2m.union_prefer_right(added.tlb_2m), tlb_1g: pre.tlb_1g.union_prefer_right(added.tlb_1g) }
+/// `tlb` with the entries of `added` cached on top; an entry `added` names wins.
+pub open spec fn single_tlb_union(tlb: SingleTLB, added: SingleTLB) -> SingleTLB {
+    SingleTLB { tlb_4k: tlb.tlb_4k.union_prefer_right(added.tlb_4k), tlb_2m: tlb.tlb_2m.union_prefer_right(added.tlb_2m), tlb_1g: tlb.tlb_1g.union_prefer_right(added.tlb_1g) }
 }
 
 /// What CPU `cpu_id` may cache under `pcid` in state `k`: present leaves and present non-leaf entries of the table it runs
@@ -29,10 +29,10 @@ pub open spec fn cpu_tlb_subset_of_cacheable(k: KernelK, cpu_id: CpuId, pcid: Pc
 /// when the anchor carries `did`, nothing otherwise. Managed IOMMU words satisfy W implies R, so hardware R-or-W reachability is
 /// exactly this present/R view.
 pub open spec fn iommu_tlb_subset_of_cacheable(k: KernelK, did: VtdDomainId, tlb: SingleTLB) -> bool {
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     let root_table = k.irt.view();
-    if root_table.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
-        let iommu_table = k.it_mp.spec_index(k.prc_mp.spec_index(root_table.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0);
+    if root_table.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
+        let iommu_table = k.it_mp.spec_index(k.prc_mp.spec_index(root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().iommu_table->Some_0);
         single_iotlb_subset_of_present_iommu_table(tlb, iommu_table.view())
     } else {
         tlb.is_empty()
@@ -42,23 +42,23 @@ pub open spec fn iommu_tlb_subset_of_cacheable(k: KernelK, did: VtdDomainId, tlb
 /// Every directory entry `cache` keeps is a present non-leaf entry of `table` whose path resolves, naming the table page it
 /// links.
 pub open spec fn single_structure_cache_subset_of_present_iommu_table(cache: PagingStructureCache, table: IommuTable) -> bool {
-    &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)]
-        cache.pml4e.dom().contains(i) ==> pei_valid(i) && table.spec_resolve_mapping_l4(i) is Some && table.spec_resolve_mapping_l4(i)->0.addr == cache.pml4e[i]
+    &&& forall|l4i: L4Index| #![trigger cache.pml4e.dom().contains(l4i)]
+        cache.pml4e.dom().contains(l4i) ==> pei_valid(l4i) && table.spec_resolve_mapping_l4(l4i) is Some && table.spec_resolve_mapping_l4(l4i)->0.addr == cache.pml4e.spec_index(l4i)
     &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)]
         cache.pdpte.dom().contains(key) ==> pei_valid(key.0) && pei_valid(key.1) && table.spec_resolve_mapping_l3(key.0, key.1) is Some
-            && table.spec_resolve_mapping_l3(key.0, key.1)->0.addr == cache.pdpte[key]
+            && table.spec_resolve_mapping_l3(key.0, key.1)->0.addr == cache.pdpte.spec_index(key)
     &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)]
         cache.pde.dom().contains(key) ==> pei_valid(key.0) && pei_valid(key.1) && pei_valid(key.2) && table.spec_resolve_mapping_l2(key.0, key.1, key.2) is Some
-            && table.spec_resolve_mapping_l2(key.0, key.1, key.2)->0.addr == cache.pde[key]
+            && table.spec_resolve_mapping_l2(key.0, key.1, key.2)->0.addr == cache.pde.spec_index(key)
 }
 
 /// What the paging-structure caches may hold for domain `did` in state `k`: present non-leaf entries of the IOMMU table
 /// attached at the DID's anchor B/D/F when the anchor carries `did`, nothing otherwise.
 pub open spec fn iommu_structure_cache_subset_of_cacheable(k: KernelK, did: VtdDomainId, cache: PagingStructureCache) -> bool {
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     let root_table = k.irt.view();
-    if root_table.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
-        let iommu_table = k.it_mp.spec_index(k.prc_mp.spec_index(root_table.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0);
+    if root_table.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
+        let iommu_table = k.it_mp.spec_index(k.prc_mp.spec_index(root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().iommu_table->Some_0);
         single_structure_cache_subset_of_present_iommu_table(cache, iommu_table.view())
     } else {
         cache.is_empty()
@@ -85,11 +85,12 @@ pub open spec fn single_tlb_subset_of_pagetable_u(tlb: SingleTLB, table: PageTab
 /// U form of `cpu_tlb_subset_of_cacheable`: the user view of the table of the process CPU `cpu_id` runs when `pcid` is
 /// that process's PCID, nothing for another non-default PCID.
 pub open spec fn cpu_tlb_subset_of_cacheable_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB) -> bool {
-    let process = u.cpu_array[cpu_id as int].current_process;
+    let current_prc_ptr = u.cpu_array.spec_index(cpu_id as int).current_process;
+    let process = u.process_map.spec_index(current_prc_ptr->Some_0);
     if pcid == KERNEL_DEFAULT_PCID {
         true
-    } else if process is Some && u.process_map.dom().contains(process->Some_0) && u.process_map[process->Some_0].pcid == pcid && u.process_map[process->Some_0].pagetable is Some {
-        single_tlb_subset_of_pagetable_u(tlb, u.process_map[process->Some_0].pagetable->Some_0)
+    } else if current_prc_ptr is Some && u.process_map.dom().contains(current_prc_ptr->Some_0) && process.pcid == pcid && process.pagetable is Some {
+        single_tlb_subset_of_pagetable_u(tlb, process.pagetable->Some_0)
     } else {
         tlb.is_empty()
     }
@@ -134,63 +135,65 @@ pub open spec fn tlb_1g_entry_present_in_pagetable(entry: TLBEntry, table: Whole
     &&& leaf->0.perm.present
 }
 
-/// Every translation `tlb` caches is one `old_tlb` caches alike that a per-address flush of `count` pages from `va` does
+/// Every translation `tlb` caches is one `old_tlb` caches alike that a per-address flush of `len` pages from `start_va` does
 /// not drop, or a present leaf of `table`: the TLB of one `(cpu, pcid)` right after such a flush while it runs `table`.
-pub open spec fn single_tlb_va_range_flushed_kept_or_present(old_tlb: SingleTLB, tlb: SingleTLB, table: WholePageTable, va: VAddr, count: usize, stride_2m: bool) -> bool {
-    &&& forall|x: VAddr| #![trigger tlb.tlb_4k().dom().contains(x)] #![trigger tlb.tlb_4k().spec_index(x)] tlb.tlb_4k().dom().contains(x)
-        ==> (!va_range_flush_drops_4k(va, count, stride_2m, x) && old_tlb.tlb_4k().contains_pair(x, tlb.tlb_4k().spec_index(x))) || tlb_4k_entry_present_in_pagetable(tlb.tlb_4k().spec_index(x), table, x)
-    &&& forall|x: VAddr| #![trigger tlb.tlb_2m().dom().contains(x)] #![trigger tlb.tlb_2m().spec_index(x)] tlb.tlb_2m().dom().contains(x)
-        ==> (!va_range_flush_drops_2m(va, count, stride_2m, x) && old_tlb.tlb_2m().contains_pair(x, tlb.tlb_2m().spec_index(x))) || tlb_2m_entry_present_in_pagetable(tlb.tlb_2m().spec_index(x), table, x)
-    &&& forall|x: VAddr| #![trigger tlb.tlb_1g().dom().contains(x)] #![trigger tlb.tlb_1g().spec_index(x)] tlb.tlb_1g().dom().contains(x)
-        ==> (!va_range_flush_drops_1g(va, count, stride_2m, x) && old_tlb.tlb_1g().contains_pair(x, tlb.tlb_1g().spec_index(x))) || tlb_1g_entry_present_in_pagetable(tlb.tlb_1g().spec_index(x), table, x)
+pub open spec fn single_tlb_va_range_flushed_kept_or_present(old_tlb: SingleTLB, tlb: SingleTLB, table: WholePageTable, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
+    &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] #![trigger tlb.tlb_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va)
+        ==> (!va_range_flush_drops_4k(start_va, len, stride_2m, va) && old_tlb.tlb_4k().contains_pair(va, tlb.tlb_4k().spec_index(va))) || tlb_4k_entry_present_in_pagetable(tlb.tlb_4k().spec_index(va), table, va)
+    &&& forall|va: VAddr| #![trigger tlb.tlb_2m().dom().contains(va)] #![trigger tlb.tlb_2m().spec_index(va)] tlb.tlb_2m().dom().contains(va)
+        ==> (!va_range_flush_drops_2m(start_va, len, stride_2m, va) && old_tlb.tlb_2m().contains_pair(va, tlb.tlb_2m().spec_index(va))) || tlb_2m_entry_present_in_pagetable(tlb.tlb_2m().spec_index(va), table, va)
+    &&& forall|va: VAddr| #![trigger tlb.tlb_1g().dom().contains(va)] #![trigger tlb.tlb_1g().spec_index(va)] tlb.tlb_1g().dom().contains(va)
+        ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va))) || tlb_1g_entry_present_in_pagetable(tlb.tlb_1g().spec_index(va), table, va)
 }
 
-/// What CPU `cpu_id` may hold under `pcid` in state `k` right after a per-address flush of `count` pages from `va` that
+/// What CPU `cpu_id` may hold under `pcid` in state `k` right after a per-address flush of `len` pages from `start_va` that
 /// found `old_tlb`: the translations of `old_tlb` the flush does not drop, plus present leaves and present directory
 /// entries of the table it runs when `pcid` is its current PCID. The flush drops every directory entry of `pcid`.
-pub open spec fn cpu_tlb_va_range_flushed(k: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
+pub open spec fn cpu_tlb_va_range_flushed(k: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
     if cpu.current_pcid == pcid && cpu.current_pagetable is Some {
         let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), cpu.current_pagetable->Some_0);
-        single_tlb_va_range_flushed_kept_or_present(old_tlb, tlb, table, va, count, stride_2m) && single_structure_cache_subset_of_present_pagetable(cache, table)
+        single_tlb_va_range_flushed_kept_or_present(old_tlb, tlb, table, start_va, len, stride_2m) && single_structure_cache_subset_of_present_pagetable(cache, table)
     } else {
-        single_tlb_va_range_flushed_kept(old_tlb, tlb, va, count, stride_2m) && cache.is_empty()
+        single_tlb_va_range_flushed_kept(old_tlb, tlb, start_va, len, stride_2m) && cache.is_empty()
     }
 }
 
 /// U form of `single_tlb_va_range_flushed_kept_or_present`: a translation the flush keeps, or a leaf of the user view `table`.
-pub open spec fn single_tlb_va_range_flushed_kept_or_present_u(old_tlb: SingleTLB, tlb: SingleTLB, table: PageTableU, va: VAddr, count: usize, stride_2m: bool) -> bool {
-    &&& forall|x: VAddr| #![trigger tlb.tlb_4k().dom().contains(x)] #![trigger tlb.tlb_4k().spec_index(x)] tlb.tlb_4k().dom().contains(x)
-        ==> (!va_range_flush_drops_4k(va, count, stride_2m, x) && old_tlb.tlb_4k().contains_pair(x, tlb.tlb_4k().spec_index(x)))
-            || (table.mapping_4k.dom().contains(x) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k().spec_index(x), table.mapping_4k.spec_index(x)))
-    &&& forall|x: VAddr| #![trigger tlb.tlb_2m().dom().contains(x)] #![trigger tlb.tlb_2m().spec_index(x)] tlb.tlb_2m().dom().contains(x)
-        ==> (!va_range_flush_drops_2m(va, count, stride_2m, x) && old_tlb.tlb_2m().contains_pair(x, tlb.tlb_2m().spec_index(x)))
-            || (table.mapping_2m.dom().contains(x) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m().spec_index(x), table.mapping_2m.spec_index(x)))
-    &&& forall|x: VAddr| #![trigger tlb.tlb_1g().dom().contains(x)] #![trigger tlb.tlb_1g().spec_index(x)] tlb.tlb_1g().dom().contains(x)
-        ==> (!va_range_flush_drops_1g(va, count, stride_2m, x) && old_tlb.tlb_1g().contains_pair(x, tlb.tlb_1g().spec_index(x)))
-            || (table.mapping_1g.dom().contains(x) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g().spec_index(x), table.mapping_1g.spec_index(x)))
+pub open spec fn single_tlb_va_range_flushed_kept_or_present_u(old_tlb: SingleTLB, tlb: SingleTLB, table: PageTableU, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
+    &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] #![trigger tlb.tlb_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va)
+        ==> (!va_range_flush_drops_4k(start_va, len, stride_2m, va) && old_tlb.tlb_4k().contains_pair(va, tlb.tlb_4k().spec_index(va)))
+            || (table.mapping_4k.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k().spec_index(va), table.mapping_4k.spec_index(va)))
+    &&& forall|va: VAddr| #![trigger tlb.tlb_2m().dom().contains(va)] #![trigger tlb.tlb_2m().spec_index(va)] tlb.tlb_2m().dom().contains(va)
+        ==> (!va_range_flush_drops_2m(start_va, len, stride_2m, va) && old_tlb.tlb_2m().contains_pair(va, tlb.tlb_2m().spec_index(va)))
+            || (table.mapping_2m.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m().spec_index(va), table.mapping_2m.spec_index(va)))
+    &&& forall|va: VAddr| #![trigger tlb.tlb_1g().dom().contains(va)] #![trigger tlb.tlb_1g().spec_index(va)] tlb.tlb_1g().dom().contains(va)
+        ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va)))
+            || (table.mapping_1g.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g().spec_index(va), table.mapping_1g.spec_index(va)))
 }
 
 /// U form of `cpu_tlb_va_range_flushed`: the translations of `old_tlb` the flush keeps, plus leaves of the user view of the
 /// table of the process CPU `cpu_id` runs when `pcid` is that process's PCID.
-pub open spec fn cpu_tlb_va_range_flushed_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB) -> bool {
-    let process = u.cpu_array[cpu_id as int].current_process;
-    if process is Some && u.process_map.dom().contains(process->Some_0) && u.process_map[process->Some_0].pcid == pcid && u.process_map[process->Some_0].pagetable is Some {
-        single_tlb_va_range_flushed_kept_or_present_u(old_tlb, tlb, u.process_map[process->Some_0].pagetable->Some_0, va, count, stride_2m)
+pub open spec fn cpu_tlb_va_range_flushed_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB) -> bool {
+    let current_prc_ptr = u.cpu_array.spec_index(cpu_id as int).current_process;
+    let process = u.process_map.spec_index(current_prc_ptr->Some_0);
+    if current_prc_ptr is Some && u.process_map.dom().contains(current_prc_ptr->Some_0) && process.pcid == pcid && process.pagetable is Some {
+        single_tlb_va_range_flushed_kept_or_present_u(old_tlb, tlb, process.pagetable->Some_0, start_va, len, stride_2m)
     } else {
-        single_tlb_va_range_flushed_kept(old_tlb, tlb, va, count, stride_2m)
+        single_tlb_va_range_flushed_kept(old_tlb, tlb, start_va, len, stride_2m)
     }
 }
 
 /// U form of `iommu_tlb_subset_of_cacheable`: the user view of the IOMMU table of the owner of the DID's anchor B/D/F when
 /// the anchor is attached and that table carries `did`, nothing otherwise.
 pub open spec fn iommu_tlb_subset_of_cacheable_u(u: KernelU, did: VtdDomainId, tlb: SingleTLB) -> bool {
-    let anchor = pci_bdf_of_did(did);
-    let owner = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int]->Some_0;
-    if u.iommu_root_table.attached[anchor.0 as int][anchor.1 as int][anchor.2 as int] && u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int] is Some
-        && u.process_map.dom().contains(owner) && u.process_map[owner].iommu_table is Some
-        && u.process_map[owner].iommu_table->Some_0.did == Some(did) {
-        single_tlb_subset_of_pagetable_u(tlb, u.process_map[owner].iommu_table->Some_0)
+    let did_bdf = pci_bdf_of_did(did);
+    let owner_prc_ptr = u.iommu_root_table.owners.spec_index(did_bdf.0 as int).spec_index(did_bdf.1 as int).spec_index(did_bdf.2 as int)->Some_0;
+    let owner = u.process_map.spec_index(owner_prc_ptr);
+    if u.iommu_root_table.attached.spec_index(did_bdf.0 as int).spec_index(did_bdf.1 as int).spec_index(did_bdf.2 as int)
+        && u.iommu_root_table.owners.spec_index(did_bdf.0 as int).spec_index(did_bdf.1 as int).spec_index(did_bdf.2 as int) is Some
+        && u.process_map.dom().contains(owner_prc_ptr) && owner.iommu_table is Some && owner.iommu_table->Some_0.did == Some(did) {
+        single_tlb_subset_of_pagetable_u(tlb, owner.iommu_table->Some_0)
     } else {
         tlb.is_empty()
     }
@@ -206,9 +209,9 @@ pub open spec fn kernel_k_cpu_tlb_filled(pre: KernelK, post: KernelK, cpu_id: Cp
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), single_tlb_union(pre.cpu_tlb.spec_index((cpu_id, pcid)), added))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), PagingStructureCache {
         pml4e: cache.pml4e.union_prefer_right(added_cache.pml4e), pdpte: cache.pdpte.union_prefer_right(added_cache.pdpte), pde: cache.pde.union_prefer_right(added_cache.pde) })
-    &&& forall|c: CpuId, p: Pcid|
-        #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.structure_cache((c, p))] #![trigger pre.cpu_tlb.structure_cache((c, p))]
-        (c, p) != (cpu_id, pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)) && post.cpu_tlb.structure_cache((c, p)) == pre.cpu_tlb.structure_cache((c, p))
+    &&& forall|other_cpu_id: CpuId, other_pcid: Pcid|
+        #![trigger post.cpu_tlb.spec_index((other_cpu_id, other_pcid))] #![trigger pre.cpu_tlb.spec_index((other_cpu_id, other_pcid))] #![trigger post.cpu_tlb.structure_cache((other_cpu_id, other_pcid))] #![trigger pre.cpu_tlb.structure_cache((other_cpu_id, other_pcid))]
+        (other_cpu_id, other_pcid) != (cpu_id, pcid) ==> post.cpu_tlb.spec_index((other_cpu_id, other_pcid)) == pre.cpu_tlb.spec_index((other_cpu_id, other_pcid)) && post.cpu_tlb.structure_cache((other_cpu_id, other_pcid)) == pre.cpu_tlb.structure_cache((other_cpu_id, other_pcid))
 }
 
 /// The IOTLB caches translations `added` and paging-structure entries `added_cache` for domain `did`; nothing else changes.
@@ -221,7 +224,7 @@ pub open spec fn kernel_k_iommu_tlb_filled(pre: KernelK, post: KernelK, did: Vtd
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, single_tlb_union(pre.iommu_tlb.spec_index(did), added))
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches().insert(did, PagingStructureCache {
         pml4e: cache.pml4e.union_prefer_right(added_cache.pml4e), pdpte: cache.pdpte.union_prefer_right(added_cache.pdpte), pde: cache.pde.union_prefer_right(added_cache.pde) })
-    &&& forall|x: VtdDomainId| #![trigger post.iommu_tlb.spec_index(x)] #![trigger pre.iommu_tlb.spec_index(x)] x != did ==> post.iommu_tlb.spec_index(x) == pre.iommu_tlb.spec_index(x)
+    &&& forall|other_did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(other_did)] #![trigger pre.iommu_tlb.spec_index(other_did)] other_did != did ==> post.iommu_tlb.spec_index(other_did) == pre.iommu_tlb.spec_index(other_did)
     &&& post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache()
     &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma()
 }
@@ -231,7 +234,7 @@ pub open spec fn kernel_k_iommu_context_cache_filled(pre: KernelK, post: KernelK
     &&& iommu_context_cache_entry_present(pre, bdf, entry)
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
-    &&& forall|x: VtdDomainId| #![trigger post.iommu_tlb.spec_index(x)] #![trigger pre.iommu_tlb.spec_index(x)] post.iommu_tlb.spec_index(x) == pre.iommu_tlb.spec_index(x)
+    &&& forall|did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(did)] #![trigger pre.iommu_tlb.spec_index(did)] post.iommu_tlb.spec_index(did) == pre.iommu_tlb.spec_index(did)
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches()
     &&& post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache().insert(bdf, entry)
     &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma()
@@ -242,32 +245,32 @@ pub open spec fn kernel_k_iommu_context_cache_filled(pre: KernelK, post: KernelK
 /// changes.
 pub open spec fn kernel_k_trap_enter(pre: KernelK, post: KernelK, cpu_id: CpuId, kernel_regs: Registers) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is User
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is User
     &&& post == (KernelK { cpu_op: post.cpu_op, cpu_regs: post.cpu_regs, cpu_trap_frame: post.cpu_trap_frame, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, kernel_regs)
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom()
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
-    &&& post.cpu_trap_frame.view().view()[cpu_id].addr() == pre.cpu_trap_frame.view().view()[cpu_id].addr()
-    &&& post.cpu_trap_frame.view().view()[cpu_id].value() == pre.cpu_regs.view().view()[cpu_id as int]
+    &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).addr() == pre.cpu_trap_frame.view().view().spec_index(cpu_id).addr()
+    &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == pre.cpu_regs.view().view().spec_index(cpu_id as int)
 }
 
 /// Cpu `cpu_id` returns from its trap path to user mode at `sysretq` or `iretq`, loading its registers from the frame of its
 /// trap-frame slot; nothing else changes.
 pub open spec fn kernel_k_trap_return(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is Trap
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Trap
     &&& post == (KernelK { cpu_op: post.cpu_op, cpu_regs: post.cpu_regs, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::User)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
-    &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, pre.cpu_trap_frame.view().view()[cpu_id].value())
+    &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
 }
 
 /// Cpu `cpu_id`, marked by a killer, leaves its trap path for its idle loop at `restore_frame`; nothing else changes.
 pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is Trap
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Trap
     &&& pre.cpu_arr.spec_index(cpu_id).view().being_killed()
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
@@ -275,9 +278,9 @@ pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId
 }
 
 /// User code on cpu `cpu_id`, which runs in user mode, changes the cpu's registers to `regs`; nothing else changes.
-pub open spec fn kernel_k_regs_changed(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers) -> bool {
+pub open spec fn kernel_k_regs_written(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is User
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is User
     &&& post == (KernelK { cpu_regs: post.cpu_regs, ..pre })
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, regs)
 }
@@ -286,68 +289,68 @@ pub open spec fn kernel_k_regs_changed(pre: KernelK, post: KernelK, cpu_id: CpuI
 /// slot; nothing else changes.
 pub open spec fn kernel_k_trap_return_values_written(pre: KernelK, post: KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is Trap
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Trap
     &&& post == (KernelK { cpu_trap_frame: post.cpu_trap_frame, ..pre })
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom()
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
-    &&& post.cpu_trap_frame.view().view()[cpu_id].addr() == pre.cpu_trap_frame.view().view()[cpu_id].addr()
-    &&& post.cpu_trap_frame.view().view()[cpu_id].value() == (Registers { rax, rdx, rsi, ..pre.cpu_trap_frame.view().view()[cpu_id].value() })
+    &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).addr() == pre.cpu_trap_frame.view().view().spec_index(cpu_id).addr()
+    &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == (Registers { rax, rdx, rsi, ..pre.cpu_trap_frame.view().view().spec_index(cpu_id).value() })
 }
 
-/// Cpu `cpu_id`, in user mode, issues the user store `s`: translated through the writable TLB entry of size `s.size` at
-/// `s.base_va` under the non-default PCID of its hardware cr3/pcid word, it will write into the frame at `s.frame`. The
+/// Cpu `cpu_id`, in user mode, issues the user store `store`: translated through the writable TLB entry of size `store.size` at
+/// `store.base_va` under the non-default PCID of its hardware cr3/pcid word, it will write into the frame at `store.frame`. The
 /// store waits in the cpu's store buffer; nothing else changes.
-pub open spec fn kernel_k_user_store_issued(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore) -> bool {
-    let tlb = single_tlb_of_size(pre.cpu_tlb.spec_index((cpu_id, s.pcid)), s.size);
+pub open spec fn kernel_k_user_store_issued(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore) -> bool {
+    let tlb = single_tlb_of_size(pre.cpu_tlb.spec_index((cpu_id, store.pcid)), store.size);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().view()[cpu_id as int] is User
-    &&& pcid_valid(s.pcid)
-    &&& s.pcid != KERNEL_DEFAULT_PCID
-    &&& pre.cpu_hw_cr3_pcid[cpu_id as int].view().1 == s.pcid
-    &&& tlb.dom().contains(s.base_va)
-    &&& tlb[s.base_va].write
-    &&& tlb[s.base_va].addr == s.frame
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is User
+    &&& pcid_valid(store.pcid)
+    &&& store.pcid != KERNEL_DEFAULT_PCID
+    &&& pre.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view().1 == store.pcid
+    &&& tlb.dom().contains(store.base_va)
+    &&& tlb.spec_index(store.base_va).write
+    &&& tlb.spec_index(store.base_va).addr == store.frame
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
-    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).insert(s))
+    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).insert(store))
 }
 
-/// The store buffer of cpu `cpu_id` writes its pending user store `s` to memory; nothing else changes.
-pub open spec fn kernel_k_user_store_committed(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore) -> bool {
+/// The store buffer of cpu `cpu_id` writes its pending user store `store` to memory; nothing else changes.
+pub open spec fn kernel_k_user_store_committed(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_op.view().store_buffer(cpu_id).contains(s)
+    &&& pre.cpu_op.view().store_buffer(cpu_id).contains(store)
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
-    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).remove(s))
+    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).remove(store))
 }
 
-/// The device at B/D/F `bdf` issues the DMA request `r`: the remapping units translate it through the domain the context
-/// cache names for `bdf` and that domain's 4K IOTLB entry at `r.iova`, writable for a write, to the frame at `r.frame`.
+/// The device at B/D/F `bdf` issues the DMA request `dma`: the remapping units translate it through the domain the context
+/// cache names for `bdf` and that domain's 4K IOTLB entry at `dma.iova`, writable for a write, to the frame at `dma.frame`.
 /// The request stays pending until it completes; nothing else changes.
-pub open spec fn kernel_k_dma_issued(pre: KernelK, post: KernelK, bdf: PciBdf, r: PendingDma) -> bool {
-    let tlb = pre.iommu_tlb.spec_index(r.did).tlb_4k();
+pub open spec fn kernel_k_dma_issued(pre: KernelK, post: KernelK, bdf: PciBdf, dma: PendingDma) -> bool {
+    let tlb = pre.iommu_tlb.spec_index(dma.did).tlb_4k();
     &&& pre.iommu_tlb.context_cache().dom().contains(bdf)
-    &&& pre.iommu_tlb.context_cache()[bdf].1 == r.did
-    &&& tlb.dom().contains(r.iova)
-    &&& tlb[r.iova].addr == r.frame
-    &&& r.write ==> tlb[r.iova].write
+    &&& pre.iommu_tlb.context_cache().spec_index(bdf).1 == dma.did
+    &&& tlb.dom().contains(dma.iova)
+    &&& tlb.spec_index(dma.iova).addr == dma.frame
+    &&& dma.write ==> tlb.spec_index(dma.iova).write
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
-    &&& forall|x: VtdDomainId| #![trigger post.iommu_tlb.spec_index(x)] #![trigger pre.iommu_tlb.spec_index(x)] post.iommu_tlb.spec_index(x) == pre.iommu_tlb.spec_index(x)
+    &&& forall|did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(did)] #![trigger pre.iommu_tlb.spec_index(did)] post.iommu_tlb.spec_index(did) == pre.iommu_tlb.spec_index(did)
     &&& post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache()
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches()
-    &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma().insert(r)
+    &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma().insert(dma)
 }
 
-/// The pending DMA request `r` completes; nothing else changes.
-pub open spec fn kernel_k_dma_completed(pre: KernelK, post: KernelK, r: PendingDma) -> bool {
-    &&& pre.iommu_tlb.pending_dma().contains(r)
+/// The pending DMA request `dma` completes; nothing else changes.
+pub open spec fn kernel_k_dma_completed(pre: KernelK, post: KernelK, dma: PendingDma) -> bool {
+    &&& pre.iommu_tlb.pending_dma().contains(dma)
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
-    &&& forall|x: VtdDomainId| #![trigger post.iommu_tlb.spec_index(x)] #![trigger pre.iommu_tlb.spec_index(x)] post.iommu_tlb.spec_index(x) == pre.iommu_tlb.spec_index(x)
+    &&& forall|did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(did)] #![trigger pre.iommu_tlb.spec_index(did)] post.iommu_tlb.spec_index(did) == pre.iommu_tlb.spec_index(did)
     &&& post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache()
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches()
-    &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma().remove(r)
+    &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma().remove(dma)
 }
 
 /// U step of `kernel_k_cpu_tlb_filled`: CPU `cpu_id` caches `added` under `pcid`.
@@ -356,7 +359,7 @@ pub open spec fn kernel_u_cpu_tlb_filled_step(old_u: KernelU, new_u: KernelU, cp
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pcid_valid(pcid)
     &&& cpu_tlb_subset_of_cacheable_u(old_u, cpu_id, pcid, added)
-    &&& new_u == (KernelU { cpu_tlb: old_u.cpu_tlb.insert((cpu_id, pcid), single_tlb_union(old_u.cpu_tlb[(cpu_id, pcid)], added)), ..old_u })
+    &&& new_u == (KernelU { cpu_tlb: old_u.cpu_tlb.insert((cpu_id, pcid), single_tlb_union(old_u.cpu_tlb.spec_index((cpu_id, pcid)), added)), ..old_u })
 }
 
 /// U step of `kernel_k_iommu_tlb_filled`: the IOTLB caches `added` for domain `did`.
@@ -364,7 +367,7 @@ pub open spec fn kernel_u_cpu_tlb_filled_step(old_u: KernelU, new_u: KernelU, cp
 pub open spec fn kernel_u_iommu_tlb_filled_step(old_u: KernelU, new_u: KernelU, did: VtdDomainId, added: SingleTLB) -> bool {
     &&& vtd_domain_id_valid(did)
     &&& iommu_tlb_subset_of_cacheable_u(old_u, did, added)
-    &&& new_u == (KernelU { iommu_tlb: old_u.iommu_tlb.insert(did, single_tlb_union(old_u.iommu_tlb[did], added)), ..old_u })
+    &&& new_u == (KernelU { iommu_tlb: old_u.iommu_tlb.insert(did, single_tlb_union(old_u.iommu_tlb.spec_index(did), added)), ..old_u })
 }
 
 /// U step of `kernel_k_iommu_context_cache_filled`: the context cache is not user-visible, so nothing changes.
@@ -493,10 +496,10 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
-pub proof fn kernel_k_regs_changed_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers)
+pub proof fn kernel_k_regs_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers)
     requires
         pre.inv(),
-        kernel_k_regs_changed(pre, post, cpu_id, regs),
+        kernel_k_regs_written(pre, post, cpu_id, regs),
     ensures post.inv(),
 {
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
@@ -517,10 +520,10 @@ pub proof fn kernel_k_trap_return_values_written_implies_inv_preserved(pre: Kern
     };
 }
 
-pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore)
+pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore)
     requires
         pre.inv(),
-        kernel_k_user_store_issued(pre, post, cpu_id, s),
+        kernel_k_user_store_issued(pre, post, cpu_id, store),
     ensures post.inv(),
 {
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
@@ -528,10 +531,10 @@ pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
-pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore)
+pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore)
     requires
         pre.inv(),
-        kernel_k_user_store_committed(pre, post, cpu_id, s),
+        kernel_k_user_store_committed(pre, post, cpu_id, store),
     ensures post.inv(),
 {
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
@@ -539,10 +542,10 @@ pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, p
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
-pub proof fn kernel_k_dma_issued_implies_inv_preserved(pre: KernelK, post: KernelK, bdf: PciBdf, r: PendingDma)
+pub proof fn kernel_k_dma_issued_implies_inv_preserved(pre: KernelK, post: KernelK, bdf: PciBdf, dma: PendingDma)
     requires
         pre.inv(),
-        kernel_k_dma_issued(pre, post, bdf, r),
+        kernel_k_dma_issued(pre, post, bdf, dma),
     ensures post.inv(),
 {
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
@@ -552,10 +555,10 @@ pub proof fn kernel_k_dma_issued_implies_inv_preserved(pre: KernelK, post: Kerne
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); reveal(IommuTLB::inv); };
 }
 
-pub proof fn kernel_k_dma_completed_implies_inv_preserved(pre: KernelK, post: KernelK, r: PendingDma)
+pub proof fn kernel_k_dma_completed_implies_inv_preserved(pre: KernelK, post: KernelK, dma: PendingDma)
     requires
         pre.inv(),
-        kernel_k_dma_completed(pre, post, r),
+        kernel_k_dma_completed(pre, post, dma),
     ensures post.inv(),
 {
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
@@ -617,15 +620,15 @@ pub proof fn remote_kernel_k_trap_divert_implies_kernel_step_boundary_framing(pr
 }
 
 /// A register change on another cpu stays within the step-boundary framing of a thread between its sections.
-pub proof fn remote_kernel_k_regs_changed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers, lctx: LocalContext)
+pub proof fn remote_kernel_k_regs_written_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_regs_changed(pre, post, cpu_id, regs),
+        kernel_k_regs_written(pre, post, cpu_id, regs),
         typed_lock_maps_aligned(&pre, &lctx),
         cpu_id != lctx.cpu_id(),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_regs_changed_implies_inv_preserved(pre, post, cpu_id, regs); };
+    assert(post.inv()) by { kernel_k_regs_written_implies_inv_preserved(pre, post, cpu_id, regs); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
@@ -716,10 +719,11 @@ pub proof fn cpu_op_ipi_running_to_idle_implies_kernel_step_boundary_framing(pre
         post.cpu_arr.spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_process: None, current_thread: None, current_pagetable: None,
             current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..pre.cpu_arr.spec_index(cpu_id).view().view().view() }),
         post.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == pre.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm(),
-        post.cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        post.cpu_hw_cr3_pcid[cpu_id as int].view() == (default_cr3, KERNEL_DEFAULT_PCID),
-        post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == pre.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu(),
-        forall|c: CpuId| #![trigger post.cpu_hw_cr3_pcid[c as int]] #![trigger pre.cpu_hw_cr3_pcid[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid[c as int] == pre.cpu_hw_cr3_pcid[c as int],
+        post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
+        post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID),
+        post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == pre.cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu(),
+        forall|other_cpu_id: CpuId| #![trigger post.cpu_hw_cr3_pcid.spec_index(other_cpu_id as int)] #![trigger pre.cpu_hw_cr3_pcid.spec_index(other_cpu_id as int)]
+            index_valid(NUM_CPUS, other_cpu_id) && other_cpu_id != cpu_id ==> post.cpu_hw_cr3_pcid.spec_index(other_cpu_id as int) == pre.cpu_hw_cr3_pcid.spec_index(other_cpu_id as int),
         typed_lock_maps_aligned(&pre, &lctx),
         post.inv(),
         !lctx.cpu_lock_map().dom().contains(cpu_id),
@@ -752,42 +756,42 @@ pub proof fn cpu_op_woken_implies_kernel_step_boundary_framing(pre: KernelK, pos
 }
 
 /// A user store issued on a cpu stays within the step-boundary framing of a thread between its sections.
-pub proof fn kernel_k_user_store_issued_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore, lctx: LocalContext)
+pub proof fn kernel_k_user_store_issued_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_user_store_issued(pre, post, cpu_id, s),
+        kernel_k_user_store_issued(pre, post, cpu_id, store),
         typed_lock_maps_aligned(&pre, &lctx),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_user_store_issued_implies_inv_preserved(pre, post, cpu_id, s); };
+    assert(post.inv()) by { kernel_k_user_store_issued_implies_inv_preserved(pre, post, cpu_id, store); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
 }
 
 /// A user store committed from a cpu's store buffer stays within the step-boundary framing of a thread between its sections.
-pub proof fn kernel_k_user_store_committed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, s: PendingStore, lctx: LocalContext)
+pub proof fn kernel_k_user_store_committed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_user_store_committed(pre, post, cpu_id, s),
+        kernel_k_user_store_committed(pre, post, cpu_id, store),
         typed_lock_maps_aligned(&pre, &lctx),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_user_store_committed_implies_inv_preserved(pre, post, cpu_id, s); };
+    assert(post.inv()) by { kernel_k_user_store_committed_implies_inv_preserved(pre, post, cpu_id, store); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
 }
 
 /// A DMA request a device issues stays within the step-boundary framing of a thread between its sections.
-pub proof fn kernel_k_dma_issued_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, bdf: PciBdf, r: PendingDma, lctx: LocalContext)
+pub proof fn kernel_k_dma_issued_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, bdf: PciBdf, dma: PendingDma, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_dma_issued(pre, post, bdf, r),
+        kernel_k_dma_issued(pre, post, bdf, dma),
         typed_lock_maps_aligned(&pre, &lctx),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_dma_issued_implies_inv_preserved(pre, post, bdf, r); };
+    assert(post.inv()) by { kernel_k_dma_issued_implies_inv_preserved(pre, post, bdf, dma); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
@@ -795,14 +799,14 @@ pub proof fn kernel_k_dma_issued_implies_kernel_step_boundary_framing(pre: Kerne
 }
 
 /// A completed DMA request stays within the step-boundary framing of a thread between its sections.
-pub proof fn kernel_k_dma_completed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, r: PendingDma, lctx: LocalContext)
+pub proof fn kernel_k_dma_completed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, dma: PendingDma, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_dma_completed(pre, post, r),
+        kernel_k_dma_completed(pre, post, dma),
         typed_lock_maps_aligned(&pre, &lctx),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_dma_completed_implies_inv_preserved(pre, post, r); };
+    assert(post.inv()) by { kernel_k_dma_completed_implies_inv_preserved(pre, post, dma); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);

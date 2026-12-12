@@ -36,16 +36,16 @@ pub open spec fn thread_effective_quota_1g_fold_sum(owned_threads: Set<RwLockThr
     owned_threads.fold(0, |sum: int, t: RwLockThreadPtr| {sum + thread_effective_quota_1g(thrd_mp.spec_index(t))})
 }
 
-pub open spec fn thread_direct_pending_4k_fold_sum(threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
-    threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_4k.view())
+pub open spec fn thread_direct_pending_4k_fold_sum(owned_threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
+    owned_threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_4k.view())
 }
 
-pub open spec fn thread_direct_pending_2m_fold_sum(threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
-    threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_2m.view())
+pub open spec fn thread_direct_pending_2m_fold_sum(owned_threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
+    owned_threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_2m.view())
 }
 
-pub open spec fn thread_direct_pending_1g_fold_sum(threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
-    threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view())
+pub open spec fn thread_direct_pending_1g_fold_sum(owned_threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap) -> int {
+    owned_threads.fold(0, |sum: int, t: RwLockThreadPtr| sum + thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view())
 }
 
 pub open spec fn thread_indirect_pending_4k_fold_sum_at_depth(threads: Set<RwLockThreadPtr>, thrd_mp: ThreadLockedMap, depth: int) -> int {

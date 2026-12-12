@@ -5,11 +5,11 @@ use crate::*;
 verus! {
 /// A valid request splits its full count of free 2M blocks.
 pub open spec fn split_2m_syscall_result(pre: KernelU, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
-    let cpu = pre.cpu_array[cpu_id as int];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
     if n > usize::MAX / 512 { ret == RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { ret == RetValueType::CpuIdle }
     else {
-        let thread = pre.thread_map[cpu.current_thread->Some_0];
+        let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
         if thread.killed { ret == RetValueType::ErrorThreadKilled }
         else if thread.quota_2m < n { ret == RetValueType::ErrorNoQuota }
         else { ret == RetValueType::SuccessUsize { value: n } }
@@ -18,14 +18,14 @@ pub open spec fn split_2m_syscall_result(pre: KernelU, cpu_id: CpuId, n: usize, 
 
 /// A concrete quota exchange on the running thread, which records no progress: the first section starts from the trap
 /// path with the cpu and thread unlocked, a later one with both write-held by the cpu.
-pub open spec fn split_2m_step_pre(pre: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
+pub open spec fn split_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& !cpu.killed
     &&& cpu.current_thread is Some
-    &&& pre.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
     &&& !thread.killed
     &&& thread.syscall_progress is None
     &&& if cpu.lock_state is Unlocked { cpu.op is Trap && thread.lock_state is Unlocked }
@@ -36,15 +36,15 @@ pub open spec fn split_2m_step_pre(pre: KernelU, cpu_id: CpuId) -> bool {
 
 /// Each section keeps the cpu and thread write-held inside the kernel step, or releases both and returns the cpu to its
 /// trap path.
-pub open spec fn split_2m_step(pre: KernelU, post: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = pre.cpu_array[cpu_id as int].current_thread->Some_0;
-    let thread = pre.thread_map[thrd_ptr];
-    let cpu = pre.cpu_array[cpu_id as int];
-    let held = post.cpu_array[cpu_id as int].lock_state is WriteLocked;
+pub open spec fn split_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let held = new_u.cpu_array.spec_index(cpu_id as int).lock_state is WriteLocked;
     let lock = if held { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
-    post == (KernelU {
-        cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: lock, op: if held { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu }),
-        thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k + 512) as usize, quota_2m: (thread.quota_2m - 1) as usize, ..thread }), ..pre
+    new_u == (KernelU {
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: lock, op: if held { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k + 512) as usize, quota_2m: (thread.quota_2m - 1) as usize, ..thread }), ..old_u
     })
 }
 
@@ -55,10 +55,10 @@ pub open spec fn split_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n
     if ret is SuccessUsize {
         &&& ret->SuccessUsize_value <= n
         &&& trace.len() == ret->SuccessUsize_value
-        &&& forall|i: int| #![trigger trace[i]] 0 <= i < trace.len() ==> {
-            &&& split_2m_step_pre(trace[i].old_u, cpu_id)
-            &&& split_2m_step(trace[i].old_u, trace[i].new_u, cpu_id)
-            &&& (trace[i].old_u.cpu_array[cpu_id as int].lock_state is Unlocked) == (i == 0)
+        &&& forall|i: int| #![trigger trace.spec_index(i)] 0 <= i < trace.len() ==> {
+            &&& split_2m_step_pre(trace.spec_index(i).old_u, cpu_id)
+            &&& split_2m_step(trace.spec_index(i).old_u, trace.spec_index(i).new_u, cpu_id)
+            &&& (trace.spec_index(i).old_u.cpu_array.spec_index(cpu_id as int).lock_state is Unlocked) == (i == 0)
         }
     } else { trace.len() == 0 }
 }

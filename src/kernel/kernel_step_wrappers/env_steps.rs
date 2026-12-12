@@ -60,10 +60,10 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
 }
 
 /// A register change on cpu `cpu_id` projects to its U step: the registers of the live thread the cpu runs become `regs`.
-pub proof fn kernel_k_regs_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, regs: Registers)
+pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, regs: Registers)
     requires
         pre.inv(),
-        kernel_k_regs_changed(*pre, *post, cpu_id, regs),
+        kernel_k_regs_written(*pre, *post, cpu_id, regs),
     ensures
         kernel_u_regs_written_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         kernel_u_regs_written_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, regs),
@@ -137,26 +137,26 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_u_step(pre: &KernelK, p
 { reveal(kernel_u_iommu_context_cache_filled_step); reveal(kernel_k_to_kernel_u); }
 
 /// A user store issued on cpu `cpu_id` changes no projection: store buffers are not user-visible.
-pub proof fn kernel_k_user_store_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, s: PendingStore)
-    requires kernel_k_user_store_issued(*pre, *post, cpu_id, s),
+pub proof fn kernel_k_user_store_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
+    requires kernel_k_user_store_issued(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
 /// A user store committed from cpu `cpu_id`'s store buffer changes no projection.
-pub proof fn kernel_k_user_store_committed_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, s: PendingStore)
-    requires kernel_k_user_store_committed(*pre, *post, cpu_id, s),
+pub proof fn kernel_k_user_store_committed_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
+    requires kernel_k_user_store_committed(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
 /// A DMA request issued by the device at `bdf` changes no projection: pending DMA is not user-visible.
-pub proof fn kernel_k_dma_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, bdf: PciBdf, r: PendingDma)
-    requires kernel_k_dma_issued(*pre, *post, bdf, r),
+pub proof fn kernel_k_dma_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, bdf: PciBdf, dma: PendingDma)
+    requires kernel_k_dma_issued(*pre, *post, bdf, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
 /// A completed DMA request changes no projection.
-pub proof fn kernel_k_dma_completed_implies_u_unchanged(pre: &KernelK, post: &KernelK, r: PendingDma)
-    requires kernel_k_dma_completed(*pre, *post, r),
+pub proof fn kernel_k_dma_completed_implies_u_unchanged(pre: &KernelK, post: &KernelK, dma: PendingDma)
+    requires kernel_k_dma_completed(*pre, *post, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 

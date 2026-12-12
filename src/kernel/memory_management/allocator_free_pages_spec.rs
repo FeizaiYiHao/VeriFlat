@@ -346,10 +346,10 @@ pub proof fn allocator_1g_free_lists_wf_global_at(
 /// No CPU cache of a 1G allocator holds a page: 1G pages are allocated from and freed to the global pool only.
 #[verifier::opaque]
 pub open spec fn allocator_1g_cpu_caches_empty_wf(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>) -> bool {
-    forall|a: RwLockPageAllocatorPtr, c: CpuId|
-        #![trigger allc_1g_mp.spec_index(a).cpu_caches.spec_index(c)]
-        allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, c)
-            ==> allc_1g_mp.spec_index(a).cpu_caches.spec_index(c).view().view().view().len() == 0
+    forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+        #![trigger allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id)]
+        allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, cpu_id)
+            ==> allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().len() == 0
 }
 
 }

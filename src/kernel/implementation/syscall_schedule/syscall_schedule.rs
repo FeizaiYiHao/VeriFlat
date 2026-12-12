@@ -248,7 +248,7 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap || old(krnl).cpu_op.view().view()[cpu_id as int] is Idle,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap || old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Idle,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
@@ -271,11 +271,11 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         (ret is Switched) == {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             let sched_ptr = old(krnl).ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler;
-            let queue = scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr))[cpu_id as int];
+            let queue = scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr)).spec_index(cpu_id as int);
             &&& !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& (cpu.current_process is Some ==> !old(krnl).prc_mp.spec_index(cpu.current_process.unwrap()).being_killed() && !old(krnl).thrd_mp.spec_index(cpu.current_thread.unwrap()).being_killed())
+            &&& (cpu.current_process is Some ==> !old(krnl).prc_mp.spec_index(cpu.current_process->Some_0).being_killed() && !old(krnl).thrd_mp.spec_index(cpu.current_thread->Some_0).being_killed())
             &&& queue.len() > 0
-            &&& !old(krnl).thrd_mp.spec_index(queue[0]).being_killed()
+            &&& !old(krnl).thrd_mp.spec_index(queue.spec_index(0)).being_killed()
         },
         ret is Idle ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle || old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         ret is Continue ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -285,23 +285,23 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         forall|other_cpu: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu)]
             index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu).view().view().view() == old(krnl).cpu_arr.spec_index(other_cpu).view().view().view(),
         ret is Switched ==> {
-            let next = ret->Switched_thread_ptr;
+            let next_thrd_ptr = ret->Switched_thread_ptr;
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             let sched_ptr = old(krnl).ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler;
             let shards = scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr));
-            let queue = shards[cpu_id as int];
-            &&& next == queue[0]
+            let queue = shards.spec_index(cpu_id as int);
+            &&& next_thrd_ptr == queue.spec_index(0)
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(next)
-            &&& final(krnl).thrd_mp.spec_index(next).view().state == (ThreadState::RUNNING { cpu_id })
-            &&& final(krnl).cpu_trap_frame.view().view()[cpu_id].value() == old(krnl).thrd_mp.spec_index(next).view().trap_frame.view()->Some_0
-            &&& ret->Switched_syscall_return == old(krnl).thrd_mp.spec_index(next).view().error_code
-            &&& final(krnl).thrd_mp.spec_index(next).view().error_code is None
-            &&& scheduler_shards_of(final(krnl).sched_mp.spec_index(sched_ptr)) == shards.update(cpu_id as int, match cpu.current_thread { Some(ptr) => queue.skip(1).push(ptr), None => queue.skip(1) })
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(next_thrd_ptr)
+            &&& final(krnl).thrd_mp.spec_index(next_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
+            &&& final(krnl).cpu_trap_frame.view().view().spec_index(cpu_id).value() == old(krnl).thrd_mp.spec_index(next_thrd_ptr).view().trap_frame.view()->Some_0
+            &&& ret->Switched_syscall_return == old(krnl).thrd_mp.spec_index(next_thrd_ptr).view().error_code
+            &&& final(krnl).thrd_mp.spec_index(next_thrd_ptr).view().error_code is None
+            &&& scheduler_shards_of(final(krnl).sched_mp.spec_index(sched_ptr)) == shards.update(cpu_id as int, match cpu.current_thread { Some(thrd_ptr) => queue.skip(1).push(thrd_ptr), None => queue.skip(1) })
             &&& (cpu.current_thread is Some ==> {
-                let prev = cpu.current_thread.unwrap();
-                &&& final(krnl).thrd_mp.spec_index(prev).view().state == (ThreadState::SCHEDULED { cpu_id })
-                &&& final(krnl).thrd_mp.spec_index(prev).view().trap_frame.view() == Some(old(krnl).cpu_trap_frame.view().view()[cpu_id].value())
+                let prev_thrd_ptr = cpu.current_thread->Some_0;
+                &&& final(krnl).thrd_mp.spec_index(prev_thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
+                &&& final(krnl).thrd_mp.spec_index(prev_thrd_ptr).view().trap_frame.view() == Some(old(krnl).cpu_trap_frame.view().view().spec_index(cpu_id).value())
             })
         },
 {

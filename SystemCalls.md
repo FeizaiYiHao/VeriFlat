@@ -1950,7 +1950,7 @@ and the kernel-call permissions (created only by the unverified boot glue, as
 `Cpu::new_boot_array`, whose `requires` state what the glue guarantees), the
 env events `kernel_k_trap_enter` (frame :=
 `cpu_regs[c]`, `cpu_regs[c]` unconstrained), `kernel_k_trap_return`
-(`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_changed`
+(`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_written`
 (user code changes `cpu_regs[c]`) and `kernel_k_trap_return_values_written`
 (rax/rdx/rsi of the frame), with their U steps `kernel_u_regs_written_step`
 and `kernel_u_trap_return_values_written_step`, the

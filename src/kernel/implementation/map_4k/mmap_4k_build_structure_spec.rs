@@ -35,11 +35,11 @@ pub open spec fn mmap_4k_progress_after_directory(progress: Option<SyscallProgre
 /// The quota thread funds directory pages for its own container or for a
 /// write-held direct child container that receives their ownership.
 pub open spec fn mmap_4k_quota_thread_container_compatible(k: &KernelK, lctx: &LocalContext, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr) -> bool {
-    let owner = k.thrd_mp.spec_index(thrd_ptr).view().owning_container;
-    ||| owner == ctn_ptr
+    let owner_ctn_ptr = k.thrd_mp.spec_index(thrd_ptr).view().owning_container;
+    ||| owner_ctn_ptr == ctn_ptr
     ||| {
         &&& k.ctn_mp.dom().contains(ctn_ptr)
-        &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(owner)
+        &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(owner_ctn_ptr)
         &&& typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write)
     }
 }
@@ -48,13 +48,13 @@ pub open spec fn mmap_4k_quota_thread_container_compatible(k: &KernelK, lctx: &L
 /// with quota for one directory page beyond one per unmapped page and, while filling, a window of the range missing.
 #[verifier::opaque]
 pub open spec fn mmap_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Mmap4k
     &&& progress->Mmap4k_mapped < progress->Mmap4k_range.len
     &&& thread.quota_4k > progress->Mmap4k_range.len - progress->Mmap4k_mapped
-    &&& progress->Mmap4k_phase is Fill ==> !pagetable_range_windows_exist(old_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks, progress->Mmap4k_range)
+    &&& progress->Mmap4k_phase is Fill ==> !pagetable_range_windows_exist(old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks, progress->Mmap4k_range)
 }
 
 /// A directory page consumes one 4K quota and records its level in the same phase: an L4 or L3 directory
@@ -62,15 +62,15 @@ pub open spec fn mmap_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 /// L2 page adds its windows to the table, among them a missing window of the recorded range, those of the range held.
 #[verifier::opaque]
 pub open spec fn mmap_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let dir = new_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->Mmap4k_directory;
     let new_progress = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: dir, phase: progress->Mmap4k_phase };
-    let process = old_u.process_map[thread.owning_proc];
+    let process = old_u.process_map.spec_index(thread.owning_proc);
     let table = process.pagetable->Some_0;
     let old_windows = table.pagetable_window_locks;
-    let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
+    let new_windows = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks;
     &&& progress->Mmap4k_phase is Fill ==> dir is L3 || (dir is L4 && !(progress->Mmap4k_directory is L4))
     &&& !(progress->Mmap4k_phase is Fill) ==> map_4k_directory_rank(progress->Mmap4k_directory) < map_4k_directory_rank(dir)
     &&& dir is L3 ==> !new_windows.dom().filter(|w: WindowVa| va_range_2m_windows(progress->Mmap4k_range).contains(w)).subset_of(old_windows.dom())
@@ -98,29 +98,29 @@ pub open spec fn mmap_2m_progress_after_directory(progress: Option<SyscallProgre
 /// quota for one directory page and a window of the range missing.
 #[verifier::opaque]
 pub open spec fn mmap_2m_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Mmap2m
     &&& progress->Mmap2m_phase is Fill
     &&& progress->Mmap2m_mapped < progress->Mmap2m_range.len
     &&& thread.quota_4k >= 1
-    &&& !pagetable_range_windows_exist(old_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks, progress->Mmap2m_range.covering_4k_range())
+    &&& !pagetable_range_windows_exist(old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks, progress->Mmap2m_range.covering_4k_range())
 }
 
 /// A directory page consumes one 4K quota and records an L4 or L3 directory in the same phase, never two L4 directories in a
 /// row. A new L2 page adds its windows to the table, among them a missing window of the recorded range, those of the range held.
 #[verifier::opaque]
 pub open spec fn mmap_2m_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let dir = new_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->Mmap2m_directory;
     let new_progress = SyscallProgress::Mmap2m { range: progress->Mmap2m_range, mapped: progress->Mmap2m_mapped, directory: dir, phase: progress->Mmap2m_phase, flushed: progress->Mmap2m_flushed };
-    let process = old_u.process_map[thread.owning_proc];
+    let process = old_u.process_map.spec_index(thread.owning_proc);
     let table = process.pagetable->Some_0;
     let old_windows = table.pagetable_window_locks;
-    let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
+    let new_windows = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks;
     &&& dir is L3 || (dir is L4 && !(progress->Mmap2m_directory is L4))
     &&& dir is L3 ==> !new_windows.dom().filter(|w: WindowVa| va_range_2m_windows(progress->Mmap2m_range.covering_4k_range()).contains(w)).subset_of(old_windows.dom())
     &&& dir is L3 ==> forall|w: WindowVa| #![trigger new_windows.dom().contains(w)] new_windows.dom().contains(w) && !old_windows.dom().contains(w)
@@ -133,18 +133,18 @@ pub open spec fn mmap_2m_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     })
 }
 
-/// `m` plus the 512 windows of a new L2 page under the L3 entry of `va`: the window of `va` starts write-locked by `cpu_id`, the
+/// `m` plus the 512 windows of a new L2 page under the L3 entry of `va`: the window of `va` starts write-locked by `thread_id`, the
 /// others unlocked.
-pub open spec fn pagetable_window_locks_after_new_l2_page_of(m: Map<WindowVa, LockStateU>, va: VAddr, cpu_id: CpuId) -> Map<WindowVa, LockStateU> {
+pub open spec fn pagetable_window_locks_after_new_l2_page_of(m: Map<WindowVa, LockStateU>, va: VAddr, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
     Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
-        |w: WindowVa| if m.dom().contains(w) { m[w] } else if spec_v2l2index(w.va) == spec_v2l2index(va) { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked })
+        |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if spec_v2l2index(w.va) == spec_v2l2index(va) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
 }
 
 /// A BAR mapping directory step starts under the cpu, its running thread and the table's lock with a 4K BAR mapping in progress
 /// and quota for the directory page.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
     &&& thread.syscall_progress->Some_0 is MapPciBar4k
     &&& thread.quota_4k >= 1
@@ -154,15 +154,15 @@ pub open spec fn map_pci_bar_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId
 /// its windows to the table, the window of the mapped address held.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let dir = new_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->MapPciBar4k_directory;
     let new_progress = SyscallProgress::MapPciBar4k { va: progress->MapPciBar4k_va, directory: dir };
-    let process = old_u.process_map[thread.owning_proc];
+    let process = old_u.process_map.spec_index(thread.owning_proc);
     let table = process.pagetable->Some_0;
     let old_windows = table.pagetable_window_locks;
-    let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
+    let new_windows = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks;
     &&& map_4k_directory_rank(progress->MapPciBar4k_directory) < map_4k_directory_rank(dir)
     &&& dir is L3 ==> new_windows == pagetable_window_locks_after_new_l2_page_of(old_windows, progress->MapPciBar4k_va, cpu_id)
     &&& !(dir is L3) ==> new_windows == old_windows
@@ -177,7 +177,7 @@ pub open spec fn map_pci_bar_4k_directory_step(old_u: KernelU, new_u: KernelU, c
 /// progress and quota for the directory page.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
     &&& thread.syscall_progress->Some_0 is MapPciBar2m
     &&& thread.quota_4k >= 1
@@ -187,15 +187,15 @@ pub open spec fn map_pci_bar_2m_directory_step_pre(old_u: KernelU, cpu_id: CpuId
 /// its windows to the table, the window of the mapped address held.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let dir = new_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0->MapPciBar2m_directory;
     let new_progress = SyscallProgress::MapPciBar2m { va: progress->MapPciBar2m_va, directory: dir, flushed: progress->MapPciBar2m_flushed };
-    let process = old_u.process_map[thread.owning_proc];
+    let process = old_u.process_map.spec_index(thread.owning_proc);
     let table = process.pagetable->Some_0;
     let old_windows = table.pagetable_window_locks;
-    let new_windows = new_u.process_map[thread.owning_proc].pagetable->Some_0.pagetable_window_locks;
+    let new_windows = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks;
     &&& (dir is L4 && progress->MapPciBar2m_directory is None) || (dir is L3 && !(progress->MapPciBar2m_directory is L3))
     &&& dir is L3 ==> new_windows == pagetable_window_locks_after_new_l2_page_of(old_windows, progress->MapPciBar2m_va, cpu_id)
     &&& !(dir is L3) ==> new_windows == old_windows
@@ -211,9 +211,9 @@ pub open spec fn map_pci_bar_2m_directory_step(old_u: KernelU, new_u: KernelU, c
 /// fill.
 #[verifier::opaque]
 pub open spec fn mmap_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thread_map.spec_index(thrd_ptr) }),
         ..old_u
     })
@@ -222,7 +222,7 @@ pub open spec fn mmap_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -
 /// Releasing happens with the cpu and its running thread write-locked by this cpu and no mmap progress recorded.
 #[verifier::opaque]
 pub open spec fn mmap_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
@@ -236,9 +236,9 @@ pub open spec fn mmap_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
 /// nothing else, when the fill section rejected the range.
 #[verifier::opaque]
 pub open spec fn mmap_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..old_u.thread_map.spec_index(thrd_ptr) }),
         ..old_u
     })

@@ -39,13 +39,13 @@ impl Clone for PageEntry {
 impl PageEntry {
     pub open spec fn is_empty(&self) -> bool {
         &&& self.addr == 0
-        &&& self.perm.present == false
-        &&& self.perm.ps == false
-        &&& self.perm.write == false
-        &&& self.perm.execute_disable == false
-        &&& self.perm.is_io == false
-        &&& self.perm.user == false
-        &&& self.perm.kernel_present == false
+        &&& !self.perm.present
+        &&& !self.perm.ps
+        &&& !self.perm.write
+        &&& !self.perm.execute_disable
+        &&& !self.perm.is_io
+        &&& !self.perm.user
+        &&& !self.perm.kernel_present
     }
 
     pub fn empty() -> (ret: Self)
@@ -88,8 +88,8 @@ pub open spec fn mapping_2m_target_valid(addr: PAddr, is_io: bool) -> bool {
     if is_io { io_page_range_valid(addr, PAGE_SZ_2M) } else { page_ptr_2m_valid(addr) }
 }
 
-pub open spec fn spec_page_entry_to_map_entry(p: &PageEntry, owning_container: Ghost<RwLockContainerPtr>) -> MapEntry {
-    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_container }
+pub open spec fn spec_page_entry_to_map_entry(p: &PageEntry, owning_ctn_ptr: Ghost<RwLockContainerPtr>) -> MapEntry {
+    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_container: owning_ctn_ptr }
 }
 
 #[verifier(when_used_as_spec(spec_page_entry_to_map_entry))]

@@ -18,7 +18,7 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
@@ -39,11 +39,11 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         !(ret.0 is Success) ==> final(steps).view().len() == 0,
         ret.0 is Success ==> unmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret.0 is Success ==> {
-            let process = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
-            let pt = old(krnl).prc_mp.spec_index(process).view().pagetable;
+            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process->Some_0;
+            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable;
             let va_range = spec_va_range_1g(va, len);
-            &&& final(krnl).pt_mp.dom().contains(pt)
-            &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_1g().dom().contains(va_range.view()[j])
+            &&& final(krnl).pt_mp.dom().contains(pt_ptr)
+            &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_1g().dom().contains(va_range.view().spec_index(j))
         },
 {
     let ghost entry_u = kernel_k_to_kernel_u(*krnl);
