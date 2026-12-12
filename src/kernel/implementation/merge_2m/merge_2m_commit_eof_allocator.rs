@@ -34,8 +34,8 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         page_array_wf(post.pg_arr),
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
         allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
@@ -46,8 +46,8 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_pages_wf); };
     assert(allocator_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_pages_wf); };
     assert(allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_pages_wf); };
@@ -136,8 +136,8 @@ pub proof fn merge_2m_commit_eof_implies_allocator_and_quota_wf(pre: KernelK, po
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         page_array_wf(post.pg_arr),
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
         allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),

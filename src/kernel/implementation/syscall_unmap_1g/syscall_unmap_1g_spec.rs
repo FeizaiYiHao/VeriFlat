@@ -60,7 +60,7 @@ pub open spec fn unmap_1g_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 pub open spec fn unmap_1g_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Unmap1g
     &&& progress->Unmap1g_unmapped < progress->Unmap1g_range.len
     &&& !progress->Unmap1g_flushed
@@ -88,7 +88,7 @@ pub open spec fn unmap_1g_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 pub open spec fn unmap_1g_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& progress is Unmap1g
     &&& progress->Unmap1g_unmapped == progress->Unmap1g_range.len
@@ -97,7 +97,7 @@ pub open spec fn unmap_1g_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 
 /// Recording the flush changes unmap progress and releases this cpu's read hold on the cpu set of the thread's container.
 #[verifier::opaque]
-pub open spec fn unmap_1g_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_1g_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
@@ -124,12 +124,13 @@ pub open spec fn unmap_1g_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ||| new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_1g: new_quota_1g, ..thread }), ..old_u }) && thread.quota_1g < new_quota_1g <= THREAD_QUOTA_1G_REFUND_CAP
 }
 
-/// A step inside the unmap range clears one 1G leaf, flushes the process's PCID on one cpu, records the flush, or refunds 1G quota to the thread's container chain or the thread.
+/// A step between the enter step and the exit step clears one 1G leaf, flushes the process's PCID on one cpu, records the flush,
+/// or refunds 1G quota to the thread's container chain or the thread.
 #[verifier::opaque]
-pub open spec fn unmap_1g_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_1g_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     ||| unmap_1g_leaf_step_pre(step.old_u, cpu_id) && unmap_1g_leaf_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
-    ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && unmap_1g_flushed_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && unmap_1g_record_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_1g_refund_step_pre(step.old_u, cpu_id) && unmap_1g_refund_step(step.old_u, step.new_u, cpu_id)
 }
 
@@ -138,7 +139,7 @@ pub open spec fn unmap_1g_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
 pub open spec fn unmap_1g_refund_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Unmap1g
     &&& progress->Unmap1g_unmapped == progress->Unmap1g_range.len
     &&& progress->Unmap1g_flushed
@@ -170,23 +171,23 @@ pub open spec fn unmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuI
 
 /// The partial trace after unmapping the range: the enter step followed by one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund.
 #[verifier::opaque]
-pub open spec fn unmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
+pub open spec fn unmap_1g_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
     // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds
     &&& range.len + 2 <= trace.len()
     &&& unmap_1g_enter_step_pre(trace.spec_index(0).old_u, cpu_id, range)
     &&& unmap_1g_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_1g_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_1g_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The full trace of a successful unmap: one enter step; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund; and one exit step.
 #[verifier::opaque]
 pub open spec fn unmap_1g_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_1g(va, len);
-    // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len()
     &&& unmap_1g_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_1g_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_1g_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_1g_middle_step(trace.spec_index(j), cpu_id)
     &&& unmap_1g_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_1g_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }

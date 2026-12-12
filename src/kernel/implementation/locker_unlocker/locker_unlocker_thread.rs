@@ -42,8 +42,8 @@ impl KernelK {
             },
     {
         proof {
-            thread_perms_wf_implies_map_perms_wf(old(self).thrd_mp);
-            thread_perms_wf_at(old(self).thrd_mp, thrd_ptr);
+            thread_objects_wf_implies_map_perms_wf(old(self).thrd_mp);
+            thread_objects_wf_at(old(self).thrd_mp, thrd_ptr);
             assert(!old(self).thrd_mp.spec_index(thrd_ptr).locked_by_thread(old(lctx).thread_id())) by {
                 if old(self).thrd_mp.spec_index(thrd_ptr).locked_by_thread(old(lctx).thread_id()) {
                     assert(old(lctx).thread_lock_map().dom().contains(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
@@ -246,7 +246,7 @@ impl KernelK {
                     cpu_array_wf_at(old(self).cpu_arr, old(self).dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_id);
                     process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, cpu_id); container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_id);
                     process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, thrd_ptr); container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, target_thread.owning_proc);
-                    if index_valid(NUM_CPUS, cpu_id) && cpu.state is Running { thread_perms_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0); }
+                    if index_valid(NUM_CPUS, cpu_id) && cpu.state is Running { thread_objects_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0); }
                     if cpu.current_process is Some { container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_process->Some_0); }
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
                     reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
@@ -476,7 +476,7 @@ impl KernelK {
                     let cpu = old(self).cpu_arr.spec_index(cpu_id).view().view().view();
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_id); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, cpu_id);
                     container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_id);
-                    thread_perms_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0);
+                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0);
                     container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_process->Some_0);
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 };
@@ -565,8 +565,8 @@ impl KernelK {
     {
         proof {
             assert(old(self).thrd_mp.dom().contains(thrd_ptr)) by { process_thread_wf_process_at(old(self).prc_mp, old(self).thrd_mp, prc_ptr, thrd_ptr); };
-            thread_perms_wf_implies_map_perms_wf(old(self).thrd_mp);
-            thread_perms_wf_at(old(self).thrd_mp, thrd_ptr);
+            thread_objects_wf_implies_map_perms_wf(old(self).thrd_mp);
+            thread_objects_wf_at(old(self).thrd_mp, thrd_ptr);
             old(self).prc_mp.typed_lock_map_aligned_write_at(old(lctx).process_lock_map(), old(lctx).thread_id(), prc_ptr);
             old(self).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), thrd_ptr);
             assert(old(lctx).lock_entry_contains(old(self).thrd_mp.lock_id_by_key(thrd_ptr), KernelObjId::Thread(thrd_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
@@ -634,7 +634,7 @@ impl KernelK {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
     {
         proof {
-            assert(old(self).thrd_mp.perms_wf() && old(self).thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(old(self).thrd_mp); thread_perms_wf_at(old(self).thrd_mp, thrd_ptr); };
+            assert(old(self).thrd_mp.perms_wf() && old(self).thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(old(self).thrd_mp); thread_objects_wf_at(old(self).thrd_mp, thrd_ptr); };
             assert(old(lctx).lock_entry_contains(old(self).thrd_mp.lock_id_by_key(thrd_ptr), KernelObjId::Thread(thrd_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
         }
         assert(self.thrd_mp.spec_index(thrd_ptr).wlocked_by(&*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
@@ -674,7 +674,7 @@ impl KernelK {
             final(self).thrd_mp.spec_index(thrd_ptr).being_killed() == old(self).thrd_mp.spec_index(thrd_ptr).being_killed(),
             final(self).thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr),
     {
-        assert(self.thrd_mp.perms_wf() && self.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(self.thrd_mp); thread_perms_wf_at(self.thrd_mp, thrd_ptr); };
+        assert(self.thrd_mp.perms_wf() && self.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(self.thrd_mp); thread_objects_wf_at(self.thrd_mp, thrd_ptr); };
         {
             let thread = self.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), lock_perm);
             thread.syscall_progress = progress;
@@ -707,7 +707,7 @@ impl KernelK {
             final(self).thrd_mp.spec_index(thrd_ptr).being_killed() == old(self).thrd_mp.spec_index(thrd_ptr).being_killed(),
             final(self).thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr),
     {
-        assert(self.thrd_mp.perms_wf() && self.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(self.thrd_mp); thread_perms_wf_at(self.thrd_mp, thrd_ptr); };
+        assert(self.thrd_mp.perms_wf() && self.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(self.thrd_mp); thread_objects_wf_at(self.thrd_mp, thrd_ptr); };
         {
             let thread = self.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), lock_perm);
             thread.pager_endpoint_index = pager_endpoint_index;

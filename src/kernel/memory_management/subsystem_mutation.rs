@@ -759,7 +759,7 @@ pub fn page_allocator_map_insert_new<const SIZE: usize>(
         lctx.lock_phase() is Acquire,
     ensures
         final(allocator_map).perms_wf(),
-        allocator_perms_wf(*old(allocator_map)) ==> allocator_perms_wf(*final(allocator_map)),
+        allocator_objects_wf(*old(allocator_map)) ==> allocator_objects_wf(*final(allocator_map)),
         final(allocator_map).dom() =~= old(allocator_map).dom().insert(allocator_page),
         final(allocator_map).spec_index(allocator_page) == allocator_value,
         forall|ptr: RwLockPageAllocatorPtr| #![trigger final(allocator_map).spec_index(ptr)] old(allocator_map).dom().contains(ptr) ==> final(allocator_map).spec_index(ptr) == old(allocator_map).spec_index(ptr),

@@ -144,7 +144,7 @@ fn rebalance_lock_shards_until_nonempty(krnl: &mut KernelK, Tracked(lctx): Track
     {
         let Tracked(perm) = krnl.wlock_scheduler_shard(sched_ptr, next, Tracked(&mut *lctx));
         proof {
-            scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
             kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), next); krnl.sched_mp.spec_index(sched_ptr).shard(next).queue.wf_implies_view_len_eq_len();
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
@@ -382,9 +382,9 @@ fn rebalance_pull_move_head(
     proof {
         kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim);
         kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), cpu_id);
-        scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+        scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         assert(krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.length == 0) by { reveal(LinkedList::wf_value_list); };
         assert({
             let queue = krnl.sched_mp.spec_index(sched_ptr).shard(victim).queue;
@@ -489,7 +489,7 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
     if victim < cpu_id {
         let Tracked(local_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
         proof {
-            scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
             kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), cpu_id); krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_implies_view_len_eq_len();
         }
         let local_len = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&local_perm)).queue.len();
@@ -503,7 +503,7 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         local_lock_perm = Some(Tracked(local_perm));
     }
     proof {
-        scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
         kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim); krnl.sched_mp.spec_index(sched_ptr).shard(victim).queue.wf_implies_view_len_eq_len();
     }
     let (_, thrd_ptr) = krnl.sched_mp.borrow_shard_typed(sched_ptr, victim, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(shard_perms.tracked_borrow(victim))).queue.peek_head();

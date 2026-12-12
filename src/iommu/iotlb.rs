@@ -38,7 +38,8 @@ pub ghost struct PendingDma {
 /// domain reuses the CPU `PagingStructureCache` shape: an L4, L3, or L2 index path names the next table page. With
 /// `CAP.CM = 0` they hold only entries of successful walks (6.2.5.5). K only.
 /// The ATS/device-TLB is not state: every present context entry has translation type 0 (see `IommuRootTable::wf`).
-/// Managed table well-formedness excludes W-only entries, making the present/R refill abstraction valid.
+/// `iommu_word_valid` forbids a write-only entry, so every entry the hardware can use has its read bit set, which decodes
+/// as present, and a refill can be modelled from the present bit alone.
 /// `pending_dma` holds the DMA requests the remapping units have translated and not completed.
 /// Sealed hardware state: only the invalidation primitives below write it, and only the boot glue constructs it.
 pub struct IommuTLB {
@@ -82,7 +83,7 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_root_table_lock_map().dom().is_empty(),
         ensures
@@ -94,7 +95,7 @@ impl IommuTLB {
             Map::new(final(self).context_cache().dom().filter(|bdf: PciBdf| final(self).context_cache()[bdf].1 != did), |bdf: PciBdf| final(self).context_cache()[bdf])
                 == Map::new(old(self).context_cache().dom().filter(|bdf: PciBdf| old(self).context_cache()[bdf].1 != did), |bdf: PciBdf| old(self).context_cache()[bdf]),
             forall|bdf: PciBdf| #![trigger final(self).context_cache().dom().contains(bdf)] final(self).context_cache().dom().contains(bdf) && final(self).context_cache()[bdf].1 == did
-                ==> iommu_context_cache_entry_present(k, bdf, final(self).context_cache()[bdf]),
+                ==> iommu_context_entry_matches(k, bdf, final(self).context_cache()[bdf]),
             final(self).pending_dma() == old(self).pending_dma().filter(|r: PendingDma| r.did != did),
     {
         unsafe { veriflat_iommu_invalidate_domain(did); }
@@ -115,7 +116,7 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_table_lock_map().dom().is_empty(),
         ensures

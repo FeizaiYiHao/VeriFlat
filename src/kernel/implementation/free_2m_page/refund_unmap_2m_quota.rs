@@ -80,17 +80,17 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
     hide(Set::is_empty);
     let ghost mut post = *krnl;
     let mut counter = amount;
-    assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr); };
+    assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr); };
     proof {
         let origin = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
         assert(steps.snapshot_k().ctn_mp.dom().contains(origin) && (owner == origin || steps.snapshot_k().ctn_mp.spec_index(origin).view().uppertree_seq.view().contains(owner))) by {
-            container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_thread_wf_owned_thread_at(krnl.ctn_mp, krnl.thrd_mp, origin, thrd_ptr); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+            container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_thread_wf_owned_thread_at(krnl.ctn_mp, krnl.thrd_mp, origin, thrd_ptr); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
             broadcast use vstd::seq::Seq::lemma_index_contains;
         };
     }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx));
     return_free_quota_2m(krnl, thrd_ptr, owner, depth, allc_ptr, &mut counter, Tracked(&mut *lctx), thread_perm, Tracked(&quota_perm));
-    assert(krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr); };
+    assert(krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by { allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr); };
     krnl.wunlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
     proof {
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by { broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged; };
@@ -103,7 +103,7 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
             && krnl.ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1)) by {
             let origin = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
             let uppers = krnl.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view();
-            thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, owner); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, uppers[depth - 1]);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, owner); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, uppers[depth - 1]);
             broadcast use vstd::seq::Seq::lemma_index_contains;
         };
     }
@@ -194,7 +194,7 @@ fn refund_unmap_2m_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
         depth > 0 ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int - 1) == ret.0,
 {
     let ghost mut post = *krnl;
-    assert(krnl.ctn_mp.view().spec_index(owner).is_init() && krnl.ctn_mp.view().spec_index(owner).addr() == owner) by { container_perms_wf_at(krnl.ctn_mp, owner); };
+    assert(krnl.ctn_mp.view().spec_index(owner).is_init() && krnl.ctn_mp.view().spec_index(owner).addr() == owner) by { container_objects_wf_at(krnl.ctn_mp, owner); };
     let ro = krnl.ctn_mp.borrow_rodata(owner).borrow();
     let parent = ro.parent;
     let allc_ptr = ro.allocator_ptr_2m;
@@ -296,7 +296,7 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().len() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth,
 {
     assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).inv() && krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().len() == krnl.thrd_mp.spec_index(thrd_ptr).view().container_depth) by {
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
     };
     let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), thread_perm);
     let thread_depth = thread.container_depth;
@@ -304,7 +304,7 @@ pub fn refund_unmap_2m_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
     assert(held_containers_unchanged(krnl.ctn_mp, krnl.ctn_mp, lctx) && held_processes_unchanged(krnl.prc_mp, krnl.prc_mp, lctx) && held_pagetables_unchanged(krnl.pt_mp, krnl.pt_mp, lctx)
         && held_iommu_tables_unchanged(krnl.it_mp, krnl.it_mp, lctx) && held_pages_unchanged(krnl.pg_arr, krnl.pg_arr, lctx) && held_cpus_unchanged(krnl.cpu_arr, krnl.cpu_arr, lctx)) by { held_kernel_objects_unchanged_reflexive(krnl, lctx); };
     assert(krnl.ctn_mp.dom().contains(owner) && krnl.ctn_mp.spec_index(owner).view_rodata().view().depth == thread_depth && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by {
-        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, owner);
+        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, owner);
     };
     let ghost mut refunds: Seq<KernelK> = Seq::empty();
     let ghost mut posts: Seq<KernelK> = Seq::empty();

@@ -119,7 +119,7 @@ pub(super) fn thread_exit_reclaim(
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
 {
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, prc_ptr); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); }
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let pagetable = process.pagetable;
     let cr3 = process.cr3;
@@ -301,7 +301,7 @@ fn thread_exit_reclaim_lock_table(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
-    proof { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); }
+    proof { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); }
     assert({
         &&& krnl.pt_mp.dom().contains(pagetable)
         &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable
@@ -314,7 +314,7 @@ fn thread_exit_reclaim_lock_table(
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
+        process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     assert({
         &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
@@ -327,7 +327,7 @@ fn thread_exit_reclaim_lock_table(
         &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr)
         &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr
     }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); };
-    assert(old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); };
+    assert(old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
     let ghost lock_k = *krnl;
     let ghost lock_lctx = *lctx;
     let ghost lock_before = steps.view();
@@ -347,7 +347,7 @@ fn thread_exit_reclaim_lock_table(
             thread_exit_lock_table_step_from_k(&lock_k, &locked_k, &stale_k, &lock_lctx, &table_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable);
             thread_exit_trace_push(&*steps, lock_before, start, pre, kernel_k_to_kernel_u(lock_k), kernel_k_to_kernel_u(stale_k), cpu_id);
         };
-        pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        pagetable_objects_wf_at(krnl.pt_mp, pagetable);
     }
     (Tracked(pagetable_lock_perm), Ghost(table_lctx))
 }

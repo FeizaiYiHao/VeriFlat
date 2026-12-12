@@ -3,13 +3,12 @@ use vstd::prelude::*;
 verus! {
 use crate::*;
 
-/// Connects the root table's two logical interfaces to the process map and to
-/// each present second-stage IOMMU page-table root.  A present context entry
-/// belongs to an owned function and names its owner's IOMMU table, that table's
-/// root, and its `Some` DID, so a table whose `did` is `None` has no attached
-/// function and all attached functions of a table share its DID.  A table DID
-/// `d` is anchored at the B/D/F `pci_bdf_of_did(d)`: owned by the table's
-/// process, attached to the table, and carrying `d`.
+/// The IOMMU root table agrees with the process map and the IOMMU tables. A present
+/// context entry belongs to an owned function and holds the root and the DID of its
+/// owner's IOMMU table, and that DID is `Some`; so a table whose `did` is `None` has
+/// no attached function, and all functions attached to one table share its DID. For
+/// a table with DID `d`, the function `pci_bdf_of_did(d)` is owned by the table's
+/// process and attached to the table with DID `d`.
 #[verifier::opaque]
 pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap) -> bool {
     &&& irt.wf()
@@ -29,7 +28,7 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
             &&& it_mp.spec_index(it_ptr).view().did is Some
             &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
         }
-    // A table's DID is anchored at the B/D/F `pci_bdf_of_did(did)`.
+    // The function `pci_bdf_of_did(did)` of a table's DID is owned by the table's process and attached to the table with that DID.
     &&& forall|it: RwLockPageTableRoot|
         #![trigger it_mp.spec_index(it).view().did]
         it_mp.dom().contains(it) && it_mp.spec_index(it).view().did is Some ==> {
@@ -43,7 +42,7 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
         }
 }
 
-/// The DID anchoring of `process_iommu_root_table_wf` at the IOMMU table `it_ptr`.
+/// The DID clause of `process_iommu_root_table_wf` at the IOMMU table `it_ptr`.
 pub proof fn process_iommu_root_table_wf_table_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, it_ptr: RwLockPageTableRoot)
     requires
         process_iommu_root_table_wf(irt, prc_mp, it_mp),
@@ -52,11 +51,11 @@ pub proof fn process_iommu_root_table_wf_table_at(irt: IommuRootTable, prc_mp: P
         it_mp.spec_index(it_ptr).view().did is Some ==> {
             let table = it_mp.spec_index(it_ptr).view();
             let did = table.did->Some_0;
-            let anchor = pci_bdf_of_did(did);
+            let did_bdf = pci_bdf_of_did(did);
             &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(anchor.0, anchor.1, anchor.2) == Some(table.proc_ptr)
-            &&& irt.spec_index_iommu_root(anchor.0, anchor.1, anchor.2) == Some(table.cr3)
-            &&& irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)
+            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.proc_ptr)
+            &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
+            &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
         },
 { reveal(process_iommu_root_table_wf); }
 

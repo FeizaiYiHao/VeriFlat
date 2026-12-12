@@ -16,7 +16,7 @@ pub(super) fn publish_staged_process_with_iommu(
     l4_page_lock_perm: Tracked<LockPerm>, iommu_table_page_lock_perm: Tracked<LockPerm>, iommu_l4_page_lock_perm: Tracked<LockPerm>,
     Tracked(cpu_lock_perm): Tracked<&LockPerm>, pcid_allocator_lock_perm: Tracked<LockPerm>,
     parent_lock_perm: Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
-    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
+    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         old(steps).snapshot_k() == *old(krnl),
@@ -57,7 +57,7 @@ pub(super) fn publish_staged_process_with_iommu(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: true, child: None })),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: edp_idx, with_iommu: true, child: None })),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 5,
@@ -189,7 +189,7 @@ pub(super) fn publish_staged_process_with_iommu(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
-            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: true, child: Some(ret.0) }),
+            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: edp_idx, with_iommu: true, child: Some(ret.0) }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 5,
@@ -229,7 +229,7 @@ pub(super) fn publish_staged_process_with_iommu(
     proof {
         assert(krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth < usize::MAX) by {
             let uppers = krnl.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view();
-            assert(uppers.no_duplicates() && uppers.len() == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth) by { process_perms_wf_at(krnl.prc_mp, parent_ptr); };
+            assert(uppers.no_duplicates() && uppers.len() == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth) by { process_objects_wf_at(krnl.prc_mp, parent_ptr); };
             assert(uppers.len() <= NUM_PAGES) by {
                 let c = krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().owning_container;
                 let tree = krnl.ctn_mp.spec_index(c).view_ghost().owned_processes.view();
@@ -240,7 +240,7 @@ pub(super) fn publish_staged_process_with_iommu(
         };
         assert(new_process_publish_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)) by {
             process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
-            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, ep_idx, true);
+            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, edp_idx, true);
         };
         assert(page_ptr2page_index(process_pg_ptr) != page_ptr2page_index(pagetable_pg_ptr) && page_ptr2page_index(process_pg_ptr) != page_ptr2page_index(l4_pg_ptr)
             && page_ptr2page_index(process_pg_ptr) != page_ptr2page_index(iommu_table_pg_ptr) && page_ptr2page_index(process_pg_ptr) != page_ptr2page_index(iommu_l4_pg_ptr)
@@ -276,7 +276,7 @@ pub(super) fn publish_staged_process_with_iommu(
     proof { reveal(create_process_from_staged_pages_eof_transition_framing); reveal(kernel_thread_quota_4k_changed); }
     end_new_process_publish_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr,
-        target_pagetable_ptr, Some(iommu_table_ptr), source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(ep_idx),
+        target_pagetable_ptr, Some(iommu_table_ptr), source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(edp_idx),
     );
     proof {
         assert(krnl.pt_mp.spec_index(source_pagetable_ptr).view().higher.proc_ptr == parent_ptr) by {

@@ -52,7 +52,7 @@ metadata:
   `choose`; `pci_bar_function_of_page` names its function). A page-array page
   that is a BAR page stays `Unavailable` (`pci_bar_pages_unavailable_wf`);
   `Page` has no IO flag. A 2M IO target is a 2M-aligned chunk lying wholly in
-  one BAR (`pci_bar_2m_chunk`, `pci_bar_2m_chunk_of`).
+  one BAR (`pci_bar_2m_page`, `pci_bar_2m_page_of`).
 - IO leaves are CPU page-table leaves with software bit 53
   (`PAGE_ENTRY_IO_MASK`) plus PCD|PWT (`PAGE_ENTRY_IO_CACHE_MASK`); `is_io` is
   part of `PageEntryPerm` and `MapEntry`. Only 4K and 2M leaves can be IO

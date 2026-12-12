@@ -22,13 +22,13 @@ pub proof fn kernel_io_4k_mapping_implies_pci_bar_page_at(k: KernelK, pt: RwLock
 
 /// `default_pagetable_wf`, `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 2M mapping `v` of page table `pt`: an IO 2M
 /// mapping maps a 2M chunk of a BAR.
-pub proof fn kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k: KernelK, pt: RwLockPageTableRoot, v: VAddr)
+pub proof fn kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k: KernelK, pt: RwLockPageTableRoot, v: VAddr)
     requires
         k.inv(),
         k.pt_mp.dom().contains(pt),
         whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v),
         whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io,
-    ensures pci_bar_2m_chunk(k.pci_bars.view(), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr),
+    ensures pci_bar_2m_page(k.pci_bars.view(), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr),
 {
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); k.default_pagetable_wf_at(pt); spec_va_2m_valid_index_roundtrip(v);
@@ -185,7 +185,7 @@ broadcast proof fn kernel_owned_2m_page_implies_u_2m_mapping_frame_differs_at(k:
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io {
             assert(pci_bar_page(k.pci_bars.view(), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr)) by {
-                kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v);
+                kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k, pt, v);
             };
             assert(index_valid(NUM_PAGES, page_ptr2page_index(addr)) && page_index2page_ptr(page_ptr2page_index(addr)) == addr) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
             pci_bar_pages_unavailable_wf_at(k.pci_bars.view(), k.pg_arr, page_ptr2page_index(addr));
@@ -361,7 +361,7 @@ broadcast proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frame_at(k:
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io && m <= addr < m + 0x200000 {
             assert(pci_bar_page(k.pci_bars.view(), addr)) by {
                 let bars = k.pci_bars.view();
-                kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v);
+                kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k, pt, v);
                 assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
                 assert(addr % 0x1000 == 0) by { page_ptr_valid_implies_page_index_valid(); };
                 assert(bars[pci_bar_entry_of_page(bars, m)->0].covering_4k_pages_contain(addr));
@@ -493,7 +493,7 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
     assert(post_u.process_map.spec_index(prc_ptr).pagetable == Some(new_pagetable)) by {
-        assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).user_view(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_2m, new_pagetable.mapping_2m);
+        assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).to_u(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_2m, new_pagetable.mapping_2m);
     };
     kernel_owned_2m_page_implies_u_mappings_outside_its_frame(*pre, entry.addr);
     kernel_container_maps_unchanged_implies_u_container_map(pre, post);

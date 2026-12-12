@@ -185,13 +185,13 @@ pub(super) fn cpu_offline_commit(
             &&& krnl.cpu_arr.spec_index(cpu_id).view().is_init()
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().wf()
         }) by {
-            scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp);
-            scheduler_perms_wf_at(krnl.sched_mp, sched_ptr); cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_perms_wf_at(krnl.cpu_set_mp, cpu_set_ptr);
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp);
+            scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_objects_wf_at(krnl.cpu_set_mp, cpu_set_ptr);
             container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr); cpu_offline_flags_wf_at(krnl.cpu_offline_mp, krnl.cpu_arr, flags_ptr);
             cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
             scheduler_queue_len_bounded(&*krnl, sched_ptr, cpu_id);
         };
-        if current_thread is Some { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, current_thread.unwrap()); }
+        if current_thread is Some { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, current_thread.unwrap()); }
     }
     cpu_offline_commit_take_cpu_off(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr, current_process,
         current_thread, process_lock_perm, thread_lock_perm, cpu_lock_perm, flag_lock_perm, cpu_set_lock_perm, scheduler_lock_perm);

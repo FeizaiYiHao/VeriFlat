@@ -58,8 +58,8 @@ pub ghost struct WholePageTable {
     pub lower: PageTableLower,
 }
 
-/// One 2M window as its holder sees it: its L2 page and entry, the entry's lock owner, the L1 page that entry links,
-/// and the CPUs that still owe the window a TLB flush.
+/// One 2M window as its holder sees it: its L2 page and entry, the entry's lock state (its holder), the L1 page that
+/// entry links, and the CPUs that still owe the window a TLB flush.
 pub ghost struct PageTableWindowView {
     pub l2_page: PageMapPtr,
     pub l2_entry: PageEntry,
@@ -83,7 +83,8 @@ impl WindowVa {
 /// The 2M window that contains `va`.
 pub open spec fn window_of(va: VAddr) -> WindowVa { WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0)) } }
 
-/// Window `(l4i, l3i, l2i)` of the table rooted at `pt_ptr`; window locks follow every page-table and IOMMU table lock.
+/// Lock id of window `(l4i, l3i, l2i)` of the table rooted at `pt_ptr`; window locks sort after every page-table and
+/// IOMMU-table lock.
 pub open spec fn window_lock_id(pt_ptr: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> LockId {
     LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_WINDOW_LOCK_MAJOR, minor: seq![pt_ptr, l4i, l3i, l2i] }
 }
@@ -237,7 +238,7 @@ impl PageTableHigher {
                 &&& self.l3_tables.view().spec_index(p).is_init()
                 &&& self.l3_tables.view().spec_index(p).value().wf()
             }
-        // Last level page entry must have kernel present set if it's present
+        // A present 1G leaf has its kernel_present bit set.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
@@ -318,7 +319,8 @@ impl PageTableHigher {
                 ==> va_1g_valid(va) && page_ptr_1g_valid(self.mapping_1g.view().spec_index(va).addr) && !self.mapping_1g.view().spec_index(va).is_io
     }
 
-    /// mapping_1g holds exactly the resolved 1G leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_1g` holds exactly the 1G leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_1g(&self) -> bool {
         &&& forall|l4i: L4Index, l3i: L3Index|
@@ -335,7 +337,7 @@ impl PageTableHigher {
             }
     }
 
-    /// kernel_entries equals the root's kernel L4 entries `[0, kernel_l4_end)`; an IOMMU table has none.
+    /// `kernel_entries` equals the root's kernel L4 entries `[0, kernel_l4_end)`.
     #[verifier::opaque]
     pub open spec fn kernel_entries_wf(&self) -> bool {
         &&& pei_valid(self.kernel_l4_end)
@@ -425,7 +427,7 @@ impl WholePageTable {
     pub open spec fn mapping_1g(&self) -> Map<VAddr, MapEntry> { self.higher.mapping_1g.view() }
 
     /// The owner of the outer LockCell supplies `lock_state`, holders included; the payload has no lock state.
-    pub open spec fn user_view(&self, lock_state: LockStateU) -> PageTableU {
+    pub open spec fn to_u(&self, lock_state: LockStateU) -> PageTableU {
         PageTableU {
             lock_state,
             did: None,
@@ -437,7 +439,7 @@ impl WholePageTable {
         }
     }
 
-    /// Every 4K, 2M, and 1G leaf is user-present, so the user view shows the whole mapping.
+    /// Every 4K, 2M, and 1G leaf has its present bit set, so `to_u` shows the whole mapping.
     pub open spec fn leaves_present(&self) -> bool {
         &&& forall|va: VAddr| #![trigger self.mapping_4k().dom().contains(va)] self.mapping_4k().dom().contains(va) ==> self.mapping_4k().spec_index(va).present
         &&& forall|va: VAddr| #![trigger self.mapping_2m().dom().contains(va)] self.mapping_2m().dom().contains(va) ==> self.mapping_2m().spec_index(va).present
@@ -615,7 +617,8 @@ impl WholePageTable {
         &&& self.mapping_2m().dom().contains(w.va) ==> self.mapping_2m().spec_index(w.va).present
     }
 
-    /// Window `w`: its L2 page and entry, that entry's lock owner, the L1 page the entry links, and its stale-CPU set.
+    /// Window `w`: its L2 page and entry, the entry's lock state (its holder), the L1 page the entry links, and its
+    /// stale-CPU set.
     pub open spec fn window_view(&self, w: WindowVa) -> PageTableWindowView {
         let l2_ptr = self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va));
         let l2i = spec_v2l2index(w.va);
@@ -793,7 +796,8 @@ impl WholePageTable {
             self.lower.mapping_2m.dom().contains(va) ==> va_2m_valid(va) && mapping_2m_target_valid(self.lower.mapping_2m.spec_index(va).addr, self.lower.mapping_2m.spec_index(va).is_io)
     }
 
-    /// mapping_4k holds exactly the resolved 4K leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_4k` holds exactly the 4K leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_4k(&self) -> bool {
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
@@ -810,7 +814,8 @@ impl WholePageTable {
             }
     }
 
-    /// mapping_2m holds exactly the resolved 2M leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_2m` holds exactly the 2M leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_2m(&self) -> bool {
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index|

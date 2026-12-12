@@ -6,11 +6,11 @@ use super::syscall_ipc_queue_eof::*;
 verus! {
 pub(super) fn ipc_block_thread_on_endpoint(
     thread_map: &mut ThreadLockedMap, Tracked(lctx): Tracked<&LocalContext>, thrd_ptr: RwLockThreadPtr,
-    ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, frame: Tracked<TrapFramePerm>,
+    edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, frame: Tracked<TrapFramePerm>,
     thread_lock_perm: Tracked<&LockPerm>,
 ) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
     requires
-        thread_perms_wf(*old(thread_map)),
+        thread_objects_wf(*old(thread_map)),
         old(thread_map).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         old(thread_map).dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -23,11 +23,11 @@ pub(super) fn ipc_block_thread_on_endpoint(
         waiting_state.is_endpoint_waiting(),
         payload.wf(),
         waiting_state is RECEIVING_CALL ==> old(thread_map).spec_index(thrd_ptr).view().caller is None,
-        edp_idx_valid(ep_idx),
+        edp_idx_valid(edp_idx),
         old(thread_map).spec_index(thrd_ptr).view().endpoint_descriptors.wf(),
-        old(thread_map).spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
+        old(thread_map).spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == Some(edp_ptr),
     ensures
-        thread_perms_wf(*final(thread_map)),
+        thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),
         lctx.thread_lock_map().index(thrd_ptr).lock_id == old(thread_map).lock_id_by_key(thrd_ptr),
@@ -41,8 +41,8 @@ pub(super) fn ipc_block_thread_on_endpoint(
         final(thread_map).spec_index(thrd_ptr).view().callee == old(thread_map).spec_index(thrd_ptr).view().callee,
         final(thread_map).spec_index(thrd_ptr).view().error_code == old(thread_map).spec_index(thrd_ptr).view().error_code,
         final(thread_map).spec_index(thrd_ptr).view().state == waiting_state,
-        final(thread_map).spec_index(thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        final(thread_map).spec_index(thrd_ptr).view().blocking_endpoint_index == Some(ep_idx),
+        final(thread_map).spec_index(thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        final(thread_map).spec_index(thrd_ptr).view().blocking_endpoint_index == Some(edp_idx),
         final(thread_map).spec_index(thrd_ptr).view().ipc_payload =~= payload,
         final(thread_map).spec_index(thrd_ptr).view().trap_frame.is_some(),
         final(thread_map).spec_index(thrd_ptr).view().trap_frame.view() == Some(frame.view().value()),
@@ -52,71 +52,71 @@ pub(super) fn ipc_block_thread_on_endpoint(
         ret.1.view().addr() == ret.0,
         ret.1.view().value().view() == thrd_ptr,
 {
-    proof { thread_perms_wf_implies_map_perms_wf(*old(thread_map)); thread_perms_wf_at(*old(thread_map), thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); }
     let ret = {
         let thread_mut = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), thread_lock_perm);
-        thread_mut.block_on_endpoint(thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, frame)
+        thread_mut.block_on_endpoint(thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, frame)
     };
     proof { ipc_block_thread_on_endpoint_eof(*old(thread_map), *thread_map, thrd_ptr); }
     ret
 }
 
 pub(super) fn ipc_enqueue_endpoint_waiter(
-    endpoint_map: &mut EndpointLockedMap, Tracked(lctx): Tracked<&LocalContext>, ep_ptr: RwLockEndpointPtr,
+    endpoint_map: &mut EndpointLockedMap, Tracked(lctx): Tracked<&LocalContext>, edp_ptr: RwLockEndpointPtr,
     thrd_ptr: RwLockThreadPtr, waiting_state: ThreadState, node_addr: usize, node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>,
     endpoint_lock_perm: Tracked<&LockPerm>,
 )
     requires
-        endpoint_perms_wf(*old(endpoint_map)),
+        endpoint_objects_wf(*old(endpoint_map)),
         old(endpoint_map).typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id()),
-        old(endpoint_map).dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(lctx.endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        old(endpoint_map).dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(lctx.endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         endpoint_lock_perm.view().state() is WriteLock,
         endpoint_lock_perm.view().thread_id() == lctx.thread_id(),
-        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(edp_ptr).locking_thread()->Write_lock_id,
         waiting_state.is_endpoint_waiting(),
         node_perm.view().is_init(),
         node_perm.view().addr() == node_addr,
         node_perm.view().value().view() == thrd_ptr,
-        !old(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(thrd_ptr),
-        old(endpoint_map).spec_index(ep_ptr).view().queue.length != usize::MAX,
+        !old(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(thrd_ptr),
+        old(endpoint_map).spec_index(edp_ptr).view().queue.length != usize::MAX,
     ensures
         forall|key: usize| #![trigger old(endpoint_map).view().spec_index(key)] #![trigger final(endpoint_map).view().spec_index(key)] old(endpoint_map).dom().contains(key) ==> {
             &&& final(endpoint_map).view().spec_index(key).is_init() == old(endpoint_map).view().spec_index(key).is_init()
             &&& final(endpoint_map).view().spec_index(key).addr() == old(endpoint_map).view().spec_index(key).addr()
         },
-        final(endpoint_map).spec_index(ep_ptr).is_init() == old(endpoint_map).spec_index(ep_ptr).is_init(),
-        final(endpoint_map).spec_index(ep_ptr).view_rodata() == old(endpoint_map).spec_index(ep_ptr).view_rodata(),
-        final(endpoint_map).spec_index(ep_ptr).view_ghost() == old(endpoint_map).spec_index(ep_ptr).view_ghost(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.wf(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.container_depth == old(endpoint_map).spec_index(ep_ptr).view().queue.container_depth,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.lock_minor() == old(endpoint_map).spec_index(ep_ptr).view().queue.lock_minor(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.length as int == old(endpoint_map).spec_index(ep_ptr).view().queue.length as int + 1,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.dom() == old(endpoint_map).spec_index(ep_ptr).view().queue.dom().insert(node_addr),
-        endpoint_perms_wf(*final(endpoint_map)),
+        final(endpoint_map).spec_index(edp_ptr).is_init() == old(endpoint_map).spec_index(edp_ptr).is_init(),
+        final(endpoint_map).spec_index(edp_ptr).view_rodata() == old(endpoint_map).spec_index(edp_ptr).view_rodata(),
+        final(endpoint_map).spec_index(edp_ptr).view_ghost() == old(endpoint_map).spec_index(edp_ptr).view_ghost(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.wf(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.container_depth == old(endpoint_map).spec_index(edp_ptr).view().queue.container_depth,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.lock_minor() == old(endpoint_map).spec_index(edp_ptr).view().queue.lock_minor(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.length as int == old(endpoint_map).spec_index(edp_ptr).view().queue.length as int + 1,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.dom() == old(endpoint_map).spec_index(edp_ptr).view().queue.dom().insert(node_addr),
+        endpoint_objects_wf(*final(endpoint_map)),
         final(endpoint_map).typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id()),
-        final(endpoint_map).unchanged_except(old(endpoint_map), ep_ptr),
-        final(endpoint_map).spec_index(ep_ptr).locking_thread() == old(endpoint_map).spec_index(ep_ptr).locking_thread(),
-        final(endpoint_map).spec_index(ep_ptr).being_killed() == old(endpoint_map).spec_index(ep_ptr).being_killed(),
-        final(endpoint_map).lock_id_by_key(ep_ptr) == old(endpoint_map).lock_id_by_key(ep_ptr),
-        final(endpoint_map).spec_index(ep_ptr).view().rf_counter == old(endpoint_map).spec_index(ep_ptr).view().rf_counter,
-        final(endpoint_map).spec_index(ep_ptr).view().owning_threads == old(endpoint_map).spec_index(ep_ptr).view().owning_threads,
-        final(endpoint_map).spec_index(ep_ptr).view().owning_container == old(endpoint_map).spec_index(ep_ptr).view().owning_container,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.view() == old(endpoint_map).spec_index(ep_ptr).view().queue.view().push(thrd_ptr),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.map() == old(endpoint_map).spec_index(ep_ptr).view().queue.map().insert(node_addr, thrd_ptr),
-        !old(endpoint_map).spec_index(ep_ptr).view().queue.map().dom().contains(node_addr),
-        final(endpoint_map).spec_index(ep_ptr).view().queue_state == if old(endpoint_map).spec_index(ep_ptr).view().queue.length == 0 {
+        final(endpoint_map).unchanged_except(old(endpoint_map), edp_ptr),
+        final(endpoint_map).spec_index(edp_ptr).locking_thread() == old(endpoint_map).spec_index(edp_ptr).locking_thread(),
+        final(endpoint_map).spec_index(edp_ptr).being_killed() == old(endpoint_map).spec_index(edp_ptr).being_killed(),
+        final(endpoint_map).lock_id_by_key(edp_ptr) == old(endpoint_map).lock_id_by_key(edp_ptr),
+        final(endpoint_map).spec_index(edp_ptr).view().rf_counter == old(endpoint_map).spec_index(edp_ptr).view().rf_counter,
+        final(endpoint_map).spec_index(edp_ptr).view().owning_threads == old(endpoint_map).spec_index(edp_ptr).view().owning_threads,
+        final(endpoint_map).spec_index(edp_ptr).view().owning_container == old(endpoint_map).spec_index(edp_ptr).view().owning_container,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.view() == old(endpoint_map).spec_index(edp_ptr).view().queue.view().push(thrd_ptr),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.map() == old(endpoint_map).spec_index(edp_ptr).view().queue.map().insert(node_addr, thrd_ptr),
+        !old(endpoint_map).spec_index(edp_ptr).view().queue.map().dom().contains(node_addr),
+        final(endpoint_map).spec_index(edp_ptr).view().queue_state == if old(endpoint_map).spec_index(edp_ptr).view().queue.length == 0 {
             match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
         } else {
-            old(endpoint_map).spec_index(ep_ptr).view().queue_state
+            old(endpoint_map).spec_index(edp_ptr).view().queue_state
         },
 {
-    proof { endpoint_perms_wf_implies_map_perms_wf(*old(endpoint_map)); endpoint_perms_wf_at(*old(endpoint_map), ep_ptr); }
+    proof { endpoint_objects_wf_implies_map_perms_wf(*old(endpoint_map)); endpoint_objects_wf_at(*old(endpoint_map), edp_ptr); }
     {
-        let endpoint_mut = endpoint_map.borrow_mut_typed(ep_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(lctx), endpoint_lock_perm);
+        let endpoint_mut = endpoint_map.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(lctx), endpoint_lock_perm);
         endpoint_mut.enqueue_waiter(thrd_ptr, waiting_state, node_addr, node_perm);
     }
-    proof { ipc_enqueue_endpoint_waiter_eof(*old(endpoint_map), *endpoint_map, ep_ptr); assert(endpoint_map.lock_id_by_key(ep_ptr) == old(endpoint_map).lock_id_by_key(ep_ptr)) by { lock_id_fields_eq_implies_eq(); }; }
+    proof { ipc_enqueue_endpoint_waiter_eof(*old(endpoint_map), *endpoint_map, edp_ptr); assert(endpoint_map.lock_id_by_key(edp_ptr) == old(endpoint_map).lock_id_by_key(edp_ptr)) by { lock_id_fields_eq_implies_eq(); }; }
 }
 
 pub(super) fn ipc_schedule_endpoint_waiter(
@@ -126,7 +126,7 @@ pub(super) fn ipc_schedule_endpoint_waiter(
 ) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
     requires
         index_valid(NUM_CPUS, wake_cpu),
-        thread_perms_wf(*old(thread_map)),
+        thread_objects_wf(*old(thread_map)),
         old(thread_map).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         old(thread_map).dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -147,7 +147,7 @@ pub(super) fn ipc_schedule_endpoint_waiter(
         final(thread_map).spec_index(thrd_ptr).is_init() == old(thread_map).spec_index(thrd_ptr).is_init(),
         final(thread_map).spec_index(thrd_ptr).view_rodata() == old(thread_map).spec_index(thrd_ptr).view_rodata(),
         final(thread_map).spec_index(thrd_ptr).view_ghost() == old(thread_map).spec_index(thrd_ptr).view_ghost(),
-        thread_perms_wf(*final(thread_map)),
+        thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),
         lctx.thread_lock_map().index(thrd_ptr).lock_id == old(thread_map).lock_id_by_key(thrd_ptr),
@@ -173,7 +173,7 @@ pub(super) fn ipc_schedule_endpoint_waiter(
         ret.1.view().addr() == ret.0,
         ret.1.view().value().view() == thrd_ptr,
 {
-    proof { thread_perms_wf_implies_map_perms_wf(*old(thread_map)); thread_perms_wf_at(*old(thread_map), thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); }
     let ret = {
         let thread_mut = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), thread_lock_perm);
         thread_mut.endpoint_waiter_to_scheduled(thrd_ptr, wake_cpu, result, endpoint_node_perm)
@@ -188,7 +188,7 @@ pub(super) fn ipc_move_endpoint_waiter_to_transit(
     endpoint_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>, thread_lock_perm: Tracked<&LockPerm>,
 )
     requires
-        thread_perms_wf(*old(thread_map)),
+        thread_objects_wf(*old(thread_map)),
         old(thread_map).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         old(thread_map).dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -207,7 +207,7 @@ pub(super) fn ipc_move_endpoint_waiter_to_transit(
     ensures
         final(thread_map).spec_index(thrd_ptr).view().error_code == old(thread_map).spec_index(thrd_ptr).view().error_code,
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
-        thread_perms_wf(*final(thread_map)),
+        thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),
         lctx.thread_lock_map().index(thrd_ptr).lock_id == old(thread_map).lock_id_by_key(thrd_ptr),
@@ -228,7 +228,7 @@ pub(super) fn ipc_move_endpoint_waiter_to_transit(
         final(thread_map).spec_index(thrd_ptr).view().scheduler_linkedlist_node == old(thread_map).spec_index(thrd_ptr).view().scheduler_linkedlist_node,
         final(thread_map).spec_index(thrd_ptr).view().ipc_payload == old(thread_map).spec_index(thrd_ptr).view().ipc_payload,
 {
-    proof { thread_perms_wf_implies_map_perms_wf(*old(thread_map)); thread_perms_wf_at(*old(thread_map), thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); }
     {
         let thread_mut = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), thread_lock_perm);
         thread_mut.endpoint_waiter_to_ipc_transit(thrd_ptr, current_thrd_ptr, endpoint_node_perm);
@@ -243,7 +243,7 @@ pub(super) fn ipc_schedule_transit_peer(
 ) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
     requires
         index_valid(NUM_CPUS, wake_cpu),
-        thread_perms_wf(*old(thread_map)),
+        thread_objects_wf(*old(thread_map)),
         old(thread_map).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         old(thread_map).dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -255,7 +255,7 @@ pub(super) fn ipc_schedule_transit_peer(
         old(thread_map).spec_index(thrd_ptr).view().state is IPC_TRANSIT,
     ensures
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
-        thread_perms_wf(*final(thread_map)),
+        thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),
         lctx.thread_lock_map().index(thrd_ptr).lock_id == old(thread_map).lock_id_by_key(thrd_ptr),
@@ -280,7 +280,7 @@ pub(super) fn ipc_schedule_transit_peer(
         ret.1.view().addr() == ret.0,
         ret.1.view().value().view() == thrd_ptr,
 {
-    proof { thread_perms_wf_implies_map_perms_wf(*old(thread_map)); thread_perms_wf_at(*old(thread_map), thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); }
     let ret = {
         let thread_mut = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), thread_lock_perm);
         thread_mut.ipc_transit_to_scheduled(thrd_ptr, wake_cpu, result)
@@ -289,61 +289,61 @@ pub(super) fn ipc_schedule_transit_peer(
     ret
 }
 
-pub(super) fn ipc_dequeue_endpoint_waiter(endpoint_map: &mut EndpointLockedMap, Tracked(lctx): Tracked<&LocalContext>, ep_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, endpoint_lock_perm: Tracked<&LockPerm>) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
+pub(super) fn ipc_dequeue_endpoint_waiter(endpoint_map: &mut EndpointLockedMap, Tracked(lctx): Tracked<&LocalContext>, edp_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, endpoint_lock_perm: Tracked<&LockPerm>) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
     requires
-        endpoint_perms_wf(*old(endpoint_map)),
+        endpoint_objects_wf(*old(endpoint_map)),
         old(endpoint_map).typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id()),
-        old(endpoint_map).dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(lctx.endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        old(endpoint_map).dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(lctx.endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         endpoint_lock_perm.view().state() is WriteLock,
         endpoint_lock_perm.view().thread_id() == lctx.thread_id(),
-        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
-        old(endpoint_map).spec_index(ep_ptr).view().queue.len() != 0,
-        old(endpoint_map).spec_index(ep_ptr).view().queue.view().spec_index(0) == thrd_ptr,
+        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(edp_ptr).locking_thread()->Write_lock_id,
+        old(endpoint_map).spec_index(edp_ptr).view().queue.len() != 0,
+        old(endpoint_map).spec_index(edp_ptr).view().queue.view().spec_index(0) == thrd_ptr,
     ensures
         forall|key: usize| #![trigger old(endpoint_map).view().spec_index(key)] #![trigger final(endpoint_map).view().spec_index(key)] old(endpoint_map).dom().contains(key) ==> {
             &&& final(endpoint_map).view().spec_index(key).is_init() == old(endpoint_map).view().spec_index(key).is_init()
             &&& final(endpoint_map).view().spec_index(key).addr() == old(endpoint_map).view().spec_index(key).addr()
         },
-        final(endpoint_map).spec_index(ep_ptr).is_init() == old(endpoint_map).spec_index(ep_ptr).is_init(),
-        final(endpoint_map).spec_index(ep_ptr).view_rodata() == old(endpoint_map).spec_index(ep_ptr).view_rodata(),
-        final(endpoint_map).spec_index(ep_ptr).view_ghost() == old(endpoint_map).spec_index(ep_ptr).view_ghost(),
-        final(endpoint_map).spec_index(ep_ptr).being_killed() == old(endpoint_map).spec_index(ep_ptr).being_killed(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.wf(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.container_depth == old(endpoint_map).spec_index(ep_ptr).view().queue.container_depth,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.lock_minor() == old(endpoint_map).spec_index(ep_ptr).view().queue.lock_minor(),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.length as int == old(endpoint_map).spec_index(ep_ptr).view().queue.length as int - 1,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.dom() == old(endpoint_map).spec_index(ep_ptr).view().queue.dom().remove(ret.0),
-        endpoint_perms_wf(*final(endpoint_map)),
+        final(endpoint_map).spec_index(edp_ptr).is_init() == old(endpoint_map).spec_index(edp_ptr).is_init(),
+        final(endpoint_map).spec_index(edp_ptr).view_rodata() == old(endpoint_map).spec_index(edp_ptr).view_rodata(),
+        final(endpoint_map).spec_index(edp_ptr).view_ghost() == old(endpoint_map).spec_index(edp_ptr).view_ghost(),
+        final(endpoint_map).spec_index(edp_ptr).being_killed() == old(endpoint_map).spec_index(edp_ptr).being_killed(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.wf(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.container_depth == old(endpoint_map).spec_index(edp_ptr).view().queue.container_depth,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.lock_minor() == old(endpoint_map).spec_index(edp_ptr).view().queue.lock_minor(),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.length as int == old(endpoint_map).spec_index(edp_ptr).view().queue.length as int - 1,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.dom() == old(endpoint_map).spec_index(edp_ptr).view().queue.dom().remove(ret.0),
+        endpoint_objects_wf(*final(endpoint_map)),
         final(endpoint_map).typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id()),
-        final(endpoint_map).unchanged_except(old(endpoint_map), ep_ptr),
-        final(endpoint_map).spec_index(ep_ptr).locking_thread() == old(endpoint_map).spec_index(ep_ptr).locking_thread(),
-        final(endpoint_map).lock_id_by_key(ep_ptr) == old(endpoint_map).lock_id_by_key(ep_ptr),
-        final(endpoint_map).spec_index(ep_ptr).view().rf_counter == old(endpoint_map).spec_index(ep_ptr).view().rf_counter,
-        final(endpoint_map).spec_index(ep_ptr).view().owning_threads == old(endpoint_map).spec_index(ep_ptr).view().owning_threads,
-        final(endpoint_map).spec_index(ep_ptr).view().owning_container == old(endpoint_map).spec_index(ep_ptr).view().owning_container,
-        final(endpoint_map).spec_index(ep_ptr).view().queue.view() == old(endpoint_map).spec_index(ep_ptr).view().queue.view().skip(1),
-        final(endpoint_map).spec_index(ep_ptr).view().queue.map() == old(endpoint_map).spec_index(ep_ptr).view().queue.map().remove(ret.0),
-        final(endpoint_map).spec_index(ep_ptr).view().queue_state == old(endpoint_map).spec_index(ep_ptr).view().queue_state,
+        final(endpoint_map).unchanged_except(old(endpoint_map), edp_ptr),
+        final(endpoint_map).spec_index(edp_ptr).locking_thread() == old(endpoint_map).spec_index(edp_ptr).locking_thread(),
+        final(endpoint_map).lock_id_by_key(edp_ptr) == old(endpoint_map).lock_id_by_key(edp_ptr),
+        final(endpoint_map).spec_index(edp_ptr).view().rf_counter == old(endpoint_map).spec_index(edp_ptr).view().rf_counter,
+        final(endpoint_map).spec_index(edp_ptr).view().owning_threads == old(endpoint_map).spec_index(edp_ptr).view().owning_threads,
+        final(endpoint_map).spec_index(edp_ptr).view().owning_container == old(endpoint_map).spec_index(edp_ptr).view().owning_container,
+        final(endpoint_map).spec_index(edp_ptr).view().queue.view() == old(endpoint_map).spec_index(edp_ptr).view().queue.view().skip(1),
+        final(endpoint_map).spec_index(edp_ptr).view().queue.map() == old(endpoint_map).spec_index(edp_ptr).view().queue.map().remove(ret.0),
+        final(endpoint_map).spec_index(edp_ptr).view().queue_state == old(endpoint_map).spec_index(edp_ptr).view().queue_state,
         ret.1.view().is_init(),
         ret.1.view().addr() == ret.0,
         ret.1.view().value().view() == thrd_ptr,
-        old(endpoint_map).spec_index(ep_ptr).view().queue.map().dom().contains(ret.0),
-        old(endpoint_map).spec_index(ep_ptr).view().queue.map().spec_index(ret.0) == thrd_ptr,
-        !final(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(thrd_ptr),
-        forall|t_ptr: RwLockThreadPtr| #![trigger old(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr)] #![trigger final(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr)]
-            old(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr) && t_ptr != thrd_ptr ==>
-                final(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr),
-        forall|t_ptr: RwLockThreadPtr| #![trigger old(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr)] #![trigger final(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr)]
-            final(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr) ==>
-                old(endpoint_map).spec_index(ep_ptr).view().queue.view().contains(t_ptr),
+        old(endpoint_map).spec_index(edp_ptr).view().queue.map().dom().contains(ret.0),
+        old(endpoint_map).spec_index(edp_ptr).view().queue.map().spec_index(ret.0) == thrd_ptr,
+        !final(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(thrd_ptr),
+        forall|t_ptr: RwLockThreadPtr| #![trigger old(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr)] #![trigger final(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr)]
+            old(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr) && t_ptr != thrd_ptr ==>
+                final(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr),
+        forall|t_ptr: RwLockThreadPtr| #![trigger old(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr)] #![trigger final(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr)]
+            final(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr) ==>
+                old(endpoint_map).spec_index(edp_ptr).view().queue.view().contains(t_ptr),
 {
-    proof { endpoint_perms_wf_implies_map_perms_wf(*old(endpoint_map)); endpoint_perms_wf_at(*old(endpoint_map), ep_ptr); }
+    proof { endpoint_objects_wf_implies_map_perms_wf(*old(endpoint_map)); endpoint_objects_wf_at(*old(endpoint_map), edp_ptr); }
     let ret = {
-        let endpoint_mut = endpoint_map.borrow_mut_typed(ep_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(lctx), endpoint_lock_perm);
+        let endpoint_mut = endpoint_map.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(lctx), endpoint_lock_perm);
         endpoint_mut.dequeue_waiter(thrd_ptr)
     };
-    proof { ipc_dequeue_endpoint_waiter_eof(*old(endpoint_map), *endpoint_map, ep_ptr); }
+    proof { ipc_dequeue_endpoint_waiter_eof(*old(endpoint_map), *endpoint_map, edp_ptr); }
     ret
 }
 } // verus!

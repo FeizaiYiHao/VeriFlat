@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// A process outside its holder's critical section is running or a zombie, and a process in state Killing is marked.
+/// A process that is not write-locked is in state Running or Zombie, and a process in state Killing is marked.
 #[verifier::opaque]
 pub open spec fn process_state_lock_wf(prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|

@@ -28,7 +28,8 @@ pub type EndpointRwLock = LockCell<Endpoint, (), (), ENDPOINT_HAS_KILL_STATE>;
 /// and L3 levels and the 1G leaves under the big lock.
 /// `cpu_op` is each cpu's running state (`Off`, `Idle`, `User`, `Trap`, `InStep`); only the TCB primitives of
 /// `cpu_op.rs` write it.
-/// `cpu_regs` is the hardware register state of every cpu; the kernel never writes it, only the trap-handler env events do.
+/// `cpu_regs` is the hardware register state of every cpu; the kernel never writes it, only the env events of user code and the
+/// trap path do.
 /// `cpu_trap_frame` holds, for each cpu that runs a thread, the sealed permission to that thread's trap frame.
 /// `cpu_tlb` is the content of every cpu's TLB and paging-structure cache for each PCID; `iommu_tlb` is the IOTLB of
 /// every IOMMU domain together with the context cache.
@@ -73,7 +74,7 @@ impl KernelK{
     pub open spec fn subsystems_inv(&self) -> bool {
         // Default page table; page tables under the big lock and their 2M windows under small locks
         &&& self.default_pagetable_wf()
-        &&& pagetable_perms_wf(self.pt_mp)
+        &&& pagetable_objects_wf(self.pt_mp)
         &&& pagetable_lower_wf(self.pt_mp, self.pt_lower.view())
         &&& pagetable_window_holders_hold_pagetable(self.pt_mp, self.pt_lower.view())
         &&& pagetable_lower_backup_wf(self.pt_mp, self.pt_lower.view())
@@ -82,7 +83,7 @@ impl KernelK{
         &&& pagetable_window_stale_cpus_only_when_locked(self.pt_mp, self.pt_lower.view())
         &&& pagetable_table_stale_cpus_only_when_wlocked(self.pt_mp)
         // IOMMU tables and the IOMMU root table
-        &&& iommu_table_perms_wf(self.it_mp)
+        &&& iommu_table_objects_wf(self.it_mp)
         &&& self.irt.inv()
         // Page array, cpu arrays, cpu running states, CPU TLB, and IOTLB
         &&& page_array_wf(self.pg_arr)
@@ -98,16 +99,16 @@ impl KernelK{
         &&& self.cpu_tlb.inv()
         &&& self.iommu_tlb.inv()
         // Lock tokens of the object maps and the allocators
-        &&& container_perms_wf(self.ctn_mp)
-        &&& process_perms_wf(self.prc_mp)
-        &&& thread_perms_wf(self.thrd_mp)
-        &&& scheduler_perms_wf(self.sched_mp)
-        &&& cpu_set_perms_wf(self.cpu_set_mp)
-        &&& pcid_allocator_perms_wf(self.pcid_allc_mp)
-        &&& endpoint_perms_wf(self.ep_mp)
-        &&& allocator_perms_wf(self.allc_4k_mp)
-        &&& allocator_perms_wf(self.allc_2m_mp)
-        &&& allocator_perms_wf(self.allc_1g_mp)
+        &&& container_objects_wf(self.ctn_mp)
+        &&& process_objects_wf(self.prc_mp)
+        &&& thread_objects_wf(self.thrd_mp)
+        &&& scheduler_objects_wf(self.sched_mp)
+        &&& cpu_set_objects_wf(self.cpu_set_mp)
+        &&& pcid_allocator_objects_wf(self.pcid_allc_mp)
+        &&& endpoint_objects_wf(self.ep_mp)
+        &&& allocator_objects_wf(self.allc_4k_mp)
+        &&& allocator_objects_wf(self.allc_2m_mp)
+        &&& allocator_objects_wf(self.allc_1g_mp)
     }
 
     /// Pages, allocators, page tables, and IOMMU tables agree on each page's owner, state, and mappings.
@@ -139,7 +140,7 @@ impl KernelK{
         // processes and their page tables and IOMMU tables name each other
         &&& process_pagetable_wf(self.prc_mp, self.pt_mp)
         &&& process_iommu_table_wf(self.prc_mp, self.it_mp)
-        // emptied tables and hidden user L4 entries
+        // emptied tables and hidden L4 and L3 entries
         &&& process_emptied_tables_wf(self.prc_mp, self.pt_mp, self.pt_lower.view(), self.it_mp, self.pg_arr)
         &&& pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(self.pt_mp, self.prc_mp)
         // owners of the pages that make up processes and kernel objects
@@ -219,14 +220,13 @@ impl KernelK{
     }
 
     /// The default page table is well formed and empty, uses the kernel default PCID, and ends its kernel L4 entries at
-    /// `KERNEL_MEM_END_L4INDEX`.
+    /// `KERNEL_MEM_END_L4INDEX`. Every page table of `pt_mp` has the same kernel L4 end.
     #[verifier::opaque]
     pub open spec fn default_pagetable_wf(&self) -> bool {
         &&& self.dflt_pt.view().inv()
         &&& self.dflt_pt.view().pcid_value() == KERNEL_DEFAULT_PCID
         &&& self.dflt_pt.view().is_empty()
         &&& self.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX
-        // Every page table shares the default table's kernel L4 end
         &&& forall|pt: RwLockPageTableRoot|
             #![trigger self.pt_mp.spec_index(pt).view()]
             self.pt_mp.dom().contains(pt)
@@ -318,7 +318,7 @@ impl KernelK{
             typed_lock_maps_aligned(final(self), final(lctx)),
             // Record this thread's completed section before refreshing the
             // snapshot to the post-interleaving projection.
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
     {

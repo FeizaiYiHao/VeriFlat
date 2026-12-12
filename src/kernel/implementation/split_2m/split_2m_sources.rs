@@ -30,7 +30,7 @@ pub fn split_2m_borrow_source<'a>(krnl: &'a KernelK, allocator: RwLockPageAlloca
         ret.wf(),
         *ret == krnl.allc_2m_mp.spec_index(allocator).merge_2m_source_list(source),
 {
-    proof { assert(krnl.allc_2m_mp.perms_wf() && krnl.allc_2m_mp.spec_index(allocator).inv()) by { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, allocator); }; }
+    proof { assert(krnl.allc_2m_mp.perms_wf() && krnl.allc_2m_mp.spec_index(allocator).inv()) by { allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, allocator); }; }
     if source < NUM_CPUS {
         let cache = krnl.allc_2m_mp.borrow_cache_typed(allocator, source, Ghost(lctx.allocator_cache_2m_lock_map()),
             Tracked(lctx), Tracked(cache_perms.tracked_borrow(source)));
@@ -117,7 +117,7 @@ pub fn split_2m_select_source(krnl: &KernelK, allocator: RwLockPageAllocatorPtr,
     proof {
         if *cursor == NUM_CPUS {
             assert(krnl.allc_2m_mp.spec_index(allocator).global_pool.view().linked_list.length > 0) by {
-                allocator_perms_wf_at(krnl.allc_2m_mp, allocator);
+                allocator_objects_wf_at(krnl.allc_2m_mp, allocator);
                 krnl.allc_2m_mp.spec_index(allocator).cpu_caches.view_index_eq_element_value();
                 empty_caches_implies_cache_len_fold_zero(krnl.allc_2m_mp.spec_index(allocator).cpu_caches.view());
                 krnl.allc_2m_mp.spec_index(allocator).global_pool.view().linked_list.wf_implies_view_len_eq_len();

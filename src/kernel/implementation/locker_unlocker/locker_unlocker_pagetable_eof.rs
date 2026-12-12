@@ -53,7 +53,7 @@ pub(super) proof fn pagetable_lock_state_eof(pre: KernelK, post: KernelK, pageta
         if !pre.pt_mp.spec_index(pagetable_ptr).locked() { tlb_wf_pagetable_entries_present_at(pre, pagetable_ptr); }
     };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked); reveal(pagetable_window_stale_cpus_only_when_locked);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
@@ -162,7 +162,7 @@ pub(super) proof fn runlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
 {
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_typed_lock_map_aligned); reveal(pagetable_window_stale_cpus_only_when_locked);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
@@ -206,7 +206,7 @@ pub(super) proof fn wunlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
 {
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_typed_lock_map_aligned); reveal(pagetable_window_stale_cpus_only_when_locked);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
@@ -263,7 +263,7 @@ pub(super) proof fn downgrade_pagetable_eof(pre: KernelK, post: KernelK, thread_
     reveal(downgrade_pagetable_eof_transition_framing);
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_stale_cpus_only_when_locked); reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };

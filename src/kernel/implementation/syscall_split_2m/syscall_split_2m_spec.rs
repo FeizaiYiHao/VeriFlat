@@ -3,21 +3,24 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// A valid request splits its full count of free 2M blocks.
-pub open spec fn split_2m_syscall_result(pre: KernelU, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+/// `ret` is the result of `syscall_split_2m` from the state at entry, in the implementation's check order: a `len` above
+/// `usize::MAX / 512`, a cpu no longer Running or marked by a killer, a killed running thread, and less than `len` 2M quota;
+/// otherwise `SuccessUsize` with value `len`.
+pub open spec fn split_2m_ret_allowed(pre: KernelU, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    if n > usize::MAX / 512 { ret == RetValueType::Error }
+    if len > usize::MAX / 512 { ret == RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { ret == RetValueType::CpuIdle }
     else {
         let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
         if thread.killed { ret == RetValueType::ErrorThreadKilled }
-        else if thread.quota_2m < n { ret == RetValueType::ErrorNoQuota }
-        else { ret == RetValueType::SuccessUsize { value: n } }
+        else if thread.quota_2m < len { ret == RetValueType::ErrorNoQuota }
+        else { ret == RetValueType::SuccessUsize { value: len } }
     }
 }
 
-/// A concrete quota exchange on the running thread, which records no progress: the first section starts from the trap
-/// path with the cpu and thread unlocked, a later one with both write-held by the cpu.
+/// The cpu runs a live thread that records no syscall progress, has at least one 2M quota and has room for 512 more 4K quota;
+/// the first step starts from the trap path with the cpu and the thread unlocked, a later one with both write-held by the cpu
+/// inside its kernel step.
 pub open spec fn split_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -34,8 +37,8 @@ pub open spec fn split_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& thread.quota_4k <= usize::MAX - 512
 }
 
-/// Each section keeps the cpu and thread write-held inside the kernel step, or releases both and returns the cpu to its
-/// trap path.
+/// One step turns one 2M quota of the running thread into 512 4K quota, and either leaves the cpu and the thread write-held by
+/// the cpu inside its kernel step or unlocks both and returns the cpu to its trap path.
 pub open spec fn split_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -48,12 +51,12 @@ pub open spec fn split_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) ->
     })
 }
 
-/// Every recorded section converts one block; only the first section starts with the cpu unlocked, so every section but
-/// the last keeps the cpu write-held, and the final section also releases the sources, CPU, and thread.
+/// A successful call records exactly as many steps as the count it returns, at most `len`; each step exchanges one 2M quota,
+/// and only the first starts with the cpu unlocked. Any other result records no step.
 #[verifier::opaque]
-pub open spec fn split_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+pub open spec fn split_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     if ret is SuccessUsize {
-        &&& ret->SuccessUsize_value <= n
+        &&& ret->SuccessUsize_value <= len
         &&& trace.len() == ret->SuccessUsize_value
         &&& forall|i: int| #![trigger trace.spec_index(i)] 0 <= i < trace.len() ==> {
             &&& split_2m_step_pre(trace.spec_index(i).old_u, cpu_id)

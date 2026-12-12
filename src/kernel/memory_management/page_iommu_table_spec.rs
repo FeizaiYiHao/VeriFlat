@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 verus! {
 /// Mapped pages and IOMMU table leaves agree. Only 4K IOMMU leaves are ever installed: there is no 2M or 1G IOMMU map path.
-// Proof dependency (confirmed): iommu_table_perms_wf.
+// Proof dependency (confirmed): iommu_table_objects_wf.
 #[verifier::opaque]
 pub open spec fn page_mappings_iommu_table_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, pg_arr: PageLockedArray) -> bool {
     // Every `(it, iova)` in a mapped page's IOMMU mappings belongs to a 4K page and is a 4K leaf of table `it` that points at the page.

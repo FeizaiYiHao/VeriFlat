@@ -164,7 +164,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
     hide(Set::is_empty);
     proof {
         broadcast use spec_va_2m_valid_index_roundtrip;
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Unmap2m { range: *va_range, unmapped: 0, flushed: false })), Tracked(&*lctx), Tracked(&thread_perm));
@@ -183,7 +183,7 @@ pub(super) fn unmap_2m_unmap_and_finish(
     let ghost entered = steps.view();
     unmap_2m_range(krnl, va_range, cover, pagetable, thrd_ptr, cpu_id, cr3, pcid, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&cpu_perm), Tracked(&thread_perm), Tracked(&pagetable_perm),
         Tracked(&window_perms));
-    proof { assert(unmap_2m_trace_after_range(steps.view(), cpu_id, *va_range)) by { unmap_2m_trace_range_steps(&*steps, entered, cpu_id, *va_range); }; }
+    proof { assert(unmap_2m_trace_after_middle(steps.view(), cpu_id, *va_range)) by { unmap_2m_trace_middle_steps(&*steps, entered, cpu_id, *va_range); }; }
     unmap_2m_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, cover, prc_ptr, thrd_ptr, pagetable, Tracked(cpu_perm), Tracked(thread_perm),
         Tracked(pagetable_perm), Tracked(window_perms));
     proof { unmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success); }

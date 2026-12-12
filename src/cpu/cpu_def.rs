@@ -50,7 +50,8 @@ pub ghost struct CpuView {
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
     pub tlb_dirty_bitmap: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
-    pub container_depth: usize, // killing_container's depth if being killed.
+    /// Depth of `owning_container`; the container component of the cpu's lock id unless the cpu is Off.
+    pub container_depth: usize,
     pub process_depth: usize,
 }
 
@@ -83,7 +84,7 @@ impl Cpu {
             ret.view().current_pagetable is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
-            forall|pcid: Pcid| #![trigger ret.tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_bitmap().spec_index(pcid) is None,
+            forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self {
             owning_container, state, current_process: None, current_thread: None, current_pagetable: None,
@@ -109,7 +110,7 @@ impl Cpu {
             ret.view().current_pagetable is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
-            forall|pcid: Pcid| #![trigger ret.tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_bitmap().spec_index(pcid) is None,
+            forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self::new_quiescent(owning_container, container_depth, CpuState::Idle, default_cr3, cpu_id, Tracked(call_perm))
     }
@@ -131,7 +132,7 @@ impl Cpu {
             ret.view().current_pagetable is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
-            forall|pcid: Pcid| #![trigger ret.tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_bitmap().spec_index(pcid) is None,
+            forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self::new_quiescent(owning_container, container_depth, CpuState::Off, default_cr3, cpu_id, Tracked(call_perm))
     }
@@ -332,8 +333,8 @@ impl Cpu {
         &&& cpu.state is Idle ==> (cpu.current_process is None && cpu.current_thread is None)
         // An off cpu has no dirty entry for a user PCID.
         &&& (cpu.state is Off ==> forall|pcid: Pcid|
-            #![trigger self.tlb_dirty_bitmap().spec_index(pcid)]
-            pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> self.tlb_dirty_bitmap().spec_index(pcid) is None)
+            #![trigger self.tlb_dirty_map().spec_index(pcid)]
+            pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> self.tlb_dirty_map().spec_index(pcid) is None)
         &&& cpu.state is Running ==> (cpu.current_process is Some && cpu.current_thread is Some)
         &&& (cpu.current_process is None) == (cpu.current_thread is None)
         // No current process means the kernel page table.
@@ -341,7 +342,7 @@ impl Cpu {
         &&& cpu.tlb_dirty_bitmap.inv()
     }
 
-    pub open spec fn tlb_dirty_bitmap(&self) -> Map<Pcid, Option<ProcessPageTablePair>> { self.view().tlb_dirty_bitmap.view() }
+    pub open spec fn tlb_dirty_map(&self) -> Map<Pcid, Option<ProcessPageTablePair>> { self.view().tlb_dirty_bitmap.view() }
 
     pub fn transfer_off_cpu_to_container(&mut self, container: RwLockContainerPtr, depth: usize)
         requires
@@ -390,7 +391,7 @@ impl Cpu {
         ensures
             final(self).wf(),
             final(self).view() == (CpuView { state: CpuState::Off, tlb_dirty_bitmap: final(self).view().tlb_dirty_bitmap, ..old(self).view() }),
-            forall|pcid: Pcid| #![trigger final(self).tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> final(self).tlb_dirty_bitmap().spec_index(pcid) is None,
+            forall|pcid: Pcid| #![trigger final(self).tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> final(self).tlb_dirty_map().spec_index(pcid) is None,
             final(self).kernel_call_perm() == old(self).kernel_call_perm(),
     {
         self.state = CpuState::Off;
@@ -768,7 +769,7 @@ impl CpuLockedArray {
                     ==> final(tlb).spec_index((other_cpu, other_pcid)) == old(tlb).spec_index((other_cpu, other_pcid))
                     && final(tlb).structure_cache((other_cpu, other_pcid)) == old(tlb).structure_cache((other_cpu, other_pcid)),
             {
-                let entry = old(self).spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+                let entry = old(self).spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let flush = old(needflush).spec_index(cpu_id, pcid).view().needflush || (entry is Some && (entry.unwrap().process_ptr != prc_ptr || entry.unwrap().pagetable_ptr != pagetable_ptr));
                 let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), pagetable_ptr);
                 &&& (!flush ==> *final(tlb) == *old(tlb))
@@ -797,7 +798,7 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Running, current_process: Some(prc_ptr), current_thread: Some(thrd_ptr),
                 current_pagetable: Some(pagetable_ptr), current_cr3: cr3, current_pcid: pcid, process_depth, tlb_dirty_bitmap: final(self).spec_index(cpu_id).view().view().view().tlb_dirty_bitmap,
                 ..old(self).spec_index(cpu_id).view().view().view() }),
-            final(self).spec_index(cpu_id).view().view().tlb_dirty_bitmap() == old(self).spec_index(cpu_id).view().view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: prc_ptr, pagetable_ptr })),
+            final(self).spec_index(cpu_id).view().view().tlb_dirty_map() == old(self).spec_index(cpu_id).view().view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: prc_ptr, pagetable_ptr })),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
     {
         let pending = needflush.borrow_typed(cpu_id, pcid, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm).needflush;

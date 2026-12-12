@@ -9,7 +9,7 @@ use super::syscall_iommu_unmap_4k_trace::*;
 #[cfg(verus_keep_ghost)]
 use crate::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 verus! {
-/// Unmap the 4K pages `iova..iova + range * 4K` from the running process's IOMMU table. Success records an entering step that
+/// Unmap the 4K pages `iova..iova + len * 4K` from the running process's IOMMU table. Success records an entering step that
 /// write-locks the cpu, container, process, thread, and IOMMU table; one step per hidden leaf; one IOTLB flush step; one step
 /// per quota refund to the thread or its container chain; and an exiting step that releases all five. Failure records no step.
 /// The result is `iommu_unmap_4k_syscall_result` of the state at entry.
@@ -66,9 +66,9 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         let before = steps.view();
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         iommu_unmap_4k_flush_step_from_k(&flush_pre, &flush_mid, &flush_post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, r);
-        iommu_unmap_4k_trace_range_steps(before, steps.view(), cpu_id, r);
+        iommu_unmap_4k_trace_middle_steps(before, steps.view(), cpu_id, r);
     }
-    proof { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+    proof { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
     let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
     let mut direct = 0usize;
     iommu_unmap_4k_reclaim_range(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, &iova_range, &mut indirect, &mut direct,

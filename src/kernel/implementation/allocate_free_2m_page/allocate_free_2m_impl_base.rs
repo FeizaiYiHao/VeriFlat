@@ -38,7 +38,7 @@ verus! {
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
         ensures
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
             old(steps).snapshot_k() == *old(krnl) ==> final(steps).view() == old(steps).view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
@@ -103,7 +103,7 @@ verus! {
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr
-        }) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); };
+        }) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
         let alloc_ptr_2m = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
         assert(krnl.allc_2m_mp.dom().contains(alloc_ptr_2m)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); };
         let Tracked(cache_lock_perm) = krnl.wlock_allocator_cache_2m(alloc_ptr_2m, cpu_id, Tracked(&mut *lctx));
@@ -199,7 +199,7 @@ verus! {
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr
-        }) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); };
+        }) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
         let alloc_ptr_2m = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
         assert(krnl.allc_2m_mp.dom().contains(alloc_ptr_2m)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); };
         let (cache_perms, pool_perm) = wlock_all_caches_and_global_pool(krnl, alloc_ptr_2m, Tracked(&mut *lctx));
@@ -217,7 +217,7 @@ verus! {
             assert(krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().len() > 0) by {
                 assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr)) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); };
                 empty_cpu_caches_and_thread_quota_2m_implies_global_pool_nonempty(krnl, ctn_ptr, alloc_ptr_2m, thrd_ptr);
-                allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m);
+                allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m);
                 krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().wf_implies_view_len_eq_len();
             };
             pop_stage_2m_page(krnl, alloc_ptr_2m, None, thrd_ptr, ctn_ptr, Tracked(&mut *lctx), Tracked(pool_perm.borrow()), Tracked(thread_lock_perm))
@@ -359,7 +359,7 @@ verus! {
         {
             let Tracked(cache_perm) = krnl.wlock_allocator_cache_2m(alloc_ptr_2m, cpu, Tracked(&mut *lctx));
             proof {
-                assert(krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.lock_id_by_index(cpu) == allocator_cache_lock_id(ALLOCATOR_SIZE_2M, cpu)) by { allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
+                assert(krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.lock_id_by_index(cpu) == allocator_cache_lock_id(ALLOCATOR_SIZE_2M, cpu)) by { allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
                 assert(allocator_cache_key_prefix(alloc_ptr_2m, (cpu + 1) as CpuId) =~= allocator_cache_key_prefix(alloc_ptr_2m, cpu).insert((alloc_ptr_2m, cpu))) by {
                     vstd::assert_seqs_equal!(allocator_cache_key_prefix_seq(alloc_ptr_2m, (cpu + 1) as CpuId), allocator_cache_key_prefix_seq(alloc_ptr_2m, cpu).push((alloc_ptr_2m, cpu)));
                     allocator_cache_key_prefix_seq(alloc_ptr_2m, cpu).lemma_push_to_set_commute((alloc_ptr_2m, cpu));
@@ -478,7 +478,7 @@ verus! {
                     &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (alloc_ptr_2m, cpu), TypedLockMode::Write)
                     &&& krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().being_killed() == false
                     &&& krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.lock_id_by_index(cpu) == allocator_cache_lock_id(ALLOCATOR_SIZE_2M, cpu)
-                }) by { reveal(cache_perms_match_lctx_from); allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
+                }) by { reveal(cache_perms_match_lctx_from); allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
             }
             let tracked cache_perm = perms.tracked_remove(cpu);
             krnl.wunlock_allocator_cache_2m(alloc_ptr_2m, cpu, Tracked(&mut *lctx), Tracked(cache_perm));
@@ -488,7 +488,7 @@ verus! {
                     vstd::assert_seqs_equal!(allocator_cache_key_prefix_seq(alloc_ptr_2m, (cpu + 1) as CpuId), allocator_cache_key_prefix_seq(alloc_ptr_2m, cpu).push((alloc_ptr_2m, cpu)));
                     allocator_cache_key_prefix_seq(alloc_ptr_2m, cpu).lemma_push_to_set_commute((alloc_ptr_2m, cpu));
                 };
-                assert(cache_perms_match_lctx_from(krnl.allc_2m_mp, alloc_ptr_2m, &*lctx, &perms, (cpu + 1) as CpuId)) by { reveal(cache_perms_match_lctx_from); allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
+                assert(cache_perms_match_lctx_from(krnl.allc_2m_mp, alloc_ptr_2m, &*lctx, &perms, (cpu + 1) as CpuId)) by { reveal(cache_perms_match_lctx_from); allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); };
             }
             cpu = cpu + 1;
         }
@@ -645,7 +645,7 @@ verus! {
                     && cache_perms.spec_index(cpu).token() == krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                     && typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (alloc_ptr_2m, cpu), TypedLockMode::Write)
                     && krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().being_killed() == false) by {
-                    allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); reveal(cache_perms_match_lctx);
+                    allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); reveal(cache_perms_match_lctx);
                 };
             }
             let cache_ref = krnl.allc_2m_mp.borrow_cache_typed(alloc_ptr_2m, cpu, Ghost(lctx.allocator_cache_2m_lock_map()), Tracked(&*lctx), Tracked(cache_perms.tracked_borrow(cpu)));
@@ -669,7 +669,7 @@ verus! {
             cpu = cpu + 1;
         }
         assert(krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.view().fold_left(0int,
-            |sum: int, cache: LockCell<AllocatorCache<ALLOCATOR_SIZE_2M>, (), (), NO_KILL_STATE>| { sum + cache.view().linked_list.len() }) == 0) by { allocator_perms_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.view().lemma_take_len(); };
+            |sum: int, cache: LockCell<AllocatorCache<ALLOCATOR_SIZE_2M>, (), (), NO_KILL_STATE>| { sum + cache.view().linked_list.len() }) == 0) by { allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m); krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.view().lemma_take_len(); };
         proof { held_threads_unchanged_except_for_unchanged_except(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx), thrd_ptr); }
         proof { assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; }; }
         proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); }; }
@@ -698,7 +698,7 @@ pub proof fn empty_cpu_caches_and_thread_quota_2m_implies_global_pool_nonempty(k
     let owned_processes = k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
     let owned_threads = k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view();
     assert(k.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().view().len() > 0) by {
-        reveal(allocator_perms_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_allocator_quota_sum_2m_wf); reveal(thread_perms_wf);
+        reveal(allocator_objects_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_allocator_quota_sum_2m_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(owned_processes, k.prc_mp);
         nonneg_members_implies_thread_effective_quota_2m_fold_sum_ge_member(owned_threads, k.thrd_mp, thrd_ptr);
         thread_direct_pending_2m_fold_sum_implies_nonneg(k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view(), k.thrd_mp);

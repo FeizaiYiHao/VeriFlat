@@ -134,8 +134,9 @@ pub use current_translation_frame::*;
 pub use thread_pagetable_lock_modes::*;
 
 verus! {
-/// Each boundary refreshes both stored snapshots after recording its own section.
-/// Rebasing K preserves the stored U projection and records no step.
+/// The U steps recorded so far, with the K state at the last step boundary (`snapshot_k`) and its U state (`snapshot_u`). Each
+/// boundary refreshes both snapshots after recording its own section; rebasing `snapshot_k` to a K state with the same U state
+/// keeps `snapshot_u` and records no step.
 pub tracked struct KernelSteps {
     ghost steps: Seq<KernelStep>,
     ghost snapshot_k: KernelK,
@@ -485,7 +486,7 @@ impl KernelSteps {
             krnl.inv(),
             lctx.lock_phase() is Release,
         ensures
-            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            final(self).view() == record_u_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
@@ -493,7 +494,7 @@ impl KernelSteps {
     {
         use_type_invariant(&*self);
         *self = KernelSteps {
-            steps: record_user_view_change(self.steps, self.snapshot_u, kernel_k_to_kernel_u(*krnl)),
+            steps: record_u_change(self.steps, self.snapshot_u, kernel_k_to_kernel_u(*krnl)),
             snapshot_k: *krnl, snapshot_u: kernel_k_to_kernel_u(*krnl),
         };
         reveal(kernel_steps_prefix_unchanged);
@@ -513,7 +514,7 @@ impl KernelSteps {
         ensures
             forall|start: int| #![trigger final(self).view().subrange(start, old(self).view().len() as int)]
                 0 <= start <= old(self).view().len() ==> final(self).view().subrange(start, old(self).view().len() as int) == old(self).view().subrange(start, old(self).view().len() as int),
-            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            final(self).view() == record_u_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -547,16 +548,16 @@ impl KernelSteps {
         self.end_kernel_step_raw(krnl, lctx);
     }
 
-    /// Finish an endpoint creation: one quota of `staging_thrd_ptr` funds `new_ep_ptr`, installed at its
-    /// descriptor `ep_idx`, with the staging thread's progress cleared.
+    /// Finish an endpoint creation: one quota of `staging_thrd_ptr` funds `new_edp_ptr`, installed at its
+    /// descriptor `edp_idx`, with the staging thread's progress cleared.
     pub proof fn end_kernel_step_new_endpoint(
         tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr,
-        ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
+        edp_idx: EndpointIdx, new_edp_ptr: RwLockEndpointPtr,
     )
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
-            kernel_new_endpoint_fields(&old(self).snapshot_k(), krnl, ctn_ptr, staging_thrd_ptr, ep_idx, new_ep_ptr, None),
+            kernel_new_endpoint_fields(&old(self).snapshot_k(), krnl, ctn_ptr, staging_thrd_ptr, edp_idx, new_edp_ptr, None),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -604,7 +605,7 @@ impl KernelSteps {
             krnl.thrd_mp.spec_index(thrd_ptr).view().state == new_state,
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
-            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            final(self).view() == record_u_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
@@ -647,7 +648,7 @@ impl KernelSteps {
             krnl.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == pager_endpoint,
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
-            final(self).view() == record_user_view_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
+            final(self).view() == record_u_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),

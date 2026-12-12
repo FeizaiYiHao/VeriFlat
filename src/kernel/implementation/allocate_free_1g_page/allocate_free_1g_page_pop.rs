@@ -77,7 +77,7 @@ verus! {
             final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().owning_container == ctn_ptr,
     {
         assert(krnl.allc_1g_mp.perms_wf() && krnl.allc_1g_mp.spec_index(alloc_ptr_1g).wf() && krnl.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.inv() && krnl.thrd_mp.perms_wf() && krnl.pg_arr.inv())
-            by { allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, alloc_ptr_1g); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); page_array_wf_implies_page_array_inv(krnl.pg_arr); };
+            by { allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, alloc_ptr_1g); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); page_array_wf_implies_page_array_inv(krnl.pg_arr); };
         let (node_addr, pg_ptr) = krnl.allc_1g_mp.borrow_global_pool_typed(alloc_ptr_1g, Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(pool_lock_perm)).peek_head();
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_global_at(krnl.allc_1g_mp, alloc_ptr_1g, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
@@ -90,7 +90,7 @@ verus! {
         proof { old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.view().linked_list.wf_and_equal_values_implies_equal_addrs(node_addr, node_addr2); }
         assert(krnl.pg_arr.inv() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by {
             assert(krnl.pg_arr.inv()) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); };
-            thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         };
         let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
         {

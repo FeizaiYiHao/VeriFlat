@@ -6,13 +6,13 @@ verus! {
 /// changes.
 #[verifier::opaque]
 pub(super) open spec fn ipc_block_current_eof_transition_framing(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 ) -> bool {
     let thread_before = pre.thrd_mp.spec_index(current_thrd_ptr);
     let thread_after = post.thrd_mp.spec_index(current_thrd_ptr);
-    let endpoint_before = pre.ep_mp.spec_index(ep_ptr);
-    let endpoint_after = post.ep_mp.spec_index(ep_ptr);
+    let endpoint_before = pre.ep_mp.spec_index(edp_ptr);
+    let endpoint_after = post.ep_mp.spec_index(edp_ptr);
     let node = thread_after.view().endpoint_linkedlist_node.addr();
     let cpu_before = pre.cpu_arr.spec_index(cpu_id).view();
     let cpu_after = post.cpu_arr.spec_index(cpu_id).view();
@@ -33,13 +33,13 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     &&& thread_after.view().callee == thread_before.view().callee
     &&& thread_after.view().error_code == thread_before.view().error_code
     &&& thread_after.view().state == waiting_state
-    &&& thread_after.view().blocking_endpoint_ptr == Some(ep_ptr)
-    &&& thread_after.view().blocking_endpoint_index == Some(ep_idx)
+    &&& thread_after.view().blocking_endpoint_ptr == Some(edp_ptr)
+    &&& thread_after.view().blocking_endpoint_index == Some(edp_idx)
     &&& thread_after.view().ipc_payload == payload
     &&& thread_after.view().trap_frame.is_some()
     &&& thread_after.view().trap_frame.addr() == thread_before.view().trap_frame.addr()
     &&& thread_after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
-    &&& post.ep_mp.unchanged_except(&pre.ep_mp, ep_ptr)
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, edp_ptr)
     &&& endpoint_after.is_init() == endpoint_before.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
     &&& endpoint_after.view_ghost() == endpoint_before.view_ghost()
@@ -93,11 +93,11 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
         index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid[c as int] == pre.cpu_hw_cr3_pcid[c as int]
 }
 
-/// Dequeues the endpoint waiter and schedules it on `wake_cpu`; no other object changes.
+/// Dequeues the endpoint waiter and schedules it on `wake_cpu_id`; no other object changes.
 #[verifier::opaque]
 pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, peer_result: RetValueType, thread_id: LockThreadId,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
+    peer_sched_ptr: RwLockSchedulerPtr, wake_cpu_id: CpuId, peer_result: RetValueType, thread_id: LockThreadId,
 ) -> bool {
     &&& post.pt_mp == pre.pt_mp
     &&& post.pt_lower == pre.pt_lower
@@ -144,7 +144,7 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
-        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result),
+        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result),
             endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view() }
         &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
         &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()
@@ -157,11 +157,11 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
         let after = post.ep_mp.spec_index(key);
         &&& post.ep_mp.view().spec_index(key).is_init() == pre.ep_mp.view().spec_index(key).is_init()
         &&& post.ep_mp.view().spec_index(key).addr() == pre.ep_mp.view().spec_index(key).addr()
-        &&& !(key == ep_ptr) ==> after == before
+        &&& !(key == edp_ptr) ==> after == before
     }
     &&& {
-        let before = pre.ep_mp.spec_index(ep_ptr);
-        let after = post.ep_mp.spec_index(ep_ptr);
+        let before = pre.ep_mp.spec_index(edp_ptr);
+        let after = post.ep_mp.spec_index(edp_ptr);
         &&& after.is_init() == before.is_init()
         &&& after.view_rodata() == before.view_rodata()
         &&& after.view_ghost() == before.view_ghost()
@@ -186,10 +186,10 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
     &&& {
         let before = pre.sched_mp.spec_index(peer_sched_ptr);
         let after = post.sched_mp.spec_index(peer_sched_ptr);
-        let shard_before = before.shards.spec_index(wake_cpu).view();
-        let shard_after = after.shards.spec_index(wake_cpu).view();
+        let shard_before = before.shards.spec_index(wake_cpu_id).view();
+        let shard_after = after.shards.spec_index(wake_cpu_id).view();
         &&& after.owning_container == before.owning_container
-        &&& after.shards.entries_unchanged_except(&before.shards, wake_cpu)
+        &&& after.shards.entries_unchanged_except(&before.shards, wake_cpu_id)
         &&& shard_after.is_init() == shard_before.is_init()
         &&& shard_after.view_rodata() == shard_before.view_rodata()
         &&& shard_after.view_ghost() == shard_before.view_ghost()
@@ -200,7 +200,7 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
         &&& shard_after.view().queue.length as int == shard_before.view().queue.length as int + 1
         &&& shard_after.view().queue.map() == shard_before.view().queue.map().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr(), peer_thrd_ptr)
         &&& shard_after.view().queue.dom() == shard_before.view().queue.dom().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr())
-        &&& scheduler_shards_of(after) == scheduler_shards_of(before).update(wake_cpu as int, scheduler_shards_of(before)[wake_cpu as int].push(peer_thrd_ptr))
+        &&& scheduler_shards_of(after) == scheduler_shards_of(before).update(wake_cpu_id as int, scheduler_shards_of(before)[wake_cpu_id as int].push(peer_thrd_ptr))
     }
 }
 } // verus!

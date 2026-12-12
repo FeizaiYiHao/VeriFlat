@@ -9,7 +9,11 @@ use super::syscall_merge_2m_spec::*;
 use super::syscall_merge_2m_trace::*;
 
 verus! {
-pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, n: usize) -> (ret: (RetValueType, Ghost<Set<PagePtr>>))
+/// `merge_2m(len)`: turn up to `len` groups of 512 free 4K pages of the running thread's container that form whole 2M pages into
+/// free 2M pages, trading 512 4K quota of the thread for one 2M quota per page. Success returns the number merged and records one
+/// step per merged page (`merge_2m_syscall_trace`); any other result records no step. The result satisfies `merge_2m_ret_allowed`
+/// of the state at entry.
+pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, len: usize) -> (ret: (RetValueType, Ghost<Set<PagePtr>>))
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -28,11 +32,11 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value <= n,
+        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value <= len,
         ret.0 is SuccessUsize ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some,
         ret.0 is SuccessUsize ==> old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0),
         ret.0 is SuccessUsize ==> old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container),
-        ret.0 is SuccessUsize && n > 0 ==> {
+        ret.0 is SuccessUsize && len > 0 ==> {
             let thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
             let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
             let allc_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k;
@@ -40,26 +44,26 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             &&& merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allc_ptr))).len() + ret.0->SuccessUsize_value
                 == merge_2m_complete_heads(ret.1.view()).len()
         },
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value == vstd::math::min(n as int, merge_2m_complete_heads(ret.1.view()).len() as int),
-        merge_2m_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, n, ret.0),
-        merge_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, n, ret.0),
+        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value == vstd::math::min(len as int, merge_2m_complete_heads(ret.1.view()).len() as int),
+        merge_2m_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, len, ret.0),
+        merge_2m_ret_allowed(kernel_k_to_kernel_u(*old(krnl)), cpu_id, len, ret.0),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
     hide(Merge2mScanner::unscanned_pages);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-    if n > usize::MAX / 512 {
+    if len > usize::MAX / 512 {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
-            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, RetValueType::Error);
-            merge_2m_result_from_k(old(krnl), cpu_id, n, RetValueType::Error);
+            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, RetValueType::Error);
+            merge_2m_result_from_k(old(krnl), cpu_id, len, RetValueType::Error);
         }
         return (RetValueType::Error, Ghost(Set::<PagePtr>::empty()));
     }
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, RetValueType::CpuIdle);
-            merge_2m_result_from_k(old(krnl), cpu_id, n, RetValueType::CpuIdle);
+            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, RetValueType::CpuIdle);
+            merge_2m_result_from_k(old(krnl), cpu_id, len, RetValueType::CpuIdle);
         }
         return (RetValueType::CpuIdle, Ghost(Set::<PagePtr>::empty()));
     }
@@ -67,17 +71,17 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     let locked = mmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
     if locked.is_none() {
         proof {
-            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, RetValueType::ErrorThreadKilled);
-            merge_2m_result_from_k(old(krnl), cpu_id, n, RetValueType::ErrorThreadKilled);
+            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, RetValueType::ErrorThreadKilled);
+            merge_2m_result_from_k(old(krnl), cpu_id, len, RetValueType::ErrorThreadKilled);
         }
         return (RetValueType::ErrorThreadKilled, Ghost(Set::<PagePtr>::empty()));
     }
     let (_prc_ptr, thrd_ptr, ctn_ptr, alloc_ptr_4k, _pagetable_ptr, quota_4k, Tracked(thread_lock_perm), Tracked(cpu_lock_perm)) = locked.unwrap();
     let ghost mut frozen_pages = Set::<PagePtr>::empty();
-    let ret = if quota_4k < 512 * n { RetValueType::ErrorNoQuota }
-    else if n == 0 { RetValueType::SuccessUsize { value: 0 } }
+    let ret = if quota_4k < 512 * len { RetValueType::ErrorNoQuota }
+    else if len == 0 { RetValueType::SuccessUsize { value: 0 } }
     else {
-        proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+        proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
         let container_ro = krnl.ctn_mp.borrow_rodata(ctn_ptr);
         let alloc_ptr_2m = container_ro.borrow().allocator_ptr_2m;
         assert(krnl.allc_2m_mp.dom().contains(alloc_ptr_2m)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); };
@@ -91,9 +95,9 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, RetValueType::SuccessUsize { value: 0 });
+            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, RetValueType::SuccessUsize { value: 0 });
         }
-        while m < n && available
+        while m < len && available
             invariant
                 krnl.inv(),
                 typed_lock_maps_aligned(krnl, lctx),
@@ -162,7 +166,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
                 old(krnl).ctn_mp.dom().contains(ctn_ptr),
                 old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
-                scanner.returned_heads.view().len() == m + if m < n && available { 1int } else { 0int },
+                scanner.returned_heads.view().len() == m + if m < len && available { 1int } else { 0int },
                 !available ==> merge_2m_complete_heads(frozen_pages).subset_of(scanner.returned_heads.view()),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m == initial_quota_2m + m,
                 steps.snapshot_k().inv(),
@@ -185,12 +189,12 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 krnl.thrd_mp.spec_index(thrd_ptr).being_killed() == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).being_killed(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view() == (Thread { quota_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k,
                     quota_2m: krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m, ..steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view() }),
-                m < n && available || m == 0 ==> krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_4k
+                m < len && available || m == 0 ==> krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_4k
                     && krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_2m,
-                m > 0 && !(m < n && available) ==> krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + 512 == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_4k
+                m > 0 && !(m < len && available) ==> krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + 512 == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_4k
                     && krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m == steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().quota_2m + 1,
                 old(steps).view().len() <= steps.view().len(),
-                steps.view().len() == old(steps).view().len() + if m > 0 && !(m < n && available) { m as int - 1 } else { m as int },
+                steps.view().len() == old(steps).view().len() + if m > 0 && !(m < len && available) { m as int - 1 } else { m as int },
                 steps.view().len() == old(steps).view().len() ==> steps.snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
                 !(steps.snapshot_k().cpu_op.view().view()[cpu_id as int] is User),
                 steps.view().len() == old(steps).view().len() ==> steps.snapshot_k().cpu_arr.spec_index(cpu_id).view().locking_thread() is None,
@@ -200,8 +204,8 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 steps.view().len() > old(steps).view().len() ==> steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
                 m == 0 ==> kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
                 m == 0 ==> kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
-                merge_2m_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n,
-                    RetValueType::SuccessUsize { value: if m > 0 && !(m < n && available) { (m - 1) as usize } else { m } }),
+                merge_2m_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len,
+                    RetValueType::SuccessUsize { value: if m > 0 && !(m < len && available) { (m - 1) as usize } else { m } }),
                 forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
                 lctx.page_lock_map().dom().is_empty(),
                 lctx.pcid_needflush_lock_map().dom().is_empty(),
@@ -222,20 +226,20 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 lctx.allocator_quota_1g_lock_map().dom().is_empty(),
                 lctx.allocator_cache_1g_lock_map().dom().is_empty(),
                 lctx.allocator_global_pool_1g_lock_map().dom().is_empty(),
-                m <= n,
-                n <= usize::MAX / 512,
+                m <= len,
+                len <= usize::MAX / 512,
                 scanner.wf(krnl.allc_4k_mp.spec_index(alloc_ptr_4k)),
                 available ==> scanner.candidate.sources.len() == 512,
-                m < n && available ==> scanner.candidate_prefix_valid(krnl, alloc_ptr_4k),
-                m < n && available ==> merge_2m_complete_heads(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(alloc_ptr_4k))).contains(scanner.candidate.head),
-                m < n && available ==> lctx.lock_phase() is Acquire,
-                m < n && available ==> scanner.candidate.head <= NUM_PAGES - 512,
-                m < n && available ==> forall|page: PageIndex| #![trigger krnl.pg_arr.lock_id_by_index(page)] scanner.candidate.head <= page < scanner.candidate.head + 512 ==>
+                m < len && available ==> scanner.candidate_prefix_valid(krnl, alloc_ptr_4k),
+                m < len && available ==> merge_2m_complete_heads(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(alloc_ptr_4k))).contains(scanner.candidate.head),
+                m < len && available ==> lctx.lock_phase() is Acquire,
+                m < len && available ==> scanner.candidate.head <= NUM_PAGES - 512,
+                m < len && available ==> forall|page: PageIndex| #![trigger krnl.pg_arr.lock_id_by_index(page)] scanner.candidate.head <= page < scanner.candidate.head + 512 ==>
                     krnl.pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR,
                 available ==> scanner.returned_heads.view().contains(scanner.candidate.head),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k + 512 * m == quota_4k,
-                quota_4k >= 512 * n,
-            decreases n - m,
+                quota_4k >= 512 * len,
+            decreases len - m,
         {
             proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); }
             let head = scanner.candidate.head;
@@ -245,7 +249,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 Tracked(&thread_lock_perm), Tracked(&page_locks), Ghost(scanner));
             merge_2m_unlock_block(krnl, head, Tracked(&mut *lctx), Tracked(page_locks));
             m += 1;
-            if m < n {
+            if m < len {
                 available = scanner.next_candidate(krnl, alloc_ptr_4k, Tracked(&*lctx), Tracked(&source_locks.cache), Tracked(&source_locks.pool4k));
                 if available {
                     proof {
@@ -264,7 +268,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                             scanner.queue.cursors.view().map_values(|cursor: Merge2mCursor| merge_2m_cursor_suffix(before_sources, cursor)));
                         assert(scanner.unscanned_pages(after_sources) == scanner.unscanned_pages(before_sources)) by { reveal(Merge2mScanner::unscanned_pages); };
                         merge_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,
-                            before_business, after_business, cpu_id, n, (m - 1) as usize);
+                            before_business, after_business, cpu_id, len, (m - 1) as usize);
                     }
                 }
             }
@@ -288,15 +292,15 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             merge_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
             steps.end_kernel_step_thread_quota_4k_changed(&*krnl, &*lctx, thrd_ptr);
             merge_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,
-                before_business, after_business, cpu_id, n, (count - 1) as usize);
+                before_business, after_business, cpu_id, len, (count - 1) as usize);
         } else {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, ret);
+            merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, ret);
         }
-        merge_2m_result_from_k(old(krnl), cpu_id, n, ret);
+        merge_2m_result_from_k(old(krnl), cpu_id, len, ret);
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);
     }
     (ret, Ghost(frozen_pages))

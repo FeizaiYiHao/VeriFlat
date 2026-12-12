@@ -22,7 +22,7 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         let new_cell = post.pg_arr.spec_index(index).view();
         let old_page = old_cell.view();
         let new_page = new_cell.view();
-        &&& (index != head ==> spec_page_index_merge_2m_valid(head, index))
+        &&& (index != head ==> page_index_is_2m_tail_of(head, index))
         &&& new_cell.is_init() == old_cell.is_init()
         &&& new_cell.locking_thread() == old_cell.locking_thread()
         &&& new_cell.being_killed() == old_cell.being_killed()

@@ -72,7 +72,7 @@ pub broadcast proof fn page_2m_ptr_prefix_member_bounds(head: PageIndex, count: 
     ensures
         page_ptr_valid(pg_ptr),
         head <= page_ptr2page_index(pg_ptr) < head + count,
-        page_ptr2page_index(pg_ptr) == head || spec_page_index_merge_2m_valid(head, page_ptr2page_index(pg_ptr)),
+        page_ptr2page_index(pg_ptr) == head || page_index_is_2m_tail_of(head, page_ptr2page_index(pg_ptr)),
         page_ptr2page_index(pg_ptr) == head || page_2m_tail_indices(head).contains(page_ptr2page_index(pg_ptr)),
     decreases count,
 {

@@ -31,7 +31,7 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_proc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
-    let dirty = cpu_before.view().tlb_dirty_bitmap().spec_index(pcid);
+    let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
     let same = old_cpu.current_process == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
         || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
@@ -69,8 +69,8 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     }
     &&& cpu_after.view().wf()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
-    &&& cpu_after.view().tlb_dirty_bitmap() == if same { cpu_before.view().tlb_dirty_bitmap() } else {
-        cpu_before.view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+    &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
@@ -137,8 +137,9 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
 }
 
-/// User-visible precondition of the scheduler switch step on `cpu_id`; the cpu, the next thread, and
-/// any current thread and process are unlocked.
+/// The cpu is not Off and shard `cpu_id` of its container's scheduler is non-empty with a live SCHEDULED head of that
+/// container; a thread the cpu runs is live, RUNNING on it, differs from the head, and belongs to the cpu's live current
+/// process. The cpu, the head, and any current thread and process are unlocked.
 #[verifier::opaque]
 pub open spec fn schedule_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -181,7 +182,7 @@ pub open spec fn schedule_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, fl
     kernel_u_context_switch_changed(old_u, new_u, cpu_id, old_u.container_map.spec_index(cpu.owning_container).scheduler.spec_index(cpu_id as int).spec_index(0), flushed_pcid)
 }
 
-/// Complete trace of one scheduling call, including its unchanged lock modes.
+/// Complete trace of one scheduling call: the switch step when it switched, a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn schedule_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, switched: bool, flushed_pcid: Option<Pcid>) -> bool {
     if switched {

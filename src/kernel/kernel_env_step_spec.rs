@@ -11,8 +11,9 @@ pub open spec fn single_tlb_union(tlb: SingleTLB, added: SingleTLB) -> SingleTLB
     SingleTLB { tlb_4k: tlb.tlb_4k.union_prefer_right(added.tlb_4k), tlb_2m: tlb.tlb_2m.union_prefer_right(added.tlb_2m), tlb_1g: tlb.tlb_1g.union_prefer_right(added.tlb_1g) }
 }
 
-/// What CPU `cpu_id` may cache under `pcid` in state `k`: present leaves and present non-leaf entries of the table it runs
-/// when `pcid` is its current PCID, nothing for another non-default PCID. The model does not track the default PCID.
+/// `tlb` and `cache` hold only what CPU `cpu_id` may cache under `pcid` in state `k`: present leaves and present non-leaf
+/// entries of the table it runs when `pcid` is its current PCID, nothing for another non-default PCID. The default PCID is
+/// unconstrained: the model does not track it.
 pub open spec fn cpu_tlb_subset_of_cacheable(k: KernelK, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
     if pcid == KERNEL_DEFAULT_PCID {
@@ -25,9 +26,9 @@ pub open spec fn cpu_tlb_subset_of_cacheable(k: KernelK, cpu_id: CpuId, pcid: Pc
     }
 }
 
-/// What the IOTLB may cache for domain `did` in state `k`: present leaves of the IOMMU table attached at the DID's anchor B/D/F
-/// when the anchor carries `did`, nothing otherwise. Managed IOMMU words satisfy W implies R, so hardware R-or-W reachability is
-/// exactly this present/R view.
+/// `tlb` holds only what the IOTLB may cache for domain `did` in state `k`: present leaves of the IOMMU table attached at
+/// `did_bdf`, the B/D/F `pci_bdf_of_did(did)`, when `did_bdf` carries `did`, and nothing otherwise. Managed IOMMU words satisfy W
+/// implies R, so hardware R-or-W reachability is exactly this present/R view.
 pub open spec fn iommu_tlb_subset_of_cacheable(k: KernelK, did: VtdDomainId, tlb: SingleTLB) -> bool {
     let did_bdf = pci_bdf_of_did(did);
     let root_table = k.irt.view();
@@ -52,8 +53,8 @@ pub open spec fn single_structure_cache_subset_of_present_iommu_table(cache: Pag
             && table.spec_resolve_mapping_l2(key.0, key.1, key.2)->0.addr == cache.pde.spec_index(key)
 }
 
-/// What the paging-structure caches may hold for domain `did` in state `k`: present non-leaf entries of the IOMMU table
-/// attached at the DID's anchor B/D/F when the anchor carries `did`, nothing otherwise.
+/// `cache` holds only what the paging-structure caches may hold for domain `did` in state `k`: present non-leaf entries of the
+/// IOMMU table attached at `did_bdf`, the B/D/F `pci_bdf_of_did(did)`, when `did_bdf` carries `did`, and nothing otherwise.
 pub open spec fn iommu_structure_cache_subset_of_cacheable(k: KernelK, did: VtdDomainId, cache: PagingStructureCache) -> bool {
     let did_bdf = pci_bdf_of_did(did);
     let root_table = k.irt.view();
@@ -66,13 +67,13 @@ pub open spec fn iommu_structure_cache_subset_of_cacheable(k: KernelK, did: VtdD
 }
 
 /// The context entry of `bdf` is present with exactly root `entry.0` and domain `entry.1`.
-pub open spec fn iommu_context_cache_entry_present(k: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
+pub open spec fn iommu_context_entry_matches(k: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
     &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
     &&& k.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(entry.0)
     &&& k.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(entry.1)
 }
 
-/// Every cached translation names a leaf of the user view `table`, which shows only present leaves.
+/// Every cached translation names a leaf of the U page table `table`, which shows only present leaves.
 pub open spec fn single_tlb_subset_of_pagetable_u(tlb: SingleTLB, table: PageTableU) -> bool {
     &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] tlb.tlb_4k().dom().contains(va)
         ==> table.mapping_4k.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k().spec_index(va), table.mapping_4k.spec_index(va))
@@ -82,8 +83,8 @@ pub open spec fn single_tlb_subset_of_pagetable_u(tlb: SingleTLB, table: PageTab
         ==> table.mapping_1g.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g().spec_index(va), table.mapping_1g.spec_index(va))
 }
 
-/// U form of `cpu_tlb_subset_of_cacheable`: the user view of the table of the process CPU `cpu_id` runs when `pcid` is
-/// that process's PCID, nothing for another non-default PCID.
+/// U form of `cpu_tlb_subset_of_cacheable`: `tlb` holds only leaves of the U page table of the process CPU `cpu_id` runs when
+/// `pcid` is that process's PCID, and nothing for another non-default PCID.
 pub open spec fn cpu_tlb_subset_of_cacheable_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB) -> bool {
     let current_prc_ptr = u.cpu_array.spec_index(cpu_id as int).current_process;
     let process = u.process_map.spec_index(current_prc_ptr->Some_0);
@@ -159,7 +160,7 @@ pub open spec fn cpu_tlb_va_range_flushed(k: KernelK, cpu_id: CpuId, pcid: Pcid,
     }
 }
 
-/// U form of `single_tlb_va_range_flushed_kept_or_present`: a translation the flush keeps, or a leaf of the user view `table`.
+/// U form of `single_tlb_va_range_flushed_kept_or_present`: a translation the flush keeps, or a leaf of the U page table `table`.
 pub open spec fn single_tlb_va_range_flushed_kept_or_present_u(old_tlb: SingleTLB, tlb: SingleTLB, table: PageTableU, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
     &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] #![trigger tlb.tlb_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va)
         ==> (!va_range_flush_drops_4k(start_va, len, stride_2m, va) && old_tlb.tlb_4k().contains_pair(va, tlb.tlb_4k().spec_index(va)))
@@ -172,8 +173,8 @@ pub open spec fn single_tlb_va_range_flushed_kept_or_present_u(old_tlb: SingleTL
             || (table.mapping_1g.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g().spec_index(va), table.mapping_1g.spec_index(va)))
 }
 
-/// U form of `cpu_tlb_va_range_flushed`: the translations of `old_tlb` the flush keeps, plus leaves of the user view of the
-/// table of the process CPU `cpu_id` runs when `pcid` is that process's PCID.
+/// U form of `cpu_tlb_va_range_flushed`: the translations of `old_tlb` the flush keeps, plus leaves of the U page table of
+/// the process CPU `cpu_id` runs when `pcid` is that process's PCID.
 pub open spec fn cpu_tlb_va_range_flushed_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB) -> bool {
     let current_prc_ptr = u.cpu_array.spec_index(cpu_id as int).current_process;
     let process = u.process_map.spec_index(current_prc_ptr->Some_0);
@@ -184,8 +185,8 @@ pub open spec fn cpu_tlb_va_range_flushed_u(u: KernelU, cpu_id: CpuId, pcid: Pci
     }
 }
 
-/// U form of `iommu_tlb_subset_of_cacheable`: the user view of the IOMMU table of the owner of the DID's anchor B/D/F when
-/// the anchor is attached and that table carries `did`, nothing otherwise.
+/// U form of `iommu_tlb_subset_of_cacheable`: `tlb` holds only leaves of the U IOMMU table of the owner of `did_bdf`, the B/D/F
+/// `pci_bdf_of_did(did)`, when `did_bdf` is attached and that table carries `did`, and nothing otherwise.
 pub open spec fn iommu_tlb_subset_of_cacheable_u(u: KernelU, did: VtdDomainId, tlb: SingleTLB) -> bool {
     let did_bdf = pci_bdf_of_did(did);
     let owner_prc_ptr = u.iommu_root_table.owners.spec_index(did_bdf.0 as int).spec_index(did_bdf.1 as int).spec_index(did_bdf.2 as int)->Some_0;
@@ -231,7 +232,7 @@ pub open spec fn kernel_k_iommu_tlb_filled(pre: KernelK, post: KernelK, did: Vtd
 
 /// The context cache caches the present context entry of `bdf`; nothing else changes.
 pub open spec fn kernel_k_iommu_context_cache_filled(pre: KernelK, post: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
-    &&& iommu_context_cache_entry_present(pre, bdf, entry)
+    &&& iommu_context_entry_matches(pre, bdf, entry)
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& forall|did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(did)] #![trigger pre.iommu_tlb.spec_index(did)] post.iommu_tlb.spec_index(did) == pre.iommu_tlb.spec_index(did)
@@ -277,7 +278,7 @@ pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
 }
 
-/// User code on cpu `cpu_id`, which runs in user mode, changes the cpu's registers to `regs`; nothing else changes.
+/// User code on cpu `cpu_id`, which runs in user mode, writes `regs` to the cpu's registers; nothing else changes.
 pub open spec fn kernel_k_regs_written(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is User
@@ -420,10 +421,10 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
         forall|it: RwLockPageTableRoot| #![trigger iommu_table_tlb_entries_present(post.iommu_tlb, post.irt.view(), post.it_mp, it)]
             pre.it_mp.dom().contains(it) && iommu_table_tlb_entries_present(pre.iommu_tlb, pre.irt.view(), pre.it_mp, it) ==> iommu_table_tlb_entries_present(post.iommu_tlb, post.irt.view(), post.it_mp, it),
 {
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     let filled = single_tlb_union(pre.iommu_tlb.spec_index(did), added);
     let cache = post.iommu_tlb.structure_cache(did);
-    if pre.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) != Some(did) {
+    if pre.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) != Some(did) {
         assert(filled.tlb_1g =~= pre.iommu_tlb.spec_index(did).tlb_1g);
         assert(cache.pml4e.dom() =~= pre.iommu_tlb.structure_cache(did).pml4e.dom() && cache.pdpte.dom() =~= pre.iommu_tlb.structure_cache(did).pdpte.dom()
             && cache.pde.dom() =~= pre.iommu_tlb.structure_cache(did).pde.dom());
@@ -433,7 +434,7 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by {
-        reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
     };
     reveal(iommu_table_tlb_entries_present); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
 }
@@ -619,7 +620,7 @@ pub proof fn remote_kernel_k_trap_divert_implies_kernel_step_boundary_framing(pr
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
 }
 
-/// A register change on another cpu stays within the step-boundary framing of a thread between its sections.
+/// A register write on another cpu stays within the step-boundary framing of a thread between its sections.
 pub proof fn remote_kernel_k_regs_written_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers, lctx: LocalContext)
     requires
         pre.inv(),

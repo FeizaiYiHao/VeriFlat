@@ -7,7 +7,7 @@ verus! {
 /// The cpu, its running thread, and the thread's recorded caller of the same container are write-locked, the caller is still blocked
 /// by the page-fault entry, the page table of the caller's process is locked in either mode, and the running thread records a syscall
 /// in progress.
-pub open spec fn caller_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn caller_process_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_array.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thread->Some_0;
     let thread = u.thread_map.spec_index(thrd_ptr);
@@ -35,7 +35,7 @@ pub open spec fn unmap_caller_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) ->
     let mapping = old_u.process_map.spec_index(old_u.thread_map.spec_index(thread.caller->Some_0).owning_proc).pagetable->Some_0.mapping_4k;
     let progress = thread.syscall_progress->Some_0;
     let va = progress->UnmapCaller4k_range.view().spec_index(progress->UnmapCaller4k_unmapped as int);
-    &&& caller_pagetable_op_in_progress(old_u, cpu_id)
+    &&& caller_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is UnmapCaller4k
     &&& progress->UnmapCaller4k_unmapped < progress->UnmapCaller4k_range.len
     &&& !progress->UnmapCaller4k_flushed
@@ -66,7 +66,7 @@ pub open spec fn unmap_caller_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_i
 pub open spec fn unmap_caller_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& caller_pagetable_op_in_progress(old_u, cpu_id)
+    &&& caller_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& progress is UnmapCaller4k
     &&& progress->UnmapCaller4k_unmapped == progress->UnmapCaller4k_range.len
@@ -74,8 +74,8 @@ pub open spec fn unmap_caller_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -
 }
 
 /// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds, and
-/// clears at most one TLB for the PCID of the caller's process. The cleared TLB belongs to a cpu whose hardware cr3/pcid word names
-/// the caller's page table; U does not project that word, so the two cases stay unguarded.
+/// flushes the PCID of the caller's process on at most one cpu of that container (`kernel_u_cpu_tlb_pcid_flushed`). Which cpus flush
+/// depends on their hardware cr3/pcid words, which U does not show, so the step does not say when a cpu flushes.
 #[verifier::opaque]
 pub open spec fn caller_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
@@ -108,7 +108,7 @@ pub open spec fn caller_process_tlb_va_flush_step(old_u: KernelU, new_u: KernelU
 
 /// Recording the flush changes the progress and releases this cpu's read hold on the cpu set of the thread's container.
 #[verifier::opaque]
-pub open spec fn unmap_caller_4k_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_caller_4k_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
@@ -127,7 +127,7 @@ pub open spec fn unmap_caller_4k_flushed_step(old_u: KernelU, new_u: KernelU, cp
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_refund_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
-    &&& caller_pagetable_op_in_progress(old_u, cpu_id)
+    &&& caller_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is UnmapCaller4k
     &&& progress->UnmapCaller4k_unmapped == progress->UnmapCaller4k_range.len
     &&& progress->UnmapCaller4k_flushed
@@ -137,14 +137,14 @@ pub open spec fn unmap_caller_4k_refund_step_pre(old_u: KernelU, cpu_id: CpuId) 
 /// `TLB_FLUSH_VA_RANGE_MAX_PAGES_4K` pages, the range's addresses, records the flush, or refunds 4K quota to the running thread's
 /// container chain or the running thread (`unmap_4k_refund_step`).
 #[verifier::opaque]
-pub open spec fn unmap_caller_4k_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_caller_4k_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let range = thread.syscall_progress->Some_0->UnmapCaller4k_range;
     ||| unmap_caller_4k_leaf_step_pre(step.old_u, cpu_id) && unmap_caller_4k_leaf_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_caller_4k_flush_step_pre(step.old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < range.len && caller_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_caller_4k_flush_step_pre(step.old_u, cpu_id) && range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
         && caller_process_tlb_va_flush_step(step.old_u, step.new_u, cpu_id, range.start, range.len, false)
-    ||| unmap_caller_4k_flush_step_pre(step.old_u, cpu_id) && unmap_caller_4k_flushed_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_caller_4k_flush_step_pre(step.old_u, cpu_id) && unmap_caller_4k_record_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_caller_4k_refund_step_pre(step.old_u, cpu_id) && unmap_4k_refund_step(step.old_u, step.new_u, cpu_id)
 }
 } // verus!

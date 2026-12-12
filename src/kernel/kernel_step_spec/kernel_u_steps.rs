@@ -149,9 +149,9 @@ pub open spec fn kernel_u_process2thread_quota_1g_moved(old_u: KernelU, new_u: K
     })
 }
 
-/// The live head `next_thrd_ptr` of shard `cpu_id` replaces the live thread running on `cpu_id`, which is requeued at
-/// the tail of that shard; a flushed PCID is the next thread's process's, flushed only when that process is not the one
-/// running on `cpu_id`.
+/// The live head `next_thrd_ptr` of shard `cpu_id` starts running on the non-Off cpu `cpu_id`; the live thread the cpu ran, if
+/// any, is requeued at the tail of that shard; a flushed PCID is the next thread's process's, flushed only when that process is
+/// not the one running on `cpu_id`.
 #[verifier::opaque]
 pub open spec fn kernel_u_context_switch_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -204,31 +204,31 @@ pub open spec fn kernel_u_context_switch_changed(old_u: KernelU, new_u: KernelU,
     &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(next.owning_proc).pcid && cpu.current_process != Some(next.owning_proc)
 }
 
-/// The Idle cpu `cpu_id`, whose own shard is empty, takes the live head `thrd_ptr` of shard `victim`, the lowest
+/// The Idle cpu `cpu_id`, whose own shard is empty, takes the live head `thrd_ptr` of shard `victim_cpu_id`, the lowest
 /// other nonempty shard of its container's scheduler, onto shard `cpu_id`.
 #[verifier::opaque]
-pub open spec fn kernel_u_rebalance_pull_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_u_rebalance_pull_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, victim_cpu_id: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let container = old_u.container_map.spec_index(cpu.owning_container);
     let queues = container.scheduler;
-    let victim_queue = queues.spec_index(victim as int);
+    let victim_queue = queues.spec_index(victim_cpu_id as int);
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& index_valid(NUM_CPUS, victim)
-    &&& victim != cpu_id
+    &&& index_valid(NUM_CPUS, victim_cpu_id)
+    &&& victim_cpu_id != cpu_id
     &&& cpu.state is Idle
     &&& old_u.container_map.dom().contains(cpu.owning_container)
     &&& queues.spec_index(cpu_id as int).len() == 0
-    &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim)
+    &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim_cpu_id)
     &&& victim_queue.len() > 0
     &&& victim_queue.spec_index(0) == thrd_ptr
     &&& old_u.thread_map.dom().contains(thrd_ptr)
     &&& !thread.killed
-    &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim })
+    &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim_cpu_id })
     &&& thread.owning_container == cpu.owning_container
     &&& new_u == (KernelU {
         container_map: old_u.container_map.insert(cpu.owning_container, ContainerU {
-            scheduler: queues.update(victim as int, victim_queue.skip(1)).update(cpu_id as int, queues.spec_index(cpu_id as int).push(thrd_ptr)),
+            scheduler: queues.update(victim_cpu_id as int, victim_queue.skip(1)).update(cpu_id as int, queues.spec_index(cpu_id as int).push(thrd_ptr)),
             ..container
         }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, ..thread }),
@@ -255,30 +255,30 @@ pub open spec fn orphan_victim(u: KernelU, ctn_ptr: RwLockContainerPtr, cursor: 
     match first_orphan_shard(u, ctn_ptr, cursor as int, cpu_id) { Some(victim) => Some(victim), None => first_orphan_shard(u, ctn_ptr, 0, cpu_id) }
 }
 
-/// The non-Off cpu `cpu_id` takes the live head `thrd_ptr` of shard `victim`, whose cpu does not serve the cpu's
+/// The non-Off cpu `cpu_id` takes the live head `thrd_ptr` of shard `victim_cpu_id`, whose cpu does not serve the cpu's
 /// container, onto the tail of shard `cpu_id`.
 #[verifier::opaque]
-pub open spec fn kernel_u_rebalance_orphan_pull_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_u_rebalance_orphan_pull_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, victim_cpu_id: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let container = old_u.container_map.spec_index(cpu.owning_container);
     let queues = container.scheduler;
-    let victim_queue = queues.spec_index(victim as int);
+    let victim_queue = queues.spec_index(victim_cpu_id as int);
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& index_valid(NUM_CPUS, victim)
-    &&& victim != cpu_id
+    &&& index_valid(NUM_CPUS, victim_cpu_id)
+    &&& victim_cpu_id != cpu_id
     &&& !(cpu.state is Off)
     &&& old_u.container_map.dom().contains(cpu.owning_container)
-    &&& !cpu_serves_container(old_u, cpu.owning_container, victim)
+    &&& !cpu_serves_container(old_u, cpu.owning_container, victim_cpu_id)
     &&& victim_queue.len() > 0
     &&& victim_queue.spec_index(0) == thrd_ptr
     &&& old_u.thread_map.dom().contains(thrd_ptr)
     &&& !thread.killed
-    &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim })
+    &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim_cpu_id })
     &&& thread.owning_container == cpu.owning_container
     &&& new_u == (KernelU {
         container_map: old_u.container_map.insert(cpu.owning_container, ContainerU {
-            scheduler: queues.update(victim as int, victim_queue.skip(1)).update(cpu_id as int, queues.spec_index(cpu_id as int).push(thrd_ptr)),
+            scheduler: queues.update(victim_cpu_id as int, victim_queue.skip(1)).update(cpu_id as int, queues.spec_index(cpu_id as int).push(thrd_ptr)),
             ..container
         }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, ..thread }),
@@ -337,20 +337,20 @@ pub open spec fn kernel_u_ipc_call_handoff_changed(
     callee_thrd_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
 ) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
-    let callee = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& cpu.current_thread == Some(caller_thrd_ptr)
-    &&& cpu.current_process == Some(caller.owning_proc)
-    &&& old_u.process_map.dom().contains(caller.owning_proc)
+    &&& cpu.current_process == Some(caller_thread.owning_proc)
+    &&& old_u.process_map.dom().contains(caller_thread.owning_proc)
     &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
-    &&& !caller.killed
-    &&& caller.state == (ThreadState::RUNNING { cpu_id })
-    &&& caller.callee is None
+    &&& !caller_thread.killed
+    &&& caller_thread.state == (ThreadState::RUNNING { cpu_id })
+    &&& caller_thread.callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& caller.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& caller_thread.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
     &&& old_u.endpoint_map.dom().contains(edp_ptr)
     &&& !endpoint.queue.contains(caller_thrd_ptr)
     &&& endpoint.queue.len() > 0
@@ -358,17 +358,17 @@ pub open spec fn kernel_u_ipc_call_handoff_changed(
     &&& endpoint.queue_state is RECEIVE
     &&& callee_thrd_ptr != caller_thrd_ptr
     &&& old_u.thread_map.dom().contains(callee_thrd_ptr)
-    &&& !callee.killed
-    &&& callee.state is RECEIVING_CALL
-    &&& callee.caller is None
-    &&& callee.callee is None
-    &&& callee.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& callee.owning_container == caller.owning_container
-    &&& old_u.process_map.dom().contains(callee.owning_proc)
+    &&& !callee_thread.killed
+    &&& callee_thread.state is RECEIVING_CALL
+    &&& callee_thread.caller is None
+    &&& callee_thread.callee is None
+    &&& callee_thread.blocking_endpoint_ptr == Some(edp_ptr)
+    &&& callee_thread.owning_container == caller_thread.owning_container
+    &&& old_u.process_map.dom().contains(callee_thread.owning_proc)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { current_process: Some(callee.owning_proc), current_thread: Some(callee_thrd_ptr), ..cpu }),
-        thread_map: old_u.thread_map.insert(caller_thrd_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_thrd_ptr), ..caller })
-            .insert(callee_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_thrd_ptr), last_cpu: cpu_id, blocking_endpoint_ptr: None, ..callee }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { current_process: Some(callee_thread.owning_proc), current_thread: Some(callee_thrd_ptr), ..cpu }),
+        thread_map: old_u.thread_map.insert(caller_thrd_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_thrd_ptr), ..caller_thread })
+            .insert(callee_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_thrd_ptr), last_cpu: cpu_id, blocking_endpoint_ptr: None, ..callee_thread }),
         endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         cpu_tlb: match flushed_pcid {
             Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
@@ -377,7 +377,7 @@ pub open spec fn kernel_u_ipc_call_handoff_changed(
         ..old_u
     })
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable_u(new_u, cpu_id, pcid, new_u.cpu_tlb.spec_index((cpu_id, pcid)))
-    &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(callee.owning_proc).pcid && cpu.current_process != Some(callee.owning_proc)
+    &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(callee_thread.owning_proc).pcid && cpu.current_process != Some(callee_thread.owning_proc)
 }
 
 /// The live receive-call thread running on `cpu_id` accepts the live calling head `caller_thrd_ptr` of the endpoint
@@ -388,21 +388,21 @@ pub open spec fn kernel_u_ipc_accept_call_changed(
     caller_thrd_ptr: RwLockThreadPtr,
 ) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee = old_u.thread_map.spec_index(callee_thrd_ptr);
-    let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& cpu.current_thread == Some(callee_thrd_ptr)
-    &&& cpu.current_process == Some(callee.owning_proc)
-    &&& old_u.process_map.dom().contains(callee.owning_proc)
+    &&& cpu.current_process == Some(callee_thread.owning_proc)
+    &&& old_u.process_map.dom().contains(callee_thread.owning_proc)
     &&& old_u.thread_map.dom().contains(callee_thrd_ptr)
-    &&& !callee.killed
-    &&& callee.state == (ThreadState::RUNNING { cpu_id })
-    &&& callee.caller is None
-    &&& callee.callee is None
+    &&& !callee_thread.killed
+    &&& callee_thread.state == (ThreadState::RUNNING { cpu_id })
+    &&& callee_thread.caller is None
+    &&& callee_thread.callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& callee.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& callee_thread.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
     &&& old_u.endpoint_map.dom().contains(edp_ptr)
     &&& !endpoint.queue.contains(callee_thrd_ptr)
     &&& endpoint.queue.len() > 0
@@ -410,14 +410,14 @@ pub open spec fn kernel_u_ipc_accept_call_changed(
     &&& endpoint.queue_state is SEND
     &&& caller_thrd_ptr != callee_thrd_ptr
     &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
-    &&& !caller.killed
-    &&& caller.state is CALLING
-    &&& caller.callee is None
-    &&& caller.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& caller.owning_container == callee.owning_container
+    &&& !caller_thread.killed
+    &&& caller_thread.state is CALLING
+    &&& caller_thread.callee is None
+    &&& caller_thread.blocking_endpoint_ptr == Some(edp_ptr)
+    &&& caller_thread.owning_container == callee_thread.owning_container
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU { caller: Some(caller_thrd_ptr), ..callee })
-            .insert(caller_thrd_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt: caller.state->CALLING_in_interrupt }, callee: Some(callee_thrd_ptr), blocking_endpoint_ptr: None, ..caller }),
+        thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU { caller: Some(caller_thrd_ptr), ..callee_thread })
+            .insert(caller_thrd_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt: caller_thread.state->CALLING_in_interrupt }, callee: Some(callee_thrd_ptr), blocking_endpoint_ptr: None, ..caller_thread }),
         endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         ..old_u
     })
@@ -432,36 +432,36 @@ pub open spec fn kernel_u_ipc_reply_handoff_changed(
     caller_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
 ) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee = old_u.thread_map.spec_index(callee_thrd_ptr);
-    let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& cpu.current_thread == Some(callee_thrd_ptr)
-    &&& cpu.current_process == Some(callee.owning_proc)
-    &&& old_u.process_map.dom().contains(callee.owning_proc)
+    &&& cpu.current_process == Some(callee_thread.owning_proc)
+    &&& old_u.process_map.dom().contains(callee_thread.owning_proc)
     &&& old_u.thread_map.dom().contains(callee_thrd_ptr)
-    &&& !callee.killed
-    &&& callee.state == (ThreadState::RUNNING { cpu_id })
-    &&& callee.caller == Some(caller_thrd_ptr)
-    &&& callee.callee is None
+    &&& !callee_thread.killed
+    &&& callee_thread.state == (ThreadState::RUNNING { cpu_id })
+    &&& callee_thread.caller == Some(caller_thrd_ptr)
+    &&& callee_thread.callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& callee.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& callee_thread.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
     &&& old_u.endpoint_map.dom().contains(edp_ptr)
     &&& !endpoint.queue.contains(callee_thrd_ptr)
     &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
     &&& caller_thrd_ptr != callee_thrd_ptr
     &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
-    &&& !caller.killed
-    &&& caller.state is WAITING_REPLY
-    &&& caller.callee == Some(callee_thrd_ptr)
-    &&& caller.owning_container == callee.owning_container
-    &&& old_u.process_map.dom().contains(caller.owning_proc)
+    &&& !caller_thread.killed
+    &&& caller_thread.state is WAITING_REPLY
+    &&& caller_thread.callee == Some(callee_thrd_ptr)
+    &&& caller_thread.owning_container == callee_thread.owning_container
+    &&& old_u.process_map.dom().contains(caller_thread.owning_proc)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { current_process: Some(caller.owning_proc), current_thread: Some(caller_thrd_ptr), ..cpu }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { current_process: Some(caller_thread.owning_proc), current_thread: Some(caller_thrd_ptr), ..cpu }),
         thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU {
-            state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(edp_ptr), ipc_payload: IpcPayload::Empty, ..callee
-        }).insert(caller_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, callee: None, last_cpu: cpu_id, ..caller }),
+            state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(edp_ptr), ipc_payload: IpcPayload::Empty, ..callee_thread
+        }).insert(caller_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, callee: None, last_cpu: cpu_id, ..caller_thread }),
         endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU {
             queue: endpoint.queue.push(callee_thrd_ptr), queue_state: if endpoint.queue.len() == 0 { EndpointState::RECEIVE } else { endpoint.queue_state }, ..endpoint
         }),
@@ -472,48 +472,48 @@ pub open spec fn kernel_u_ipc_reply_handoff_changed(
         ..old_u
     })
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable_u(new_u, cpu_id, pcid, new_u.cpu_tlb.spec_index((cpu_id, pcid)))
-    &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(caller.owning_proc).pcid && cpu.current_process != Some(caller.owning_proc)
+    &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(caller_thread.owning_proc).pcid && cpu.current_process != Some(caller_thread.owning_proc)
 }
 
-/// The live endpoint head waiting opposite to the live caller running on `cpu_id` is dequeued and scheduled
-/// with `peer_result` on shard `cpu_id` of a same-container peer, else on the peer's `last_cpu` shard; an Off
-/// CPU may move to the receiver's container, and a PCI function without BAR mappings may move, detached, from the sender
+/// The live head of the endpoint, waiting in the direction opposite to the live thread running on `cpu_id`, is dequeued and
+/// scheduled with `peer_result`: on shard `cpu_id` when it is in the running thread's container, else on its own `last_cpu` shard;
+/// an Off CPU may move to the receiver's container, and a PCI function without BAR mappings may move, detached, from the sender
 /// process's page table to the receiver process's page table. Detaching an attached function empties the sender table's
 /// old DID domain, and the sender table's DID follows `pci_handoff_new_table_did_valid`.
 #[verifier::opaque]
 pub open spec fn kernel_u_ipc_rendezvous_changed(
-    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     edp_idx: EndpointIdx, waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType,
     cpu_transfer: Option<(CpuId, RwLockThreadPtr)>, pci_transfer: Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)>,
 ) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
-    let peer = old_u.thread_map.spec_index(peer_thrd_ptr);
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let peer_thread = old_u.thread_map.spec_index(peer_thrd_ptr);
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
-    let container = old_u.container_map.spec_index(peer.owning_container);
-    let wake_cpu = if peer.owning_container == caller.owning_container { cpu_id } else { peer.last_cpu };
+    let container = old_u.container_map.spec_index(peer_thread.owning_container);
+    let wake_cpu_id = if peer_thread.owning_container == thread.owning_container { cpu_id } else { peer_thread.last_cpu };
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(caller_thrd_ptr)
-    &&& cpu.current_process == Some(caller.owning_proc)
-    &&& old_u.process_map.dom().contains(caller.owning_proc)
-    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
-    &&& !caller.killed
-    &&& caller.state == (ThreadState::RUNNING { cpu_id })
+    &&& cpu.current_thread == Some(thrd_ptr)
+    &&& cpu.current_process == Some(thread.owning_proc)
+    &&& old_u.process_map.dom().contains(thread.owning_proc)
+    &&& old_u.thread_map.dom().contains(thrd_ptr)
+    &&& !thread.killed
+    &&& thread.state == (ThreadState::RUNNING { cpu_id })
     &&& edp_idx_valid(edp_idx)
-    &&& caller.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& thread.endpoint_descriptors.spec_index(edp_idx as int) == Some(edp_ptr)
     &&& old_u.endpoint_map.dom().contains(edp_ptr)
-    &&& !endpoint.queue.contains(caller_thrd_ptr)
+    &&& !endpoint.queue.contains(thrd_ptr)
     &&& waiting_state.is_endpoint_waiting()
     &&& endpoint.queue.len() > 0
     &&& endpoint.queue.spec_index(0) == peer_thrd_ptr
     &&& (endpoint.queue_state is SEND) != waiting_state.is_endpoint_send_waiting()
     &&& old_u.thread_map.dom().contains(peer_thrd_ptr)
-    &&& peer_thrd_ptr != caller_thrd_ptr
-    &&& !peer.killed
-    &&& peer.state.is_endpoint_waiting()
-    &&& peer.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& old_u.container_map.dom().contains(peer.owning_container)
+    &&& peer_thrd_ptr != thrd_ptr
+    &&& !peer_thread.killed
+    &&& peer_thread.state.is_endpoint_waiting()
+    &&& peer_thread.blocking_endpoint_ptr == Some(edp_ptr)
+    &&& old_u.container_map.dom().contains(peer_thread.owning_container)
     &&& (cpu_transfer is Some ==> index_valid(NUM_CPUS, cpu_transfer->Some_0.0) && old_u.thread_map.dom().contains(cpu_transfer->Some_0.1))
     &&& pci_transfer matches Some((bdf, sender_prc_ptr, receiver_prc_ptr)) ==> {
         &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
@@ -527,34 +527,34 @@ pub open spec fn kernel_u_ipc_rendezvous_changed(
     }
     &&& new_u == (KernelU {
         cpu_array: match cpu_transfer {
-            Some((transfer_cpu, receiver_thrd_ptr)) => old_u.cpu_array.update(transfer_cpu as int, CpuU {
-                owning_container: old_u.thread_map.spec_index(receiver_thrd_ptr).owning_container, ..old_u.cpu_array.spec_index(transfer_cpu as int)
+            Some((transfer_cpu_id, receiver_thrd_ptr)) => old_u.cpu_array.update(transfer_cpu_id as int, CpuU {
+                owning_container: old_u.thread_map.spec_index(receiver_thrd_ptr).owning_container, ..old_u.cpu_array.spec_index(transfer_cpu_id as int)
             }),
             None => old_u.cpu_array,
         },
-        container_map: old_u.container_map.insert(peer.owning_container, ContainerU {
-            scheduler: container.scheduler.update(wake_cpu as int, container.scheduler.spec_index(wake_cpu as int).push(peer_thrd_ptr)), ..container
+        container_map: old_u.container_map.insert(peer_thread.owning_container, ContainerU {
+            scheduler: container.scheduler.update(wake_cpu_id as int, container.scheduler.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)), ..container
         }),
         thread_map: old_u.thread_map.insert(peer_thrd_ptr, ThreadU {
-            state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result), ..peer
+            state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result), ..peer_thread
         }),
         endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
         process_map: match pci_transfer {
             Some((bdf, sender_prc_ptr, receiver_prc_ptr)) => {
-                let sender = old_u.process_map.spec_index(sender_prc_ptr);
-                let receiver = old_u.process_map.spec_index(receiver_prc_ptr);
-                let sender_pt = sender.pagetable->Some_0;
-                let receiver_pt = receiver.pagetable->Some_0;
-                let sender_iommu_table = match sender.iommu_table { Some(iommu_table) => Some(PageTableU { did: new_u.process_map.spec_index(sender_prc_ptr).iommu_table->Some_0.did, ..iommu_table }), None => None };
-                old_u.process_map.insert(sender_prc_ptr, ProcessU { iommu_table: sender_iommu_table, pagetable: Some(PageTableU { pci_functions: sender_pt.pci_functions.remove(bdf), ..sender_pt }), ..sender })
-                    .insert(receiver_prc_ptr, ProcessU { pagetable: Some(PageTableU { pci_functions: receiver_pt.pci_functions.insert(bdf, 0), ..receiver_pt }), ..receiver })
+                let sender_process = old_u.process_map.spec_index(sender_prc_ptr);
+                let receiver_process = old_u.process_map.spec_index(receiver_prc_ptr);
+                let sender_pagetable = sender_process.pagetable->Some_0;
+                let receiver_pagetable = receiver_process.pagetable->Some_0;
+                let sender_iommu_table = match sender_process.iommu_table { Some(iommu_table) => Some(PageTableU { did: new_u.process_map.spec_index(sender_prc_ptr).iommu_table->Some_0.did, ..iommu_table }), None => None };
+                old_u.process_map.insert(sender_prc_ptr, ProcessU { iommu_table: sender_iommu_table, pagetable: Some(PageTableU { pci_functions: sender_pagetable.pci_functions.remove(bdf), ..sender_pagetable }), ..sender_process })
+                    .insert(receiver_prc_ptr, ProcessU { pagetable: Some(PageTableU { pci_functions: receiver_pagetable.pci_functions.insert(bdf, 0), ..receiver_pagetable }), ..receiver_process })
             },
             None => old_u.process_map,
         },
         iommu_root_table: match pci_transfer {
             Some((bdf, _, receiver_prc_ptr)) => IommuRootTableU {
-                owners: seq3_update(old_u.iommu_root_table.owners, bdf.0 as int, bdf.1 as int, bdf.2 as int, Some(receiver_prc_ptr)),
-                attached: seq3_update(old_u.iommu_root_table.attached, bdf.0 as int, bdf.1 as int, bdf.2 as int, false),
+                owners: per_bdf_update(old_u.iommu_root_table.owners, bdf.0 as int, bdf.1 as int, bdf.2 as int, Some(receiver_prc_ptr)),
+                attached: per_bdf_update(old_u.iommu_root_table.attached, bdf.0 as int, bdf.1 as int, bdf.2 as int, false),
             },
             None => old_u.iommu_root_table,
         },
@@ -576,54 +576,54 @@ pub open spec fn kernel_u_ipc_rendezvous_changed(
     }
 }
 
-/// The caller's result of meeting the queue head of the endpoint at `edp_idx`, decided from the two
+/// The running thread's result of meeting the queue head of the endpoint at `edp_idx`, decided from the two
 /// payloads as the implementation does. Empty payloads in opposite directions succeed. A CPU handover needs
 /// different containers and an Off CPU of the sender's container; an endpoint transfer needs the sender's
 /// source descriptor and a free receiver target descriptor; a pages transfer needs equal lengths and different
 /// processes; a PCI handover needs the same function named on both sides, different processes, a sender process
 /// whose page table holds the function with no BAR mapping, and a receiver process whose page table holds fewer than
 /// `PCI_FUNCTIONS_PER_PROCESS` functions. Any other pairing is a type mismatch. Success on Endpoint and Pages
-/// payloads starts their multi-step transfer. A calling or receive-call caller only reaches this error step:
-/// CallAcrossContainers when the head waits in the matching call state, else a type mismatch.
+/// payloads starts their multi-step transfer. A running thread that calls or receives a call gets only an error here:
+/// `ErrorCallAcrossContainers` when the head waits in the matching call state, else a type mismatch.
 pub open spec fn ipc_rendezvous_result(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> RetValueType {
-    let caller = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    let peer = old_u.thread_map.spec_index(old_u.endpoint_map.spec_index(caller.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let peer_thread = old_u.thread_map.spec_index(old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
     let sends = waiting_state.is_endpoint_send_waiting();
-    let sender = if sends { caller } else { peer };
-    let receiver = if sends { peer } else { caller };
-    let sent = if sends { payload } else { peer.ipc_payload };
-    let received = if sends { peer.ipc_payload } else { payload };
+    let sender_thread = if sends { thread } else { peer_thread };
+    let receiver_thread = if sends { peer_thread } else { thread };
+    let sent = if sends { payload } else { peer_thread.ipc_payload };
+    let received = if sends { peer_thread.ipc_payload } else { payload };
     if waiting_state is CALLING || waiting_state is RECEIVING_CALL {
-        if (if sends { peer.state is RECEIVING_CALL } else { peer.state is CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
-    } else if peer.state != (if sends { ThreadState::RECEIVING } else { ThreadState::SENDING }) { RetValueType::ErrorIpcTypeMismatch } else {
+        if (if sends { peer_thread.state is RECEIVING_CALL } else { peer_thread.state is CALLING }) { RetValueType::ErrorCallAcrossContainers } else { RetValueType::ErrorIpcTypeMismatch }
+    } else if peer_thread.state != (if sends { ThreadState::RECEIVING } else { ThreadState::SENDING }) { RetValueType::ErrorIpcTypeMismatch } else {
         match (sent, received) {
             (IpcPayload::Empty, IpcPayload::Empty) => RetValueType::Success,
-            (IpcPayload::Cpu { cpu_id: transfer }, IpcPayload::ReceiveCpu) => {
-                let cpu = old_u.cpu_array.spec_index(transfer as int);
-                if sender.owning_container == receiver.owning_container { RetValueType::ErrorIpcSameContainer }
-                else if !index_valid(NUM_CPUS, transfer) || cpu.owning_container != sender.owning_container { RetValueType::ErrorIpcCpuOwnerMismatch }
+            (IpcPayload::Cpu { cpu_id: transfer_cpu_id }, IpcPayload::ReceiveCpu) => {
+                let cpu = old_u.cpu_array.spec_index(transfer_cpu_id as int);
+                if sender_thread.owning_container == receiver_thread.owning_container { RetValueType::ErrorIpcSameContainer }
+                else if !index_valid(NUM_CPUS, transfer_cpu_id) || cpu.owning_container != sender_thread.owning_container { RetValueType::ErrorIpcCpuOwnerMismatch }
                 else if !(cpu.state is Off) { RetValueType::ErrorIpcCpuNotOff }
-                else if sends { RetValueType::Success } else { RetValueType::SuccessUsize { value: transfer } }
+                else if sends { RetValueType::Success } else { RetValueType::SuccessUsize { value: transfer_cpu_id } }
             },
-            (IpcPayload::Endpoint { endpoint_index: source }, IpcPayload::Endpoint { endpoint_index: target }) => {
-                if sender.endpoint_descriptors.spec_index(source as int) is None { RetValueType::ErrorIpcEndpointSourceInvalid }
-                else if receiver.endpoint_descriptors.spec_index(target as int) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
+            (IpcPayload::Endpoint { endpoint_index: source_edp_idx }, IpcPayload::Endpoint { endpoint_index: target_edp_idx }) => {
+                if sender_thread.endpoint_descriptors.spec_index(source_edp_idx as int) is None { RetValueType::ErrorIpcEndpointSourceInvalid }
+                else if receiver_thread.endpoint_descriptors.spec_index(target_edp_idx as int) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
                 else { RetValueType::Success }
             },
-            (IpcPayload::Pages { va_range: source }, IpcPayload::Pages { va_range: target }) => {
-                if source.len != target.len { RetValueType::ErrorIpcTypeMismatch }
-                else if sender.owning_proc == receiver.owning_proc { RetValueType::ErrorIpcSameProcess }
+            (IpcPayload::Pages { va_range: source_range }, IpcPayload::Pages { va_range: target_range }) => {
+                if source_range.len != target_range.len { RetValueType::ErrorIpcTypeMismatch }
+                else if sender_thread.owning_proc == receiver_thread.owning_proc { RetValueType::ErrorIpcSameProcess }
                 else { RetValueType::Success }
             },
             (IpcPayload::Pci { bus: sent_bus, dev: sent_dev, fun: sent_fun }, IpcPayload::Pci { bus: received_bus, dev: received_dev, fun: received_fun }) => {
                 if sent_bus != received_bus || sent_dev != received_dev || sent_fun != received_fun { RetValueType::ErrorIpcTypeMismatch }
-                else if sender.owning_proc == receiver.owning_proc { RetValueType::ErrorIpcSameProcess }
+                else if sender_thread.owning_proc == receiver_thread.owning_proc { RetValueType::ErrorIpcSameProcess }
                 else {
                     let bdf = (sent_bus as usize, sent_dev as usize, sent_fun as usize);
-                    let sender_functions = old_u.process_map.spec_index(sender.owning_proc).pagetable->Some_0.pci_functions;
+                    let sender_functions = old_u.process_map.spec_index(sender_thread.owning_proc).pagetable->Some_0.pci_functions;
                     if !sender_functions.dom().contains(bdf) { RetValueType::ErrorIpcPciOwnerMismatch }
                     else if sender_functions.spec_index(bdf) != 0 { RetValueType::ErrorIpcPciBarMapped }
-                    else if old_u.process_map.spec_index(receiver.owning_proc).pagetable->Some_0.pci_functions.dom().len() >= PCI_FUNCTIONS_PER_PROCESS { RetValueType::ErrorIpcPciReceiverFull }
+                    else if old_u.process_map.spec_index(receiver_thread.owning_proc).pagetable->Some_0.pci_functions.dom().len() >= PCI_FUNCTIONS_PER_PROCESS { RetValueType::ErrorIpcPciReceiverFull }
                     else { RetValueType::Success }
                 }
             },
@@ -713,7 +713,7 @@ pub open spec fn kernel_u_container_quota_1g_increased(old_u: KernelU, new_u: Ke
 #[verifier::opaque]
 pub open spec fn kernel_u_container_root_published(
     old_u: KernelU, new_u: KernelU, parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr,
-    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, transfer_cpu: CpuId, funding: usize, process_quota: usize,
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, transfer_cpu_id: CpuId, funding: usize, process_quota: usize,
     moved: Set<PagePtr>, thread_pg_ptr: PagePtr, progress: Option<SyscallProgress>, thread_id: LockThreadId,
 ) -> bool {
     let actual_moved = old_u.container_map.spec_index(parent_ctn_ptr).owned_pages.difference(new_u.container_map.spec_index(parent_ctn_ptr).owned_pages);
@@ -725,8 +725,8 @@ pub open spec fn kernel_u_container_root_published(
     &&& funding >= process_quota
     &&& old_u.thread_map.spec_index(thrd_ptr).quota_4k >= 8 + funding
     &&& old_u.thread_map.spec_index(thrd_ptr).quota_2m >= 2
-    &&& old_u.cpu_array.spec_index(transfer_cpu as int).state is Off
-    &&& old_u.cpu_array.spec_index(transfer_cpu as int).owning_container == parent_ctn_ptr
+    &&& old_u.cpu_array.spec_index(transfer_cpu_id as int).state is Off
+    &&& old_u.cpu_array.spec_index(transfer_cpu_id as int).owning_container == parent_ctn_ptr
     &&& new_u.container_map.dom() == old_u.container_map.dom().insert(child_ctn_ptr)
     &&& forall|c: RwLockContainerPtr| #![trigger new_u.container_map.spec_index(c)] old_u.container_map.dom().contains(c) ==> new_u.container_map.spec_index(c) == (ContainerU {
             children: if c == parent_ctn_ptr { old_u.container_map.spec_index(c).children.push(child_ctn_ptr) } else { old_u.container_map.spec_index(c).children },
@@ -749,7 +749,7 @@ pub open spec fn kernel_u_container_root_published(
         quota_4k: (funding - process_quota) as usize, quota_2m: 0, quota_1g: 0, killed: false, cpu_set_killed: false,
     })
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(transfer_cpu as int, CpuU { lock_state: LockStateU::WriteLocked { writer: thread_id }, ..old_u.cpu_array.spec_index(transfer_cpu as int) }),
+        cpu_array: old_u.cpu_array.update(transfer_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: thread_id }, ..old_u.cpu_array.spec_index(transfer_cpu_id as int) }),
         container_map: new_u.container_map,
         process_map: old_u.process_map.insert(prc_ptr, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: thread_id }, zombie: false,
@@ -767,27 +767,33 @@ pub open spec fn kernel_u_container_root_published(
 }
 
 #[verifier::opaque]
-pub open spec fn kernel_u_cpu_and_page_owner_changed(pre: KernelU, post: KernelU, cpu: CpuId, source_ctn_ptr: RwLockContainerPtr, target_ctn_ptr: RwLockContainerPtr, pg_ptr: PagePtr) -> bool {
-    post == (KernelU {
-        cpu_array: pre.cpu_array.update(cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: target_ctn_ptr, ..pre.cpu_array.spec_index(cpu as int) }),
-        container_map: pre.container_map.insert(source_ctn_ptr, ContainerU {
-            cpu_set_lock: LockStateU::Unlocked, owned_pages: pre.container_map.spec_index(source_ctn_ptr).owned_pages.remove(pg_ptr), ..pre.container_map.spec_index(source_ctn_ptr)
-        }).insert(target_ctn_ptr, ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pages: pre.container_map.spec_index(target_ctn_ptr).owned_pages.insert(pg_ptr), ..pre.container_map.spec_index(target_ctn_ptr) }),
-        ..pre
+pub open spec fn kernel_u_cpu_and_page_owner_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source_ctn_ptr: RwLockContainerPtr, target_ctn_ptr: RwLockContainerPtr, pg_ptr: PagePtr) -> bool {
+    new_u == (KernelU {
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: target_ctn_ptr, ..old_u.cpu_array.spec_index(cpu_id as int) }),
+        container_map: old_u.container_map.insert(source_ctn_ptr, ContainerU {
+            cpu_set_lock: LockStateU::Unlocked, owned_pages: old_u.container_map.spec_index(source_ctn_ptr).owned_pages.remove(pg_ptr), ..old_u.container_map.spec_index(source_ctn_ptr)
+        }).insert(target_ctn_ptr, ContainerU { cpu_set_lock: LockStateU::Unlocked, owned_pages: old_u.container_map.spec_index(target_ctn_ptr).owned_pages.insert(pg_ptr), ..old_u.container_map.spec_index(target_ctn_ptr) }),
+        ..old_u
     })
 }
 
+/// Thread `thrd_ptr` pays 8 + `funding` 4K quota and two 2M quota for the new child container `child_ctn_ptr` of `parent_ctn_ptr`
+/// and its root process `prc_ptr`, which has an empty page table, PCID 1 and no IOMMU table; the child container, the process and
+/// its page table are write-locked by `thread_id`. `2 * 512 + 9 + funding` pages, among them the child container's, the process's
+/// and the child's cpu set page, move from the parent's owned pages to the child; the child keeps `funding - process_quota` 4K quota
+/// and the process `process_quota`; the Off cpu `transfer_cpu_id` of the parent moves to the child; the parent's cpu set is
+/// unlocked; and the thread's progress becomes `progress`.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_root_created(
     old_u: KernelU, new_u: KernelU, parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, transfer_cpu: CpuId, funding: usize, process_quota: usize, progress: Option<SyscallProgress>, thread_id: LockThreadId,
+    thrd_ptr: RwLockThreadPtr, transfer_cpu_id: CpuId, funding: usize, process_quota: usize, progress: Option<SyscallProgress>, thread_id: LockThreadId,
 ) -> bool {
-    let parent = old_u.container_map.spec_index(parent_ctn_ptr);
-    let child = new_u.container_map.spec_index(child_ctn_ptr);
+    let parent_container = old_u.container_map.spec_index(parent_ctn_ptr);
+    let child_container = new_u.container_map.spec_index(child_ctn_ptr);
     let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let transferred_cpu = old_u.cpu_array.spec_index(transfer_cpu as int);
-    let moved = parent.owned_pages.difference(new_u.container_map.spec_index(parent_ctn_ptr).owned_pages);
-    let ancestors = parent.uppertree_seq.push(parent_ctn_ptr);
+    let transfer_cpu = old_u.cpu_array.spec_index(transfer_cpu_id as int);
+    let moved = parent_container.owned_pages.difference(new_u.container_map.spec_index(parent_ctn_ptr).owned_pages);
+    let ancestors = parent_container.uppertree_seq.push(parent_ctn_ptr);
     &&& old_u.container_map.dom().contains(parent_ctn_ptr)
     &&& !old_u.container_map.dom().contains(child_ctn_ptr)
     &&& !old_u.process_map.dom().contains(prc_ptr)
@@ -795,8 +801,8 @@ pub open spec fn kernel_u_container_root_created(
     &&& funding >= process_quota
     &&& thread.quota_4k >= 8 + funding
     &&& thread.quota_2m >= 2
-    &&& transferred_cpu.state is Off
-    &&& transferred_cpu.owning_container == parent_ctn_ptr
+    &&& transfer_cpu.state is Off
+    &&& transfer_cpu.owning_container == parent_ctn_ptr
     &&& new_u.container_map.dom() == old_u.container_map.dom().insert(child_ctn_ptr)
     &&& forall|c: RwLockContainerPtr| #![trigger new_u.container_map.spec_index(c)] old_u.container_map.dom().contains(c) ==> new_u.container_map.spec_index(c) == (ContainerU {
             children: if c == parent_ctn_ptr { old_u.container_map.spec_index(c).children.push(child_ctn_ptr) } else { old_u.container_map.spec_index(c).children },
@@ -805,20 +811,20 @@ pub open spec fn kernel_u_container_root_created(
             cpu_set_lock: if c == parent_ctn_ptr { LockStateU::Unlocked } else { old_u.container_map.spec_index(c).cpu_set_lock },
             ..old_u.container_map.spec_index(c)
         })
-    &&& new_u.container_map.spec_index(parent_ctn_ptr).owned_pages.subset_of(parent.owned_pages)
+    &&& new_u.container_map.spec_index(parent_ctn_ptr).owned_pages.subset_of(parent_container.owned_pages)
     &&& moved.len() == 2 * 512 + 9 + funding
-    &&& moved.contains(child_ctn_ptr) && moved.contains(prc_ptr) && moved.contains(child.cpu_set)
-    &&& child == (ContainerU {
+    &&& moved.contains(child_ctn_ptr) && moved.contains(prc_ptr) && moved.contains(child_container.cpu_set)
+    &&& child_container == (ContainerU {
         lock_state: LockStateU::WriteLocked { writer: thread_id }, lock_process_owner: Some(LockOwnerId::Some(0)), zombie: false, children: Seq::empty(), uppertree_seq: ancestors, subtree_set: Set::empty(),
         root_process: prc_ptr, owned_processes: set![prc_ptr], owned_threads: Set::empty(), owned_endpoints: Set::empty(), owned_pages: moved,
-        parent: Some(parent_ctn_ptr), depth: (parent.depth + 1) as usize, scheduler: Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
-        cpu_set: child.cpu_set, cpu_set_lock: LockStateU::Unlocked,
+        parent: Some(parent_ctn_ptr), depth: (parent_container.depth + 1) as usize, scheduler: Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
+        cpu_set: child_container.cpu_set, cpu_set_lock: LockStateU::Unlocked,
         cpu_offline_requests: Seq::new(NUM_CPUS as nat, |i: int| false), free_pcids: Set::range(1usize, PCID_MAX).remove(1usize),
         pcid_allocator_lock: LockStateU::Unlocked,
         quota_4k: (funding - process_quota) as usize, quota_2m: 0, quota_1g: 0, killed: false, cpu_set_killed: false,
     })
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(transfer_cpu as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: child_ctn_ptr, ..transferred_cpu }),
+        cpu_array: old_u.cpu_array.update(transfer_cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, owning_container: child_ctn_ptr, ..transfer_cpu }),
         container_map: new_u.container_map,
         process_map: old_u.process_map.insert(prc_ptr, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: thread_id }, zombie: false,
@@ -852,28 +858,28 @@ pub ghost struct Share4kObjects {
 /// peer was dequeued into transit while receiving, and a caller share from the running thread into the process of its
 /// recorded caller, which pays, inside the running thread's container.
 pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
-    let caller_thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = u.thread_map.spec_index(caller_thrd_ptr);
+    let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = u.thread_map.spec_index(thrd_ptr);
     match thread.syscall_progress->Some_0->Share4k_origin {
         Share4kOrigin::NewProcess(record) => Share4kObjects {
-            source_thread: caller_thrd_ptr, target: record.child->Some_0, quota_thread: caller_thrd_ptr, target_container: thread.owning_container, transfer_source: None,
+            source_thread: thrd_ptr, target: record.child->Some_0, quota_thread: thrd_ptr, target_container: thread.owning_container, transfer_source: None,
         },
         Share4kOrigin::NewContainer(record) => Share4kObjects {
-            source_thread: caller_thrd_ptr, target: u.container_map.spec_index(record.child_container->Some_0).root_process, quota_thread: caller_thrd_ptr,
+            source_thread: thrd_ptr, target: u.container_map.spec_index(record.child_container->Some_0).root_process, quota_thread: thrd_ptr,
             target_container: record.child_container->Some_0, transfer_source: Some(thread.owning_container),
         },
         Share4kOrigin::IpcPages { peer: peer_thrd_ptr } => {
-            let receiver_thrd_ptr = if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { peer_thrd_ptr } else { caller_thrd_ptr };
+            let receiver_thrd_ptr = if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { peer_thrd_ptr } else { thrd_ptr };
             Share4kObjects {
-                source_thread: if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { caller_thrd_ptr } else { peer_thrd_ptr },
+                source_thread: if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer_thrd_ptr },
                 target: u.thread_map.spec_index(receiver_thrd_ptr).owning_proc, quota_thread: receiver_thrd_ptr,
                 target_container: u.thread_map.spec_index(receiver_thrd_ptr).owning_container, transfer_source: None,
             }
         },
         Share4kOrigin::ShareCaller4k => {
-            let target_thrd_ptr = thread.caller->Some_0;
+            let caller_thrd_ptr = thread.caller->Some_0;
             Share4kObjects {
-                source_thread: caller_thrd_ptr, target: u.thread_map.spec_index(target_thrd_ptr).owning_proc, quota_thread: target_thrd_ptr,
+                source_thread: thrd_ptr, target: u.thread_map.spec_index(caller_thrd_ptr).owning_proc, quota_thread: caller_thrd_ptr,
                 target_container: thread.owning_container, transfer_source: None,
             }
         },
@@ -884,25 +890,25 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
 /// pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
 pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_array.spec_index(cpu_id as int);
-    let caller_thrd_ptr = cpu.current_thread->Some_0;
-    let caller = u.thread_map.spec_index(caller_thrd_ptr);
-    let origin = caller.syscall_progress->Some_0->Share4k_origin;
+    let thrd_ptr = cpu.current_thread->Some_0;
+    let thread = u.thread_map.spec_index(thrd_ptr);
+    let origin = thread.syscall_progress->Some_0->Share4k_origin;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
     &&& cpu.current_thread is Some
-    &&& u.thread_map.dom().contains(caller_thrd_ptr)
-    &&& caller.lock_state is WriteLocked
-    &&& caller.syscall_progress is Some
-    &&& caller.syscall_progress->Some_0 is Share4k
+    &&& u.thread_map.dom().contains(thrd_ptr)
+    &&& thread.lock_state is WriteLocked
+    &&& thread.syscall_progress is Some
+    &&& thread.syscall_progress->Some_0 is Share4k
     &&& origin is IpcPages ==> {
         let peer_thrd_ptr = origin->IpcPages_peer;
-        let peer = u.thread_map.spec_index(peer_thrd_ptr);
+        let peer_thread = u.thread_map.spec_index(peer_thrd_ptr);
         &&& u.thread_map.dom().contains(peer_thrd_ptr)
-        &&& peer.lock_state is WriteLocked
-        &&& peer.state is IPC_TRANSIT
-        &&& peer.state->IPC_TRANSIT_partner == caller_thrd_ptr
+        &&& peer_thread.lock_state is WriteLocked
+        &&& peer_thread.state is IPC_TRANSIT
+        &&& peer_thread.state->IPC_TRANSIT_partner == thrd_ptr
     }
-    &&& origin is ShareCaller4k ==> caller.caller is Some && u.thread_map.dom().contains(caller.caller->Some_0)
+    &&& origin is ShareCaller4k ==> thread.caller is Some && u.thread_map.dom().contains(thread.caller->Some_0)
 }
 
 /// `ctn_ptr`, the running thread's container or a direct child of that live, non-zombie container, records an
@@ -949,13 +955,13 @@ pub open spec fn kernel_u_cpu_online_changed(old_u: KernelU, new_u: KernelU, cpu
 /// attaches DMA translation to that function. The table keeps its DID, or adopts the function's candidate DID when it has none; nothing
 /// else changes.
 #[verifier::opaque]
-pub open spec fn kernel_u_pci_attach_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize) -> bool {
+pub open spec fn kernel_u_pci_attach_dma_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let process = old_u.process_map.spec_index(prc_ptr);
     let attached = old_u.iommu_root_table.attached;
-    let table = process.iommu_table->Some_0;
-    let did = match table.did { Some(did) => did, None => pci_bdf_did(bus, device, function) };
+    let iommu_table = process.iommu_table->Some_0;
+    let did = match iommu_table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& cpu.current_process is Some
@@ -967,8 +973,8 @@ pub open spec fn kernel_u_pci_attach_changed(old_u: KernelU, new_u: KernelU, cpu
     &&& process.iommu_table is Some
     &&& !attached.spec_index(bus as int).spec_index(device as int).spec_index(function as int)
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
-        iommu_root_table: IommuRootTableU { attached: seq3_update(attached, bus as int, device as int, function as int, true), ..old_u.iommu_root_table },
+        process_map: old_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..iommu_table }), ..process }),
+        iommu_root_table: IommuRootTableU { attached: per_bdf_update(attached, bus as int, device as int, function as int, true), ..old_u.iommu_root_table },
         ..old_u
     })
 }
@@ -981,7 +987,7 @@ pub open spec fn kernel_u_pci_claim_changed(old_u: KernelU, new_u: KernelU, cpu_
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let process = old_u.process_map.spec_index(prc_ptr);
-    let table = process.pagetable->Some_0;
+    let pagetable = process.pagetable->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
     &&& cpu.current_process is Some
@@ -993,10 +999,10 @@ pub open spec fn kernel_u_pci_claim_changed(old_u: KernelU, new_u: KernelU, cpu_
     &&& pci_bdf_valid(bus, device, function)
     &&& old_u.iommu_root_table.owners.spec_index(bus as int).spec_index(device as int).spec_index(function as int) is None
     &&& process.pagetable is Some
-    &&& table.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
+    &&& pagetable.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { pci_functions: table.pci_functions.insert((bus, device, function), 0), ..table }), ..process }),
-        iommu_root_table: IommuRootTableU { owners: seq3_update(old_u.iommu_root_table.owners, bus as int, device as int, function as int, Some(prc_ptr)), ..old_u.iommu_root_table },
+        process_map: old_u.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { pci_functions: pagetable.pci_functions.insert((bus, device, function), 0), ..pagetable }), ..process }),
+        iommu_root_table: IommuRootTableU { owners: per_bdf_update(old_u.iommu_root_table.owners, bus as int, device as int, function as int, Some(prc_ptr)), ..old_u.iommu_root_table },
         ..old_u
     })
 }
@@ -1045,7 +1051,7 @@ pub open spec fn kernel_u_cpu_went_off(old_u: KernelU, new_u: KernelU, cpu_id: C
     })
 }
 
-/// One quota of `thrd_ptr` funds a new empty, unlocked receive endpoint `edp_ptr` of `ctn_ptr`,
+/// One 4K quota of `thrd_ptr` funds a new empty, unlocked receive endpoint `edp_ptr` of `ctn_ptr`,
 /// installed at the thread's empty descriptor `edp_idx`; the thread's progress is cleared.
 #[verifier::opaque]
 pub open spec fn kernel_u_new_endpoint_changed(
@@ -1074,9 +1080,10 @@ pub open spec fn kernel_u_new_endpoint_changed(
 }
 
 /// The running thread `thrd_ptr` exits from `cpu_id`, which goes idle. The thread leaves the thread map and its
-/// container's thread set; its process drops it, absorbs its quota, and becomes a zombie without threads; a zombie
-/// returns its PCID to its container's free set; a zombie root process makes its container a zombie; the container
-/// owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed.
+/// container's thread set; its process drops it and absorbs its quota; a process left without threads becomes a zombie, shows
+/// no page table or IOMMU table, and returns its PCID to its container's free set; a zombie root process makes its container a
+/// zombie; the container owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
+/// entry is flushed.
 #[verifier::opaque]
 pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -1119,7 +1126,7 @@ pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cp
 
 /// One killed dangling thread, write-locked by `thread_id`, linked to no thread, listed by no process, and holding no
 /// descriptor, leaves the thread map and its container's thread set, and the container owning its page regains one 4K quota; the kernel chooses the
-/// dangling thread (R1).
+/// dangling thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
@@ -1150,7 +1157,7 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
 
 /// Thread `thrd_ptr` drops the last reference of the unlocked, unqueued endpoint at its descriptor `edp_idx`: the endpoint
 /// leaves the endpoint map and its owner's endpoint set, and the container owning the endpoint's page regains one 4K quota.
-/// The caller fixes the thread entry.
+/// The thread map is left open; the spec that uses this predicate states it.
 #[verifier::opaque]
 pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, edp_idx: int) -> bool {
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -1173,7 +1180,7 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
 }
 
 /// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
-/// and its unlocked endpoint, still held elsewhere, drops the reference; the kernel chooses the thread (R1).
+/// and its unlocked endpoint, still held elsewhere, drops the reference; the kernel chooses the thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map.spec_index(t) != old_u.thread_map.spec_index(t));
@@ -1184,17 +1191,17 @@ pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u
         &&& thread.state is KILLED
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
         &&& dropped.len() == 1
-        &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
-            let edp_ptr = thread.endpoint_descriptors.spec_index(index)->Some_0;
+        &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
+            let edp_ptr = thread.endpoint_descriptors.spec_index(edp_idx)->Some_0;
             let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
-            &&& forall|j: int| #![trigger thread.endpoint_descriptors.spec_index(j)] 0 <= j < index ==> thread.endpoint_descriptors.spec_index(j) is None
-            &&& thread.endpoint_descriptors.spec_index(index) is Some
+            &&& forall|j: int| #![trigger thread.endpoint_descriptors.spec_index(j)] 0 <= j < edp_idx ==> thread.endpoint_descriptors.spec_index(j) is None
+            &&& thread.endpoint_descriptors.spec_index(edp_idx) is Some
             &&& old_u.endpoint_map.dom().contains(edp_ptr)
             &&& endpoint.lock_state is Unlocked
             &&& endpoint.owning_threads.len() > 1
             &&& new_u == (KernelU {
-                thread_map: old_u.thread_map.insert(t, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread }),
-                endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { owning_threads: endpoint.owning_threads.remove((t, index as EndpointIdx)), ..endpoint }),
+                thread_map: old_u.thread_map.insert(t, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(edp_idx, None), ..thread }),
+                endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { owning_threads: endpoint.owning_threads.remove((t, edp_idx as EndpointIdx)), ..endpoint }),
                 ..old_u
             })
         }
@@ -1203,7 +1210,7 @@ pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u
 
 /// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint, which holds the last
 /// reference of its unlocked endpoint: the descriptor is cleared and the endpoint is released; the kernel chooses the
-/// thread (R1).
+/// thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map.spec_index(t) != old_u.thread_map.spec_index(t));
@@ -1214,10 +1221,10 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
         &&& thread.state is KILLED
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
         &&& dropped.len() == 1
-        &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
-            &&& forall|j: int| #![trigger thread.endpoint_descriptors.spec_index(j)] 0 <= j < index ==> thread.endpoint_descriptors.spec_index(j) is None
-            &&& kernel_u_endpoint_released(old_u, new_u, t, index)
-            &&& new_u.thread_map == old_u.thread_map.insert(t, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread })
+        &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
+            &&& forall|j: int| #![trigger thread.endpoint_descriptors.spec_index(j)] 0 <= j < edp_idx ==> thread.endpoint_descriptors.spec_index(j) is None
+            &&& kernel_u_endpoint_released(old_u, new_u, t, edp_idx)
+            &&& new_u.thread_map == old_u.thread_map.insert(t, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(edp_idx, None), ..thread })
         }
     }
 }
@@ -1225,28 +1232,28 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
 /// The unlocked caller of one killed thread write-locked by `cpu_id`, waiting for its reply, is scheduled on shard
 /// `cpu_id` of its container with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
 /// ErrorIpcCalleeExited), and the killed thread drops its caller; the kernel chooses
-/// the killed thread (R1).
+/// the killed thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_caller_woken(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map.spec_index(t).state is WAITING_REPLY && new_u.thread_map.spec_index(t).state is SCHEDULED);
     &&& woken.len() == 1
     &&& forall|caller_thrd_ptr: RwLockThreadPtr| #![trigger woken.contains(caller_thrd_ptr)] woken.contains(caller_thrd_ptr) ==> {
-        let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
-        let thrd_ptr = caller.callee->Some_0;
+        let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+        let thrd_ptr = caller_thread.callee->Some_0;
         let thread = old_u.thread_map.spec_index(thrd_ptr);
-        let container = old_u.container_map.spec_index(caller.owning_container);
-        &&& caller.callee is Some
+        let container = old_u.container_map.spec_index(caller_thread.owning_container);
+        &&& caller_thread.callee is Some
         &&& old_u.thread_map.dom().contains(thrd_ptr)
         &&& thread.state is KILLED
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
         &&& thread.caller == Some(caller_thrd_ptr)
-        &&& caller.lock_state is Unlocked
+        &&& caller_thread.lock_state is Unlocked
         &&& new_u == (KernelU {
-            container_map: old_u.container_map.insert(caller.owning_container, ContainerU {
+            container_map: old_u.container_map.insert(caller_thread.owning_container, ContainerU {
                 scheduler: container.scheduler.update(cpu_id as int, container.scheduler.spec_index(cpu_id as int).push(caller_thrd_ptr)), ..container
             }),
             thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_thrd_ptr, ThreadU {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller_thread.state)), ..caller_thread
             }),
             ..old_u
         })
@@ -1255,23 +1262,23 @@ pub open spec fn kernel_u_killed_thread_caller_woken(old_u: KernelU, new_u: Kern
 
 /// The unlocked dangling thread of the killed caller of one killed thread write-locked by `thread_id` is taken over as a
 /// write-locked killed thread without a callee, and the killed thread drops its caller; the kernel chooses the killed
-/// thread (R1).
+/// thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map.spec_index(t).state is DANGLING && new_u.thread_map.spec_index(t).state is KILLED);
     &&& taken.len() == 1
     &&& forall|caller_thrd_ptr: RwLockThreadPtr| #![trigger taken.contains(caller_thrd_ptr)] taken.contains(caller_thrd_ptr) ==> {
-        let caller = old_u.thread_map.spec_index(caller_thrd_ptr);
-        let thrd_ptr = caller.callee->Some_0;
+        let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+        let thrd_ptr = caller_thread.callee->Some_0;
         let thread = old_u.thread_map.spec_index(thrd_ptr);
-        &&& caller.callee is Some
+        &&& caller_thread.callee is Some
         &&& old_u.thread_map.dom().contains(thrd_ptr)
         &&& thread.state is KILLED
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
         &&& thread.caller == Some(caller_thrd_ptr)
-        &&& caller.lock_state is Unlocked
+        &&& caller_thread.lock_state is Unlocked
         &&& new_u == (KernelU {
-            thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }) .insert(caller_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: thread_id }, ..caller }),
+            thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }) .insert(caller_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: thread_id }, ..caller_thread }),
             ..old_u
         })
     }
@@ -1386,7 +1393,7 @@ pub open spec fn kernel_u_trap_divert_step(old_u: KernelU, new_u: KernelU, cpu_i
     new_u == (KernelU { cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { op: CpuOpState::Idle, ..old_u.cpu_array.spec_index(cpu_id as int) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs its live current thread in user mode, whose registers may change.
+/// Cpu `cpu_id` is Running in user mode and runs a thread of the thread map, whose registers user code may write.
 #[verifier::opaque]
 pub open spec fn kernel_u_regs_written_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -1404,7 +1411,7 @@ pub open spec fn kernel_u_regs_written_step(old_u: KernelU, new_u: KernelU, cpu_
     new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { regs, ..old_u.thread_map.spec_index(thrd_ptr) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs its live current thread on its trap path, whose syscall return values may be written.
+/// Cpu `cpu_id` is Running on its trap path and runs a thread of the thread map, whose syscall return values may be written.
 #[verifier::opaque]
 pub open spec fn kernel_u_trap_return_values_written_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);

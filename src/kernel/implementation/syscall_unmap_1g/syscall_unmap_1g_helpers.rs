@@ -126,8 +126,8 @@ pub(super) fn unmap_1g_unmap_and_finish(
 {
     proof {
         broadcast use spec_va_1g_valid_index_roundtrip;
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
@@ -145,7 +145,7 @@ pub(super) fn unmap_1g_unmap_and_finish(
     }
     let ghost entered = steps.view();
     unmap_1g_range(krnl, va_range, pagetable, thrd_ptr, cpu_id, cr3, pcid, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&cpu_perm), Tracked(&thread_perm), Tracked(&pagetable_perm));
-    proof { assert(unmap_1g_trace_after_range(steps.view(), cpu_id, *va_range)) by { unmap_1g_trace_range_steps(&*steps, entered, cpu_id, *va_range); }; }
+    proof { assert(unmap_1g_trace_after_middle(steps.view(), cpu_id, *va_range)) by { unmap_1g_trace_middle_steps(&*steps, entered, cpu_id, *va_range); }; }
     unmap_1g_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, prc_ptr, thrd_ptr, pagetable, Tracked(cpu_perm), Tracked(thread_perm),
         Tracked(pagetable_perm));
     proof { unmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success); }

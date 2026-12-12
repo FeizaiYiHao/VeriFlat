@@ -11,10 +11,11 @@ use veriflat_map_4k::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current
 use crate::kernel::implementation::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current_thread;
 
 verus! {
-/// Map the 2M chunk `index` of BAR table slot `slot` at the 2M page `va` of the running process as a present, writable, non-executable
-/// IO leaf. Success records an enter step that write-locks the cpu, the thread, and the pagetable; either one step per installed
-/// directory page, each charged one 4K quota, or the steps that hide, flush, and reclaim the empty L1 page under the window; and an exit
-/// step that installs the leaf, raises the function's mapped-BAR-page count, and releases every lock. Failure records no step. The result is `map_pci_bar_2m_syscall_result` of the state at entry.
+/// Map the 2M page `index` of BAR table slot `slot` at the 2M page `va` of the running process as a present, writable,
+/// non-executable IO leaf. Success records an enter step that write-locks the cpu, the thread, and the pagetable; either one step
+/// per installed directory page, each charged one 4K quota, or the steps that hide, flush, and reclaim the empty L1 table under the
+/// 2M page; and an exit step that installs the leaf, raises the function's mapped-BAR-page count, and releases every lock. Failure
+/// records no step. The result is `map_pci_bar_2m_syscall_result` of the state at entry.
 pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, slot: usize,
     index: usize, va: VAddr) -> (ret: RetValueType)
     requires
@@ -71,7 +72,7 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     }
     let addr = page.unwrap();
     let bdf = krnl.pci_bars.get(slot).bdf;
-    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let pagetable = process.pagetable;
     let ctn_ptr = process.owning_container;
@@ -92,9 +93,9 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr);
-        pagetable_perms_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
+        pagetable_objects_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
@@ -102,7 +103,7 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let owner_index = pci_bar_owner_entry(krnl, pagetable, bdf, Tracked(&*lctx), Tracked(&pagetable_perm));
     let (free, linked) = if owner_index.is_some() { pci_bar_va_2m_free(krnl, pagetable, va, Tracked(&*lctx), Tracked(&pagetable_perm)) } else { (false, false) };
     let quota = free && {
-        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
+        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
         krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).quota_4k >= 2
     };
     if !quota {

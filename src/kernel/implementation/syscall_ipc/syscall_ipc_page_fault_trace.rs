@@ -55,10 +55,10 @@ pub(super) proof fn page_fault_trace_stutter(
     if pre_k.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(&pre_k, thrd_ptr); }
 }
 
-/// The call trace on the running thread's pager endpoint slot `ep_idx`, for its `PageFault` payload in the CALLING state marked
+/// The call trace on the running thread's pager endpoint slot `edp_idx`, for its `PageFault` payload in the CALLING state marked
 /// `in_interrupt`, is the page-fault trace.
 pub(super) proof fn ipc_call_trace_implies_page_fault_trace(
-    trace: Seq<KernelStep>, pre_k: KernelK, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, error_code: u32, addr: VAddr, rip: VAddr, flushed_default_pcid: bool,
+    trace: Seq<KernelStep>, pre_k: KernelK, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, error_code: u32, addr: VAddr, rip: VAddr, flushed_default_pcid: bool,
     flushed_pcid: Option<Pcid>, ret: RetValueType,
 )
     requires
@@ -70,9 +70,9 @@ pub(super) proof fn ipc_call_trace_implies_page_fault_trace(
             &&& !cpu.being_killed()
             &&& pre_k.thrd_mp.dom().contains(thrd_ptr)
             &&& !pre_k.thrd_mp.spec_index(thrd_ptr).being_killed()
-            &&& pre_k.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == Some(ep_idx)
+            &&& pre_k.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == Some(edp_idx)
         }),
-        ipc_call_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, ep_idx, true, IpcPayload::PageFault { error_code, addr, rip }, flushed_default_pcid, flushed_pcid, ret),
+        ipc_call_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, edp_idx, true, IpcPayload::PageFault { error_code, addr, rip }, flushed_default_pcid, flushed_pcid, ret),
     ensures page_fault_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret),
 {
     reveal(page_fault_syscall_trace); kernel_cpu_projection_at(&pre_k, cpu_id);

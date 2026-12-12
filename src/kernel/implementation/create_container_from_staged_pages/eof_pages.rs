@@ -115,7 +115,7 @@ pub(super) proof fn publish_staged_container_root_eof_page_fields_eq_in_moved_2m
         page_ptr_valid(l4_page),
         head_index == page_ptr2page_index(container_page) || head_index == page_ptr2page_index(pcid_allocator_page),
         index_valid(NUM_PAGES, pg_idx),
-        spec_page_index_merge_2m_valid(head_index, pg_idx),
+        page_index_is_2m_tail_of(head_index, pg_idx),
     ensures
         pre.pg_arr.spec_index(pg_idx).view().view().state is Merged2m,
         post.pg_arr.spec_index(pg_idx).view().view().state == pre.pg_arr.spec_index(pg_idx).view().view().state,
@@ -938,7 +938,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
             ||| state is Allocated2m
             ||| state is Mapped2m
         },
-        spec_page_index_merge_2m_valid(head_index, tail_index),
+        page_index_is_2m_tail_of(head_index, tail_index),
     ensures
         #![trigger
             publish_staged_container_root_eof_transition_framing(
@@ -946,7 +946,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
                 allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page,
                 funding_pages, allocator_quota_4k, process_quota_4k,
             ),
-            spec_page_index_merge_2m_valid(head_index, tail_index)
+            page_index_is_2m_tail_of(head_index, tail_index)
         ]
         post.pg_arr.spec_index(tail_index).view().view().state is Merged2m,
 {
@@ -1031,7 +1031,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
             post.pg_arr.spec_index(tail_index).view().view().state
         ]
         {
-            let head_index = spec_page_index_truncate_2m(tail_index);
+            let head_index = page_index_2m_head_of(tail_index);
             let head_state = post.pg_arr.spec_index(head_index).view().view().state;
             ||| head_state is Free2m
             ||| head_state is Owned2m
@@ -1043,7 +1043,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
     reveal(publish_staged_container_root_eof_transition_framing);
     let container_head = page_ptr2page_index(container_page);
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
-    let head_index = spec_page_index_truncate_2m(tail_index);
+    let head_index = page_index_2m_head_of(tail_index);
     page_ptr_2m_valid_implies_page_index_2m_valid(container_page); page_ptr_2m_valid_implies_page_index_2m_valid(pcid_allocator_page);
     if page_2m_tail_indices(container_head).contains(tail_index) { vstd::set_lib::range_set_properties((container_head + 1) as usize, (container_head + 512) as usize); return; }
     if page_2m_tail_indices(pcid_allocator_head).contains(tail_index) { vstd::set_lib::range_set_properties((pcid_allocator_head + 1) as usize, (pcid_allocator_head + 512) as usize); return; }

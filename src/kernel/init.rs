@@ -11,6 +11,8 @@ use init_eof::*;
 verus! {
 use crate::*;
 
+/// The pages the boot glue reserved for the kernel cell and the boot objects. `cpu_pagetable` and `iommu_table` are the lock-root
+/// pages of dom0's page table and IOMMU table; `cpu_cr3` and `iommu_l4` are their L4 table pages.
 #[derive(Clone, Copy)]
 pub struct BootKernelLayout {
     pub kernel_ptr: usize,
@@ -183,6 +185,10 @@ pub open spec fn boot_free_1g_pool_wf(pg_arr: PageLockedArray, layout: BootKerne
         }
 }
 
+/// The page array the boot glue hands over: every page is unlocked and owned by the root container; each boot object of `layout`
+/// has exactly its own page; the page-table pages of dom0's page table are exactly `cpu_page_closure` and the only page of its
+/// IOMMU table is `layout.iommu_l4`; the only page mappings are those of the 4K leaves `manifest_4k` of dom0's page table, whose
+/// pages are Mapped4k; no page is staged, mapped as 2M or 1G, or IOMMU-mapped; and the three free pools are well formed.
 #[verifier::opaque]
 pub open spec fn boot_page_array_ready(
     pg_arr: PageLockedArray, layout: BootKernelLayout, cpu_page_closure: Set<PagePtr>, manifest_4k: Map<VAddr, MapEntry>,
@@ -884,8 +890,8 @@ pub open spec fn boot_kernel_state(
     &&& !krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.is_init()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == scheduler_node_addr
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == process_node_addr
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == thread_sched_node_addr(layout.root_thread)
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == thread_proc_node_addr(layout.root_thread)
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(layout.root_thread)
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == thread_process_node_addr(layout.root_thread)
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(layout.root_thread)
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().trap_frame.addr() == thread_trap_frame_addr(layout.root_thread)
     // Root endpoint.
@@ -977,6 +983,9 @@ pub open spec fn boot_kernel_state(
         }
 }
 
+/// Builds the kernel state from what the boot glue prepared and initializes the cell at `layout.kernel_ptr` with it: the result
+/// satisfies the kernel invariant and holds exactly the root container, root process, root thread, root endpoint, dom0's page table
+/// and its IOMMU table.
 pub fn finish_init_from_boot(
     layout: BootKernelLayout, kernel_l4_end: usize, initial_regs: &Registers, pg_arr: PageLockedArray, pcid_needflush: PcidNeedFlushArray,
     cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_pagetable: ReadOnlyNode<PageTable>, cpu_arr: CpuLockedArray, cpu_tlb: CpuTLB, iommu_tlb: IommuTLB,

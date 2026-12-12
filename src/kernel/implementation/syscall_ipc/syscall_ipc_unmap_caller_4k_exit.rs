@@ -21,7 +21,7 @@ pub(super) fn unmap_caller_4k_release_and_exit(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
-        unmap_caller_4k_trace_after_range(old(steps).view(), cpu_id, *va_range),
+        unmap_caller_4k_trace_after_middle(old(steps).view(), cpu_id, *va_range),
         range > 0,
         *va_range == spec_va_range_4k(va, range),
         va_range.wf(),

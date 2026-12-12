@@ -42,10 +42,10 @@ pub(crate) broadcast proof fn kill_container_retire_eof_subtree_empty(pre: Kerne
         let d = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth;
         let uppers = pre.ctn_mp.spec_index(sub).view().uppertree_seq.view();
         assert(pre.ctn_mp.dom().contains(sub) && uppers.len() > d && uppers[d as int] == ctn_ptr) by { reveal(container_subtree_set_wf); };
-        container_perms_wf_at(pre.ctn_mp, ctn_ptr); container_perms_wf_at(pre.ctn_mp, sub);
+        container_objects_wf_at(pre.ctn_mp, ctn_ptr); container_objects_wf_at(pre.ctn_mp, sub);
         let x = if uppers.len() == d + 1 { sub } else { uppers[d + 1] };
         if uppers.len() != d + 1 {
-            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_perms_wf_at(pre.ctn_mp, x);
+            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_objects_wf_at(pre.ctn_mp, x);
         }
         container_root_wf_at(pre.rt_ctn, pre.ctn_mp, x);
         assert(pre.ctn_mp.spec_index(x).view_rodata().view().parent == Some(ctn_ptr)) by { reveal(container_uppertree_seq_parent_wf); };
@@ -82,7 +82,7 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_endpoint(pre: KernelK
     if pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_endpoints.view().contains(e) {
         assert(pre.ep_mp.dom().contains(e) && pre.ep_mp.spec_index(e).view().owning_container == ctn_ptr) by { reveal(container_endpoint_wf); };
         let endpoint = pre.ep_mp.spec_index(e).view();
-        reveal(endpoint_perms_wf);
+        reveal(endpoint_objects_wf);
         assert(endpoint.owning_threads.view() =~= Set::<(RwLockThreadPtr, EndpointIdx)>::empty()) by { broadcast use kill_container_retire_eof_no_endpoint_holder; };
     }
 }
@@ -172,7 +172,7 @@ proof fn kill_container_retire_eof_no_free_4k_page_at(pre: KernelK, ctn_ptr: RwL
         let a = page.state->Free4k_allocator_ptr.view();
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_4k_mp.spec_index(a);
-        allocator_perms_wf_at(pre.allc_4k_mp, a);
+        allocator_objects_wf_at(pre.allc_4k_mp, a);
         if page.state->Free4k_state is PerCpuCache {
             let cpu = page.state->Free4k_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);
@@ -204,7 +204,7 @@ proof fn kill_container_retire_eof_no_free_2m_page_at(pre: KernelK, ctn_ptr: RwL
         let a = page.state->Free2m_allocator_ptr.view();
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_2m_mp.spec_index(a);
-        allocator_perms_wf_at(pre.allc_2m_mp, a);
+        allocator_objects_wf_at(pre.allc_2m_mp, a);
         if page.state->Free2m_state is PerCpuCache {
             let cpu = page.state->Free2m_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);
@@ -247,7 +247,7 @@ proof fn kill_container_retire_eof_no_free_1g_page_at(pre: KernelK, ctn_ptr: RwL
         }
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_1g_mp.spec_index(a);
-        allocator_perms_wf_at(pre.allc_1g_mp, a);
+        allocator_objects_wf_at(pre.allc_1g_mp, a);
         if page.state->Free1g_state is PerCpuCache {
             let cpu = page.state->Free1g_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);

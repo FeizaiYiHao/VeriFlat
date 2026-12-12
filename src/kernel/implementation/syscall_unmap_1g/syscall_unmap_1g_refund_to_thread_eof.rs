@@ -42,7 +42,7 @@ proof fn refund_unmap_1g_quota_to_thread_eof_memory(pre: KernelK, post: KernelK,
         refund_unmap_1g_quota_to_thread_eof_transition_framing(pre, post, thrd_ptr, amount),
         pre.thrd_mp.dom().contains(thrd_ptr),
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
 {
@@ -72,7 +72,7 @@ pub(super) proof fn refund_unmap_1g_quota_to_thread_eof(pre: KernelK, post: Kern
         refund_unmap_1g_quota_to_thread_eof_transition_framing(pre, post, thrd_ptr, amount),
         pre.thrd_mp.dom().contains(thrd_ptr),
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
     ensures post.inv(),
 {
     reveal(refund_unmap_1g_quota_to_thread_eof_transition_framing);

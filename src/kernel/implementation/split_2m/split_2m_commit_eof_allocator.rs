@@ -148,7 +148,7 @@ pub proof fn split_2m_commit_eof_implies_page_array_wf(pre: KernelK, post: Kerne
     assert(page_array_wf(post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(page_array_wf); reveal(Page::mappings_va_valid); reveal(hugepage_2m_wf); assert(PAGE_SZ_4K == 4096) by (bit_vector); };
 }
 
-pub proof fn split_2m_commit_eof_implies_allocator_perms_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
+pub proof fn split_2m_commit_eof_implies_allocator_objects_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
     allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, head: PageIndex, source: usize)
     requires
         pre.inv(),
@@ -168,11 +168,11 @@ pub proof fn split_2m_commit_eof_implies_allocator_perms_wf(pre: KernelK, post: 
         post.allc_4k_mp.spec_index(allocator_4k).wf(),
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
 {
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_objects_wf); };
 }
 
 /// EOF closure of `split_2m_commit` for the allocator pages: no page enters or leaves an allocator-holding state, and both
@@ -358,8 +358,8 @@ pub proof fn split_2m_commit_eof_implies_allocator_page_representation_wf(pre: K
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         page_array_wf(post.pg_arr),
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
         allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
@@ -367,7 +367,7 @@ pub proof fn split_2m_commit_eof_implies_allocator_page_representation_wf(pre: K
         container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
     split_2m_commit_eof_implies_page_array_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
-    split_2m_commit_eof_implies_allocator_perms_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
+    split_2m_commit_eof_implies_allocator_objects_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_allocator_4k_pages_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_allocator_2m_pages_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_allocator_1g_pages_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
@@ -423,8 +423,8 @@ pub proof fn split_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         page_array_wf(post.pg_arr),
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
         allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
@@ -500,8 +500,8 @@ pub proof fn split_2m_commit_eof_implies_allocator_and_quota_wf(pre: KernelK, po
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         page_array_wf(post.pg_arr),
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
         allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),

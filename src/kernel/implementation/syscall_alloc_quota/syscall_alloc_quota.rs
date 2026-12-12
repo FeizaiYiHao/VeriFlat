@@ -5,6 +5,8 @@ use super::syscall_alloc_quota_spec::*;
 use super::syscall_alloc_quota_trace::*;
 
 verus! {
+        /// Move `alloc_amount` 4K quota from the container of the process running on `cpu_id` to that process. The
+        /// result is `alloc_quota_4k_syscall_result` of the state at entry.
         pub fn syscall_alloc_quota_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, alloc_amount: usize) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),
@@ -113,7 +115,7 @@ verus! {
             let Tracked(process_lock_perm) = process_res.unwrap();
             proof { assert(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Running) by {
                 thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap());
-                process_perms_wf_at(krnl.prc_mp, prc_ptr);
+                process_objects_wf_at(krnl.prc_mp, prc_ptr);
             }; }
 
             let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(alloc_ptr_4k, Tracked(lctx));
@@ -239,7 +241,7 @@ verus! {
                 &&& krnl.thrd_mp.spec_index(thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
             }) by {
                 thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-                process_perms_wf_at(krnl.prc_mp, prc_ptr);
+                process_objects_wf_at(krnl.prc_mp, prc_ptr);
             };
             let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(lctx));
             if thread_res.is_none() {
@@ -406,7 +408,7 @@ verus! {
             let Tracked(process_lock_perm) = process_res.unwrap();
             proof { assert(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Running) by {
                 thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap());
-                process_perms_wf_at(krnl.prc_mp, prc_ptr);
+                process_objects_wf_at(krnl.prc_mp, prc_ptr);
             }; }
 
             let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_2m(alloc_ptr_2m, Tracked(lctx));
@@ -532,7 +534,7 @@ verus! {
                 &&& krnl.thrd_mp.spec_index(thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
             }) by {
                 thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-                process_perms_wf_at(krnl.prc_mp, prc_ptr);
+                process_objects_wf_at(krnl.prc_mp, prc_ptr);
             };
             let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(lctx));
             if thread_res.is_none() {

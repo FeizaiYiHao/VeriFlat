@@ -67,7 +67,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
         state: CpuState::Off, current_process: None, current_thread: None, current_pagetable: None, current_cr3: pre.dflt_pt.view().cr3,
         current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
     })
-    &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_bitmap().spec_index(pcid) is None)
+    &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_map().spec_index(pcid) is None)
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t)] #![trigger post.thrd_mp.spec_index(t)] pre.thrd_mp.dom().contains(t) ==> {
         let before = pre.thrd_mp.spec_index(t);
@@ -190,7 +190,7 @@ pub open spec fn cpu_offline_check_release_step(old_u: KernelU, new_u: KernelU, 
     new_u == (KernelU { cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }), ..old_u })
 }
 
-/// User-visible precondition of the offline step on `cpu_id`: the non-Off cpu is write-locked since the hold step, its
+/// User-visible precondition of the go-off step on `cpu_id`: the non-Off cpu is write-locked since the hold step, its
 /// container's cpu-set lock is unlocked, the container's request bit for the cpu is set, and the running thread and
 /// process, if any, are live and unlocked.
 #[verifier::opaque]
@@ -219,8 +219,8 @@ pub open spec fn cpu_offline_check_go_off_step_pre(old_u: KernelU, cpu_id: CpuId
     })
 }
 
-/// User-visible offline step: `cpu_id` goes Off, its running thread is requeued at the tail, its
-/// container's request bit is cleared, and its TLB entries are flushed.
+/// User-visible go-off step: `cpu_id` goes Off, its running thread, if any, is requeued at the tail of its shard, its
+/// container's request bit is cleared, and its TLB entries are flushed, the default-PCID entry only when `flushed_default_pcid`.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_go_off_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flushed_default_pcid: bool) -> bool {
     kernel_u_cpu_went_off(old_u, new_u, cpu_id, flushed_default_pcid)
@@ -237,7 +237,7 @@ pub open spec fn cpu_offline_check_trace_after_hold(trace: Seq<KernelStep>, pre:
 
 /// Complete trace of one offline check from the entry state `pre`. A check whose entry cpu is killed, already Off, or
 /// not requested continues without a step. Otherwise it records the hold step from `pre` and, from the decision state
-/// after the boundary, where unheld objects may have changed, either the release step or the offline step to `post`.
+/// after the boundary, where unheld objects may have changed, either the release step or the go-off step to `post`.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, went_off: bool, flushed_default_pcid: bool) -> bool {
     // The live, non-Off, requested cpu takes the hold step; any other entry cpu continues without a step.

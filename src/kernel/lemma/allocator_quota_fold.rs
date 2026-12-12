@@ -1324,7 +1324,7 @@ pub proof fn kernel_inv_implies_container_allocator_4k_quota_bounded(krnl: &Kern
     let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     reveal(container_allocator_wf);
     assert(allocator.quota.view().value <= allocator.total_free_pages.view()) by {
-        reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+        reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_4k_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
         let effective = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)))
@@ -1333,7 +1333,7 @@ pub proof fn kernel_inv_implies_container_allocator_4k_quota_bounded(krnl: &Kern
         thread_indirect_pending_4k_fold_sum_at_depth_implies_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view(), krnl.thrd_mp, krnl.ctn_mp.spec_index(owner).view_rodata().view().depth as int);
     };
     assert(allocator.total_free_pages.view() <= NUM_PAGES * 4096 + NUM_CPUS * ALLOCATOR_MAX_WATERMARK) by {
-        allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
+        allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         reveal(allocator_free_page_ptrs_wf);
         assert(allocator.global_pool.view().len() <= NUM_PAGES * 4096) by {
             reveal(LinkedList::value_list_unique); allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();
@@ -1364,7 +1364,7 @@ pub proof fn kernel_inv_implies_allocator_4k_quota_plus_thread_pending_le_total_
     let direct = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     let indirect = krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view();
     reveal(container_allocator_wf);
-    reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+    reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
     nonneg_members_implies_process_effective_quota_4k_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
     let effective = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
     assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)))
@@ -1401,7 +1401,7 @@ pub proof fn kernel_inv_implies_thread_pending_2m_quota_bounded(krnl: &KernelK, 
     let direct = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     let indirect = krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view();
     reveal(container_allocator_wf);
-    reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+    reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
     nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
     let effective = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
     assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))
@@ -1436,7 +1436,7 @@ pub proof fn kernel_inv_implies_thread_pending_1g_quota_bounded(krnl: &KernelK, 
     let direct = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     let indirect = krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view();
     reveal(container_allocator_wf);
-    reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+    reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
     process_effective_quota_1g_nonneg_implies_fold_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
     let effective = |t: RwLockThreadPtr| thread_effective_quota_1g(krnl.thrd_mp.spec_index(t));
     assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_1g(krnl.thrd_mp.spec_index(t)))
@@ -1472,7 +1472,7 @@ pub proof fn container_process_thread_quota_sums_bounded(krnl: &KernelK, ctn_ptr
     let threads = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view();
     let indirect = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view();
     let depth = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth as int;
-    reveal(container_thread_wf); reveal(thread_perms_wf);
+    reveal(container_thread_wf); reveal(thread_objects_wf);
     assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k <= usize::MAX) by {
         let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
         assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(krnl.prc_mp.spec_index(p)))
@@ -1524,7 +1524,7 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
     let threads = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view();
     let indirect = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_threads.view();
     let depth = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth as int;
-    reveal(container_thread_wf); reveal(thread_perms_wf);
+    reveal(container_thread_wf); reveal(thread_objects_wf);
     assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX) by {
         let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
         let thread_value = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));

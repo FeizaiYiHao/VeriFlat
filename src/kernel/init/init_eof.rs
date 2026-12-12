@@ -34,7 +34,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
         krnl.subsystems_inv(),
 {
     assert(krnl.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
-    assert(pagetable_perms_wf(krnl.pt_mp)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(krnl.pt_mp)) by { reveal(pagetable_objects_wf); };
     assert(pagetable_lower_wf(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(krnl.pt_mp, krnl.pt_lower.view())) by {
         reveal(pagetable_window_holders_hold_pagetable); reveal(WholePageTable::wf_window_locks); reveal(WholePageTable::l3_links_l2_wf); reveal(PageTableHigher::wf_l4);
@@ -43,30 +43,30 @@ pub(super) proof fn boot_subsystems_inv_eof(
     assert(pagetable_hidden_l1_only_when_locked(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
     assert(pagetable_table_stale_cpus_only_when_wlocked(krnl.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
-    assert(iommu_table_perms_wf(krnl.it_mp)) by { reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); };
+    assert(iommu_table_objects_wf(krnl.it_mp)) by { reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); };
     assert(page_array_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
     assert(cpu_array_wf(krnl.cpu_arr, krnl.dflt_pt.view())) by { reveal(cpu_array_wf); };
     assert(cpu_hw_cr3_pcid_wf(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(PageTable::table_pages_wf); };
     assert(cpu_offline_flags_wf(krnl.cpu_offline_mp, krnl.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(cpu_op_wf(krnl.cpu_op.view().view(), krnl.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_trap_frame_wf(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
-    assert(container_perms_wf(krnl.ctn_mp)) by { reveal(container_perms_wf); assert(container_tree_fields_wf(krnl.ctn_mp)) by { reveal(container_tree_fields_wf); }; };
-    assert(process_perms_wf(krnl.prc_mp)) by { reveal(process_perms_wf); };
-    assert(thread_perms_wf(krnl.thrd_mp)) by {
-        reveal(thread_perms_wf);
+    assert(container_objects_wf(krnl.ctn_mp)) by { reveal(container_objects_wf); assert(container_tree_fields_wf(krnl.ctn_mp)) by { reveal(container_tree_fields_wf); }; };
+    assert(process_objects_wf(krnl.prc_mp)) by { reveal(process_objects_wf); };
+    assert(thread_objects_wf(krnl.thrd_mp)) by {
+        reveal(thread_objects_wf);
         assert(thread_free_quota_pending_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_free_quota_pending_empty_unless_wlocked); };
         assert(thread_temp_alloc_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_temp_alloc_empty_unless_wlocked); };
         assert(thread_syscall_progress_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_syscall_progress_only_when_wlocked); };
         assert(thread_exited_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_exited_only_when_wlocked); };
         assert(thread_ipc_transit_wf(krnl.thrd_mp)) by { reveal(thread_ipc_transit_wf); };
     };
-    assert(scheduler_perms_wf(krnl.sched_mp)) by { reveal(scheduler_perms_wf); };
-    assert(cpu_set_perms_wf(krnl.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
-    assert(pcid_allocator_perms_wf(krnl.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
-    assert(endpoint_perms_wf(krnl.ep_mp)) by { reveal(endpoint_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_4k_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_2m_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_1g_mp)) by { reveal(allocator_perms_wf); };
+    assert(scheduler_objects_wf(krnl.sched_mp)) by { reveal(scheduler_objects_wf); };
+    assert(cpu_set_objects_wf(krnl.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
+    assert(pcid_allocator_objects_wf(krnl.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
+    assert(endpoint_objects_wf(krnl.ep_mp)) by { reveal(endpoint_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_4k_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_2m_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_1g_mp)) by { reveal(allocator_objects_wf); };
 }
 
 proof fn boot_memory_management_inv_eof_allocator_pages(

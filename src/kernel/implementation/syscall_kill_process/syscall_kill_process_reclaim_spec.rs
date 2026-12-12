@@ -103,7 +103,7 @@ pub(crate) open spec fn kill_unown_detach_eof_transition_framing(pre: KernelK, p
         &&& Map::new(post.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| post.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| post.iommu_tlb.context_cache()[bdf])
             == Map::new(pre.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf])
         &&& forall|bdf: PciBdf| #![trigger post.iommu_tlb.context_cache().dom().contains(bdf)] post.iommu_tlb.context_cache().dom().contains(bdf) && post.iommu_tlb.context_cache()[bdf].1 == did
-            ==> iommu_context_cache_entry_present(post, bdf, post.iommu_tlb.context_cache()[bdf])
+            ==> iommu_context_entry_matches(post, bdf, post.iommu_tlb.context_cache()[bdf])
         &&& post.iommu_tlb.pending_dma() =~= pre.iommu_tlb.pending_dma().filter(|r: PendingDma| r.did != did)
     }
     &&& table.view().did is None ==> post.iommu_tlb == pre.iommu_tlb

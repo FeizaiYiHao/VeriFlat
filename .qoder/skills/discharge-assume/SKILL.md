@@ -40,7 +40,7 @@ Pick the recipe by WHAT the mutation did to the maps/arrays the conjunct reads:
    `assert(P(self.X)) by { reveal(P); reveal(<P's opaque sub-preds>); };`. The
    args are byte-identical, so it closes by congruence + the reveals. Sibling:
    any wrapper's `subsystems_inv` conjuncts for the maps it didn't lock
-   (`wlock_cpu` proving `container_perms_wf` etc.).
+   (`wlock_cpu` proving `container_objects_wf` etc.).
 
 2. **Page-state flip (one slot's `state` changed, array else unchanged).** Recipe:
    call the `*_preserved_for_page_state_eq` / `*_preserved_for_owning_container_eq`

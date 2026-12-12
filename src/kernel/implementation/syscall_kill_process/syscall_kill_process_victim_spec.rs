@@ -87,15 +87,15 @@ pub(crate) open spec fn kill_dequeue_scheduled_eof_transition_framing(pre: Kerne
     &&& scheduler_shards_of(after) == scheduler_shards_of(before).update(shard as int, scheduler_shards_of(before)[shard as int].remove_value(victim_ptr))
 }
 
-/// The write-held marked thread `victim_ptr` waiting in the queue of the write-held endpoint `ep_ptr` leaves the
+/// The write-held marked thread `victim_ptr` waiting in the queue of the write-held endpoint `edp_ptr` leaves the
 /// queue and becomes killed.
 #[verifier::opaque]
-pub(crate) open spec fn kill_dequeue_endpoint_eof_transition_framing(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr) -> bool {
+pub(crate) open spec fn kill_dequeue_endpoint_eof_transition_framing(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr) -> bool {
     let victim = pre.thrd_mp.spec_index(victim_ptr);
     let after_victim = post.thrd_mp.spec_index(victim_ptr);
     let node_addr = victim.view().endpoint_linkedlist_node.addr();
-    let before = pre.ep_mp.spec_index(ep_ptr);
-    let after = post.ep_mp.spec_index(ep_ptr);
+    let before = pre.ep_mp.spec_index(edp_ptr);
+    let after = post.ep_mp.spec_index(edp_ptr);
     &&& post == (KernelK { ep_mp: post.ep_mp, thrd_mp: post.thrd_mp, ..pre })
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, victim_ptr)
     &&& after_victim.is_init() == victim.is_init()
@@ -109,7 +109,7 @@ pub(crate) open spec fn kill_dequeue_endpoint_eof_transition_framing(pre: Kernel
     })
     &&& after_victim.view().endpoint_linkedlist_node.is_init()
     &&& after_victim.view().endpoint_linkedlist_node.addr() == node_addr
-    &&& post.ep_mp.unchanged_except(&pre.ep_mp, ep_ptr)
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, edp_ptr)
     &&& after.is_init() == before.is_init()
     &&& after.view_rodata() == before.view_rodata()
     &&& after.view_ghost() == before.view_ghost()

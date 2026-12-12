@@ -377,21 +377,21 @@ pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq
 {}
 
 /// A directory or leaf step pushed after the enter step and earlier range steps keeps every later step a range step.
-pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
+pub(super) proof fn iommu_map_4k_trace_push_middle_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         before.len() >= 1,
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(before[0].old_u, before[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_middle_step(before[j], cpu_id),
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
         (iommu_map_4k_directory_step_pre(pre, cpu_id) && iommu_map_4k_directory_step(pre, post, cpu_id)) || (iommu_map_4k_leaf_step_pre(pre, cpu_id) && iommu_map_4k_leaf_step(pre, post, cpu_id)),
     ensures
         steps.len() == before.len() + 1,
         iommu_map_4k_enter_step_pre(steps[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(steps[0].old_u, steps[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger steps[j]] 0 < j < steps.len() ==> iommu_map_4k_range_step(steps[j], cpu_id),
+        forall|j: int| #![trigger steps[j]] 0 < j < steps.len() ==> iommu_map_4k_middle_step(steps[j], cpu_id),
 {
-    reveal(iommu_map_4k_range_step);
+    reveal(iommu_map_4k_middle_step);
 }
 
 /// The exit step pushed after the enter step and the range steps completes the IOMMU-map trace.
@@ -401,7 +401,7 @@ pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<
         va_range.len + 1 <= before.len(),
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(before[0].old_u, before[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_middle_step(before[j], cpu_id),
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
         iommu_map_4k_exit_step_pre(pre, cpu_id),
         iommu_map_4k_exit_step(pre, post, cpu_id),

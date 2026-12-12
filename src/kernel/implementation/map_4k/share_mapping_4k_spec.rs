@@ -47,8 +47,8 @@ pub open spec fn share_4k_directory_at(
     };
     let funded = old_u.thread_map.insert(quota_thrd_ptr, ThreadU { quota_4k: (old_u.thread_map.spec_index(quota_thrd_ptr).quota_4k - 1) as usize, ..old_u.thread_map.spec_index(quota_thrd_ptr) });
     let process = old_u.process_map.spec_index(target_prc_ptr);
-    let table = process.pagetable->Some_0;
-    let old_windows = table.pagetable_window_locks;
+    let pagetable = process.pagetable->Some_0;
+    let old_windows = pagetable.pagetable_window_locks;
     let new_windows = new_u.process_map.spec_index(target_prc_ptr).pagetable->Some_0.pagetable_window_locks;
     let containers = match source_ctn_ptr {
         None => old_u.container_map,
@@ -72,7 +72,7 @@ pub open spec fn share_4k_directory_at(
     &&& new_u == (KernelU {
         thread_map: funded.insert(progress_thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..funded.spec_index(progress_thrd_ptr) }),
         container_map: containers,
-        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU { pagetable: Some(PageTableU { pagetable_window_locks: new_windows, ..table }), ..process }),
+        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU { pagetable: Some(PageTableU { pagetable_window_locks: new_windows, ..pagetable }), ..process }),
         ..old_u
     })
 }
@@ -83,8 +83,8 @@ pub open spec fn share_4k_directory_at(
 pub open spec fn share_4k_leaf_pre_at(old_u: KernelU, progress_thrd_ptr: RwLockThreadPtr, source_prc_ptr: RwLockProcessPtr, target_prc_ptr: RwLockProcessPtr) -> bool {
     let progress = old_u.thread_map.spec_index(progress_thrd_ptr).syscall_progress->Some_0;
     let shared = progress->Share4k_shared;
-    let source_table = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0;
-    let target_table = old_u.process_map.spec_index(target_prc_ptr).pagetable->Some_0;
+    let source_pagetable = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0;
+    let target_pagetable = old_u.process_map.spec_index(target_prc_ptr).pagetable->Some_0;
     &&& old_u.thread_map.dom().contains(progress_thrd_ptr)
     &&& old_u.thread_map.spec_index(progress_thrd_ptr).syscall_progress is Some
     &&& progress is Share4k
@@ -95,10 +95,10 @@ pub open spec fn share_4k_leaf_pre_at(old_u: KernelU, progress_thrd_ptr: RwLockT
     &&& old_u.process_map.dom().contains(target_prc_ptr)
     &&& old_u.process_map.spec_index(source_prc_ptr).pagetable is Some
     &&& old_u.process_map.spec_index(target_prc_ptr).pagetable is Some
-    &&& (source_table.lock_state is ReadLocked || source_table.lock_state is WriteLocked)
-    &&& (target_table.lock_state is ReadLocked || target_table.lock_state is WriteLocked)
-    &&& source_table.mapping_4k.dom().contains(progress->Share4k_source_range.view().spec_index(shared as int))
-    &&& !target_table.mapping_4k.dom().contains(progress->Share4k_target_range.view().spec_index(shared as int))
+    &&& (source_pagetable.lock_state is ReadLocked || source_pagetable.lock_state is WriteLocked)
+    &&& (target_pagetable.lock_state is ReadLocked || target_pagetable.lock_state is WriteLocked)
+    &&& source_pagetable.mapping_4k.dom().contains(progress->Share4k_source_range.view().spec_index(shared as int))
+    &&& !target_pagetable.mapping_4k.dom().contains(progress->Share4k_target_range.view().spec_index(shared as int))
 }
 
 /// Copying the recorded source entry into the target mapping advances share progress.
@@ -108,11 +108,11 @@ pub open spec fn share_4k_leaf_at(old_u: KernelU, new_u: KernelU, progress_thrd_
     let progress = thread.syscall_progress->Some_0;
     let shared = progress->Share4k_shared as int;
     let process = old_u.process_map.spec_index(target_prc_ptr);
-    let target_table = process.pagetable->Some_0;
+    let target_pagetable = process.pagetable->Some_0;
     let entry = old_u.process_map.spec_index(source_prc_ptr).pagetable->Some_0.mapping_4k.spec_index(progress->Share4k_source_range.view().spec_index(shared));
     new_u == (KernelU {
         thread_map: old_u.thread_map.insert(progress_thrd_ptr, ThreadU { syscall_progress: share_4k_progress_after_leaf(thread.syscall_progress), ..thread }),
-        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU { pagetable: Some(PageTableU { mapping_4k: target_table.mapping_4k.insert(progress->Share4k_target_range.view().spec_index(shared), entry), ..target_table }), ..process }),
+        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU { pagetable: Some(PageTableU { mapping_4k: target_pagetable.mapping_4k.insert(progress->Share4k_target_range.view().spec_index(shared), entry), ..target_pagetable }), ..process }),
         ..old_u
     })
 }
@@ -146,7 +146,7 @@ pub open spec fn share_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     }
 }
 
-/// Allocating one target directory consumes one quota-thread quota and records its level in the caller's share; a child
+/// Allocating one target directory consumes one quota-thread quota and records its level in the running thread's share; a child
 /// container may receive its backing page, and a new L2 page adds its windows to the target table.
 #[verifier::opaque]
 pub open spec fn share_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -183,7 +183,7 @@ pub open spec fn share_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 
 /// A step inside a share range installs one target directory page or shares one leaf.
 #[verifier::opaque]
-pub open spec fn share_4k_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn share_4k_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     ||| share_4k_directory_step_pre(step.old_u, cpu_id) && share_4k_directory_step(step.old_u, step.new_u, cpu_id)
     ||| share_4k_leaf_step_pre(step.old_u, cpu_id) && share_4k_leaf_step(step.old_u, step.new_u, cpu_id)
 }

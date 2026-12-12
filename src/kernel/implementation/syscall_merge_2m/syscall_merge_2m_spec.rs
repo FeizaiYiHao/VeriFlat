@@ -3,21 +3,25 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Result relation: physical fragmentation is deliberately absent from U.
-pub open spec fn merge_2m_syscall_result(pre: KernelU, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+/// The results `syscall_merge_2m` may return from the state at entry, in the implementation's check order: Error for a `len`
+/// whose 4K page count overflows, CpuIdle for a cpu that is not Running or that a killer has marked, a killed running thread, less
+/// than 512 * `len` 4K quota of the thread, else `SuccessUsize` with any count up to `len`. The count is left open because it
+/// depends on which free 4K pages form whole 2M pages, which U does not show.
+pub open spec fn merge_2m_ret_allowed(pre: KernelU, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    if n > usize::MAX / 512 { ret == RetValueType::Error }
+    if len > usize::MAX / 512 { ret == RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { ret == RetValueType::CpuIdle }
     else {
         let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
         if thread.killed { ret == RetValueType::ErrorThreadKilled }
-        else if thread.quota_4k < 512 * n { ret == RetValueType::ErrorNoQuota }
-        else { ret is SuccessUsize && ret->SuccessUsize_value <= n }
+        else if thread.quota_4k < 512 * len { ret == RetValueType::ErrorNoQuota }
+        else { ret is SuccessUsize && ret->SuccessUsize_value <= len }
     }
 }
 
-/// A concrete quota exchange on the running thread, which records no progress: the first section starts from the trap
-/// path with the cpu and thread unlocked, a later one with both write-held by the cpu.
+/// The cpu runs a live thread that records no syscall progress, has at least 512 4K quota and has room for one more 2M quota;
+/// the first step starts from the trap path with the cpu and the thread unlocked, a later one with both write-held by the cpu
+/// inside its kernel step.
 pub open spec fn merge_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -34,8 +38,8 @@ pub open spec fn merge_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& thread.quota_2m < usize::MAX
 }
 
-/// Each section keeps the cpu and thread write-held inside the kernel step, or releases both and returns the cpu to its
-/// trap path.
+/// One merge step: the running thread trades 512 4K quota for one 2M quota; the step either leaves the cpu and the thread
+/// write-held by this cpu inside its kernel step, or unlocks both and returns the cpu to its trap path.
 pub open spec fn merge_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -48,12 +52,12 @@ pub open spec fn merge_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) ->
     })
 }
 
-/// Every recorded section converts one block; only the first section starts with the cpu unlocked, so every section but
-/// the last keeps the cpu write-held, and the final section also releases the sources, CPU, and thread.
+/// A successful merge records one merge step per merged 2M page, as many as the returned count (at most `len`); only the first
+/// step starts with the cpu unlocked. Any other result records no step.
 #[verifier::opaque]
-pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     if ret is SuccessUsize {
-        &&& ret->SuccessUsize_value <= n
+        &&& ret->SuccessUsize_value <= len
         &&& trace.len() == ret->SuccessUsize_value
         &&& forall|i: int| #![trigger trace.spec_index(i)] 0 <= i < trace.len() ==> {
             &&& merge_2m_step_pre(trace.spec_index(i).old_u, cpu_id)

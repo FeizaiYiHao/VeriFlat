@@ -1,9 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_mmap_2m_spec::mmap_2m_range_step;
+use super::syscall_mmap_2m_spec::mmap_2m_middle_step;
 #[cfg(verus_keep_ghost)]
-use super::syscall_mmap_2m_trace::mmap_2m_range_steps_from_directory;
+use super::syscall_mmap_2m_trace::mmap_2m_middle_steps_from_directory;
 
 verus! {
 /// Under the pagetable's big write lock, for page `i` of `range`: installs its L4 directory if missing and then its L3 directory
@@ -97,7 +97,7 @@ fn mmap_2m_fill_page_directories(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().is_init() == old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata(),
@@ -174,7 +174,7 @@ fn mmap_2m_fill_page_directories(
         spec_v2l4index_monotonic(range.start, cur_va);
         spec_index2va_le_implies_4k_indices_lex_le(start_indices, cur);
         spec_index2va_le_implies_4k_indices_lex_le(cur, end_indices);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     }
     let (l4_present, l3_present) = {
         let pagetable = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
@@ -189,7 +189,7 @@ fn mmap_2m_fill_page_directories(
             krnl, MissingPageTableLevel::L4, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, (cur.0, cur.1, cur.2), cur.2, cur.2, Tracked(&mut *lctx),
             Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm),
         );
-        proof { mmap_2m_range_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id); }
+        proof { mmap_2m_middle_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id); }
     }
     if !l3_present {
         let (lo, hi) = mmap_4k_range_l2_bounds(cover, cur_va, cur, start_indices, end_indices);
@@ -200,7 +200,7 @@ fn mmap_2m_fill_page_directories(
             Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm),
         );
         proof {
-            mmap_2m_range_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id);
+            mmap_2m_middle_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id);
             broadcast use Set::lemma_map_by_contains;
             let key_map = Map::new(minted.dom().map_by(|l2i: L2Index| WindowVa { va: spec_index2va((cur.0, cur.1, l2i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
                 |w: WindowVa| spec_v2l2index(w.va));
@@ -249,7 +249,7 @@ pub(super) fn mmap_2m_fill_range_structure(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range.len,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *range, mapped: 0, directory: Mmap2mDirectory::None, phase: Mmap2mPhase::Fill, flushed: false }),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *range, mapped: 0, directory: Map2mDirectory::None, phase: Map2mPhase::Fill, flushed: false }),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
@@ -294,7 +294,7 @@ pub(super) fn mmap_2m_fill_range_structure(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().is_init() == old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata(),
@@ -472,7 +472,7 @@ pub(super) fn mmap_2m_fill_range_structure(
                     ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(l4i, l3i) is Some,
             old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
-            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_middle_step(steps.view()[j], cpu_id),
         decreases range_len - i,
     {
         proof {

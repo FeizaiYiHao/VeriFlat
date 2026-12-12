@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 verus! {
-/// The dirty bitmap of every cpu is consistent: each live dirty entry names a process of the cpu's container and that
+/// The dirty map of every cpu is consistent: each live dirty entry names a process of the cpu's container and that
 /// process's page table, both carrying the entry's PCID, and every user PCID with a nonempty TLB or structure cache has
 /// a dirty entry.
 pub open spec fn cpu_dirty_map_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray,
@@ -31,10 +31,10 @@ pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedM
         container_cpu_wf(ctn_mp, cpu_set_mp, cpu_arr),
 {
     &&& forall|cpu_id: CpuId, pcid: Pcid|
-        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)]
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
                 &&& ctn_mp.spec_index(cpu.owning_container).view_ghost().owned_processes.contains(dirty_entry.process_ptr)
             }
 }
@@ -45,9 +45,9 @@ pub open spec fn cpu_dirty_map_pagetable_pcid_match(pt_mp: PageTableLockedMap, c
     cpu_tlb: CpuTLB) -> bool
 {
     &&& forall|cpu_id: CpuId, pcid: Pcid|
-        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
-                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)]
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
                 &&& pt_mp.dom().contains(dirty_entry.pagetable_ptr)
                 &&& pt_mp.spec_index(dirty_entry.pagetable_ptr).view().higher.pcid_value() == pcid
             }
@@ -63,7 +63,7 @@ pub open spec fn cpu_dirty_map_covers_nonempty_caches(cpu_arr: CpuLockedArray, c
             && pcid != KERNEL_DEFAULT_PCID
             && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
             ==>
-            cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
+            cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![trigger cpu_tlb.structure_cache((cpu_id, pcid))]
         index_valid(NUM_CPUS, cpu_id)
@@ -71,7 +71,7 @@ pub open spec fn cpu_dirty_map_covers_nonempty_caches(cpu_arr: CpuLockedArray, c
             && pcid != KERNEL_DEFAULT_PCID
             && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
             ==>
-            cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
+            cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some
 }
 
 /// The process of every live dirty entry is in the process map, carries the entry's PCID, and owns the entry's page table.
@@ -82,9 +82,9 @@ pub open spec fn cpu_dirty_map_process_pcid_match(prc_mp: ProcessLockedMap, cpu_
         process_cpu_wf(prc_mp, cpu_arr)
 {
     &&& forall|cpu_id: CpuId, pcid: Pcid|
-        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
-                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)]
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some ==> {
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
                 &&& prc_mp.dom().contains(dirty_entry.process_ptr)
                 &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pcid == pcid
                 &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pagetable == dirty_entry.pagetable_ptr

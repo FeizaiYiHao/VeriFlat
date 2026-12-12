@@ -31,8 +31,8 @@ proof fn container_thread_anchor_process_at(k: KernelK, c_ptr: RwLockContainerPt
     ensures
         ({
             let thread = k.thrd_mp.spec_index(t_ptr);
-            let anchor = if thread_is_dangling(thread) && !thread.being_killed() { thread.view_ghost().chain_end.unwrap() } else { t_ptr };
-            k.ctn_mp.spec_index(c_ptr).view_ghost().owned_processes.view().contains(k.thrd_mp.spec_index(anchor).view().owning_proc)
+            let did_bdf = if thread_is_dangling(thread) && !thread.being_killed() { thread.view_ghost().chain_end.unwrap() } else { t_ptr };
+            k.ctn_mp.spec_index(c_ptr).view_ghost().owned_processes.view().contains(k.thrd_mp.spec_index(did_bdf).view().owning_proc)
         }),
 {
     container_thread_wf_owned_thread_at(k.ctn_mp, k.thrd_mp, c_ptr, t_ptr);
@@ -59,12 +59,12 @@ proof fn container_indirect_thread_child_at(k: KernelK, c_ptr: RwLockContainerPt
     let uppers = k.ctn_mp.spec_index(owner).view().uppertree_seq.view();
     let depth = k.ctn_mp.spec_index(c_ptr).view_rodata().view().depth;
     container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, c_ptr);
-    container_perms_wf_at(k.ctn_mp, owner);
-    container_perms_wf_at(k.ctn_mp, c_ptr);
+    container_objects_wf_at(k.ctn_mp, owner);
+    container_objects_wf_at(k.ctn_mp, c_ptr);
     let child = if depth + 1 == uppers.len() { owner } else { uppers[depth + 1] };
     if depth + 1 < uppers.len() {
         container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, child);
-        container_perms_wf_at(k.ctn_mp, child);
+        container_objects_wf_at(k.ctn_mp, child);
     }
     container_root_wf_at(k.rt_ctn, k.ctn_mp, child);
     container_uppertree_seq_parent_wf_at(k.rt_ctn, k.ctn_mp, child);

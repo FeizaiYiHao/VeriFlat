@@ -108,8 +108,8 @@ pub fn kill_container_move_free_page_1g(
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, src);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, dst);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, src_allocator); allocator_perms_wf_at(krnl.allc_1g_mp, dst_allocator);
-        container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, src); container_perms_wf_at(krnl.ctn_mp, dst);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, src_allocator); allocator_objects_wf_at(krnl.allc_1g_mp, dst_allocator);
+        container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, src); container_objects_wf_at(krnl.ctn_mp, dst);
         allocator_1g_free_lists_wf_global_at(krnl.allc_1g_mp, krnl.pg_arr, src_allocator, pg_ptr);
         allocator_1g_free_lists_wf_global_at(krnl.allc_1g_mp, krnl.pg_arr, dst_allocator, pg_ptr);
         allocator_1g_free_lists_wf_at(krnl.allc_1g_mp, krnl.pg_arr, pg_idx);

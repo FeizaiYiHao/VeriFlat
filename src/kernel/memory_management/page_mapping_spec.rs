@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 verus! {
 /// Mapped 4K, 2M, and 1G pages and the leaves of the CPU page tables agree.
-// Proof dependency (confirmed for nonmapped-page changes): pagetable_perms_wf.
+// Proof dependency (confirmed for nonmapped-page changes): pagetable_objects_wf.
 pub open spec fn page_mappings_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pg_arr: PageLockedArray) -> bool {
     &&& mapped_4k_page_pagetable_wf(pt_mp, pt_lower, pg_arr)
     &&& mapped_2m_page_pagetable_wf(pt_mp, pt_lower, pg_arr)

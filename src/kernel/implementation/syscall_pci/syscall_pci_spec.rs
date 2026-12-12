@@ -40,7 +40,7 @@ pub open spec fn pci_attach_dma_step_pre(old_u: KernelU, cpu_id: CpuId, bus: usi
 /// DMA translation of `(bus, device, function)` is attached; the caller's IOMMU table keeps its DID or, on first
 /// attach, adopts the function's candidate DID. The IOTLB and context cache are unchanged.
 pub open spec fn pci_attach_dma_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize) -> bool {
-    kernel_u_pci_attach_changed(old_u, new_u, cpu_id, bus, device, function)
+    kernel_u_pci_attach_dma_changed(old_u, new_u, cpu_id, bus, device, function)
 }
 
 /// Complete trace of the call; rejections stutter.

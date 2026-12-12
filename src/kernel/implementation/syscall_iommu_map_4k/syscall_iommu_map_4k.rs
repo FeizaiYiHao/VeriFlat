@@ -7,7 +7,7 @@ use super::syscall_iommu_map_4k_check::iommu_map_4k_lock_and_check;
 use super::syscall_iommu_map_4k_trace::*;
 
 verus! {
-/// Map the 4K pages `va..va + range * 4K` of the running process's page table at `iova..iova + range * 4K` of its IOMMU
+/// Map the 4K pages `va..va + len * 4K` of the running process's page table at `iova..iova + len * 4K` of its IOMMU
 /// table. The call write-locks the cpu, its running process and thread, read-locks the page table, write-locks the IOMMU table, and
 /// holds the existing 2M windows of the va range for the whole call. Success records an entering step, one step per
 /// installed IOMMU directory page or published IOMMU leaf, and an exiting step; failure records no step. The result is
@@ -61,7 +61,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
     }
     proof {
         va_range.wf_implies_view_index_is_start_plus_offset(); iova_range.wf_implies_view_index_is_start_plus_offset(); va_range_2m_windows_contains_window_of_first_n_pages(va_range, len as int);
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
     }
     iommu_map_4k_map_range_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, &va_range, &iova_range, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, iommu_table_ptr,
         Tracked(cpu_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(iommu_table_lock_perm), Tracked(window_perms));

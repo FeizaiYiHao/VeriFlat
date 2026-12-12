@@ -12,7 +12,7 @@ pub fn pagetable_map_update_pci_mapping(
     add: bool, Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *pt_lower),
@@ -32,7 +32,7 @@ pub fn pagetable_map_update_pci_mapping(
         add ==> old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.view()[old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).bdf].len() < usize::MAX,
         !add ==> old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.view()[old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).bdf].contains(m),
     ensures
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         pagetable_lower_wf(*final(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*final(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*final(pagetable_map), *pt_lower),
@@ -82,7 +82,7 @@ pub fn pagetable_map_update_pci_mapping(
         }),
 {
     proof {
-        pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr);
         pagetable_map.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr);
     }
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_lock_perm));

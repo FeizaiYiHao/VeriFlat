@@ -11,7 +11,7 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             let prc_ptr = cpu.current_process->Some_0;
-            let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
+            let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
             &&& prc_mp.dom().contains(prc_ptr)
             &&& !prc_mp.spec_index(prc_ptr).view().zombie
             &&& cpu.current_pagetable == Some(prc_mp.spec_index(prc_ptr).view().pagetable)
@@ -19,7 +19,7 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
             &&& cpu.current_cr3 == prc_mp.spec_index(prc_ptr).view_rodata().view().cr3
             &&& cpu.process_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().depth
             &&& cpu.owning_container == prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
-            // the current pcid's TLB slot names this process and page table
+            // the dirty-map entry of the current pcid names this process and its page table
             &&& dirty_entry is Some
             &&& dirty_entry->Some_0.process_ptr == prc_ptr
             &&& Some(dirty_entry->Some_0.pagetable_ptr) == cpu.current_pagetable
@@ -33,7 +33,7 @@ pub proof fn process_cpu_wf_at(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some ==> ({
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             let prc_ptr = cpu.current_process.unwrap();
-            let slot = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
+            let slot = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
             &&& prc_mp.dom().contains(prc_ptr)
             &&& !prc_mp.spec_index(prc_ptr).view().zombie
             &&& cpu.current_pagetable == Some(prc_mp.spec_index(prc_ptr).view().pagetable)

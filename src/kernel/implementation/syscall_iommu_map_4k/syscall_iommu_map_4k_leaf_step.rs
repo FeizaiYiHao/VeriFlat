@@ -26,7 +26,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         i + 1 <= old(steps).view().len(),
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, *va_range, *iova_range),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, *va_range, *iova_range),
-        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_middle_step(old(steps).view()[j], cpu_id),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         index_valid(NUM_CPUS, cpu_id) && cpu_id == lctx0.cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
@@ -104,7 +104,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         final(steps).snapshot_k() == *final(krnl),
         i + 2 <= final(steps).view().len(),
         final(steps).view()[0] == old(steps).view()[0],
-        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_middle_step(final(steps).view()[j], cpu_id),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view() == k0.cpu_arr.spec_index(cpu_id).view().view(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == k0.cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -162,7 +162,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         process_thread_wf_thread_at(leaf_start.prc_mp, leaf_start.thrd_mp, thrd_ptr);
         iommu_map_4k_leaf_step_from_k(&leaf_start, &mapped_k, &leaf_k, &leaf_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        iommu_map_4k_trace_push_range_step(steps.view(), leaf_steps, kernel_k_to_kernel_u(leaf_start), kernel_k_to_kernel_u(leaf_k), cpu_id, *va_range, *iova_range);
+        iommu_map_4k_trace_push_middle_step(steps.view(), leaf_steps, kernel_k_to_kernel_u(leaf_start), kernel_k_to_kernel_u(leaf_k), cpu_id, *va_range, *iova_range);
     }
 }
 } // verus!

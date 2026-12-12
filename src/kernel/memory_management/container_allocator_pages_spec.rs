@@ -128,22 +128,22 @@ pub open spec fn container_owned_pages_page2container_wf(ctn_mp: ContainerLocked
 /// A container lists a tail of a 2M region in its owned pages exactly when it lists the region's head.
 pub open spec fn container_owned_pages_2m_region_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|c: RwLockContainerPtr, p_i: PageIndex, p_j: PageIndex|
-        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)), spec_page_index_merge_2m_valid(p_i, p_j)]
-        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)), spec_page_index_merge_2m_valid(p_i, p_j)]
+        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)), page_index_is_2m_tail_of(p_i, p_j)]
+        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)), page_index_is_2m_tail_of(p_i, p_j)]
         ctn_mp.dom().contains(c) && index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j)
             && page_state_2m_head_or_tail(pg_arr.spec_index(p_i).view().view().state) && !(pg_arr.spec_index(p_i).view().view().state is Merged2m)
-            && spec_page_index_merge_2m_valid(p_i, p_j)
+            && page_index_is_2m_tail_of(p_i, p_j)
             ==> (ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)))
 }
 
 /// A container lists a tail of a 1G region in its owned pages exactly when it lists the region's head.
 pub open spec fn container_owned_pages_1g_region_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|c: RwLockContainerPtr, p_i: PageIndex, p_j: PageIndex|
-        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)), spec_page_index_merge_1g_valid(p_i, p_j)]
-        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)), spec_page_index_merge_1g_valid(p_i, p_j)]
+        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)), page_index_is_1g_tail_of(p_i, p_j)]
+        #![trigger ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)), page_index_is_1g_tail_of(p_i, p_j)]
         ctn_mp.dom().contains(c) && index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j)
             && page_state_1g_head_or_tail(pg_arr.spec_index(p_i).view().view().state) && !(pg_arr.spec_index(p_i).view().view().state is Merged1g)
-            && spec_page_index_merge_1g_valid(p_i, p_j)
+            && page_index_is_1g_tail_of(p_i, p_j)
             ==> (ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pages.view().contains(page_index2page_ptr(p_i)))
 }
 

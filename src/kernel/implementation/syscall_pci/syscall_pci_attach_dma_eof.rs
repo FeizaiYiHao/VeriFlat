@@ -9,7 +9,7 @@ pub(super) open spec fn pci_attach_dma_eof_transition_framing(pre: KernelK, post
     &&& post.it_mp.unchanged_except(&pre.it_mp, table)
     &&& {
         let before = pre.it_mp.spec_index(table).view();
-        let did = if before.did is Some { before.did.unwrap() } else { pci_bdf_did(bus, device, function) };
+        let did = if before.did is Some { before.did.unwrap() } else { pci_bdf_flat_index(bus, device, function) };
         &&& vtd_domain_id_valid(did)
         &&& post.it_mp.spec_index(table).view() == (IommuTable { did: Some(did), ..before })
         &&& post.it_mp.spec_index(table).view().page_closure() == before.page_closure()
@@ -33,7 +33,7 @@ proof fn pci_attach_dma_eof_process_tables(pre: KernelK, post: KernelK, prc_ptr:
         post.irt.inv(),
         pci_bdf_valid(bus, device, function),
         pre.it_mp.dom().contains(table),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         pci_attach_dma_eof_transition_framing(pre, post, table, bus, device, function),
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
@@ -52,7 +52,7 @@ proof fn pci_attach_dma_eof_process_tables(pre: KernelK, post: KernelK, prc_ptr:
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by {
         reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
-        assert(pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+        assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
     };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
@@ -63,7 +63,7 @@ proof fn pci_attach_dma_eof_pages(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         post.irt.inv(),
         pci_bdf_valid(bus, device, function),
         pre.it_mp.dom().contains(table),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         pci_attach_dma_eof_transition_framing(pre, post, table, bus, device, function),
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
@@ -88,7 +88,7 @@ proof fn pci_attach_dma_eof_iotlb(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         post.irt.inv(),
         pci_bdf_valid(bus, device, function),
         pre.it_mp.dom().contains(table),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         pci_attach_dma_eof_transition_framing(pre, post, table, bus, device, function),
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
@@ -114,7 +114,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
         post.irt.inv(),
         pci_bdf_valid(bus, device, function),
         pre.it_mp.dom().contains(table),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         pci_attach_dma_eof_transition_framing(pre, post, table, bus, device, function),
         pre.it_mp.spec_index(table).locking_thread() is Write,
         pre.it_mp.spec_index(table).view().leaves_present(),
@@ -127,7 +127,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
     ensures iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
 {
     reveal(pci_attach_dma_eof_transition_framing);
-    assert(pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); pre.irt.view().wf_context_entry_at(bus, device, function); };
 }
 
@@ -145,7 +145,7 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
         post.it_mp.unchanged_except(&pre.it_mp, table),
         {
             let before = pre.it_mp.spec_index(table).view();
-            let did = if before.did is Some { before.did.unwrap() } else { pci_bdf_did(bus, device, function) };
+            let did = if before.did is Some { before.did.unwrap() } else { pci_bdf_flat_index(bus, device, function) };
             &&& vtd_domain_id_valid(did)
             &&& post.it_mp.spec_index(table).view() == (IommuTable { did: Some(did), ..before })
             &&& post.it_mp.spec_index(table).view().page_closure() == before.page_closure()
@@ -159,7 +159,7 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
         },
         post.irt.view().owners() == pre.irt.view().owners(),
         post.pci_bars.view() == pre.pci_bars.view(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         post.it_mp.spec_index(table).locking_thread() == pre.it_mp.spec_index(table).locking_thread(),
         post.it_mp.spec_index(table).being_killed() == pre.it_mp.spec_index(table).being_killed(),
         pre.it_mp.spec_index(table).locking_thread() is Write,

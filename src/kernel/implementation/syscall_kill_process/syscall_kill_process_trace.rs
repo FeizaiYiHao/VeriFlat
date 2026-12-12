@@ -42,7 +42,7 @@ pub(crate) proof fn kill_step_pre_from_k(
         scope matches KillScope::Container { container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == container
             && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
     ensures
-        kill_process_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        kill_process_middle_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*krnl), cpu_id) == thrd_ptr,
         kill_process_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
         kill_process_stage(kernel_k_to_kernel_u(*krnl), cpu_id) == stage,
@@ -57,7 +57,7 @@ pub(crate) proof fn kill_step_pre_from_k(
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, thrd_ptr, None);
     kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target);
     if let KillScope::Container { container } = scope { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), container); kernel_container_projection_at(krnl, container); }
-    reveal(kill_process_step_pre);
+    reveal(kill_process_middle_step_pre);
 }
 
 /// A cpu that is not running or is marked by a killer makes the kill return CpuIdle.
@@ -482,7 +482,7 @@ pub(crate) proof fn kill_enter_step_from_u(
 /// Marking and write-locking the first child `child_ptr` of the target and recording its walk is a middle step.
 pub(crate) proof fn kill_mark_child_step_from_u(pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, child_ptr: RwLockProcessPtr, scope: KillScope)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -501,7 +501,7 @@ pub(crate) proof fn kill_mark_child_step_from_u(pre: KernelU, marked: KernelU, p
 /// is a middle step.
 pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Walk,
         pre.process_map[target].children.len() == 0,
@@ -520,7 +520,7 @@ pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_i
             })
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_dangling_step); }
+{ reveal(kill_process_make_dangling_step); }
 
 /// Marking and write-locking the first thread `victim_ptr` of the childless target, not waiting for a reply, and
 /// recording it is a middle step.
@@ -528,7 +528,7 @@ pub(crate) proof fn kill_mark_thread_step_from_u(
     pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, scope: KillScope,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -552,7 +552,7 @@ pub(crate) proof fn kill_mark_thread_step_from_u(
 /// The recorded victim leaving shard `shard` of its container's scheduler and becoming killed is a middle step.
 pub(crate) proof fn kill_process_kill_scheduled_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, shard: CpuId)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
         pre.thread_map[victim_ptr].state == (ThreadState::SCHEDULED { cpu_id: shard }),
@@ -571,18 +571,18 @@ pub(crate) proof fn kill_process_kill_scheduled_victim_step_from_u(pre: KernelU,
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_kill_scheduled_victim_step); }
 
-/// The recorded victim leaving the queue of the endpoint `ep_ptr` it waits on and becoming killed is a middle step.
-pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr)
+/// The recorded victim leaving the queue of the endpoint `edp_ptr` it waits on and becoming killed is a middle step.
+pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
         pre.thread_map[victim_ptr].state.is_endpoint_waiting(),
-        pre.thread_map[victim_ptr].blocking_endpoint_ptr == Some(ep_ptr),
-        pre.endpoint_map.dom().contains(ep_ptr),
-        pre.endpoint_map[ep_ptr].lock_state is Unlocked,
+        pre.thread_map[victim_ptr].blocking_endpoint_ptr == Some(edp_ptr),
+        pre.endpoint_map.dom().contains(edp_ptr),
+        pre.endpoint_map[edp_ptr].lock_state is Unlocked,
         post == (KernelU {
-            endpoint_map: pre.endpoint_map.insert(ep_ptr, EndpointU { queue: pre.endpoint_map[ep_ptr].queue.remove_value(victim_ptr), ..pre.endpoint_map[ep_ptr] }),
+            endpoint_map: pre.endpoint_map.insert(edp_ptr, EndpointU { queue: pre.endpoint_map[edp_ptr].queue.remove_value(victim_ptr), ..pre.endpoint_map[edp_ptr] }),
             thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..pre.thread_map[victim_ptr] }),
             ..pre
         }),
@@ -592,7 +592,7 @@ pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, p
 /// Forcing the remote cpu `remote` that runs the recorded victim from running to idle is a middle step.
 pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote: CpuId)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
         pre.thread_map[victim_ptr].state == (ThreadState::RUNNING { cpu_id: remote }),
@@ -611,7 +611,7 @@ pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, p
 /// The recorded victim, a zombie, becoming killed is a middle step.
 pub(crate) proof fn kill_process_kill_zombie_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
         pre.thread_map[victim_ptr].state is ZOMBIE,
@@ -625,7 +625,7 @@ pub(crate) proof fn kill_unlink_step_from_u(
     pre: KernelU, left: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, scope: KillScope,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
@@ -648,7 +648,7 @@ pub(crate) proof fn kill_unlink_step_from_u(
 
 /// Clearing the progress of the killer, which walks its own process again, and unlocking it, its process, and its cpu is
 /// the finish step on `pre`/`post`.
-pub(crate) proof fn kill_finish_step_from_u(pre: KernelU, cleared: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
+pub(crate) proof fn kill_exit_step_from_u(pre: KernelU, cleared: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
     requires
         index_valid(NUM_CPUS, cpu_id),
         ({
@@ -670,10 +670,10 @@ pub(crate) proof fn kill_finish_step_from_u(pre: KernelU, cleared: KernelU, post
             ..cleared
         }),
     ensures
-        kill_process_finish_step_pre(pre, cpu_id),
-        kill_process_finish_step(pre, post, cpu_id),
+        kill_process_exit_step_pre(pre, cpu_id),
+        kill_process_exit_step(pre, post, cpu_id),
 {
-    reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step);
+    reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step);
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
 }
 
@@ -687,7 +687,7 @@ pub(crate) proof fn kill_lock_table_step_from_k(
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         typed_lock_maps_aligned(post, lctx),
         lctx.cpu_id() == cpu_id,
-        kill_process_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        kill_process_middle_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*pre), cpu_id) == thrd_ptr,
         kernel_k_to_kernel_u(*pre).thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(kernel_k_to_kernel_u(*pre), cpu_id)),
         kill_process_target(kernel_k_to_kernel_u(*pre), cpu_id) == target,
@@ -728,7 +728,7 @@ pub(crate) proof fn kill_lock_table_step_from_k(
 /// table before the flush, and nothing else, is a middle step.
 pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, l4i: L4Index)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_process_target(pre, cpu_id) == target,
         kill_process_reclaim_step_pre(pre, cpu_id, KillStage::Reclaim { flushed: false }),
         ({
@@ -760,7 +760,7 @@ pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, c
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
-    reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden);
+    reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden);
     let o = pre.process_map[target].pagetable->Some_0;
     let n = post.process_map[target].pagetable->Some_0;
     assert_maps_equal!(n.mapping_4k, o.mapping_4k.restrict(n.mapping_4k.dom()));
@@ -770,9 +770,9 @@ pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, c
 }
 
 /// Recording the flush of the target's PCID is a middle step.
-pub(crate) proof fn kill_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, scope: KillScope)
+pub(crate) proof fn kill_record_flush_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, scope: KillScope)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -782,7 +782,7 @@ pub(crate) proof fn kill_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_flushed_step); }
+{ reveal(kill_process_record_flush_step); }
 
 /// Releasing the PCI functions of the page table `pagetable` of the live target, reclaimed and flushed, from `pre` to `post`
 /// is a visible middle step once its user mappings and window locks are gone. Up to `mid`, the root-table lock and, when the target has the IOMMU table `iommu_table`, that
@@ -794,7 +794,7 @@ pub(crate) proof fn kill_unown_step_from_k(
 )
     requires
         pre.inv(),
-        kill_process_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        kill_process_middle_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         kill_process_target(kernel_k_to_kernel_u(*pre), cpu_id) == target,
         kill_process_reclaim_step_pre(kernel_k_to_kernel_u(*pre), cpu_id, KillStage::Reclaim { flushed: true }),
         pre.prc_mp.dom().contains(target),
@@ -825,7 +825,7 @@ pub(crate) proof fn kill_unown_step_from_k(
         post.irt.view().iommu_roots() == mid.irt.view().iommu_roots(),
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty() ==> mid.irt == pre.irt && post.irt == mid.irt,
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() != Set::<PciBdf>::empty()
-            ==> post.irt.view().owners() == pci_owners_released(mid.irt.view().owners(), mid.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()),
+            ==> post.irt.view().owners() == pci_owners_after_release(mid.irt.view().owners(), mid.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()),
         post.pt_mp.unchanged_except(&mid.pt_mp, pagetable),
         post.pt_mp.spec_index(pagetable).locking_thread() == mid.pt_mp.spec_index(pagetable).locking_thread(),
         post.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(pagetable).view().higher.pci, ..mid.pt_mp.spec_index(pagetable).view().higher }),
@@ -842,7 +842,7 @@ pub(crate) proof fn kill_unown_step_from_k(
 /// kill's step precondition, read on `post`, ignores that leaf.
 pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, iova: VAddr)
     requires
-        kill_process_step_pre(post, cpu_id),
+        kill_process_middle_step_pre(post, cpu_id),
         kill_process_target(post, cpu_id) == target,
         kill_process_reclaim_step_pre(post, cpu_id, KillStage::Reclaim { flushed: true }),
         post.process_map[target].iommu_table->Some_0.lock_state is WriteLocked,
@@ -860,7 +860,7 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
-    reveal(kill_process_iommu_leaf_step); reveal(kill_process_step_pre);
+    reveal(kill_process_iommu_leaf_step); reveal(kill_process_middle_step_pre);
     let mapping = pre.process_map[target].iommu_table->Some_0.mapping_4k;
     let kept = post.process_map[target].iommu_table->Some_0.mapping_4k.dom();
     assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
@@ -872,7 +872,7 @@ pub(crate) proof fn kill_quota_step_from_u(
     pre: KernelU, returned: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, size: PageSize, scope: KillScope,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -904,12 +904,12 @@ pub(crate) proof fn kill_quota_step_from_u(
             ..returned
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_quota_step); }
+{ reveal(kill_process_return_quota_step); }
 
 /// Unlocking the target's reclaimed page table and IOMMU table once every quota size is returned is a middle step.
 pub(crate) proof fn kill_unlock_table_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, scope: KillScope)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -937,7 +937,7 @@ pub(crate) proof fn kill_unlock_table_step_from_u(pre: KernelU, post: KernelU, c
 /// step.
 pub(crate) proof fn kill_zombify_step_from_u(pre: KernelU, zombified: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, scope: KillScope)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -964,7 +964,7 @@ pub(crate) proof fn kill_zombify_step_from_u(pre: KernelU, zombified: KernelU, p
 /// An empty zombie target going straight to retiring is a middle step.
 pub(crate) proof fn kill_zombie_retire_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, scope: KillScope)
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -977,7 +977,7 @@ pub(crate) proof fn kill_zombie_retire_step_from_u(pre: KernelU, post: KernelU, 
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_zombie_retire_step); }
+{ reveal(kill_process_start_retire_zombie_step); }
 
 /// The one step pushed since `before` is the partial trace after entering.
 pub(crate) proof fn kill_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize)
@@ -994,7 +994,7 @@ pub(crate) proof fn kill_retire_step_from_u(
     pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, quota: usize, scope: KillScope,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -1052,7 +1052,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         kernel_steps_prefix_unchanged(before, steps.view()),
-        kill_process_step_pre(entry, cpu_id),
+        kill_process_middle_step_pre(entry, cpu_id),
         entry.thread_map[kill_killer(entry, cpu_id)].syscall_progress == kill_scope_progress(scope, target, stage),
         entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         kill_process_target(entry, cpu_id) == target,
@@ -1065,7 +1065,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
         scope matches KillScope::Container { container } ==> containers.contains(container),
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre); reveal(kernel_steps_prefix_unchanged);
+    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre); reveal(kernel_steps_prefix_unchanged);
     reveal(killed_thread_reclaim_partial_trace);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
 }
@@ -1100,7 +1100,7 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
         kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
         (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (pre.cpu_tlb.view() == post.cpu_tlb.view()),
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kernel_u_cpu_tlb_pcid_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pcid, None),
-        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kill_process_tlb_cleared_cpu_in_step_or_running(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc),
+        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kill_process_tlb_flushed_cpus_in_step_or_running(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc),
 {
     reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
     kernel_cpu_tlb_updated_implies_u_step(pre, post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
@@ -1114,7 +1114,7 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
             if pre_u.cpu_tlb.dom().contains((c, pcid)) && pre_u.cpu_tlb[(c, pcid)] == post.cpu_tlb.spec_index((c, pcid)) { assert_maps_equal!(pre_u.cpu_tlb, post.cpu_tlb.view(), key => {}); }
         };
         assert_sets_equal!(post.cpu_tlb.view().dom().filter(|key: (CpuId, Pcid)| !pre_u.cpu_tlb.dom().contains(key) || pre_u.cpu_tlb[key] != post.cpu_tlb.view()[key]), set![(c, pcid)]);
-        reveal(kill_process_tlb_cleared_cpu_in_step_or_running); kernel_cpu_projection_at(pre, c);
+        reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c);
     }
 }
 
@@ -1126,10 +1126,10 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
     requires
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
-        steps.view() == record_user_view_change(before, step_pre, step_post),
+        steps.view() == record_u_change(before, step_pre, step_post),
         step_pre != step_post ==> kernel_u_cpu_tlb_pcid_flushed(step_pre, step_post, pcid, None),
-        step_pre != step_post ==> kill_process_tlb_cleared_cpu_in_step_or_running(step_pre, step_post, kill_process_target(step_pre, cpu_id)),
-        kill_process_step_pre(step_pre, cpu_id),
+        step_pre != step_post ==> kill_process_tlb_flushed_cpus_in_step_or_running(step_pre, step_post, kill_process_target(step_pre, cpu_id)),
+        kill_process_middle_step_pre(step_pre, cpu_id),
         kill_process_flush_step_pre(step_pre, cpu_id),
         step_pre.process_map[kill_process_target(step_pre, cpu_id)].pcid == pcid,
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
@@ -1216,7 +1216,7 @@ pub(crate) proof fn kill_trace_from_refund(
         0 <= start <= before.len() <= steps.view().len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        kill_process_step_pre(entry, cpu_id),
+        kill_process_middle_step_pre(entry, cpu_id),
         entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         entry.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         entry.process_map[target].owning_container == ctn_ptr,
@@ -1240,7 +1240,7 @@ pub(crate) proof fn kill_trace_from_refund(
         },
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_step_pre);
+    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre);
     assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
         implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
@@ -1294,13 +1294,13 @@ pub(crate) proof fn kill_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id:
 { reveal(kill_process_refund_step); }
 
 /// The finish step pushed after the partial trace that starts at `start` completes the trace of a kill.
-pub(crate) proof fn kill_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize)
+pub(crate) proof fn kill_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize)
     requires
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Process { child_index: child_idx }),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
-        kill_process_finish_step_pre(finish_pre, cpu_id),
-        kill_process_finish_step(finish_pre, post, cpu_id),
+        kill_process_exit_step_pre(finish_pre, cpu_id),
+        kill_process_exit_step(finish_pre, post, cpu_id),
     ensures kill_process_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx, true),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_process_syscall_trace);

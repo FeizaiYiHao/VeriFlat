@@ -63,8 +63,8 @@ pub open spec fn unmap_caller_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_
 }
 
 /// Exiting clears the progress, unlocks the cpu, which leaves its kernel step for its trap path, its running thread, the thread's
-/// recorded caller, and the existing 2M windows of the recorded range, and releases this cpu's read hold on the caller's page table,
-/// which it holds.
+/// recorded caller, and the existing 2M windows of the recorded range, and, with this cpu read-holding the caller's page table,
+/// drops that read hold.
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -95,13 +95,13 @@ pub open spec fn unmap_caller_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_i
 /// The partial trace after unmapping the range: the enter step followed by one step per cleared leaf, flushed cpu TLB, recorded flush,
 /// or quota refund.
 #[verifier::opaque]
-pub open spec fn unmap_caller_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k) -> bool {
+pub open spec fn unmap_caller_4k_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k) -> bool {
     // enter + one leaf per page + at most one TLB flush per cpu + the recorded flush + one refund per container of the running
     // thread's chain, at most MAX_CONTAINER_TREE_DEPTH + 1
     &&& range.len + 2 <= trace.len()
     &&& unmap_caller_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, range)
     &&& unmap_caller_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_caller_4k_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_caller_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The full trace of a successful caller unmap: one enter step; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota
@@ -109,11 +109,11 @@ pub open spec fn unmap_caller_4k_trace_after_range(trace: Seq<KernelStep>, cpu_i
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_4k(va, len);
-    // the partial trace after unmapping the range + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len()
     &&& unmap_caller_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_caller_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_caller_4k_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_caller_4k_middle_step(trace.spec_index(j), cpu_id)
     &&& unmap_caller_4k_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_caller_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }

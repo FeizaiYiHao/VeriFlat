@@ -424,7 +424,7 @@ pub(super) fn cpu_offline_check_lock_and_commit(
             &&& krnl.ctn_mp.spec_index(ctn_ptr).is_init()
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr
-        }) by { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); };
+        }) by { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
     }
     let container_ro = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow();
     let sched_ptr = container_ro.scheduler;

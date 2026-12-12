@@ -128,7 +128,7 @@ impl KernelK {
                 old(self).pt_mp.dom().contains(r) ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), r) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), r),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pg_ptr) == (WholePageTable { higher, lower }),
             !final(self).pt_mp.spec_index(pg_ptr).being_killed(),
-            pagetable_perms_wf(old(self).pt_mp) ==> pagetable_perms_wf(final(self).pt_mp),
+            pagetable_objects_wf(old(self).pt_mp) ==> pagetable_objects_wf(final(self).pt_mp),
             pagetable_lower_wf(old(self).pt_mp, old(self).pt_lower.view()) ==> pagetable_lower_wf(final(self).pt_mp, final(self).pt_lower.view()),
             pagetable_window_holders_hold_pagetable(old(self).pt_mp, old(self).pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(final(self).pt_mp, final(self).pt_lower.view()),
             pagetable_hidden_leaves_only_when_locked(old(self).pt_mp, old(self).pt_lower.view())
@@ -255,7 +255,7 @@ impl KernelK {
             forall|p: RwLockPageTableRoot| #![trigger final(self).pt_mp.spec_index(p)] final(self).pt_mp.dom().contains(p) ==> final(self).pt_mp.spec_index(p) == old(self).pt_mp.spec_index(p),
             forall|p: RwLockPageTableRoot| #![trigger final(self).pt_mp.lock_id_by_key(p)] final(self).pt_mp.dom().contains(p) ==> final(self).pt_mp.lock_id_by_key(p) == old(self).pt_mp.lock_id_by_key(p),
             final(self).pt_lower.view() == old(self).pt_lower.view().remove(pagetable_ptr),
-            pagetable_perms_wf(old(self).pt_mp) ==> pagetable_perms_wf(final(self).pt_mp),
+            pagetable_objects_wf(old(self).pt_mp) ==> pagetable_objects_wf(final(self).pt_mp),
             pagetable_lower_wf(old(self).pt_mp, old(self).pt_lower.view()) ==> pagetable_lower_wf(final(self).pt_mp, final(self).pt_lower.view()),
             pagetable_window_holders_hold_pagetable(old(self).pt_mp, old(self).pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(final(self).pt_mp, final(self).pt_lower.view()),
             pagetable_hidden_leaves_only_when_locked(old(self).pt_mp, old(self).pt_lower.view())
@@ -311,7 +311,7 @@ impl KernelK {
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::IommuTable(iommu_table_ptr)),
             *final(self) == (KernelK { it_mp: final(self).it_mp, ..*old(self) }),
             final(self).it_mp.perms_wf(),
-            iommu_table_perms_wf(old(self).it_mp) ==> iommu_table_perms_wf(final(self).it_mp),
+            iommu_table_objects_wf(old(self).it_mp) ==> iommu_table_objects_wf(final(self).it_mp),
             final(self).it_mp.dom() =~= old(self).it_mp.dom().remove(iommu_table_ptr),
             forall|p: RwLockPageTableRoot| #![trigger final(self).it_mp.spec_index(p)] final(self).it_mp.dom().contains(p) ==> final(self).it_mp.spec_index(p) == old(self).it_mp.spec_index(p),
             forall|p: RwLockPageTableRoot| #![trigger final(self).it_mp.lock_id_by_key(p)] final(self).it_mp.dom().contains(p) ==> final(self).it_mp.lock_id_by_key(p) == old(self).it_mp.lock_id_by_key(p),
@@ -356,7 +356,7 @@ impl KernelK {
                 &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
                 &&& old(self).cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                     || (old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
+                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
                 || single_tlb_subset_of_present_pagetable(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
                 || (!WRITE
                     && single_tlb_held_window_entries_present(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), lctx.thread_id()))
@@ -371,7 +371,7 @@ impl KernelK {
             update is RemoveCpu ==> ({
                 let cpu_id = update->RemoveCpu_cpu_id;
                 let pcid = old(self).pt_mp.spec_index(root).view().higher.pcid->Some_0;
-                let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+                let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 ||| old(self).cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
                 ||| old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
                 ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
@@ -415,8 +415,8 @@ impl KernelK {
         proof { window_stale_cpus_update_eof_held_windows(*old(self), root, lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id()); }
         let ghost new_map = window_stale_cpus_after(update, whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), WRITE, lctx.thread_id());
         proof {
-            pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
-            pagetable_perms_wf_at(old(self).pt_mp, root);
+            pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp);
+            pagetable_objects_wf_at(old(self).pt_mp, root);
             pagetable_lower_wf_at(old(self).pt_mp, old(self).pt_lower.view(), root);
             let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
             lower.window_stale_cpus = new_map;
@@ -475,13 +475,13 @@ impl KernelK {
                 &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
                 &&& old(self).cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                     || (old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
+                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
                     || single_tlb_subset_of_present_pagetable(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
             }),
             update is RemoveCpu ==> ({
                 let cpu_id = update->RemoveCpu_cpu_id;
                 let pcid = old(self).pt_mp.spec_index(root).view().higher.pcid->Some_0;
-                let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+                let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 ||| old(self).cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
                 ||| old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
                 ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
@@ -506,8 +506,8 @@ impl KernelK {
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).mapping_1g() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_1g(),
     {
         proof {
-            pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
-            pagetable_perms_wf_at(old(self).pt_mp, root);
+            pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp);
+            pagetable_objects_wf_at(old(self).pt_mp, root);
             old(self).pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), root);
         }
         let pagetable = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(table_perm));

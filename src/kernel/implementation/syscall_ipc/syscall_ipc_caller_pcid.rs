@@ -44,7 +44,7 @@ pub fn syscall_caller_pcid(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
         Ok(locked) => locked,
     };
     assert(krnl.prc_mp.view().spec_index(locked.caller_process_ptr).is_init() && krnl.prc_mp.view().spec_index(locked.caller_process_ptr).addr() == locked.caller_process_ptr) by {
-        process_perms_wf_at(krnl.prc_mp, locked.caller_process_ptr);
+        process_objects_wf_at(krnl.prc_mp, locked.caller_process_ptr);
     };
     let pcid = krnl.prc_mp.borrow_rodata(locked.caller_process_ptr).borrow().pcid;
     krnl.wunlock_thread(locked.caller_ptr, Tracked(&mut *lctx), locked.caller_lock_perm);

@@ -17,7 +17,7 @@ pub(super) fn mmap_1g_release_and_exit(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
-        mmap_1g_trace_after_range(old(steps).view(), cpu_id, *va_range),
+        mmap_1g_trace_after_middle(old(steps).view(), cpu_id, *va_range),
         *va_range == spec_va_range_1g(va, len),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),

@@ -9,38 +9,38 @@ use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 verus! {
 
 /// Detaching `bdf` changes only the root table, the IOTLB, and the IOMMU table `table`: the function loses its context entry,
-/// `table` re-anchors at `anchor` or loses its DID when `bdf` was its anchor, the other functions of the PCI function array of
+/// `table` re-anchors at `did_bdf` or loses its DID when `bdf` was its anchor, the other functions of the PCI function array of
 /// `sender_pt` that carried the old DID move with it, the old DID domain is invalidated, and owners are as before.
-pub(super) open spec fn ipc_pci_detach_eof_transition_framing(pre: KernelK, post: KernelK, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, anchor: Option<PciBdf>) -> bool {
+pub(super) open spec fn ipc_pci_detach_eof_transition_framing(pre: KernelK, post: KernelK, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>) -> bool {
     let pci = pre.pt_mp.spec_index(sender_pt).view().higher.pci;
     let old_did = pre.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2);
-    let anchored = old_did == Some(pci_bdf_did(bdf.0, bdf.1, bdf.2));
+    let bdf_is_did_bdf = old_did == Some(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2));
     &&& post == (KernelK { irt: post.irt, iommu_tlb: post.iommu_tlb, it_mp: post.it_mp, ..pre })
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& forall|b: usize, d: usize, f: usize| #![trigger post.irt.view().spec_index_owner(b, d, f)] #![trigger post.irt.view().spec_index_iommu_root(b, d, f)]
         #![trigger post.irt.view().spec_index_iommu_did(b, d, f)] pci_bdf_valid(b, d, f) ==> {
-        let moved = anchor is Some && (b, d, f) != bdf && pci.view().dom().contains((b, d, f)) && pre.irt.view().spec_index_iommu_did(b, d, f) == old_did;
+        let moved = did_bdf is Some && (b, d, f) != bdf && pci.view().dom().contains((b, d, f)) && pre.irt.view().spec_index_iommu_did(b, d, f) == old_did;
         &&& post.irt.view().spec_index_owner(b, d, f) == pre.irt.view().spec_index_owner(b, d, f)
         &&& post.irt.view().spec_index_iommu_root(b, d, f) == if (b, d, f) == bdf { None } else if moved { Some(pre.it_mp.spec_index(table).view().cr3) }
             else { pre.irt.view().spec_index_iommu_root(b, d, f) }
-        &&& post.irt.view().spec_index_iommu_did(b, d, f) == if (b, d, f) == bdf { None } else if moved { Some(pci_bdf_did(anchor.unwrap().0, anchor.unwrap().1, anchor.unwrap().2)) }
+        &&& post.irt.view().spec_index_iommu_did(b, d, f) == if (b, d, f) == bdf { None } else if moved { Some(pci_bdf_flat_index(did_bdf.unwrap().0, did_bdf.unwrap().1, did_bdf.unwrap().2)) }
             else { pre.irt.view().spec_index_iommu_did(b, d, f) }
     }
-    &&& anchor matches Some(a) ==> {
-        &&& anchored
+    &&& did_bdf matches Some(a) ==> {
+        &&& bdf_is_did_bdf
         &&& pci_bdf_valid(a.0, a.1, a.2)
         &&& a != bdf
         &&& pci.view().dom().contains(a)
         &&& pre.irt.view().spec_index_iommu_did(a.0, a.1, a.2) == old_did
     }
-    &&& anchor is None && anchored ==> forall|b: usize, d: usize, f: usize| #![trigger pre.irt.view().spec_index_iommu_did(b, d, f)]
+    &&& did_bdf is None && bdf_is_did_bdf ==> forall|b: usize, d: usize, f: usize| #![trigger pre.irt.view().spec_index_iommu_did(b, d, f)]
         pci_bdf_valid(b, d, f) && (b, d, f) != bdf && pci.view().dom().contains((b, d, f)) ==> pre.irt.view().spec_index_iommu_did(b, d, f) != old_did
     &&& post.it_mp.unchanged_except(&pre.it_mp, table)
     &&& post.it_mp.spec_index(table).locking_thread() == pre.it_mp.spec_index(table).locking_thread()
     &&& post.it_mp.spec_index(table).being_killed() == pre.it_mp.spec_index(table).being_killed()
     &&& post.it_mp.spec_index(table).view() == (IommuTable { did: post.it_mp.spec_index(table).view().did, ..pre.it_mp.spec_index(table).view() })
-    &&& post.it_mp.spec_index(table).view().did == if anchor is Some { Some(pci_bdf_did(anchor.unwrap().0, anchor.unwrap().1, anchor.unwrap().2)) }
-        else if anchored { None } else { pre.it_mp.spec_index(table).view().did }
+    &&& post.it_mp.spec_index(table).view().did == if did_bdf is Some { Some(pci_bdf_flat_index(did_bdf.unwrap().0, did_bdf.unwrap().1, did_bdf.unwrap().2)) }
+        else if bdf_is_did_bdf { None } else { pre.it_mp.spec_index(table).view().did }
     &&& old_did matches Some(did) ==> {
         &&& post.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, post.iommu_tlb.spec_index(did))
         &&& forall|x: VtdDomainId| #![trigger post.iommu_tlb.spec_index(x)] x != did ==> post.iommu_tlb.spec_index(x) == pre.iommu_tlb.spec_index(x)
@@ -50,7 +50,7 @@ pub(super) open spec fn ipc_pci_detach_eof_transition_framing(pre: KernelK, post
         &&& Map::new(post.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| post.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| post.iommu_tlb.context_cache()[bdf])
             == Map::new(pre.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf])
         &&& forall|bdf: PciBdf| #![trigger post.iommu_tlb.context_cache().dom().contains(bdf)] post.iommu_tlb.context_cache().dom().contains(bdf) && post.iommu_tlb.context_cache()[bdf].1 == did
-            ==> iommu_context_cache_entry_present(KernelK { irt: post.irt, ..pre }, bdf, post.iommu_tlb.context_cache()[bdf])
+            ==> iommu_context_entry_matches(KernelK { irt: post.irt, ..pre }, bdf, post.iommu_tlb.context_cache()[bdf])
         &&& post.iommu_tlb.pending_dma() =~= pre.iommu_tlb.pending_dma().filter(|r: PendingDma| r.did != did)
     }
     &&& old_did is None ==> post.iommu_tlb.view() == pre.iommu_tlb.view() && post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache()
@@ -59,11 +59,11 @@ pub(super) open spec fn ipc_pci_detach_eof_transition_framing(pre: KernelK, post
 
 /// The root table still names, for every attached function, the IOMMU table of the function's owner.
 proof fn ipc_pci_detach_eof_root_table(
-    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, anchor: Option<PciBdf>,
+    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>,
 )
     requires
         pre.inv(),
-        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, anchor),
+        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, did_bdf),
         pci_bdf_valid(bdf.0, bdf.1, bdf.2),
         pre.prc_mp.dom().contains(sender_proc),
         pre.pt_mp.dom().contains(sender_pt),
@@ -83,27 +83,27 @@ proof fn ipc_pci_detach_eof_root_table(
         vtd_domain_id_valid(pre.it_mp.spec_index(table).view().did->Some_0),
         post.irt.inv(),
         post.iommu_tlb.inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
 {
     let t = pre.it_mp.spec_index(table).view();
-    assert(pci_bdf_of_did(pci_bdf_did(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
     assert(pci_bdf_valid(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2)
-        && pci_bdf_did(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)
+        && pci_bdf_flat_index(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)
         requires vtd_domain_id_valid(t.did->Some_0);
-    if let Some(a) = anchor {
-        assert(pci_bdf_of_did(pci_bdf_did(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_did(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
+    if let Some(a) = did_bdf {
+        assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
     }
     reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); reveal(pci_function_ownership_wf);
 }
 
 /// The IOTLB and the context cache keep only what the detached root table may still cache.
 proof fn ipc_pci_detach_eof_iotlb(
-    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, anchor: Option<PciBdf>,
+    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>,
 )
     requires
         pre.inv(),
-        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, anchor),
+        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, did_bdf),
         pci_bdf_valid(bdf.0, bdf.1, bdf.2),
         pre.prc_mp.dom().contains(sender_proc),
         pre.pt_mp.dom().contains(sender_pt),
@@ -117,7 +117,7 @@ proof fn ipc_pci_detach_eof_iotlb(
         pre.pt_mp.spec_index(sender_pt).view().higher.pci.view().dom().contains(bdf),
         post.irt.inv(),
         post.iommu_tlb.inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         pre.it_mp.spec_index(table).view().proc_ptr == sender_proc,
         pre.irt.view().spec_index_owner(bdf.0, bdf.1, bdf.2) == Some(sender_proc),
         pre.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(pre.it_mp.spec_index(table).view().cr3),
@@ -131,7 +131,7 @@ proof fn ipc_pci_detach_eof_iotlb(
 {
     let t = pre.it_mp.spec_index(table).view();
     let old_did = pre.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2);
-    if let Some(a) = anchor {
+    if let Some(a) = did_bdf {
     }
     if old_did is Some {
         let did = old_did->Some_0;
@@ -142,15 +142,15 @@ proof fn ipc_pci_detach_eof_iotlb(
 }
 
 /// Detaching the attached function `bdf` of the live process `sender_proc` from its write-held IOMMU table `table` under the
-/// held root-table lock: the function loses its context entry, `table` re-anchors at `anchor` or loses its DID when `bdf` was its
+/// held root-table lock: the function loses its context entry, `table` re-anchors at `did_bdf` or loses its DID when `bdf` was its
 /// anchor, the other functions of the sender's PCI function array that carried the old DID move with it, and the old DID domain
 /// is invalidated. Owners and every other object are as before.
 pub(super) proof fn ipc_pci_detach_eof(
-    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, anchor: Option<PciBdf>,
+    pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>,
 )
     requires
         pre.inv(),
-        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, anchor),
+        ipc_pci_detach_eof_transition_framing(pre, post, sender_pt, table, bdf, did_bdf),
         pci_bdf_valid(bdf.0, bdf.1, bdf.2),
         pre.prc_mp.dom().contains(sender_proc),
         pre.pt_mp.dom().contains(sender_pt),
@@ -164,7 +164,7 @@ pub(super) proof fn ipc_pci_detach_eof(
         pre.pt_mp.spec_index(sender_pt).view().higher.pci.view().dom().contains(bdf),
         post.irt.inv(),
         post.iommu_tlb.inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures
         post.inv(),
 {
@@ -188,12 +188,12 @@ pub(super) proof fn ipc_pci_detach_eof(
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
-    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { ipc_pci_detach_eof_root_table(pre, post, sender_proc, sender_pt, table, bdf, anchor); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { ipc_pci_detach_eof_root_table(pre, post, sender_proc, sender_pt, table, bdf, did_bdf); };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp) && iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by {
-        ipc_pci_detach_eof_iotlb(pre, post, sender_proc, sender_pt, table, bdf, anchor);
+        ipc_pci_detach_eof_iotlb(pre, post, sender_proc, sender_pt, table, bdf, did_bdf);
     };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
     assert(post.inv()) by { reveal(KernelK::default_pagetable_wf); };
@@ -201,24 +201,24 @@ pub(super) proof fn ipc_pci_detach_eof(
 
 /// The endpoint queue, descriptor, reference-counter, and call-link relations close after the transition.
 proof fn ipc_pci_rendezvous_eof_endpoint_wf(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
         index_valid(NUM_CPUS, wake_cpu),
         mid.thrd_mp.dom().contains(peer_thrd_ptr),
-        mid.ep_mp.dom().contains(ep_ptr),
+        mid.ep_mp.dom().contains(edp_ptr),
         mid.sched_mp.dom().contains(peer_sched_ptr),
         mid.ctn_mp.spec_index(mid.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         mid.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         !mid.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(mid.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         post.subsystems_inv(),
     ensures
         thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
@@ -233,36 +233,36 @@ proof fn ipc_pci_rendezvous_eof_endpoint_wf(
         &&& container_endpoint_wf(post.ctn_mp, post.ep_mp)
         &&& thread_caller_callee_wf(post.thrd_mp)
     }) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(mid.ctn_mp, post.ctn_mp, mid.ep_mp, post.ep_mp); thread_caller_callee_wf_preserved_for_call_link_eq(mid.thrd_mp, post.thrd_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>(); reveal(endpoint_perms_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); reveal(thread_endpoint_queue_wf); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>(); reveal(endpoint_objects_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); reveal(thread_endpoint_queue_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
         reveal(thread_endpoint_descriptors_wf); container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(mid.ctn_mp, post.ctn_mp, mid.thrd_mp, post.thrd_mp, mid.ep_mp, post.ep_mp);
     };
 }
 
 proof fn ipc_pci_rendezvous_eof_process_management_inv(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
         index_valid(NUM_CPUS, wake_cpu),
         mid.thrd_mp.dom().contains(peer_thrd_ptr),
-        mid.ep_mp.dom().contains(ep_ptr),
+        mid.ep_mp.dom().contains(edp_ptr),
         mid.sched_mp.dom().contains(peer_sched_ptr),
         mid.ctn_mp.spec_index(mid.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         mid.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         !mid.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(mid.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
     reveal(ipc_pci_rendezvous_eof_transition_framing);
-    ipc_pci_rendezvous_eof_endpoint_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor);
+    ipc_pci_rendezvous_eof_endpoint_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(mid.thrd_mp, post.thrd_mp); };
@@ -283,21 +283,21 @@ proof fn ipc_pci_rendezvous_eof_process_management_inv(
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(mid.thrd_mp, post.thrd_mp, mid.cpu_arr, post.cpu_arr); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             seq_push_implies_contains::<RwLockThreadPtr>();
-            reveal(scheduler_perms_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
+            reveal(scheduler_objects_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
         };
     };
 }
 
 /// The container, process, and thread quota folds close after the transition.
 proof fn ipc_pci_rendezvous_eof_quota_wf(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         post.subsystems_inv(),
     ensures
         container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
@@ -331,16 +331,16 @@ proof fn ipc_pci_rendezvous_eof_quota_wf(
 
 /// The page records of schedulers, threads, endpoints, and staged pages close after the transfer.
 proof fn ipc_pci_rendezvous_eof_object_pages_wf(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         post.subsystems_inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures
         scheduler_pages_wf(post.sched_mp, post.pg_arr),
         thread_pages_wf(post.thrd_mp, post.pg_arr),
@@ -361,26 +361,26 @@ proof fn ipc_pci_rendezvous_eof_object_pages_wf(
 }
 
 proof fn ipc_pci_rendezvous_eof_memory_management_inv(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         post.subsystems_inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures post.memory_management_inv(),
 {
     reveal(ipc_pci_rendezvous_eof_transition_framing);
-    ipc_pci_rendezvous_eof_quota_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor);
-    ipc_pci_rendezvous_eof_object_pages_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
-        transferred, peer_result, thread_id, iommu_table, anchor);
+    ipc_pci_rendezvous_eof_quota_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf);
+    ipc_pci_rendezvous_eof_object_pages_wf(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
+        transferred, peer_result, thread_id, iommu_table, did_bdf);
     assert(post.memory_management_inv()) by {
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
         assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_domain_unchanged_implies_process_pages_wf_preserved_forall(); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(mid, post); };
@@ -394,10 +394,10 @@ proof fn ipc_pci_rendezvous_eof_memory_management_inv(
 /// The rendezvous closes every invariant: the PCI part already kept them at `mid`, and `mid` to `post` only dequeues and
 /// schedules the endpoint waiter.
 pub(super) proof fn ipc_pci_rendezvous_eof(
-    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>,
+    did_bdf: Option<PciBdf>,
 )
     requires
         mid.inv(),
@@ -407,16 +407,16 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         mid.thrd_mp.dom().contains(peer_thrd_ptr),
         !thread_is_dangling(mid.thrd_mp.spec_index(current_thrd_ptr)),
         !thread_is_dangling(mid.thrd_mp.spec_index(peer_thrd_ptr)),
-        mid.ep_mp.dom().contains(ep_ptr),
+        mid.ep_mp.dom().contains(edp_ptr),
         mid.sched_mp.dom().contains(peer_sched_ptr),
         mid.ctn_mp.spec_index(mid.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         mid.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        mid.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        mid.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        mid.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         !mid.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(mid.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
-        post.ep_mp.spec_index(ep_ptr).view().queue.wf(),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
+        post.ep_mp.spec_index(edp_ptr).view().queue.wf(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu).queue.wf(),
@@ -426,21 +426,21 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
     reveal(ipc_pci_rendezvous_eof_transition_framing);
     assert(post.subsystems_inv()) by {
         assert({
-            &&& process_perms_wf(post.prc_mp)
-            &&& thread_perms_wf(post.thrd_mp)
-            &&& endpoint_perms_wf(post.ep_mp)
-            &&& scheduler_perms_wf(post.sched_mp)
+            &&& process_objects_wf(post.prc_mp)
+            &&& thread_objects_wf(post.thrd_mp)
+            &&& endpoint_objects_wf(post.ep_mp)
+            &&& scheduler_objects_wf(post.sched_mp)
         }) by {
             process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, current_thrd_ptr); process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, peer_thrd_ptr);
-            reveal(process_perms_wf); reveal(thread_perms_wf); reveal(endpoint_perms_wf); reveal(scheduler_perms_wf);
+            reveal(process_objects_wf); reveal(thread_objects_wf); reveal(endpoint_objects_wf); reveal(scheduler_objects_wf);
             reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         reveal(KernelK::default_pagetable_wf);
     };
-    ipc_pci_rendezvous_eof_memory_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
-        transferred, peer_result, thread_id, iommu_table, anchor);
-    ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
-        transferred, peer_result, thread_id, iommu_table, anchor);
+    ipc_pci_rendezvous_eof_memory_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
+        transferred, peer_result, thread_id, iommu_table, did_bdf);
+    ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
+        transferred, peer_result, thread_id, iommu_table, did_bdf);
     assert(post.inv()) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 
@@ -465,7 +465,7 @@ proof fn ipc_pci_rendezvous_eof_sender_functions(pre: KernelK, sender_proc: RwLo
 /// mappings; an anchor that still carries the sender table's old DID is the sender's.
 proof fn ipc_pci_rendezvous_eof_handoff(
     pre: KernelK, mid: KernelK, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, receiver_pt: RwLockPageTableRoot,
-    bdf: PciBdf, transferred: bool, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>, anchor: Option<PciBdf>,
+    bdf: PciBdf, transferred: bool, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>, did_bdf: Option<PciBdf>,
 )
     requires
         pre.inv(),
@@ -473,7 +473,7 @@ proof fn ipc_pci_rendezvous_eof_handoff(
         pre.prc_mp.dom().contains(sender_proc),
         pre.prc_mp.spec_index(sender_proc).view().pagetable == sender_pt,
         transferred ==> pre.pt_mp.spec_index(sender_pt).view().higher.pci.view().dom().contains(bdf),
-        ipc_pci_rendezvous_eof_pci_handoff(pre, mid, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_pci_handoff(pre, mid, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, thread_id, iommu_table, did_bdf),
         forall|b: usize, d: usize, f: usize| #![trigger pre.irt.view().spec_index_iommu_did(b, d, f)]
             pci_bdf_valid(b, d, f) ==> (pre.irt.view().spec_index_iommu_did(b, d, f) is Some) == (pre.irt.view().spec_index_iommu_root(b, d, f) is Some),
     ensures
@@ -498,12 +498,12 @@ proof fn ipc_pci_rendezvous_eof_handoff(
         },
         iommu_table matches Some(t) ==> {
             let did = pre.it_mp.spec_index(t).view().did;
-            let anchor = pci_bdf_of_did(did->Some_0);
-            did is Some && mid.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == did ==> mid.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2) == Some(sender_proc)
+            let did_bdf = pci_bdf_of_did(did->Some_0);
+            did is Some && mid.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == did ==> mid.irt.view().spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(sender_proc)
         },
 {
     reveal(ipc_pci_rendezvous_eof_pci_handoff);
-    assert(pci_bdf_of_did(pci_bdf_did(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
     process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, sender_proc);
     process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, sender_proc);
     if let Some(t) = iommu_table {
@@ -519,11 +519,11 @@ proof fn ipc_pci_rendezvous_eof_handoff(
             reveal(process_iommu_root_table_wf);
         };
         assert(pci_bdf_valid(pci_bdf_of_did(od->Some_0).0, pci_bdf_of_did(od->Some_0).1, pci_bdf_of_did(od->Some_0).2)
-            && pci_bdf_did(pci_bdf_of_did(od->Some_0).0, pci_bdf_of_did(od->Some_0).1, pci_bdf_of_did(od->Some_0).2) == od->Some_0) by (nonlinear_arith) requires vtd_domain_id_valid(od->Some_0);
+            && pci_bdf_flat_index(pci_bdf_of_did(od->Some_0).0, pci_bdf_of_did(od->Some_0).1, pci_bdf_of_did(od->Some_0).2) == od->Some_0) by (nonlinear_arith) requires vtd_domain_id_valid(od->Some_0);
         process_iommu_root_table_wf_table_at(pre.irt.view(), pre.prc_mp, pre.it_mp, t);
         ipc_pci_rendezvous_eof_sender_functions(pre, sender_proc, sender_pt, t);
-        if let Some(a) = anchor {
-            assert(pci_bdf_of_did(pci_bdf_did(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_did(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
+        if let Some(a) = did_bdf {
+            assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
             assert(pre.irt.view().spec_index_owner(a.0, a.1, a.2) == Some(sender_proc)) by { pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, sender_pt, a); };
             assert(pre.irt.view().spec_index_iommu_root(a.0, a.1, a.2) is Some) by { pre.irt.view().wf_context_entry_at(a.0, a.1, a.2); };
         }
@@ -539,10 +539,10 @@ proof fn ipc_pci_rendezvous_eof_handoff(
 /// The rendezvous fields of the step, the scheduler-shard push, and the sender-table anchor close for the state `post` reached
 /// from `scheduled` by unlocking the two page tables.
 pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
-    pre: KernelK, mid: KernelK, scheduled: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, mid: KernelK, scheduled: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot,
     receiver_pt: RwLockPageTableRoot, bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>,
-    anchor: Option<PciBdf>, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    did_bdf: Option<PciBdf>, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, edp_idx: EndpointIdx, waiting_state: ThreadState,
 )
     requires
         pre.inv(),
@@ -550,13 +550,13 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
         index_valid(NUM_CPUS, wake_cpu),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         pci_bdf_valid(bdf.0, bdf.1, bdf.2),
         pre.prc_mp.dom().contains(sender_proc),
         pre.prc_mp.dom().contains(receiver_proc),
@@ -572,7 +572,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
         pre.pt_mp.spec_index(receiver_pt).locking_thread() is None,
         transferred ==> pre.pt_mp.spec_index(sender_pt).view().higher.pci.view().dom().contains(bdf),
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_pci_rendezvous_eof_transition_framing(pre, mid, scheduled, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, anchor),
+        ipc_pci_rendezvous_eof_transition_framing(pre, mid, scheduled, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, peer_result, thread_id, iommu_table, did_bdf),
         forall|b: usize, d: usize, f: usize| #![trigger pre.irt.view().spec_index_iommu_did(b, d, f)]
             pci_bdf_valid(b, d, f) ==> (pre.irt.view().spec_index_iommu_did(b, d, f) is Some) == (pre.irt.view().spec_index_iommu_root(b, d, f) is Some),
         scheduled.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
@@ -591,7 +591,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
         pre.iommu_tlb.view() == snapshot.iommu_tlb.view(),
         snapshot.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         snapshot.thrd_mp.dom().contains(current_thrd_ptr) ==> snapshot.thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
-        snapshot.ep_mp.dom().contains(ep_ptr) ==> snapshot.ep_mp.spec_index(ep_ptr).locking_thread() is None,
+        snapshot.ep_mp.dom().contains(edp_ptr) ==> snapshot.ep_mp.spec_index(edp_ptr).locking_thread() is None,
         snapshot.thrd_mp.dom().contains(peer_thrd_ptr) ==> snapshot.thrd_mp.spec_index(peer_thrd_ptr).locking_thread() is None,
         snapshot.pt_mp.dom().contains(sender_pt) ==> snapshot.pt_mp.spec_index(sender_pt).locking_thread() == pre.pt_mp.spec_index(sender_pt).locking_thread(),
         snapshot.pt_mp.dom().contains(receiver_pt) ==> snapshot.pt_mp.spec_index(receiver_pt).locking_thread() == pre.pt_mp.spec_index(receiver_pt).locking_thread(),
@@ -610,16 +610,16 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container),
         wake_cpu == if pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container == pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_container { cpu_id }
             else { pre.thrd_mp.spec_index(peer_thrd_ptr).view().last_cpu },
-        edp_idx_valid(ep_idx),
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] == Some(ep_ptr),
+        edp_idx_valid(edp_idx),
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(edp_ptr),
         waiting_state is SENDING || waiting_state is RECEIVING,
-        (pre.ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
+        (pre.ep_mp.spec_index(edp_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
     ensures
-        kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, None, if transferred { Some((bdf, sender_proc, receiver_proc)) } else { None }),
+        kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, None, if transferred { Some((bdf, sender_proc, receiver_proc)) } else { None }),
         iommu_table matches Some(t) ==> {
             let did = snapshot.it_mp.spec_index(t).view().did;
-            let anchor = pci_bdf_of_did(did->Some_0);
-            did is Some && post.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == did ==> post.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2) == Some(sender_proc)
+            let did_bdf = pci_bdf_of_did(did->Some_0);
+            did is Some && post.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == did ==> post.irt.view().spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(sender_proc)
         },
 {
     reveal(ipc_pci_rendezvous_eof_transition_framing); reveal(ipc_pci_rendezvous_eof_pci_handoff); reveal(ipc_pci_rendezvous_eof_pagetable_frame);
@@ -627,7 +627,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
         =~= scheduler_shards_of(pre.sched_mp.spec_index(peer_sched_ptr)).update(wake_cpu as int, scheduler_shards_of(pre.sched_mp.spec_index(peer_sched_ptr))[wake_cpu as int].push(peer_thrd_ptr))) by {
         reveal(scheduler_shards_of);
     };
-    ipc_pci_rendezvous_eof_handoff(pre, mid, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, thread_id, iommu_table, anchor);
+    ipc_pci_rendezvous_eof_handoff(pre, mid, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, thread_id, iommu_table, did_bdf);
     if transferred {
         assert_maps_equal!(mid.pt_mp.spec_index(sender_pt).view().higher.pci.mapping_counts(), pre.pt_mp.spec_index(sender_pt).view().higher.pci.mapping_counts().remove(bdf));
         assert_maps_equal!(mid.pt_mp.spec_index(receiver_pt).view().higher.pci.mapping_counts(), pre.pt_mp.spec_index(receiver_pt).view().higher.pci.mapping_counts().insert(bdf, 0));
@@ -645,8 +645,8 @@ pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
     assert(snapshot.prc_mp.spec_index(sender_proc).view().pagetable == sender_pt && snapshot.prc_mp.spec_index(receiver_proc).view().pagetable == receiver_pt) by {
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
     };
-    assert(kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, None, if transferred { Some((bdf, sender_proc, receiver_proc)) } else { None })) by {
-        running_thread_not_in_endpoint_queue(&pre, ep_ptr, current_thrd_ptr); process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, sender_proc);
+    assert(kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, None, if transferred { Some((bdf, sender_proc, receiver_proc)) } else { None })) by {
+        running_thread_not_in_endpoint_queue(&pre, edp_ptr, current_thrd_ptr); process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, sender_proc);
         reveal(kernel_ipc_rendezvous_fields); reveal(container_scheduler_wf);
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);
         reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_iommu_table_nonlock_fields_unchanged);

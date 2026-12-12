@@ -11,15 +11,15 @@ pub open spec fn process_thread_wf(prc_mp: ProcessLockedMap, thrd_mp: ThreadLock
         #![trigger prc_mp.spec_index(p).view().owned_threads.view().contains(t)]
         prc_mp.dom().contains(p) && prc_mp.spec_index(p).view().owned_threads.view().contains(t) ==> {
             let thread = thrd_mp.spec_index(t).view();
-            let process = prc_mp.spec_index(p);
+            let process_lock = prc_mp.spec_index(p);
             &&& thrd_mp.dom().contains(t)
             &&& thread.owning_proc == p
-            &&& thread.owning_container == process.view_rodata().view().owning_container
-            &&& thread.container_depth == process.view_rodata().view().container_depth
-            &&& thread.process_depth == process.view_rodata().view().depth
-            &&& thread.proc_pagetable_ptr == process.view().pagetable
-            &&& process.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
-            &&& process.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == t
+            &&& thread.owning_container == process_lock.view_rodata().view().owning_container
+            &&& thread.container_depth == process_lock.view_rodata().view().container_depth
+            &&& thread.process_depth == process_lock.view_rodata().view().depth
+            &&& thread.proc_pagetable_ptr == process_lock.view().pagetable
+            &&& process_lock.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
+            &&& process_lock.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == t
             &&& !thread.proc_linkedlist_node.is_init()
         }
     // A thread that is not dangling is owned by its live process.
@@ -55,15 +55,15 @@ pub proof fn process_thread_wf_process_at(prc_mp: ProcessLockedMap, thrd_mp: Thr
     ensures
         prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(thrd_ptr) ==> {
             let thread = thrd_mp.spec_index(thrd_ptr).view();
-            let process = prc_mp.spec_index(prc_ptr);
+            let process_lock = prc_mp.spec_index(prc_ptr);
             &&& thrd_mp.dom().contains(thrd_ptr)
             &&& thread.owning_proc == prc_ptr
-            &&& thread.owning_container == process.view_rodata().view().owning_container
-            &&& thread.container_depth == process.view_rodata().view().container_depth
-            &&& thread.process_depth == process.view_rodata().view().depth
-            &&& thread.proc_pagetable_ptr == process.view().pagetable
-            &&& process.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
-            &&& process.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == thrd_ptr
+            &&& thread.owning_container == process_lock.view_rodata().view().owning_container
+            &&& thread.container_depth == process_lock.view_rodata().view().container_depth
+            &&& thread.process_depth == process_lock.view_rodata().view().depth
+            &&& thread.proc_pagetable_ptr == process_lock.view().pagetable
+            &&& process_lock.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
+            &&& process_lock.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == thrd_ptr
             &&& !thread.proc_linkedlist_node.is_init()
         },
 { reveal(process_thread_wf); }
@@ -84,16 +84,16 @@ pub proof fn process_thread_wf_thread_at(prc_mp: ProcessLockedMap, thrd_mp: Thre
     ensures
         ({
             let thread = thrd_mp.spec_index(thrd_ptr).view();
-            let process = prc_mp.spec_index(thread.owning_proc);
+            let process_lock = prc_mp.spec_index(thread.owning_proc);
             &&& prc_mp.dom().contains(thread.owning_proc)
-            &&& !process.view().zombie
-            &&& process.view().owned_threads.view().contains(thrd_ptr)
-            &&& thread.owning_container == process.view_rodata().view().owning_container
-            &&& thread.container_depth == process.view_rodata().view().container_depth
-            &&& thread.process_depth == process.view_rodata().view().depth
-            &&& thread.proc_pagetable_ptr == process.view().pagetable
-            &&& process.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
-            &&& process.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == thrd_ptr
+            &&& !process_lock.view().zombie
+            &&& process_lock.view().owned_threads.view().contains(thrd_ptr)
+            &&& thread.owning_container == process_lock.view_rodata().view().owning_container
+            &&& thread.container_depth == process_lock.view_rodata().view().container_depth
+            &&& thread.process_depth == process_lock.view_rodata().view().depth
+            &&& thread.proc_pagetable_ptr == process_lock.view().pagetable
+            &&& process_lock.view().owned_threads.map().dom().contains(thread.proc_linkedlist_node.addr())
+            &&& process_lock.view().owned_threads.map().spec_index(thread.proc_linkedlist_node.addr()) == thrd_ptr
         }),
 { reveal(process_thread_wf); }
 

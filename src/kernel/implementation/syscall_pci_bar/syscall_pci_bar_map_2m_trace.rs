@@ -200,7 +200,7 @@ pub(super) proof fn map_pci_bar_2m_enter_step_from_k(
             &&& pagetable.lock_state is Unlocked
             &&& post == (KernelU {
                 cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }), ..thread }),
+                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }), ..thread }),
                 process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
                 ..pre
             })
@@ -224,28 +224,28 @@ pub(super) proof fn map_pci_bar_2m_trace_enter_step(steps: &KernelSteps, before:
         map_pci_bar_2m_enter_step_pre(pre, cpu_id, slot, index, va),
         map_pci_bar_2m_enter_step(pre, post, cpu_id, va),
     ensures
-        map_pci_bar_2m_trace_after_range(steps.view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(steps.view(), cpu_id, slot, index, va),
         steps.view()[0].old_u == pre,
-{ reveal(map_pci_bar_2m_trace_after_range); }
+{ reveal(map_pci_bar_2m_trace_after_middle); }
 
 /// A directory step pushed after the partial trace before the exit keeps it.
 pub(super) proof fn map_pci_bar_2m_trace_directory_step(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, slot: usize, index: usize, va: VAddr)
     requires
-        map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         steps.view() == before.push(steps.view().last()),
         map_pci_bar_2m_directory_step_pre(steps.view().last().old_u, cpu_id),
         map_pci_bar_2m_directory_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        map_pci_bar_2m_trace_after_range(steps.view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(steps.view(), cpu_id, slot, index, va),
         steps.view()[0] == before[0],
-{ reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step); }
+{ reveal(map_pci_bar_2m_trace_after_middle); reveal(map_pci_bar_2m_middle_step); }
 
 /// The caller write-holding its cpu, its thread, and the pagetable of the thread's present process while a 2M BAR map with the given
 /// `flushed` record is in progress and the thread's container exists satisfies the empty-L1 step precondition and projects its K
 /// anchors.
 pub(super) proof fn map_pci_bar_2m_l1_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot,
-    va: VAddr, directory: Mmap2mDirectory, flushed: bool,
+    va: VAddr, directory: Map2mDirectory, flushed: bool,
 )
     requires
         typed_lock_maps_aligned(krnl, lctx),
@@ -283,7 +283,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, slot: usize, index: usize, va: VAddr,
 )
     requires
-        map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         before.len() == 1,
         before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
@@ -300,7 +300,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
         entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }),
+        entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }),
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
@@ -319,21 +319,21 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        map_pci_bar_2m_trace_after_range(steps.view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(steps.view(), cpu_id, slot, index, va),
         steps.view()[0] == before[0],
 {
-    map_pci_bar_2m_l1_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Mmap2mDirectory::None, false);
-    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step);
+    map_pci_bar_2m_l1_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Map2mDirectory::None, false);
+    reveal(map_pci_bar_2m_trace_after_middle); reveal(map_pci_bar_2m_middle_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container, from the step's
 /// start `snap` through `pre` to `post`, pushed after the partial trace `before`, keeps the partial trace before the exit.
-pub(super) proof fn map_pci_bar_2m_flushed_step_from_k(
+pub(super) proof fn map_pci_bar_2m_record_flush_step_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, slot: usize, index: usize, va: VAddr,
 )
     requires
-        map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         typed_lock_maps_aligned(pre, lctx),
@@ -347,7 +347,7 @@ pub(super) proof fn map_pci_bar_2m_flushed_step_from_k(
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }),
+        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }),
         *pre == (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, cpu_set_mp: pre.cpu_set_mp, ..*snap }),
         pre.pt_mp.dom() == snap.pt_mp.dom(),
         forall|pt: RwLockPageTableRoot| #![trigger pre.pt_mp.spec_index(pt)] snap.pt_mp.dom().contains(pt) ==> {
@@ -371,14 +371,14 @@ pub(super) proof fn map_pci_bar_2m_flushed_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: true }),
+        post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: true }),
     ensures
-        map_pci_bar_2m_trace_after_range(steps.view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(steps.view(), cpu_id, slot, index, va),
         steps.view()[0] == before[0],
 {
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
-    map_pci_bar_2m_l1_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Mmap2mDirectory::None, false);
-    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step);
+    map_pci_bar_2m_l1_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Map2mDirectory::None, false);
+    reveal(map_pci_bar_2m_trace_after_middle); reveal(map_pci_bar_2m_middle_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step);
 }
 
 /// The reclaim step recorded from `mid`, crediting the reclaimed L1 page's 4K quota to the thread's container `ctn_ptr` while the
@@ -389,7 +389,7 @@ pub(super) proof fn map_pci_bar_2m_reclaim_step_from_k(
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, slot: usize, index: usize, va: VAddr,
 )
     requires
-        map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         steps.view().len() == before.len() + 1,
         steps.view() == before.push(steps.view().last()),
         steps.view().last().old_u == kernel_k_to_kernel_u(*mid),
@@ -406,13 +406,13 @@ pub(super) proof fn map_pci_bar_2m_reclaim_step_from_k(
         mid.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         mid.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         mid.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        mid.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: true }),
+        mid.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: true }),
     ensures
-        map_pci_bar_2m_trace_after_range(steps.view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(steps.view(), cpu_id, slot, index, va),
         steps.view()[0] == before[0],
 {
-    map_pci_bar_2m_l1_step_pre_from_k(mid, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Mmap2mDirectory::None, true);
-    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step);
+    map_pci_bar_2m_l1_step_pre_from_k(mid, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Map2mDirectory::None, true);
+    reveal(map_pci_bar_2m_trace_after_middle); reveal(map_pci_bar_2m_middle_step);
 }
 
 /// The exit step pushed after the partial trace before the exit, which starts at the projection of `entry_k`, completes the syscall
@@ -423,7 +423,7 @@ pub(super) proof fn map_pci_bar_2m_trace_exit_step(
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        map_pci_bar_2m_trace_after_range(before, cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         before[0].old_u == kernel_k_to_kernel_u(*entry_k),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         map_pci_bar_2m_exit_step_pre(pre, cpu_id, va),
@@ -438,6 +438,6 @@ pub(super) proof fn map_pci_bar_2m_trace_exit_step(
     ensures map_pci_bar_2m_syscall_trace(steps.view(), cpu_id, slot, index, va),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(entry_k); kernel_cpu_projection_at(entry_k, cpu_id); kernel_thread_projection_at(entry_k, thrd_ptr);
-    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_syscall_trace);
+    reveal(map_pci_bar_2m_trace_after_middle); reveal(map_pci_bar_2m_syscall_trace);
 }
 } // verus!

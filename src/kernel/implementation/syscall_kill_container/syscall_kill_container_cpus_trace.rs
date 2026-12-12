@@ -31,7 +31,7 @@ pub(crate) proof fn kill_container_cpus_pre_from_k(
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& kill_container_step_pre(u, cpu_id)
+            &&& kill_container_middle_step_pre(u, cpu_id)
             &&& kill_killer(u, cpu_id) == thrd_ptr
             &&& kill_container_target(u, cpu_id) == ctn_ptr
             &&& kill_container_stage(u, cpu_id) == stage
@@ -52,7 +52,7 @@ pub(crate) proof fn kill_container_cpus_pre_from_k(
     let set_ptr = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set;
     if typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), set_ptr, TypedLockMode::Write) { krnl.cpu_set_mp.typed_lock_map_aligned_write_at(lctx.cpu_set_lock_map(), lctx.thread_id(), set_ptr); }
     kernel_container_projection_at(krnl, owner); kernel_container_projection_at(krnl, ctn_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    reveal(kill_container_step_pre);
+    reveal(kill_container_middle_step_pre);
 }
 
 /// The unlocked cpu `moved`, which is not Running and is the lowest-numbered cpu `ctn_ptr` still owns, projects so.
@@ -80,7 +80,7 @@ pub(crate) proof fn kill_container_move_cpu_pre_from_k(krnl: &KernelK, moved: Cp
 /// processes, and moving the kill on to its cpus is a middle step of the container kill.
 pub(crate) proof fn kill_container_mark_cpu_set_step_from_u(pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         kill_container_target(pre, cpu_id) == ctn_ptr,
         kill_container_stage(pre, cpu_id) is Walk,
@@ -101,7 +101,7 @@ pub(crate) proof fn kill_container_mark_cpu_set_step_from_u(pre: KernelU, marked
 /// `owner_ptr` and dropping the target's offline request for it is a middle step of the container kill.
 pub(crate) proof fn kill_container_move_cpu_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr, moved: CpuId)
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_container_target(pre, cpu_id) == ctn_ptr,
         kill_container_stage(pre, cpu_id) is Cpus,
         pre.container_map[ctn_ptr].cpu_set_lock == (LockStateU::WriteLocked { writer: cpu_id }),
@@ -135,7 +135,7 @@ pub(crate) proof fn kill_container_move_cpu_step_from_u(pre: KernelU, post: Kern
 /// container kill.
 pub(crate) proof fn kill_container_start_pages_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         kill_container_target(pre, cpu_id) == ctn_ptr,
         kill_container_stage(pre, cpu_id) is Cpus,

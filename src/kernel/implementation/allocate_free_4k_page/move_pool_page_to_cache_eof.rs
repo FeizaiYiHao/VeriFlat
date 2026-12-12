@@ -56,7 +56,7 @@ proof fn move_pool_page_to_cache_eof_kill_retire_wf(pre: KernelK, post: KernelK,
     assert(pre.ctn_mp.dom().contains(owner) && pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allocator) by { reveal(container_allocator_wf); };
     if pre.ctn_mp.spec_index(owner).view().retire_ready.view() {
         container_kill_retire_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, owner); container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, owner);
-        allocator_perms_wf_at(pre.allc_4k_mp, allocator); cache_len_fold_implies_nonneg(pre.allc_4k_mp.spec_index(allocator).cpu_caches.view());
+        allocator_objects_wf_at(pre.allc_4k_mp, allocator); cache_len_fold_implies_nonneg(pre.allc_4k_mp.spec_index(allocator).cpu_caches.view());
         pre.allc_4k_mp.spec_index(allocator).global_pool.view().wf_implies_view_len_eq_len();
     }
     reveal(container_kill_retire_wf); reveal(container_allocator_wf);
@@ -123,7 +123,7 @@ pub(super) proof fn move_pool_page_to_cache_eof(pre: KernelK, post: KernelK, all
 {
     reveal(move_pool_page_to_cache_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
-    assert(post.subsystems_inv()) by { reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {

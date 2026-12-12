@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// A thread's endpoint descriptor slot and the endpoint's owning_threads name each other.
-// Proof dependencies (confirmed for descriptor updates): thread_perms_wf.
+// Proof dependencies (confirmed for descriptor updates): thread_objects_wf.
 #[verifier::opaque]
 pub open spec fn thread_endpoint_descriptors_wf(thrd_mp: ThreadLockedMap, edp_mp: EndpointLockedMap) -> bool {
     // Descriptor slot -> endpoint.
@@ -28,34 +28,34 @@ pub open spec fn thread_endpoint_descriptors_wf(thrd_mp: ThreadLockedMap, edp_mp
         }
 }
 
-pub proof fn thread_endpoint_descriptors_wf_thread_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
+pub proof fn thread_endpoint_descriptors_wf_thread_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx)
     requires
         thread_endpoint_descriptors_wf(thrd_mp, ep_mp),
     ensures
-        thrd_mp.dom().contains(thrd_ptr) && edp_idx_valid(ep_idx) && thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int) is Some ==> ({
-            let ep_ptr = thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int).unwrap();
-            &&& ep_mp.dom().contains(ep_ptr)
-            &&& ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, ep_idx))
+        thrd_mp.dom().contains(thrd_ptr) && edp_idx_valid(edp_idx) && thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(edp_idx as int) is Some ==> ({
+            let edp_ptr = thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(edp_idx as int).unwrap();
+            &&& ep_mp.dom().contains(edp_ptr)
+            &&& ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((thrd_ptr, edp_idx))
         }),
 { reveal(thread_endpoint_descriptors_wf); }
 
-pub proof fn thread_endpoint_descriptors_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx)
+pub proof fn thread_endpoint_descriptors_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, edp_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx)
     requires
         thread_endpoint_descriptors_wf(thrd_mp, ep_mp),
     ensures
-        ep_mp.dom().contains(ep_ptr) && ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, ep_idx)) ==> {
+        ep_mp.dom().contains(edp_ptr) && ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((thrd_ptr, edp_idx)) ==> {
             &&& thrd_mp.dom().contains(thrd_ptr)
-            &&& edp_idx_valid(ep_idx)
-            &&& thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(ep_idx as int) == Some(ep_ptr)
+            &&& edp_idx_valid(edp_idx)
+            &&& thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
         },
 { reveal(thread_endpoint_descriptors_wf); }
 
 /// A thread waits on an endpoint iff it is in that endpoint's queue, in the direction of the queue.
-// Proof dependencies (confirmed): thread_perms_wf, thread_endpoint_descriptors_wf.
+// Proof dependencies (confirmed): thread_objects_wf, thread_endpoint_descriptors_wf.
 #[verifier::opaque]
 pub open spec fn thread_endpoint_queue_wf(thrd_mp: ThreadLockedMap, edp_mp: EndpointLockedMap) -> bool
     recommends
-        thread_perms_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
         thread_endpoint_descriptors_wf(thrd_mp, edp_mp)
 {
     // Waiting thread -> endpoint queue.
@@ -92,24 +92,24 @@ pub proof fn thread_endpoint_queue_wf_thread_at(thrd_mp: ThreadLockedMap, ep_mp:
         thread_endpoint_queue_wf(thrd_mp, ep_mp),
     ensures
         thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().state.is_endpoint_waiting() ==> ({
-            let ep_ptr = thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr.unwrap();
+            let edp_ptr = thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr.unwrap();
             let node = thrd_mp.spec_index(thrd_ptr).view().endpoint_linkedlist_node.addr();
-            &&& ep_mp.dom().contains(ep_ptr)
-            &&& ep_mp.spec_index(ep_ptr).view().queue.view().contains(thrd_ptr)
-            &&& ep_mp.spec_index(ep_ptr).view().queue.map().dom().contains(node)
-            &&& ep_mp.spec_index(ep_ptr).view().queue.map().spec_index(node) == thrd_ptr
+            &&& ep_mp.dom().contains(edp_ptr)
+            &&& ep_mp.spec_index(edp_ptr).view().queue.view().contains(thrd_ptr)
+            &&& ep_mp.spec_index(edp_ptr).view().queue.map().dom().contains(node)
+            &&& ep_mp.spec_index(edp_ptr).view().queue.map().spec_index(node) == thrd_ptr
         }),
 { reveal(thread_endpoint_queue_wf); }
 
-pub proof fn thread_endpoint_queue_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr)
+pub proof fn thread_endpoint_queue_wf_endpoint_at(thrd_mp: ThreadLockedMap, ep_mp: EndpointLockedMap, edp_ptr: RwLockEndpointPtr, thrd_ptr: RwLockThreadPtr)
     requires
         thread_endpoint_queue_wf(thrd_mp, ep_mp),
     ensures
-        ep_mp.dom().contains(ep_ptr) && ep_mp.spec_index(ep_ptr).view().queue.view().contains(thrd_ptr) ==> {
+        ep_mp.dom().contains(edp_ptr) && ep_mp.spec_index(edp_ptr).view().queue.view().contains(thrd_ptr) ==> {
             &&& thrd_mp.dom().contains(thrd_ptr)
             &&& thrd_mp.spec_index(thrd_ptr).view().state.is_endpoint_waiting()
-            &&& thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr.unwrap() == ep_ptr
-            &&& match ep_mp.spec_index(ep_ptr).view().queue_state {
+            &&& thrd_mp.spec_index(thrd_ptr).view().blocking_endpoint_ptr.unwrap() == edp_ptr
+            &&& match ep_mp.spec_index(edp_ptr).view().queue_state {
                 EndpointState::SEND => thrd_mp.spec_index(thrd_ptr).view().state.is_endpoint_send_waiting(),
                 EndpointState::RECEIVE => thrd_mp.spec_index(thrd_ptr).view().state.is_endpoint_receive_waiting(),
             }

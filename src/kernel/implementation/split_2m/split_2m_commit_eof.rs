@@ -406,8 +406,8 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         typed_lock_maps_aligned(&post, lctx),
 {
     split_2m_commit_eof_implies_allocator_and_quota_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
-    assert(thread_perms_wf(post.thrd_mp)) by { reveal(split_2m_commit_eof_transition_framing);
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by { reveal(split_2m_commit_eof_transition_framing);
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
         reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
@@ -417,9 +417,9 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
     split_2m_commit_eof_implies_hugepage_1g_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_mapped_4k_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_mapped_2m_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_perms_wf); };
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
     split_2m_commit_eof_implies_object_page_invariants(pre, post, thread, allocator_4k, allocator_2m, head, source);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(pci_bar_pages_unavailable_wf); };
     split_2m_commit_eof_implies_process_management_inv(pre, post, thread, allocator_4k, allocator_2m, head, source);

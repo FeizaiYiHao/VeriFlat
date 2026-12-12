@@ -380,7 +380,7 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_iommu(
     hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by {
-        broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(container_owned_pages_wf);
+        broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(container_owned_pages_wf);
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     };
 }

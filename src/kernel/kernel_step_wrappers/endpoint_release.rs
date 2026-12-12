@@ -3,15 +3,15 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
 use crate::*;
 
 verus! {
-/// Releasing the unlocked, unqueued endpoint `ep_ptr` held only at descriptor `index` of `thrd_ptr` clears the
+/// Releasing the unlocked, unqueued endpoint `edp_ptr` held only at descriptor `index` of `thrd_ptr` clears the
 /// descriptor, records the thread's new progress, removes the endpoint from the endpoint map and its owner's endpoint set,
 /// and returns one 4K quota to the container owning the endpoint's page; it projects to `kernel_u_endpoint_released`.
-pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { ctn_mp: after.ctn_mp, thrd_mp: after.thrd_mp, ep_mp: after.ep_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
         before.thrd_mp.dom().contains(thrd_ptr),
-        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(ep_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
             endpoint_descriptors: after.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors,
@@ -20,11 +20,11 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
         after.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(index as int, None),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        before.ep_mp.dom().contains(ep_ptr),
-        before.ep_mp.spec_index(ep_ptr).locking_thread() is None,
-        before.ep_mp.spec_index(ep_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
-        before.ep_mp.spec_index(ep_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
-        after.ep_mp.dom() == before.ep_mp.dom().remove(ep_ptr),
+        before.ep_mp.dom().contains(edp_ptr),
+        before.ep_mp.spec_index(edp_ptr).locking_thread() is None,
+        before.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
+        before.ep_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
+        after.ep_mp.dom() == before.ep_mp.dom().remove(edp_ptr),
         forall|e: RwLockEndpointPtr| #![trigger after.ep_mp.spec_index(e)] after.ep_mp.dom().contains(e) ==> after.ep_mp.spec_index(e) == before.ep_mp.spec_index(e),
         after.ctn_mp.dom() == before.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger after.ctn_mp.spec_index(c)]
@@ -35,11 +35,11 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
                 &&& b.view_rodata() == a.view_rodata()
                 &&& b.locking_thread() == a.locking_thread()
                 &&& b.control() == a.control()
-                &&& b.view_ghost() == if c == before.ep_mp.spec_index(ep_ptr).view().owning_container {
-                        ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(ep_ptr)), ..a.view_ghost() }
+                &&& b.view_ghost() == if c == before.ep_mp.spec_index(edp_ptr).view().owning_container {
+                        ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& after.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }
+                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(edp_ptr) { 1int } else { 0int }
             },
     ensures
         kernel_u_endpoint_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), thrd_ptr, index as int),
@@ -65,22 +65,22 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
-    kernel_thread_projection_at(before, thrd_ptr); kernel_endpoint_projection_at(before, ep_ptr);
+    kernel_thread_projection_at(before, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    let endpoint = pre.endpoint_map[ep_ptr];
+    let endpoint = pre.endpoint_map[edp_ptr];
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU {
         endpoint_descriptors: pre.thread_map[thrd_ptr].endpoint_descriptors.update(index as int, None),
         syscall_progress: after.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre.thread_map[thrd_ptr]
     }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
-    assert_maps_equal!(post.endpoint_map, pre.endpoint_map.remove(ep_ptr), e => {
+    assert_maps_equal!(post.endpoint_map, pre.endpoint_map.remove(edp_ptr), e => {
         if after.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
     });
     assert_maps_equal!(post.container_map, Map::new(pre.container_map.dom(), |c: RwLockContainerPtr| {
         let container = pre.container_map[c];
         ContainerU {
-            owned_endpoints: if c == endpoint.owning_container { container.owned_endpoints.remove(ep_ptr) } else { container.owned_endpoints },
-            quota_4k: if container.owned_pages.contains(ep_ptr) { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+            owned_endpoints: if c == endpoint.owning_container { container.owned_endpoints.remove(edp_ptr) } else { container.owned_endpoints },
+            quota_4k: if container.owned_pages.contains(edp_ptr) { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
         }
     }), c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
@@ -92,7 +92,7 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
 /// Releasing the endpoint held only at descriptor `index`, the lowest holding an endpoint, of the write-held killed thread
 /// `thrd_ptr` projects to `kernel_u_killed_thread_last_descriptor_released`, changes the projection, and changes no thread outside
 /// `thrd_ptr`'s container.
-pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { ctn_mp: after.ctn_mp, thrd_mp: after.thrd_mp, ep_mp: after.ep_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
@@ -100,7 +100,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
         before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
         before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
-        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(ep_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
         forall|j: int| #![trigger before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < index ==> before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
@@ -108,11 +108,11 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         after.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(index as int, None),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        before.ep_mp.dom().contains(ep_ptr),
-        before.ep_mp.spec_index(ep_ptr).locking_thread() is None,
-        before.ep_mp.spec_index(ep_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
-        before.ep_mp.spec_index(ep_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
-        after.ep_mp.dom() == before.ep_mp.dom().remove(ep_ptr),
+        before.ep_mp.dom().contains(edp_ptr),
+        before.ep_mp.spec_index(edp_ptr).locking_thread() is None,
+        before.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
+        before.ep_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
+        after.ep_mp.dom() == before.ep_mp.dom().remove(edp_ptr),
         forall|e: RwLockEndpointPtr| #![trigger after.ep_mp.spec_index(e)] after.ep_mp.dom().contains(e) ==> after.ep_mp.spec_index(e) == before.ep_mp.spec_index(e),
         after.ctn_mp.dom() == before.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger after.ctn_mp.spec_index(c)]
@@ -123,11 +123,11 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
                 &&& b.view_rodata() == a.view_rodata()
                 &&& b.locking_thread() == a.locking_thread()
                 &&& b.control() == a.control()
-                &&& b.view_ghost() == if c == before.ep_mp.spec_index(ep_ptr).view().owning_container {
-                        ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(ep_ptr)), ..a.view_ghost() }
+                &&& b.view_ghost() == if c == before.ep_mp.spec_index(edp_ptr).view().owning_container {
+                        ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& after.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(ep_ptr) { 1int } else { 0int }
+                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(edp_ptr) { 1int } else { 0int }
             },
     ensures
         kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
@@ -139,7 +139,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, ep_ptr, index);
+    kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index);
     kernel_thread_projection_at(after, thrd_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);

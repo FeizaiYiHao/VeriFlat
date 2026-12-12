@@ -302,7 +302,7 @@ pub(super) fn allocate_staged_4k_page_chain(
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         count == 0 ==> final(steps).view() == old(steps).view() && *final(krnl) == *old(krnl),
-        count > 0 ==> final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
+        count > 0 ==> final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
         old(steps).snapshot_k() == *old(krnl) || count > 0 ==> final(steps).snapshot_k() == *final(krnl),
         old(steps).snapshot_k() == *old(krnl) ==> final(steps).view() == old(steps).view(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -410,7 +410,7 @@ pub(super) fn allocate_staged_4k_page_chain(
         invariant
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             i == 0 ==> steps.view() == old(steps).view() && *krnl == *old(krnl) && steps.snapshot_u() == old(steps).snapshot_u(),
-            i > 0 ==> steps.view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
+            i > 0 ==> steps.view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
             i > 0 || old(steps).snapshot_k() == *old(krnl) ==> steps.snapshot_k() == *krnl,
             old(steps).snapshot_k() == *old(krnl) ==> steps.view() == old(steps).view(),
             forall|pt: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(pt)] old(lctx).pagetable_lock_map().dom().contains(pt) ==> old(krnl).pt_mp.dom().contains(pt),

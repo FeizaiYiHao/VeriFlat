@@ -11,7 +11,7 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
     l2i: L2Index, l2_p: PageMapPtr, l1_p: PageMapPtr, page_array: &PageLockedArray, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PointsTo<PageMap>>)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -46,7 +46,7 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -94,7 +94,7 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
         ret.view().addr() == l1_p,
         ret.view().is_init(),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -121,7 +121,7 @@ pub fn pagetable_map_remove_l3_entry(
     Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -157,7 +157,7 @@ pub fn pagetable_map_remove_l3_entry(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -224,7 +224,7 @@ pub fn pagetable_map_remove_l3_entry(
         ret.view().is_init(),
         ret.view().addr() == l2_p,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);

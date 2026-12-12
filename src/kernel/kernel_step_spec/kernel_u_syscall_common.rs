@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// The cpu and its running thread are write-locked, and the pagetable of the thread's process is locked in either mode.
-pub open spec fn thread_pagetable_op_locked(u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn current_process_pagetable_op_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_array.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thread->Some_0;
     let prc_ptr = u.thread_map.spec_index(thrd_ptr).owning_proc;
@@ -18,8 +18,8 @@ pub open spec fn thread_pagetable_op_locked(u: KernelU, cpu_id: CpuId) -> bool {
 }
 
 /// A pagetable operation holds its locks and the running thread records a syscall in progress.
-pub open spec fn thread_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
-    &&& thread_pagetable_op_locked(u, cpu_id)
+pub open spec fn current_process_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
+    &&& current_process_pagetable_op_locked(u, cpu_id)
     &&& u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress is Some
 }
 
@@ -62,12 +62,12 @@ pub open spec fn kernel_u_no_current_translation_overlaps_frame(u: KernelU, size
         u.iommu_tlb.dom().contains(did) && u.iommu_tlb.spec_index(did).tlb_4k.dom().contains(va) ==> !(frame < u.iommu_tlb.spec_index(did).tlb_4k.spec_index(va).addr + 0x1000 && u.iommu_tlb.spec_index(did).tlb_4k.spec_index(va).addr < end)
 }
 
-/// `va` keys an entry of `o` in its 4K, 2M or 1G mappings or its window locks that `n` no longer keys.
-pub open spec fn pagetable_key_dropped(o: PageTableU, n: PageTableU, va: VAddr) -> bool {
-    ||| o.mapping_4k.dom().contains(va) && !n.mapping_4k.dom().contains(va)
-    ||| o.mapping_2m.dom().contains(va) && !n.mapping_2m.dom().contains(va)
-    ||| o.mapping_1g.dom().contains(va) && !n.mapping_1g.dom().contains(va)
-    ||| o.pagetable_window_locks.dom().contains(WindowVa { va }) && !n.pagetable_window_locks.dom().contains(WindowVa { va })
+/// `va` keys an entry of `old_pagetable` in its 4K, 2M or 1G mappings or its window locks that `new_pagetable` no longer keys.
+pub open spec fn pagetable_key_dropped(old_pagetable: PageTableU, new_pagetable: PageTableU, va: VAddr) -> bool {
+    ||| old_pagetable.mapping_4k.dom().contains(va) && !new_pagetable.mapping_4k.dom().contains(va)
+    ||| old_pagetable.mapping_2m.dom().contains(va) && !new_pagetable.mapping_2m.dom().contains(va)
+    ||| old_pagetable.mapping_1g.dom().contains(va) && !new_pagetable.mapping_1g.dom().contains(va)
+    ||| old_pagetable.pagetable_window_locks.dom().contains(WindowVa { va }) && !new_pagetable.pagetable_window_locks.dom().contains(WindowVa { va })
 }
 
 /// `va` keys an entry of `pt` in its 4K, 2M or 1G mappings or its window locks.
@@ -76,29 +76,29 @@ pub open spec fn pagetable_has_key(pt: PageTableU, va: VAddr) -> bool {
     ||| pt.pagetable_window_locks.dom().contains(WindowVa { va })
 }
 
-/// Hiding a root entry of process `prc_ptr`'s page table drops from that table every 4K, 2M and 1G mapping and every window
+/// Hiding an L4 entry of process `prc_ptr`'s page table drops from that table every 4K, 2M and 1G mapping and every window
 /// lock under the lowest L4 index that still keys an entry and keeps everything else: every dropped key shares one L4 index,
 /// every key with that index is dropped, and no key of the table has a lower L4 index.
 #[verifier::opaque]
 pub open spec fn process_pagetable_lowest_l4_hidden(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let process = old_u.process_map.spec_index(prc_ptr);
-    let o = process.pagetable->Some_0;
-    let n = new_u.process_map.spec_index(prc_ptr).pagetable->Some_0;
+    let old_pagetable = process.pagetable->Some_0;
+    let new_pagetable = new_u.process_map.spec_index(prc_ptr).pagetable->Some_0;
     &&& process.pagetable is Some
-    &&& n.mapping_4k.dom().subset_of(o.mapping_4k.dom()) && n.mapping_2m.dom().subset_of(o.mapping_2m.dom()) && n.mapping_1g.dom().subset_of(o.mapping_1g.dom())
-    &&& n.pagetable_window_locks.dom().subset_of(o.pagetable_window_locks.dom())
-    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(o, n, va), pagetable_key_dropped(o, n, other_va)]
-        pagetable_key_dropped(o, n, va) && pagetable_key_dropped(o, n, other_va) ==> spec_v2l4index(va) == spec_v2l4index(other_va)
-    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(o, n, va), spec_v2l4index(other_va)]
-        pagetable_key_dropped(o, n, va) && spec_v2l4index(other_va) == spec_v2l4index(va)
-            ==> !n.mapping_4k.dom().contains(other_va) && !n.mapping_2m.dom().contains(other_va) && !n.mapping_1g.dom().contains(other_va) && !n.pagetable_window_locks.dom().contains(WindowVa { va: other_va })
-    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(o, n, va), pagetable_has_key(o, other_va)]
-        pagetable_key_dropped(o, n, va) && pagetable_has_key(o, other_va) ==> spec_v2l4index(va) <= spec_v2l4index(other_va)
+    &&& new_pagetable.mapping_4k.dom().subset_of(old_pagetable.mapping_4k.dom()) && new_pagetable.mapping_2m.dom().subset_of(old_pagetable.mapping_2m.dom()) && new_pagetable.mapping_1g.dom().subset_of(old_pagetable.mapping_1g.dom())
+    &&& new_pagetable.pagetable_window_locks.dom().subset_of(old_pagetable.pagetable_window_locks.dom())
+    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(old_pagetable, new_pagetable, va), pagetable_key_dropped(old_pagetable, new_pagetable, other_va)]
+        pagetable_key_dropped(old_pagetable, new_pagetable, va) && pagetable_key_dropped(old_pagetable, new_pagetable, other_va) ==> spec_v2l4index(va) == spec_v2l4index(other_va)
+    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(old_pagetable, new_pagetable, va), spec_v2l4index(other_va)]
+        pagetable_key_dropped(old_pagetable, new_pagetable, va) && spec_v2l4index(other_va) == spec_v2l4index(va)
+            ==> !new_pagetable.mapping_4k.dom().contains(other_va) && !new_pagetable.mapping_2m.dom().contains(other_va) && !new_pagetable.mapping_1g.dom().contains(other_va) && !new_pagetable.pagetable_window_locks.dom().contains(WindowVa { va: other_va })
+    &&& forall|va: VAddr, other_va: VAddr| #![trigger pagetable_key_dropped(old_pagetable, new_pagetable, va), pagetable_has_key(old_pagetable, other_va)]
+        pagetable_key_dropped(old_pagetable, new_pagetable, va) && pagetable_has_key(old_pagetable, other_va) ==> spec_v2l4index(va) <= spec_v2l4index(other_va)
     &&& new_u == (KernelU {
         process_map: old_u.process_map.insert(prc_ptr, ProcessU {
             pagetable: Some(PageTableU {
-                mapping_4k: o.mapping_4k.restrict(n.mapping_4k.dom()), mapping_2m: o.mapping_2m.restrict(n.mapping_2m.dom()), mapping_1g: o.mapping_1g.restrict(n.mapping_1g.dom()),
-                pagetable_window_locks: o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()), ..o
+                mapping_4k: old_pagetable.mapping_4k.restrict(new_pagetable.mapping_4k.dom()), mapping_2m: old_pagetable.mapping_2m.restrict(new_pagetable.mapping_2m.dom()), mapping_1g: old_pagetable.mapping_1g.restrict(new_pagetable.mapping_1g.dom()),
+                pagetable_window_locks: old_pagetable.pagetable_window_locks.restrict(new_pagetable.pagetable_window_locks.dom()), ..old_pagetable
             }),
             ..process
         }),
@@ -117,10 +117,10 @@ pub open spec fn iommu_table_4k_empty(iommu_table: PageTableU) -> bool {
     forall|iova: VAddr| #![trigger iommu_table.mapping_4k.dom().contains(iova)] !iommu_table.mapping_4k.dom().contains(iova)
 }
 
-/// The attached flags of `table` after every function in `functions` is detached.
-pub open spec fn pci_functions_detached_attached(table: IommuRootTableU, functions: Set<PciBdf>) -> PerBdf<bool> {
+/// The attached flags of `iommu_root_table` after every function in `functions` is detached.
+pub open spec fn pci_attached_after_detach(iommu_root_table: IommuRootTableU, functions: Set<PciBdf>) -> PerBdf<bool> {
     Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
-        |function: int| table.attached.spec_index(bus).spec_index(device).spec_index(function) && !functions.contains((bus as usize, device as usize, function as usize)))))
+        |function: int| iommu_root_table.attached.spec_index(bus).spec_index(device).spec_index(function) && !functions.contains((bus as usize, device as usize, function as usize)))))
 }
 
 /// Process `prc_ptr` gives up its PCI functions under lock holder `thread_id`: a process with an IOMMU table write-locks it, every
@@ -130,7 +130,7 @@ pub open spec fn process_pci_functions_released(old_u: KernelU, new_u: KernelU, 
     let process = old_u.process_map.spec_index(prc_ptr);
     let pagetable = process.pagetable->Some_0;
     let functions = pagetable.pci_functions.dom();
-    let table = old_u.iommu_root_table;
+    let iommu_root_table = old_u.iommu_root_table;
     new_u == (KernelU {
         process_map: old_u.process_map.insert(prc_ptr, ProcessU {
             pagetable: Some(PageTableU { pci_functions: Map::empty(), ..pagetable }),
@@ -138,8 +138,8 @@ pub open spec fn process_pci_functions_released(old_u: KernelU, new_u: KernelU, 
             ..process
         }),
         iommu_root_table: IommuRootTableU {
-            owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_released(table.owners, functions) },
-            attached: if process.iommu_table is Some { pci_functions_detached_attached(table, functions) } else { table.attached },
+            owners: if functions == Set::<PciBdf>::empty() { iommu_root_table.owners } else { pci_owners_after_release(iommu_root_table.owners, functions) },
+            attached: if process.iommu_table is Some { pci_attached_after_detach(iommu_root_table, functions) } else { iommu_root_table.attached },
         },
         iommu_tlb: if process.iommu_table is Some && process.iommu_table->Some_0.did is Some {
             old_u.iommu_tlb.insert(process.iommu_table->Some_0.did->Some_0, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
@@ -159,8 +159,8 @@ pub open spec fn process_iommu_leaf_removed(old_u: KernelU, new_u: KernelU, prc_
     &&& iommu_table.lock_state is WriteLocked
     &&& kept.subset_of(iommu_table.mapping_4k.dom())
     &&& removed.len() == 1
-    &&& forall|iova: VAddr, other: VAddr| #![trigger removed.contains(iova), iommu_table.mapping_4k.dom().contains(other)]
-        removed.contains(iova) && iommu_table.mapping_4k.dom().contains(other) ==> iova <= other
+    &&& forall|iova: VAddr, other_iova: VAddr| #![trigger removed.contains(iova), iommu_table.mapping_4k.dom().contains(other_iova)]
+        removed.contains(iova) && iommu_table.mapping_4k.dom().contains(other_iova) ==> iova <= other_iova
     &&& new_u == (KernelU {
         process_map: old_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { mapping_4k: iommu_table.mapping_4k.restrict(kept), ..iommu_table }), ..process }),
         ..old_u

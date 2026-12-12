@@ -44,8 +44,8 @@ pub proof fn cpu_current_pcid_pagetable_match_at(cpu_arr: CpuLockedArray, dflt_p
         pcid != KERNEL_DEFAULT_PCID,
     ensures
         cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr == pt_ptr
+            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some
+            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr == pt_ptr
             ==>
             cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr)
             && cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == pt_mp.spec_index(pt_ptr).view().higher.cr3,

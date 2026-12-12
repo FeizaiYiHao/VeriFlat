@@ -13,7 +13,7 @@ metadata:
 - There is no software IOID or DID allocator. The VT-d DID is a per-IOMMU-table
   identity: `PageTable.did: Option<VtdDomainId>` (always `None` for CPU
   tables, `did_wf`), projected as `PageTableU.did`. A new table has `None`.
-- `pci_bdf_did(bus, device, function) = bus * 256 + device * 8 + function` is
+- `pci_bdf_flat_index(bus, device, function) = bus * 256 + device * 8 + function` is
   only a function's candidate DID (and its flat slot index); `pci_bdf_of_did`
   is its inverse and `pci_bdf_lt` the lexicographic B/D/F order, which equals
   the flat slot order.
@@ -165,7 +165,7 @@ metadata:
   the table first, so it has no DID and its present leaves are removed
   directly with `reclaim_detached_iommu_4k_page`; a kill_container scope
   hides each leaf and then unmaps it, also without a flush.
-  `iommu_table_perms_wf` allows hidden leaves only while the table is
+  `iommu_table_objects_wf` allows hidden leaves only while the table is
   write-locked.
 - Pages count IOMMU references in `Page.iommu_mappings`; `ref_count` is
   `mappings.len() + iommu_mappings.len()`, and `page_mappings_iommu_table_wf` ties the

@@ -72,7 +72,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_page_tables(
         assert(pre.pg_arr.spec_index(pg_idx).view().view().mappings().contains((pagetable, va)) && pre.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().len() == 0) by {
             reveal(mapped_4k_page_pagetable_wf); page_array_wf_at(pre.pg_arr, pg_idx);
         };
-        reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(page_array_wf);
+        reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf);
     };
     pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
@@ -246,7 +246,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_allocator_quota_wf(
     reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
     assert(container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
-            reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_perms_wf);
+            reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
             unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
             one_member_changed_implies_thread_pending_4k_fold_sums_changed_by_forall(thrd_ptr,
                 if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int }, depth as int,
@@ -330,7 +330,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_memory_management_inv(
         reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
         if depth < thread.container_depth {
-            container_perms_wf_at(pre.ctn_mp, thread.owning_container);
+            container_objects_wf_at(pre.ctn_mp, thread.owning_container);
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
         }
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
@@ -372,7 +372,7 @@ pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
             &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -432,8 +432,8 @@ pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
 {
     reveal(reclaim_last_4k_mapping_to_cpu_cache_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(page_array_wf); reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
-        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); reveal(thread_ipc_transit_wf);
+        reveal(page_array_wf); reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
+        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(thread_ipc_transit_wf);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     reclaim_last_4k_mapping_to_cpu_cache_eof_memory_management_inv(pre, post, pagetable, va, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
@@ -444,7 +444,7 @@ pub(super) proof fn reclaim_last_4k_mapping_to_cpu_cache_eof(
         reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
     };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
-    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k =~= whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).user_view(LockStateU::Unlocked).mapping_4k);
+    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).to_u(LockStateU::Unlocked).mapping_4k =~= whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).to_u(LockStateU::Unlocked).mapping_4k);
     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by {
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr);

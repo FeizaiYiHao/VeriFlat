@@ -87,11 +87,11 @@ verus! {
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+            thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         }
         let thread_ref = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
-        let ep_idx = match thread_ref.pager_endpoint_index {
-            Some(ep_idx) => ep_idx,
+        let edp_idx = match thread_ref.pager_endpoint_index {
+            Some(edp_idx) => edp_idx,
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
@@ -104,14 +104,14 @@ verus! {
                 return RetValueType::ErrorNoPager;
             },
         };
-        let ep_ptr = match *thread_ref.endpoint_descriptors.get(ep_idx) {
-            Some(ep_ptr) => ep_ptr,
+        let edp_ptr = match *thread_ref.endpoint_descriptors.get(edp_idx) {
+            Some(edp_ptr) => edp_ptr,
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
                 proof {
                     assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                     assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
-                    ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, ThreadState::CALLING { in_interrupt: true }, true, Some(RetValueType::ErrorInvalidEndpoint));
+                    ipc_entry_result_from_k(&*old(krnl), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: true }, true, Some(RetValueType::ErrorInvalidEndpoint));
                     page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::ErrorInvalidEndpoint));
                     page_fault_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), cpu_id, error_code, addr, rip, flushed_default_pcid,
                         flushed_pcid, RetValueType::ErrorInvalidEndpoint);
@@ -119,29 +119,29 @@ verus! {
                 return RetValueType::ErrorInvalidEndpoint;
             },
         };
-        let entry = match ipc_lock_entry_endpoint(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::CALLING { in_interrupt: true }, payload, true, false, prc_ptr,
-            thrd_ptr, ep_ptr, Tracked(cpu_lock_perm), Tracked(thread_lock_perm)) {
+        let entry = match ipc_lock_entry_endpoint(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: true }, payload, true, false, prc_ptr,
+            thrd_ptr, edp_ptr, Tracked(cpu_lock_perm), Tracked(thread_lock_perm)) {
             Ok(entry) => entry,
             // Unreachable: `ipc_lock_entry_endpoint` rejects only a non-blocking entry.
             Err(ret) => return ret,
         };
-        let IpcEntryLocked { process_ptr: prc_ptr, current_thread_ptr: current_thrd_ptr, endpoint_ptr: ep_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm } = entry;
+        let IpcEntryLocked { process_ptr: prc_ptr, current_thread_ptr: current_thrd_ptr, endpoint_ptr: edp_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm } = entry;
         if queue_len == 0 || queue_is_send {
-            let ret = ipc_block_current(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, ThreadState::CALLING { in_interrupt: true }, payload,
+            let ret = ipc_block_current(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, edp_idx, ThreadState::CALLING { in_interrupt: true }, payload,
                 cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
             proof {
-                ipc_call_trace_block_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, true, payload, flushed_default_pcid, flushed_pcid);
+                ipc_call_trace_block_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, true, payload, flushed_default_pcid, flushed_pcid);
                 page_fault_entry_result_from_k(&*old(krnl), cpu_id, Some(RetValueType::CpuIdle));
-                ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
+                ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx,
                     error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret);
             }
             return ret;
         }
-        let ret = ipc_call_rendezvous_from_queue(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, ThreadState::CALLING { in_interrupt: true },
+        let ret = ipc_call_rendezvous_from_queue(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, edp_idx, ThreadState::CALLING { in_interrupt: true },
             payload, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
         proof {
             page_fault_entry_result_from_k(&*old(krnl), cpu_id, ipc_entry_result_of_ret(ret));
-            ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
+            ipc_call_trace_implies_page_fault_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), *old(krnl), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx,
                 error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret);
         }
         ret

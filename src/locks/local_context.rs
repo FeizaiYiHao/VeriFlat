@@ -3,6 +3,8 @@ use vstd::assert_sets_equal;
 use crate::*;
 
 verus! {
+/// Two-phase locking state of one section: `Acquire` until its first unlock (or `enter_kernel_view_release`), `Release`
+/// from then on; a step boundary starts the next section in `Acquire`. A lock acquisition requires and keeps `Acquire`.
 pub tracked enum LockPhase {
     Acquire,
     Release,
@@ -32,7 +34,7 @@ pub open spec fn typed_lock_map_contains_mode<K>(map: Map<K, TypedHeldLock>, key
     map.dom().contains(key) && map.index(key).mode == mode
 }
 
-/// Per-thread record of held locks, one typed map per kernel object kind.
+/// Record of the locks held by the kernel execution of one cpu, one typed map per kernel object kind.
 ///
 /// Every entry records the exact ordering id and mode used by the physical
 /// lock; deadlock freedom is checked directly on these maps by
