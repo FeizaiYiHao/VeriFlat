@@ -75,7 +75,7 @@ pub open spec fn mmap_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     &&& !(progress->Mmap4k_phase is Fill) ==> map_4k_directory_rank(progress->Mmap4k_directory) < map_4k_directory_rank(dir)
     &&& dir is L3 ==> !new_windows.dom().filter(|w: WindowVa| va_range_2m_windows(progress->Mmap4k_range).contains(w)).subset_of(old_windows.dom())
     &&& dir is L3 ==> forall|w: WindowVa| #![trigger new_windows.dom().contains(w)] new_windows.dom().contains(w) && !old_windows.dom().contains(w)
-        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, spec_v2l4index(w.va), spec_v2l3index(w.va), progress->Mmap4k_range, cpu_id)
+        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, w.l4i(), w.l3i(), progress->Mmap4k_range, cpu_id)
     &&& !(dir is L3) ==> new_windows == old_windows
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(new_progress), ..thread }),
@@ -124,7 +124,7 @@ pub open spec fn mmap_2m_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     &&& dir is L3 || (dir is L4 && !(progress->Mmap2m_directory is L4))
     &&& dir is L3 ==> !new_windows.dom().filter(|w: WindowVa| va_range_2m_windows(progress->Mmap2m_range.covering_4k_range()).contains(w)).subset_of(old_windows.dom())
     &&& dir is L3 ==> forall|w: WindowVa| #![trigger new_windows.dom().contains(w)] new_windows.dom().contains(w) && !old_windows.dom().contains(w)
-        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, spec_v2l4index(w.va), spec_v2l3index(w.va), progress->Mmap2m_range.covering_4k_range(), cpu_id)
+        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, w.l4i(), w.l3i(), progress->Mmap2m_range.covering_4k_range(), cpu_id)
     &&& !(dir is L3) ==> new_windows == old_windows
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(new_progress), ..thread }),
@@ -136,8 +136,8 @@ pub open spec fn mmap_2m_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// `m` plus the 512 windows of a new L2 page under the L3 entry of `va`: the window of `va` starts write-locked by `thread_id`, the
 /// others unlocked.
 pub open spec fn pagetable_window_locks_after_new_l2_page_of(m: Map<WindowVa, LockStateU>, va: VAddr, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
-        |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if spec_v2l2index(w.va) == spec_v2l2index(va) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
+    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), i, 0usize)) }, |w: WindowVa| w.l2i()),
+        |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if w.l2i() == spec_v2l2index(va) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
 }
 
 /// A BAR mapping directory step starts under the cpu, its running thread and the table's lock with a 4K BAR mapping in progress

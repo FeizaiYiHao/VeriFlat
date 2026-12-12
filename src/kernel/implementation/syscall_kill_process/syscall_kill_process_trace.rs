@@ -1134,7 +1134,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
         step_pre.process_map[kill_process_target(step_pre, cpu_id)].pcid == pcid,
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
+    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_target_process_tlb_flush_step);
     if step_pre != step_post {
         assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: step_pre, new_u: step_post }));
     }

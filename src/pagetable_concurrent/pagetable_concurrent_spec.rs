@@ -252,12 +252,10 @@ impl PageTableHigher {
             #![trigger self.l3_tables.view().dom().contains(pi), self.l3_tables.view().dom().contains(pj)]
             self.l3_tables.view().dom().contains(pi) && self.l3_tables.view().dom().contains(pj) ==> forall|l3i: L3Index, l3j: L3Index|
                 #![trigger self.l3_entry(pi, l3i), self.l3_entry(pj, l3j)]
-                pei_valid(l3i) && pei_valid(l3j)
-                && (self.l3_entry(pi, l3i).perm.present || self.l3_entry(pi, l3i).perm.kernel_present) && !self.l3_entry(pi, l3i).perm.ps
-                && (self.l3_entry(pj, l3j).perm.present || self.l3_entry(pj, l3j).perm.kernel_present) && !self.l3_entry(pj, l3j).perm.ps ==> {
-                    &&& pi != pj ==> self.l3_entry(pi, l3i).addr != self.l3_entry(pj, l3j).addr
-                    &&& pi == pj && l3i != l3j ==> self.l3_entry(pi, l3i).addr != self.l3_entry(pj, l3j).addr
-                }
+                (pi, l3i) != (pj, l3j) && pei_valid(l3i) && pei_valid(l3j)
+                    && (self.l3_entry(pi, l3i).perm.present || self.l3_entry(pi, l3i).perm.kernel_present) && !self.l3_entry(pi, l3i).perm.ps
+                    && (self.l3_entry(pj, l3j).perm.present || self.l3_entry(pj, l3j).perm.kernel_present) && !self.l3_entry(pj, l3j).perm.ps
+                    ==> self.l3_entry(pi, l3i).addr != self.l3_entry(pj, l3j).addr
     }
 
     /// L4/L3 half of `PageTable::user_only`: every present user L4 or L3 entry has the user bit.
@@ -689,10 +687,9 @@ impl WholePageTable {
             #![trigger self.lower.l2_perms.dom().contains(pi), self.lower.l2_perms.dom().contains(pj)]
             self.lower.l2_perms.dom().contains(pi) && self.lower.l2_perms.dom().contains(pj) ==> forall|l2i: L2Index, l2j: L2Index|
                 #![trigger pei_valid(l2i), pei_valid(l2j), self.lower.l2_entry(pi, l2i), self.lower.l2_entry(pj, l2j)]
-                pei_valid(l2i) && pei_valid(l2j) && self.lower.l2_page_map(pi).entry_lock(l2i).l1_table() is Some && self.lower.l2_page_map(pj).entry_lock(l2j).l1_table() is Some ==> {
-                    &&& pi != pj ==> self.lower.l2_entry(pi, l2i).addr != self.lower.l2_entry(pj, l2j).addr
-                    &&& pi == pj && l2i != l2j ==> self.lower.l2_entry(pi, l2i).addr != self.lower.l2_entry(pj, l2j).addr
-                }
+                (pi, l2i) != (pj, l2j) && pei_valid(l2i) && pei_valid(l2j)
+                    && self.lower.l2_page_map(pi).entry_lock(l2i).l1_table() is Some && self.lower.l2_page_map(pj).entry_lock(l2j).l1_table() is Some
+                    ==> self.lower.l2_entry(pi, l2i).addr != self.lower.l2_entry(pj, l2j).addr
     }
 
     /// Every L1 page that an L2 entry owns is initialized and well formed, and its present entries are 4K leaves.
