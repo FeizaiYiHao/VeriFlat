@@ -56,10 +56,17 @@
   `kernel_k_to_kernel_u(..)`/`kernel_k_to_nonlock_kernel_u(..)` clauses in an
   exec fn's requires/ensures. Exec holds K facts and calls wrapper-layer K-to-U
   step lemmas, step-boundary wrappers, and the operation's trace lemmas. The only
-  U in exec contracts is the public syscall trace/result ensures stated on
-  `steps.view()`/`nonlock_view()`, or on a whole
-  `kernel_k_to_kernel_u(*old(krnl))` or `*final(krnl)` passed to a trace or
-  result spec.
+  U in exec contracts is a whole projection handed unopened to a U spec of the
+  operation: the public syscall trace/result ensures stated on
+  `steps.view()`/`nonlock_view()` or on a whole
+  `kernel_k_to_kernel_u(*old(krnl))` or `*final(krnl)`, and a step or step_pre
+  spec applied to whole projections such as
+  `kernel_k_to_kernel_u(old(steps).snapshot_k())` and
+  `kernel_k_to_kernel_u(*old(krnl))` (in ensures when the function takes the
+  step, in requires when a helper continues after a step its caller took).
+  Field-level projection clauses stay forbidden, and the exec body still neither
+  reveals nor reasons about that spec: it only passes the fact to the
+  operation's trace lemma.
 - Exec equations are K-only transition proofs. An exec equation holds concrete
   K facts, establishes S (which map entries and lock states changed) and
   typed-lock-map alignment, and proves its callees' preconditions. It closes no

@@ -10,7 +10,7 @@ use super::syscall_ipc_spec::*;
 use super::syscall_ipc_share_caller_4k_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_share_caller_4k_trace::*;
-use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check, share_caller_4k_share_and_exit};
+use super::syscall_ipc_share_caller_4k_share::{share_caller_4k_check, share_caller_4k_enter_read_and_share};
 use super::syscall_ipc_share_caller_4k_fill::share_caller_4k_fill_attempt;
 
 verus! {
@@ -107,28 +107,16 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         proof {
             share_caller_4k_enter_step_pre_from_k(&*old(krnl), &tables_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range,
                 target_range, Map4kPhase::Read);
-            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-            krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
             kernel_cpu_thread_lock_states_changed_implies_u_step(&*old(krnl), &held_k, &*old(lctx), cpu_id, thrd_ptr, None);
             kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies_u_step(&held_k, &locked_k, caller_ptr, caller_process, target_pagetable, thrd_ptr);
             kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(&locked_k, &entered_k, cpu_id, false, prc_ptr, caller_process, source_pagetable, target_pagetable, thrd_ptr);
             share_caller_4k_enter_step_from_u(&*old(krnl), &held_k, &locked_k, &entered_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable,
                 source_range, target_range);
-            share_caller_4k_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(entered_k), cpu_id, source_range, target_range,
-                Map4kPhase::Read);
-            va_range_2m_windows_contains_window_of_first_n_pages(source_range, len as int); va_range_2m_windows_contains_window_of_first_n_pages(target_range, len as int);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-            assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, &source_range)) by {
-                container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
-                container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
-            };
         }
-        let ghost entered = steps.view();
-        share_caller_4k_share_and_exit(krnl, &source_range, &target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable, target_pagetable,
-            Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_perm),
-            Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(len), Ghost(Map4kPhase::Read), Ghost(false), Ghost(entered), Ghost(*old(krnl)));
-        return (RetValueType::Success, Ghost(kernel_k_to_kernel_u(*old(krnl))));
+        share_caller_4k_enter_read_and_share(krnl, &source_range, &target_range, cpu_id, Ghost(prc_ptr), thrd_ptr, caller_ptr, caller_process, ctn_ptr, source_pagetable,
+            target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_perm), Tracked(thread_perm), Tracked(caller_perm), Tracked(source_perm), Tracked(target_perm),
+            Tracked(source_windows), Tracked(target_windows), Ghost(source_va), Ghost(target_va), Ghost(len));
+        return (RetValueType::Success, Ghost(steps.view()[0].old_u));
     }
     if user {
         ipc_pages_unlock_pair_windows::<false>(krnl, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx), Tracked(&source_perm),
