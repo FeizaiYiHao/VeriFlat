@@ -32,6 +32,8 @@ impl Merge2mCursorQueue {
         &&& forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> self.cursors.view().spec_index(i).wf()
     }
 
+    /// Opaque: the trigger `spec_index(i)` instantiates `spec_index((i - 1) / 2)` and so feeds itself in every scanner proof.
+    #[verifier::opaque]
     pub open spec fn ordered_from(&self, first: usize) -> bool {
         forall|i: int| #![trigger self.cursors.view().spec_index(i)] 1 <= i < NUM_CPUS + 1 && (i - 1) / 2 >= first ==>
             self.cursors.view().spec_index((i - 1) / 2).pg_ptr <= self.cursors.view().spec_index(i).pg_ptr
@@ -72,6 +74,7 @@ impl Merge2mCursorQueue {
             forall|i: int| #![trigger final(self).cursors.view().spec_index(i)] 0 <= i < first ==>
                 final(self).cursors.view().spec_index(i) == old(self).cursors.view().spec_index(i),
     {
+        proof { reveal(Merge2mCursorQueue::ordered_from); }
         let mut hole = first;
         while hole < (NUM_CPUS + 1) / 2
             invariant
@@ -99,7 +102,7 @@ impl Merge2mCursorQueue {
             let child_cursor = *self.cursors.get(child);
             let hole_cursor = *self.cursors.get(hole);
             if hole_cursor.pg_ptr <= child_cursor.pg_ptr {
-                assert(self.ordered_from(first)) by { broadcast use vstd::arithmetic::div_mod::lemma_fundamental_div_mod; };
+                assert(self.ordered_from(first)) by { reveal(Merge2mCursorQueue::ordered_from); broadcast use vstd::arithmetic::div_mod::lemma_fundamental_div_mod; };
                 return;
             }
             self.swap_cursors(hole, child);
@@ -116,6 +119,7 @@ impl Merge2mCursorQueue {
             ret.wf(),
             ret.cursors.view().to_multiset() == cursors.view().to_multiset(),
     {
+        proof { reveal(Merge2mCursorQueue::ordered_from); }
         let mut ret = Merge2mCursorQueue { cursors };
         let mut first = (NUM_CPUS + 1) / 2;
         while first > 0
@@ -142,6 +146,7 @@ impl Merge2mCursorQueue {
                 self.cursors.view().spec_index(i).node is None,
             forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> ret.pg_ptr <= self.cursors.view().spec_index(i).pg_ptr,
     {
+        proof { reveal(Merge2mCursorQueue::ordered_from); }
         *self.cursors.get(0)
     }
 
@@ -155,6 +160,7 @@ impl Merge2mCursorQueue {
             final(self).cursors.view().to_multiset() == old(self).cursors.view().update(0,
                 Merge2mCursor { pg_ptr: page, node, source: old(self).cursors.view().spec_index(0).source }).to_multiset(),
     {
+        proof { reveal(Merge2mCursorQueue::ordered_from); }
         let old_min = *self.cursors.get(0);
         self.cursors.set(0, Merge2mCursor { pg_ptr: page, node, source: old_min.source });
         self.sift_down(0);

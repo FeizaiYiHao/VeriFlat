@@ -2,6 +2,10 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_unmap_2m_spec::*;
+#[cfg(all(verus_keep_ghost, feature = "split-crates"))]
+use veriflat_alloc_page::free_2m_page::refund_unmap_2m_quota_trace::refund_unmap_2m_steps_from_k;
+#[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
+use crate::kernel::implementation::free_2m_page::refund_unmap_2m_quota_trace::refund_unmap_2m_steps_from_k;
 
 verus! {
 /// The entry state's K facts on the running thread's cpu, process, and pagetable decide the unmap result `ret`.
@@ -453,42 +457,58 @@ pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
     reveal(unmap_2m_record_flush_step); reveal(unmap_2m_middle_step);
 }
 
-/// 2M quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
-/// amount `direct` and only when it would take the thread's quota `quota` past the cap, after middle steps that start at `start`
-/// leave only middle steps.
-pub(super) proof fn unmap_2m_middle_steps_from_refund(
-    steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
-    progress: Option<SyscallProgress>, quota: usize, direct: usize,
+/// 2M quota refunds to the caller's container chain from the refund snapshots `refunds` to `posts`, taken from `entry` held as `held`
+/// after the flush is recorded, which credit the thread's container only with the thread's direct pending amount and only when it
+/// would take the thread's quota past the cap, after middle steps that start at `start` leave only middle steps.
+pub(super) proof fn unmap_2m_container_refund_middle_steps_from_k(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, refunds: Seq<KernelK>, posts: Seq<KernelK>, entry: &KernelK, held: &LocalContext, cpu_id: CpuId,
+    thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot, range: VaRange2m,
 )
     requires
-        index_valid(NUM_CPUS, cpu_id),
-        0 <= start <= before.len() <= steps.view().len(),
+        0 <= start <= before.len(),
+        steps.view().len() == before.len() + refunds.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        progress is Some,
-        progress->Some_0 is Unmap2m,
-        progress->Some_0->Unmap2m_unmapped == progress->Some_0->Unmap2m_range.len,
-        progress->Some_0->Unmap2m_flushed,
-        direct == 0 || quota + direct > THREAD_QUOTA_2M_REFUND_CAP,
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
-            let old_u = steps.view()[j].old_u;
-            &&& kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
-            &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
-            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
-            &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
-            &&& old_u.thrd_mp[thrd_ptr].owning_ctn == ctn_ptr
-            &&& old_u.thrd_mp[thrd_ptr].quota_2m == quota
-            &&& steps.view()[j].new_u.ctn_mp[ctn_ptr] != old_u.ctn_mp[ctn_ptr] ==> 0 < direct && steps.view()[j].new_u.ctn_mp[ctn_ptr].quota_2m == old_u.ctn_mp[ctn_ptr].quota_2m + direct
-            &&& old_u.thrd_mp[thrd_ptr].owning_prc == prc_ptr
-            &&& old_u.thrd_mp[thrd_ptr].syscall_progress == progress
-            &&& old_u.prc_mp.dom().contains(prc_ptr)
-            &&& old_u.prc_mp[prc_ptr].pt is Some
-            &&& !(old_u.prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked)
+        posts.len() == refunds.len(),
+        entry.inv(),
+        typed_lock_maps_aligned(entry, held),
+        held.cpu_id() == cpu_id,
+        index_valid(NUM_CPUS, cpu_id),
+        typed_lock_map_contains_mode(held.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(held.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(held.process_lock_map(), entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc, TypedLockMode::Write) || !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),
+        typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Read),
+        entry.thrd_mp.dom().contains(thrd_ptr),
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: true }),
+        entry.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == 0
+            || entry.thrd_mp.spec_index(thrd_ptr).view().quota_2m + entry.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() > THREAD_QUOTA_2M_REFUND_CAP,
+        !entry.prc_mp.spec_index(prc_ptr).view().zombie,
+        entry.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
+        forall|k: int| #![trigger refunds[k]] 0 <= k < refunds.len() ==> {
+            let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
+            let q_pre = refunds[k].allc_2m_mp.spec_index(refunds[k].ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().allc_ptr_2m).quota.view().view();
+            let q_post = posts[k].allc_2m_mp.spec_index(posts[k].ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().allc_ptr_2m).quota.view().view();
+            &&& steps.view()[before.len() + k].old_u == kernel_k_to_kernel_u(refunds[k])
+            &&& kernel_u_container_quota_2m_increased(steps.view()[before.len() + k].old_u, steps.view()[before.len() + k].new_u, thread.owning_ctn)
+            &&& steps.view()[before.len() + k].new_u == kernel_k_to_kernel_u(posts[k])
+            &&& q_post != q_pre ==> 0 < thread.direct_free_quota_pending_2m.view() && q_post == q_pre + thread.direct_free_quota_pending_2m.view()
+            &&& refunds[k].inv()
+            &&& typed_lock_maps_aligned(&refunds[k], held)
+            &&& refunds[k].thrd_mp.dom().contains(thrd_ptr)
+            &&& refunds[k].thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: refunds[k].thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m,
+                indirect_free_quota_pending_2m: refunds[k].thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..entry.thrd_mp.spec_index(thrd_ptr).view() })
+            &&& held_processes_unchanged(entry.prc_mp, refunds[k].prc_mp, held)
+            &&& held_cpus_unchanged(entry.cpu_arr, refunds[k].cpu_arr, held)
+            &&& refunds[k].cpu_op.view().view()[held.cpu_id() as int] == entry.cpu_op.view().view()[held.cpu_id() as int]
         },
     ensures
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
-{ reveal(unmap_2m_middle_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); }
+{
+    refund_unmap_2m_steps_from_k(steps.view(), before.len() as int, refunds, posts, entry, held, thrd_ptr, refunds.len() as int);
+    reveal(unmap_2m_middle_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step);
+}
 
 /// Moving the direct pending 2M quota of the running thread `thrd_ptr` into its 2M quota, which stays at most
 /// `THREAD_QUOTA_2M_REFUND_CAP`, from `pre` to `post` after the flush is recorded and under the unmap locks, and recording it after

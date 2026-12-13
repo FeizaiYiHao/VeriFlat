@@ -64,8 +64,6 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_queue_facts(pre: Merge2mScann
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) + 1 == pre.remaining_work(krnl.allc_4k_mp.spec_index(allocator)),
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) >= 0,
 {
-    hide(Merge2mCursorQueue::wf);
-    assert(pre.queue.cursors_wf() && post.queue.cursors_wf()) by { reveal(Merge2mCursorQueue::wf); };
     let before = pre.queue.cursors.view();
     let cursor = before.spec_index(0);
     let updated = before.update(0, next);
@@ -364,7 +362,7 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_page_remains(pr
                 && post.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
         }),
 {
-    hide(Merge2mScanner::candidate_prefix_valid); hide(Merge2mCursorQueue::wf);
+    hide(Merge2mScanner::candidate_prefix_valid);
     assert({
         &&& pre.queue.wf()
         &&& pre.queue.cursors.view().map_values(Merge2mCursor::source_value()).no_duplicates()
@@ -440,7 +438,6 @@ pub proof fn merge_2m_scan_page_eof_implies_complete_candidate_safety(krnl: &Ker
         forall|page: PageIndex| #![trigger krnl.pg_arr.lock_id_by_index(page)] scanner.candidate.head <= page < scanner.candidate.head + 512 ==>
             krnl.pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR,
 {
-    hide(merge_2m_source_pages);
     scanner.candidate_prefix_valid_wf_at(krnl, allocator, (scanner.candidate.head + 511) as usize);
     reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
 }
@@ -480,7 +477,6 @@ pub proof fn merge_2m_scan_page_eof_implies_scanner_wf(pre: Merge2mScanner, post
         complete ==> !pre.returned_heads.view().contains(post.candidate.head),
         complete ==> forall|head: PageIndex| #![trigger pre.returned_heads.view().contains(head)] pre.returned_heads.view().contains(head) ==> head < post.candidate.head,
 {
-    hide(Merge2mScanner::unscanned_pages); hide(merge_2m_source_pages); hide(Merge2mCursorQueue::wf);
     merge_2m_scan_page_eof_implies_cursor_coverage(pre, post, krnl, allocator, next);
     merge_2m_scan_page_eof_implies_candidate_prefix(pre, post, krnl, allocator, index, next, complete);
     assert(post.initial_pgs.view() == post.consumed_pgs.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {
