@@ -94,6 +94,9 @@ pub open spec fn create_process_sharing_pcid_from_staged_pages_eof_transition_fr
             &&& post.pt_mp.spec_index(pt_ptr) == pre.pt_mp.spec_index(pt_ptr)
         }
     &&& forall|pt_ptr: RwLockPageTableRoot|
+        #![trigger post.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr]
+        post.pt_mp.dom().contains(pt_ptr) && pt_ptr != pagetable_pg_ptr ==> post.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr == pre.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr
+    &&& forall|pt_ptr: RwLockPageTableRoot|
         #![trigger post.pt_mp.view().spec_index(pt_ptr).is_init()]
         post.pt_mp.dom().contains(pt_ptr) && pt_ptr != pagetable_pg_ptr ==> {
             &&& post.pt_mp.view().spec_index(pt_ptr).is_init()
@@ -922,7 +925,7 @@ pub(crate) proof fn create_process_sharing_pcid_from_staged_pages_eof_process_ma
         };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
-        assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
+        assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { container_kill_mark_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr); reveal(container_kill_mark_wf); reveal(LockedMap::spec_index); };
         assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, parent_ptr); };
         assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
         assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };

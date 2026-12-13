@@ -418,7 +418,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_pagetable(
     ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
     requires
-        process_pagetable_wf(pre.prc_mp, pre.pt_mp),
+        pre.inv(),
         post.subsystems_inv(),
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
