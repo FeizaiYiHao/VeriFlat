@@ -129,7 +129,7 @@ pub open spec fn kill_on_path(u: KernelU, x: CpuId, p: RwLockProcessPtr) -> bool
 }
 
 /// The stages at which the target has neither children nor threads.
-pub open spec fn kill_stage_emptied(st: KillStage) -> bool { st is Reclaim || st is Quota || st is Zombie || st is Retire }
+pub open spec fn kill_stage_emptied(st: KillStage) -> bool { st is Reclaim || st is Quota || st is TablesEmptied || st is Retire }
 
 /// The stages at which the killer write-holds the target's page table.
 pub open spec fn kill_stage_reclaiming(st: KillStage) -> bool { st is Reclaim || st is Quota }
@@ -209,7 +209,7 @@ pub open spec fn kill_stage_ok(u: KernelU, c: CpuId) -> bool {
     &&& kill_stage_flushed(st) ==> kill_table_cleared(u, c)
     &&& st is Quota ==> (t.iommu_table is Some ==> iommu_table_4k_empty(t.iommu_table->Some_0) && t.iommu_table->Some_0.lock_state is WriteLocked)
     &&& st is Quota ==> t.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
-    &&& st is Zombie ==> !t.zombie
+    &&& st is TablesEmptied ==> !t.zombie
     &&& st is Retire ==> t.zombie
 }
 
@@ -375,7 +375,7 @@ pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
         &&& away && st is Walk && kill_process_target_empty(u, c) && !t.zombie ==> kill_lock_table_wanted(u, c)
         &&& st == (KillStage::Reclaim { flushed: true }) ==> kill_unown_wanted(u, c)
         &&& st is Thread ==> kill_victim_wanted(u, c)
-        &&& st is Zombie ==> kill_zombify_wanted(u, c)
+        &&& st is TablesEmptied ==> kill_zombify_wanted(u, c)
     }
     &&& kill_ctn(u, c) ==> kc_wanted_free(u, c)
 }

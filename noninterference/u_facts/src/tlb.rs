@@ -65,7 +65,7 @@ pub proof fn kernel_inv_implies_current_pcid_names_current_pagetable(krnl: &Kern
             &&& cpu.view().current_process == Some(p)
             &&& cpu.view().current_pcid == u.process_map[p].pcid && pcid_valid(u.process_map[p].pcid)
             &&& cpu.view().current_pagetable == Some(pt)
-            &&& cpu.tlb_dirty_bitmap().spec_index(u.process_map[p].pcid) is Some && cpu.tlb_dirty_bitmap().spec_index(u.process_map[p].pcid)->Some_0.pagetable_ptr == pt
+            &&& cpu.tlb_dirty_map().spec_index(u.process_map[p].pcid) is Some && cpu.tlb_dirty_map().spec_index(u.process_map[p].pcid)->Some_0.pagetable_ptr == pt
             &&& krnl.pt_mp.dom().contains(pt)
             &&& u.process_map[p].pagetable == Some(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).to_u(krnl.pt_mp.spec_index(pt).lock_state_u()))
         }),

@@ -18,7 +18,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
         !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k();
             let leaf = c.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -32,7 +32,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m();
             let leaf = c.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
@@ -46,7 +46,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g();
             let leaf = c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
@@ -59,7 +59,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
 {
-    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     let tlb = k.cpu_tlb.spec_index((cpu_id, pcid));
     let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -157,7 +157,7 @@ pub proof fn kernel_inv_implies_user_mode_cpu_translates_under_current_process_p
             let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
             let prc = cpu.current_process->Some_0;
             let pt = k.prc_mp.spec_index(prc).view().pagetable;
-            let slot = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(cpu.current_pcid);
+            let slot = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
             let st = k.pg_arr.spec_index(page_ptr2page_index(cpu.current_cr3)).view().view().state;
             &&& k.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
             &&& pcid_valid(cpu.current_pcid) && cpu.current_pcid != KERNEL_DEFAULT_PCID
@@ -191,7 +191,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
         !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e[l4i];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
@@ -203,7 +203,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte[(l4i, l3i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
@@ -215,7 +215,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pde[(l4i, l3i, l2i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
@@ -228,7 +228,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
             }
         }),
 {
-    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0.pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
     let oc = whole_pagetable(k.pt_mp, k.pt_lower.view(), other);

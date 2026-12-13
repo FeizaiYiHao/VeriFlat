@@ -741,7 +741,7 @@ proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::ThreadExitRelease => { reveal(thread_exit_drop_step_pre); reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step_pre); reveal(thread_exit_lock_table_step); },
         StepLabel::ThreadExitTableHidden => { reveal(thread_exit_reclaim_step_pre); reveal(process_pagetable_lowest_l4_hidden); },
-        StepLabel::ThreadExitTlbFlush => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::ThreadExitTlbFlush => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::ThreadExitFlushed => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step); },
         StepLabel::ThreadExitUnown => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step); },

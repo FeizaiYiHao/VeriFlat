@@ -105,10 +105,10 @@ pub proof fn unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u: K
 
 /// A thread-exit TLB flush step of the thread on cpu `d` of the domain rooted at `x` changes the view of no cpu outside `x`.
 pub proof fn thread_exit_tlb_flush_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires thread_exit_tlb_flush_step(u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.cpu_array[d as int].current_thread is Some,
+    requires current_process_tlb_flush_step(u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.cpu_array[d as int].current_thread is Some,
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
-    reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_ownership_wf);
     let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
     let locked = KernelU {
         container_map: u.container_map.insert(thread.owning_container,

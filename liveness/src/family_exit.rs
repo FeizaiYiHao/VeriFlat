@@ -10,6 +10,7 @@ use crate::family_kill::*;
 use crate::kill_steps::*;
 use crate::kill_frame::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
+use veriflat_map_4k::current_process_tlb_flush_step;
 
 verus! {
 /// The `thread_exit` steps in the world, the five killed-thread reclaim steps included (round 24).
@@ -509,7 +510,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
                 };
                 assert(labeled_step(StepLabel::ThreadExitFlushed, u, u2, c));
             } else {
-                reveal(thread_exit_tlb_flush_step);
+                reveal(current_process_tlb_flush_step);
                 let u2 = KernelU { container_map: u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: ctn.cpu_set_lock.with_reader(c), ..ctn }), ..u };
                 assert(labeled_step(StepLabel::ThreadExitTlbFlush, u, u2, c));
             }

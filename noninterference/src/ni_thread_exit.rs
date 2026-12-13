@@ -1296,9 +1296,9 @@ pub proof fn thread_exit_tlb_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         thread_exit_flush_step_pre(old_u, cpu_id),
-        thread_exit_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same reclaim TLB flush, taken by a cpu of `b` in both states, give equal views of `b` afterwards: only
 /// the cpu-set lock mode of the exiting thread's container changes in the view.
@@ -1308,8 +1308,8 @@ pub proof fn thread_exit_tlb_flush_steps_from_equal_views_implies_equal_views(u1
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_flush_step_pre(u1, cpu_id), thread_exit_tlb_flush_step(u1, n1, cpu_id),
-        thread_exit_flush_step_pre(u2, cpu_id), thread_exit_tlb_flush_step(u2, n2, cpu_id),
+        thread_exit_flush_step_pre(u1, cpu_id), current_process_tlb_flush_step(u1, n1, cpu_id),
+        thread_exit_flush_step_pre(u2, cpu_id), current_process_tlb_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::ThreadExitTlbFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitTlbFlush, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::ThreadExitTlbFlush, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1320,11 +1320,11 @@ pub proof fn thread_exit_tlb_flush_steps_from_equal_views_implies_equal_views(u1
         DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
         reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
         reveal(kernel_u_cpu_ownership_wf);
     };
 }
@@ -1336,10 +1336,10 @@ pub proof fn thread_exit_tlb_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         thread_exit_flush_step_pre(old_u, cpu_id),
-        thread_exit_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

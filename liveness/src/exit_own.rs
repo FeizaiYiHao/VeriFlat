@@ -12,6 +12,7 @@ use crate::family_exit::*;
 use crate::reclaim::*;
 use veriflat_noninterference::ni_thread_exit::thread_exit_reclaim_in_container;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
+use veriflat_map_4k::current_process_tlb_flush_step;
 
 verus! {
 /// The tables after an exit step: kept, or changed only at the exiting cpu's own process.
@@ -203,7 +204,7 @@ proof fn exit_tlb_flush_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitTlbFlush, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     assert(u2.process_map == u.process_map && u2.thread_map == u.thread_map && u2.cpu_array == u.cpu_array);

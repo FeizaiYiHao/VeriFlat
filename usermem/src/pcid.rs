@@ -482,7 +482,7 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },
         StepLabel::ThreadExitTableHidden => { reveal(process_pagetable_lowest_l4_hidden); },
-        StepLabel::ThreadExitTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(thread_exit_tlb_flush_step); },
+        StepLabel::ThreadExitTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::ThreadExitFlushed => { reveal(thread_exit_record_flush_step); },
         StepLabel::ThreadExitUnown => { reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_iommu_leaf_step); },

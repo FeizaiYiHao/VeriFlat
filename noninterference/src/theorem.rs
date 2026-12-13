@@ -328,7 +328,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::ThreadExitLockTable => thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitTableHidden => thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: false })
             && process_pagetable_lowest_l4_hidden(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_proc),
-        StepLabel::ThreadExitTlbFlush => thread_exit_flush_step_pre(old_u, cpu_id) && thread_exit_tlb_flush_step(old_u, new_u, cpu_id),
+        StepLabel::ThreadExitTlbFlush => thread_exit_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitFlushed => thread_exit_flush_step_pre(old_u, cpu_id) && thread_exit_record_flush_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitUnown => thread_exit_unown_functions_step_pre(old_u, cpu_id) && thread_exit_unown_functions_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitIommuLeaf => thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: true }) && thread_exit_iommu_leaf_step(old_u, new_u, cpu_id),
