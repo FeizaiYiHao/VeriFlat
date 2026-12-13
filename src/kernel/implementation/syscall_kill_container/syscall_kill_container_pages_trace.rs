@@ -92,7 +92,7 @@ pub(crate) proof fn kill_container_move_page_step_from_u(
 
 /// The marked container `ctn_ptr` without quota of any size starting to retire is a middle step of the container
 /// kill.
-pub(crate) proof fn kill_container_retire_stage_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
+pub(crate) proof fn kill_container_start_retire_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
         kill_container_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
@@ -108,5 +108,5 @@ pub(crate) proof fn kill_container_retire_stage_step_from_u(pre: KernelU, post: 
     ensures
         kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
         !kill_container_page_move_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_container_retire_stage_step); reveal(kill_container_move_page_step); }
+{ reveal(kill_container_start_retire_step); reveal(kill_container_move_page_step); }
 } // verus!

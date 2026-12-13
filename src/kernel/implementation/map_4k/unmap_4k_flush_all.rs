@@ -15,13 +15,13 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), local_cpu, TypedLockMode::Write),
         cpu_perm.view().state() is WriteLock,
         cpu_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_perm.view().lock_id() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+        cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (cr3, pcid),
@@ -32,7 +32,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
         WRITE == typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
         WRITE ==> table_perm.state() is WriteLock,
         WRITE ==> table_perm.thread_id() == old(lctx).thread_id(),
-        WRITE ==> table_perm.lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        WRITE ==> table_perm.token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         WRITE ==> old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS) || old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write) ==> forall|k: (PageMapPtr, L2Index)|
             #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains(k)]
@@ -90,7 +90,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
             let step = final(steps).view()[old(steps).view().len() + k];
             let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu)
+            &&& current_process_tlb_flush_step(step.old_u, step.new_u, local_cpu)
             &&& s.inv()
             &&& held_threads_unchanged(old(krnl).thrd_mp, s.thrd_mp, old(lctx))
             &&& held_processes_unchanged(old(krnl).prc_mp, s.prc_mp, old(lctx))
@@ -122,7 +122,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> final(krnl).cpu_arr.spec_index(held_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(held_cpu_id).view().view(),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
@@ -191,7 +191,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, local_cpu); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, local_cpu);
         container_thread_wf_owned_thread_at(krnl.ctn_mp, krnl.thrd_mp, cpu.owning_container, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
-        pagetable_table_stale_cpus_only_when_write_locked_at(krnl.pt_mp, pagetable);
+        pagetable_table_stale_cpus_only_when_wlocked_at(krnl.pt_mp, pagetable);
         if !WRITE { krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable); }
     }
     let cpu = krnl.cpu_arr.borrow_typed(local_cpu, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_perm);
@@ -250,13 +250,13 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
             cpu_id <= NUM_CPUS,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             index_valid(NUM_CPUS, local_cpu),
             lctx.cpu_id() == local_cpu,
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), local_cpu, TypedLockMode::Write),
             cpu_perm.view().state() is WriteLock,
             cpu_perm.view().thread_id() == lctx.thread_id(),
-            cpu_perm.view().lock_id() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+            cpu_perm.view().token() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
             krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_cr3 == cr3,
             krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_pcid == pcid,
             krnl.cpu_hw_cr3_pcid[local_cpu as int].view() == (cr3, pcid),
@@ -294,7 +294,7 @@ pub fn flush_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pagetable: Rw
             WRITE == typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Write),
             WRITE ==> table_perm.state() is WriteLock,
             WRITE ==> table_perm.thread_id() == lctx.thread_id(),
-            WRITE ==> table_perm.lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+            WRITE ==> table_perm.token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Write) ==> {
                 &&& krnl.pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()
                 &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower

@@ -41,7 +41,7 @@ pub(super) proof fn ipc_entry_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep_id
 
 /// The rendezvous result on the user projection of `krnl` is `ret` when the queue head `peer_ptr` meets the running `thrd_ptr` as `ret` records.
 pub(super) proof fn ipc_rendezvous_result_from_k(
-    krnl: &KernelK, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, thrd_ptr: RwLockThreadPtr,
+    krnl: &KernelK, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, thrd_ptr: RwLockThreadPtr,
     ep_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr, ret: RetValueType,
 )
     requires
@@ -62,8 +62,8 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
             } else if peer.state != (if sends { ThreadState::RECEIVING } else { ThreadState::SENDING }) { ret is ErrorIpcTypeMismatch }
             else {
                 match (sent, received) {
-                    (IPCPayLoad::Empty, IPCPayLoad::Empty) => ret is Success,
-                    (IPCPayLoad::Cpu { cpu_id: transfer }, IPCPayLoad::ReceiveCpu) => {
+                    (IpcPayload::Empty, IpcPayload::Empty) => ret is Success,
+                    (IpcPayload::Cpu { cpu_id: transfer }, IpcPayload::ReceiveCpu) => {
                         let sender = krnl.thrd_mp.spec_index(if sends { thrd_ptr } else { peer_ptr }).view();
                         let cpu = krnl.cpu_arr.spec_index(transfer).value.view().view();
                         ret == if sender.owning_container == krnl.thrd_mp.spec_index(if sends { peer_ptr } else { thrd_ptr }).view().owning_container { RetValueType::ErrorIpcSameContainer }
@@ -71,15 +71,15 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
                             else if !(cpu.state is Off) { RetValueType::ErrorIpcCpuNotOff }
                             else if sends { RetValueType::Success } else { RetValueType::SuccessUsize { value: transfer } }
                     },
-                    (IPCPayLoad::Endpoint { endpoint_index: source }, IPCPayLoad::Endpoint { endpoint_index: target }) => ret == if krnl.thrd_mp.spec_index(if sends { thrd_ptr } else { peer_ptr }).view().endpoint_descriptors.view()[source as int] is None {
+                    (IpcPayload::Endpoint { endpoint_index: source }, IpcPayload::Endpoint { endpoint_index: target }) => ret == if krnl.thrd_mp.spec_index(if sends { thrd_ptr } else { peer_ptr }).view().endpoint_descriptors.view()[source as int] is None {
                         RetValueType::ErrorIpcEndpointSourceInvalid
                     } else if krnl.thrd_mp.spec_index(if sends { peer_ptr } else { thrd_ptr }).view().endpoint_descriptors.view()[target as int] is Some {
                         RetValueType::ErrorIpcEndpointTargetInUse
                     } else { RetValueType::Success },
-                    (IPCPayLoad::Pages { va_range: source }, IPCPayLoad::Pages { va_range: target }) => ret == if source.len != target.len { RetValueType::ErrorIpcTypeMismatch }
+                    (IpcPayload::Pages { va_range: source }, IpcPayload::Pages { va_range: target }) => ret == if source.len != target.len { RetValueType::ErrorIpcTypeMismatch }
                         else if krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == krnl.thrd_mp.spec_index(peer_ptr).view().owning_proc { RetValueType::ErrorIpcSameProcess }
                         else { RetValueType::Success },
-                    (IPCPayLoad::Pci { bus: sent_bus, dev: sent_dev, fun: sent_fun }, IPCPayLoad::Pci { bus: received_bus, dev: received_dev, fun: received_fun }) => {
+                    (IpcPayload::Pci { bus: sent_bus, dev: sent_dev, fun: sent_fun }, IpcPayload::Pci { bus: received_bus, dev: received_dev, fun: received_fun }) => {
                         let sender_proc = krnl.thrd_mp.spec_index(if sends { thrd_ptr } else { peer_ptr }).view().owning_proc;
                         let receiver_proc = krnl.thrd_mp.spec_index(if sends { peer_ptr } else { thrd_ptr }).view().owning_proc;
                         let sender_counts = krnl.pt_mp.spec_index(krnl.prc_mp.spec_index(sender_proc).view().pagetable).view().higher.pci.mapping_counts();
@@ -124,7 +124,7 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
 }
 
 /// The block wrapper's user-view facts are exactly the block step on `pre`/`post`.
-pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool)
+pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
         kernel_u_ipc_block_changed(pre, post, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid),
         {
@@ -161,7 +161,7 @@ pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: C
 pub(super) proof fn ipc_rendezvous_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
     waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType, cpu_transfer: Option<(CpuId, RwLockThreadPtr)>,
-    pci_transfer: Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)>, payload: IPCPayLoad, cpu_sets_locked: bool, pagetables_locked: bool, pre_k: KernelK,
+    pci_transfer: Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)>, payload: IpcPayload, cpu_sets_locked: bool, pagetables_locked: bool, pre_k: KernelK,
 )
     requires
         pre == kernel_k_to_kernel_u(pre_k),
@@ -266,7 +266,7 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_k(
             &&& krnl.ctn_mp.dom().contains(peer.view().owning_container)
             &&& edp_idx_valid(source_index)
             &&& edp_idx_valid(target_index)
-            &&& peer.view().ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if waiting_state is SENDING { target_index } else { source_index } })
+            &&& peer.view().ipc_payload == (IpcPayload::Endpoint { endpoint_index: if waiting_state is SENDING { target_index } else { source_index } })
             &&& krnl.thrd_mp.spec_index(if waiting_state is SENDING { thrd_ptr } else { peer_ptr }).view().endpoint_descriptors.view()[source_index as int] is Some
             &&& krnl.thrd_mp.spec_index(if waiting_state is SENDING { peer_ptr } else { thrd_ptr }).view().endpoint_descriptors.view()[target_index as int] is None
         }),
@@ -311,7 +311,7 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_k(
             &&& peer.locking_thread() is Write
             &&& peer.view().state is IPC_TRANSIT
             &&& peer.view().state->IPC_TRANSIT_partner == thrd_ptr
-            &&& peer.view().ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
+            &&& peer.view().ipc_payload == (IpcPayload::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
             &&& krnl.ctn_mp.dom().contains(thread.view().owning_container)
             &&& krnl.ctn_mp.dom().contains(peer.view().owning_container)
             &&& krnl.thrd_mp.spec_index(if receiver == peer_ptr { thrd_ptr } else { peer_ptr }).view().endpoint_descriptors.view()[source_index as int] == Some(payload_ptr)
@@ -330,7 +330,7 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_k(
             &&& pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcEndpoint {
                 peer: peer_ptr, caller_sends: receiver == peer_ptr, payload_index: if receiver == peer_ptr { source_index } else { target_index },
             })
-            &&& pre.thread_map[peer_ptr].ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
+            &&& pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
             &&& pre.thread_map[if receiver == peer_ptr { thrd_ptr } else { peer_ptr }].endpoint_descriptors[source_index as int] == Some(payload_ptr)
             &&& result == ipc_endpoint_finish_result(pre, cpu_id)
             &&& wake_cpu == if pre.thread_map[peer_ptr].owning_container == pre.thread_map[thrd_ptr].owning_container { cpu_id } else { pre.thread_map[peer_ptr].last_cpu }
@@ -384,7 +384,7 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_u(
             &&& pre.container_map.dom().contains(peer.owning_container)
             &&& edp_idx_valid(source_index)
             &&& edp_idx_valid(target_index)
-            &&& peer.ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if waiting_state is SENDING { target_index } else { source_index } })
+            &&& peer.ipc_payload == (IpcPayload::Endpoint { endpoint_index: if waiting_state is SENDING { target_index } else { source_index } })
             &&& pre.thread_map.spec_index(if waiting_state is SENDING { thrd_ptr } else { peer_ptr }).endpoint_descriptors[source_index as int] is Some
             &&& pre.thread_map.spec_index(if waiting_state is SENDING { peer_ptr } else { thrd_ptr }).endpoint_descriptors[target_index as int] is None
         },
@@ -438,7 +438,7 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_u(pre: KernelU, cpu_id: Cp
             &&& pre.thread_map[peer_ptr].lock_state is WriteLocked
             &&& pre.thread_map[peer_ptr].state is IPC_TRANSIT
             &&& pre.thread_map[peer_ptr].state->IPC_TRANSIT_partner == thrd_ptr
-            &&& pre.thread_map[peer_ptr].ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
+            &&& pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } })
             &&& pre.container_map.dom().contains(thread.owning_container)
             &&& pre.container_map.dom().contains(pre.thread_map[peer_ptr].owning_container)
             &&& pre.thread_map[if receiver == peer_ptr { thrd_ptr } else { peer_ptr }].endpoint_descriptors[source_index as int] == Some(payload_ptr)
@@ -462,7 +462,7 @@ pub(super) proof fn ipc_endpoint_finish_step_from_u(
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: receiver == peer_ptr, payload_index: if receiver == peer_ptr { source_index } else { target_index } }),
-        pre.thread_map[peer_ptr].ipc_payload == (IPCPayLoad::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } }),
+        pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } }),
         pre.thread_map[if receiver == peer_ptr { thrd_ptr } else { peer_ptr }].endpoint_descriptors[source_index as int] == Some(payload_ptr),
         ipc_endpoint_finish_step_pre(pre, cpu_id),
         result == ipc_endpoint_finish_result(pre, cpu_id),
@@ -479,7 +479,7 @@ pub(super) proof fn ipc_endpoint_finish_step_from_u(
                     scheduler: pre.container_map[container].scheduler.update(wake_cpu as int, pre.container_map[container].scheduler[wake_cpu as int].push(peer_ptr)), ..pre.container_map[container]
                 }),
                 thread_map: threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..threads[thrd_ptr] }).insert(peer_ptr, ThreadU {
-                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer_ptr]
+                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer_ptr]
                 }),
                 endpoint_map: pre.endpoint_map.insert(payload_ptr, EndpointU { lock_state: LockStateU::Unlocked, queue: pre.endpoint_map[payload_ptr].queue,
                     owning_threads: if descriptor is Some { pre.endpoint_map[payload_ptr].owning_threads.insert(descriptor->Some_0) } else { pre.endpoint_map[payload_ptr].owning_threads },
@@ -493,7 +493,7 @@ pub(super) proof fn ipc_endpoint_finish_step_from_u(
 { reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); }
 
 /// The one block step pushed since `before` is the complete blocking trace.
-pub(super) proof fn ipc_ordinary_trace_block_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool)
+pub(super) proof fn ipc_ordinary_trace_block_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         ipc_block_step_pre(pre, cpu_id, ep_idx, waiting_state),
@@ -505,7 +505,7 @@ pub(super) proof fn ipc_ordinary_trace_block_step(steps: &KernelSteps, before: S
 { reveal(ipc_ordinary_syscall_trace); reveal(ipc_block_step_pre); reveal(ipc_step_pre); }
 
 /// A blocking trace since `before` is the payload's syscall trace.
-pub(super) proof fn ipc_syscall_trace_from_block(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool)
+pub(super) proof fn ipc_syscall_trace_from_block(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
         payload is Pages ==> payload->Pages_va_range.wf() && payload->Pages_va_range.len > 0,
         ipc_ordinary_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, waiting_state,
@@ -518,14 +518,14 @@ pub(super) proof fn ipc_syscall_trace_from_block(steps: &KernelSteps, before: Se
 { reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); }
 
 /// The rendezvous outcome since `before`, per payload kind, is the payload's syscall trace.
-pub(super) proof fn ipc_syscall_trace_from_rendezvous(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, ret: RetValueType)
+pub(super) proof fn ipc_syscall_trace_from_rendezvous(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
     requires
         !(ret is CpuIdle),
         payload is Pages ==> ipc_pages_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
             waiting_state, payload->Pages_va_range, ret),
         payload is Endpoint ==> ipc_endpoint_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
             waiting_state, payload->Endpoint_endpoint_index, ret),
-        (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> if ipc_rendezvous_ret(ret) {
+        (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> if ipc_ret_from_rendezvous_step(ret) {
             &&& steps.view() == before.push(KernelStep { old_u: pre, new_u: post })
             &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload)
             &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload)
@@ -544,7 +544,7 @@ pub(super) proof fn ipc_syscall_trace_from_rendezvous(steps: &KernelSteps, befor
 { reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); reveal(ipc_ordinary_syscall_trace); }
 
 /// A call rejected before any visible change records no step for any payload kind.
-pub(super) proof fn ipc_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, ret: RetValueType)
+pub(super) proof fn ipc_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
     requires
         trace.len() == 0,
         ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorReplyOutOfPhase
@@ -557,7 +557,7 @@ pub(super) proof fn ipc_syscall_trace_stutter(trace: Seq<KernelStep>, pre: Kerne
 { reveal(ipc_entry_result); reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); reveal(ipc_ordinary_syscall_trace); reveal(ipc_pages_rendezvous_trace); reveal(ipc_endpoint_rendezvous_trace); }
 
 /// A rendezvous abandoned because the queue head died records no step for the Pages and Endpoint payloads.
-pub(super) proof fn ipc_rendezvous_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, ret: RetValueType)
+pub(super) proof fn ipc_rendezvous_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
     requires
         trace.len() == 0,
         ret is ErrorIpcPeerKilled,
@@ -567,7 +567,7 @@ pub(super) proof fn ipc_rendezvous_trace_stutter(trace: Seq<KernelStep>, pre: Ke
 { reveal(ipc_pages_rendezvous_trace); reveal(ipc_endpoint_rendezvous_trace); }
 
 /// The one rendezvous error step pushed since `before` is the Pages or Endpoint rendezvous trace.
-pub(super) proof fn ipc_rendezvous_trace_error_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, ret: RetValueType)
+pub(super) proof fn ipc_rendezvous_trace_error_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload),

@@ -23,12 +23,12 @@ pub(crate) fn kill_container_kill_processes(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, target: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockContainerPtr>>,
     Tracked(chain_perms): Tracked<&Map<RwLockContainerPtr, LockPerm>>, Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(process_perm): Tracked<&LockPerm>,
-    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillTraceCtx>,
+    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -53,7 +53,7 @@ pub(crate) fn kill_container_kill_processes(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -101,7 +101,7 @@ pub(crate) fn kill_container_kill_processes(
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             steps.snapshot_k() == *krnl,
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
@@ -241,12 +241,12 @@ pub(crate) fn kill_container_mark_root(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, target: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockContainerPtr>>,
     Tracked(chain_perms): Tracked<&Map<RwLockContainerPtr, LockPerm>>, Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(process_perm): Tracked<&LockPerm>,
-    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillTraceCtx>,
+    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillCall>,
 ) -> (ret: (RwLockProcessPtr, Tracked<Map<RwLockProcessPtr, LockPerm>>))
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -261,7 +261,7 @@ pub(crate) fn kill_container_mark_root(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -289,7 +289,7 @@ pub(crate) fn kill_container_mark_root(
     proof {
         let tree = krnl.ctn_mp.spec_index(target).view_ghost().owned_processes.view();
         container_process_wf_root_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, target, root_ptr);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, root_ptr); per_container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, target);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, root_ptr); container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, target);
         process_root_wf_at(root_ptr, tree, krnl.prc_mp, root_ptr); process_children_parent_wf_parent_at(root_ptr, tree, krnl.prc_mp, root_ptr);
         if let Some(parent_ptr) = krnl.prc_mp.spec_index(root_ptr).view_rodata().view().parent { process_children_parent_wf_at(root_ptr, tree, krnl.prc_mp, parent_ptr, root_ptr); }
         assert(krnl.prc_mp.spec_index(root_ptr).view_rodata().view().owning_container != krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) by {

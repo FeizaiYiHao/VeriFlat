@@ -17,7 +17,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
         old(steps).snapshot_k().inv(),
@@ -47,7 +47,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.lock_id() })
+            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.view().kernel_call_perm() is None
             &&& post.being_killed() == pre.being_killed()
@@ -70,8 +70,8 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
@@ -81,7 +81,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -110,7 +110,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_1g() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pt).mapping_1g()
         },
 {
-    let va_range = VaRange4K::new(va, range);
+    let va_range = VaRange4k::new(va, range);
     assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let pagetable = process.pagetable;
@@ -192,7 +192,7 @@ fn unmap_4k_unlock_all_rejected(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.lock_id() })
+            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
@@ -205,7 +205,7 @@ fn unmap_4k_unlock_all_rejected(
         !old(steps).snapshot_k().pt_mp.spec_index(pagetable).locked_by_thread(old(lctx).thread_id()),
         old(krnl).pt_mp.spec_index(pagetable).locking_thread() == (RwLockState::Read {
             reader_map: (if old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread() is Read { old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map } else { Map::empty() })
-                .insert(old(lctx).thread_id(), pagetable_perm.lock_id()),
+                .insert(old(lctx).thread_id(), pagetable_perm.token()),
         }),
         old(krnl).pt_mp.spec_index(pagetable).view() == old(steps).snapshot_k().pt_mp.spec_index(pagetable).view(),
         old(krnl).pt_mp.spec_index(pagetable).being_killed() == old(steps).snapshot_k().pt_mp.spec_index(pagetable).being_killed(),
@@ -224,8 +224,8 @@ fn unmap_4k_unlock_all_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -252,7 +252,7 @@ fn unmap_4k_unlock_all_rejected(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -261,7 +261,7 @@ fn unmap_4k_unlock_all_rejected(
 {
     proof {
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread() is Read {
-            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_perm.lock_id()).remove(lctx.thread_id())
+            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_perm.token()).remove(lctx.thread_id())
                 =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map);
         }
     }

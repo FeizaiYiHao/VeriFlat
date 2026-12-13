@@ -49,7 +49,7 @@ pub open spec fn reply_dangling_own_post(u: KernelU, u2: KernelU, d: CpuId) -> b
 pub proof fn reply_dangling_reclaimed_implies_reclaim_step(u: KernelU, u2: KernelU, d: CpuId)
     requires labeled_step(StepLabel::IpcReplyDanglingReclaimed, u, u2, d),
     ensures kernel_u_killed_thread_reclaim_step(u, u2, d), in_reply_dangling(u, d),
-{ reveal(ipc_reply_dangling_caller_held_step_pre); }
+{ reveal(ipc_reply_dangling_caller_release_step_pre); }
 
 /// Every step of the path proves what its cpu owes.
 pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
@@ -72,7 +72,7 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
             assert(cur_thread(u2, d) == cur_thread(u, d));
         },
         StepLabel::IpcReplyDanglingCallerReleased => {
-            reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step);
+            reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step);
             assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
             assert(!in_kill(u, d));
             assert(u2.thread_map.dom() =~= u.thread_map.dom());
@@ -83,11 +83,11 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
         },
         _ => {
             if l is IpcReplyDanglingCallerTakenOver {
-                reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre);
+                reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre);
             } else {
-                reveal(ipc_reply_wake_dangling_caller_step_pre);
+                reveal(ipc_reply_wake_take_over_step_pre);
             }
-            reveal(ipc_reply_dangling_caller_taken_over_step);
+            reveal(ipc_reply_dangling_caller_take_over_step);
             assert(!in_kill(u, d));
             let dp = u.thread_map[td].caller->Some_0;
             assert(u2.thread_map.dom() =~= u.thread_map.dom());
@@ -115,9 +115,9 @@ pub proof fn reply_dangling_step_implies_d_frame(u: KernelU, u2: KernelU, l: Ste
 /// Some step of `c` inside the path is enabled: the release step.
 pub proof fn in_reply_dangling_implies_release_enabled(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), in_reply_dangling(u, c),
-    ensures ipc_reply_dangling_caller_held_step_pre(u, c),
+    ensures ipc_reply_dangling_caller_release_step_pre(u, c),
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_reply_dangling_caller_held_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_reply_dangling_caller_release_step_pre);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
 }
 } // verus!

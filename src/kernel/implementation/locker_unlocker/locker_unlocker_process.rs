@@ -9,7 +9,7 @@ impl KernelK {
     /// that re-establishes `inv()` after the lock attempt. Same shape as
     /// `wlock_container_unless_killed`, but for the process map, which is
     /// touched by the conservation-fold conjunct
-    /// `container_process_allocator_quota_wf` — so that piece is discharged
+    /// `container_allocator_quota_sum_wf` — so that piece is discharged
     /// via the per-process set-fold lemmas (the lock only moves lock state,
     /// so each process's `process_effective_quota_*` is unchanged ==> the
     /// folded sum is unchanged).
@@ -17,7 +17,7 @@ impl KernelK {
         requires
             old(self).inv(),
             old(self).prc_mp.dom().contains(prc_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             {
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let ctn_ptr = old(self).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
@@ -80,7 +80,7 @@ impl KernelK {
             final(self).prc_mp.perms_wf(),
             // ---- LocalContext phase preservation ----
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             // ---- Failure: process is being killed; complete no-op ----
             ret is None ==> {
                 &&& old(self).prc_mp.spec_index(prc_ptr).being_killed() == true
@@ -133,7 +133,7 @@ impl KernelK {
             old(self).prc_mp.dom().contains(prc_ptr),
             old(self).prc_mp.dom().contains(killer_process),
             !old(lctx).process_lock_map().dom().contains(prc_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             killer_held_context(*old(self), *old(lctx), killer_process, killer_thread, old(lctx).container_lock_map().dom()),
             killer_info.process == killer_process,
             ({
@@ -182,10 +182,10 @@ impl KernelK {
                 &&& final(self).prc_mp.spec_index(prc_ptr).being_killed()
                 &&& final(self).prc_mp.spec_index(prc_ptr).killer_info() == Some(killer_info)
                 &&& final(self).prc_mp.spec_index(prc_ptr).view().state.view() == if old(self).prc_mp.spec_index(prc_ptr).view().zombie { ProcessState::Zombie } else { ProcessState::Killing }
-                &&& final(self).prc_mp.spec_index(prc_ptr).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().lock_id() }
+                &&& final(self).prc_mp.spec_index(prc_ptr).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Process(prc_ptr), TypedHeldLock { lock_id: final(self).prc_mp.lock_id_by_key(prc_ptr), mode: TypedLockMode::Write })
             },
     {
@@ -243,7 +243,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -263,9 +263,9 @@ impl KernelK {
             final(self).prc_mp.lock_id_by_key(prc_ptr) == old(self).prc_mp.lock_id_by_key(prc_ptr),
             wunlock_ensures(old(self).prc_mp.spec_index(prc_ptr), final(self).prc_mp.spec_index(prc_ptr)),
             // ---- LocalContext: lock dropped; thread preserved ----
-            // Do not restate `kernel_view_locking_state() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
+            // Do not restate `lock_phase() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Process(prc_ptr)),
     {
         proof {

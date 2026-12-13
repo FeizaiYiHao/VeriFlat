@@ -234,8 +234,8 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
 {
     reveal(kernel_k_to_kernel_u);
     reveal(iommu_tlb_wf);
-    reveal(iommu_root_table_process_wf);
-    reveal(page_iommu_table_wf);
+    reveal(process_iommu_root_table_wf);
+    reveal(page_mappings_iommu_table_wf);
     reveal(IommuTLB::inv);
     let irt = krnl.irt.view();
     let anchor = pci_bdf_of_did(did);

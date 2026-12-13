@@ -62,7 +62,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool> TokenLock<T, ROT, GhostT, HAS_K
             old(self).is_init(),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == old(self).locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).locking_thread()->Write_lock_id,
         ensures
             final(self).is_init(),
             final(self).wlocked_by(lctx),
@@ -114,7 +114,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
             old(self).wlocked_by(old(lctx)),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
-            lp.view().lock_id() == old(self).locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(LockId { container: old(self).view().container_depth(), process: old(self).view().process_depth(), major: old(self).view().current_lock_major(), minor: old(self).view().lock_minor() }, obj_id.view()),
         ensures
             final(self).inv(),

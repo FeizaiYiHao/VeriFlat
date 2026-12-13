@@ -185,9 +185,9 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             self.typed_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(index).view().locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(index).view().locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(index).view().view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
@@ -219,7 +219,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             old(self).spec_index(index).view().wlocked_by(lctx),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
@@ -255,9 +255,9 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             self.typed_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(index).view().locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(index).view().locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(index).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(index).view().view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(index).view().write_lock_perm_match(lock_perm.view()),
@@ -277,7 +277,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             old(self).spec_index(index).view().is_init(),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == old(self).spec_index(index).view().locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).spec_index(index).view().locking_thread()->Write_lock_id,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
@@ -309,7 +309,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(held_locks, index, TypedLockMode::Write),
-            lp.view().lock_id() == old(self).spec_index(index).view().locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).spec_index(index).view().locking_thread()->Write_lock_id,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
@@ -350,7 +350,7 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
             final(self).unchanged_except(old(self), index),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             (ret is None) == old(self).spec_index(index).view().being_killed(),
             ret is None ==> *final(self) == *old(self) && *final(lctx) == *old(lctx),
             ret is Some ==> wlock_ensures(old(self).spec_index(index).view(), final(self).spec_index(index).view(), old(self).lock_id_by_index(index), final(lctx), ret->Some_0.view()),
@@ -374,7 +374,7 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
             old(self).spec_index(index).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_index(index), obj_id.view()),
         ensures
             final(self).inv(),
@@ -403,7 +403,7 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
             final(self).unchanged_except(old(self), index),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             (ret is None) == old(self).spec_index(index).view().being_killed(),
             ret is None ==> *final(self) == *old(self) && *final(lctx) == *old(lctx),
             ret is Some ==> wlock_ensures(old(self).spec_index(index).view(), final(self).spec_index(index).view(), old(self).lock_id_by_index(index), final(lctx), ret->Some_0.view()),
@@ -428,7 +428,7 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
             old(self).spec_index(index).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_index(index), obj_id.view()),
         ensures
             final(self).inv(),
@@ -454,7 +454,7 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
             !(old(self).spec_index(index).view().view_rodata().process_source() is Dynamic),
             old(self).spec_index(index).view().wlocked_by(lctx),
             !old(self).spec_index(index).view().being_killed(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
@@ -480,7 +480,7 @@ impl LockedArray<Cpu, (), Option<CpuId>, NUM_CPUS, HAS_KILL_STATE, TokenCells<Cp
             index_valid(NUM_CPUS, index),
             old(self).spec_index(index).view().wlocked_by(lctx),
             old(self).spec_index(index).view().being_killed(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
@@ -508,7 +508,7 @@ impl<const N: usize> LockedArray<Page, (), (), N, NO_KILL_STATE, TokenCells<Page
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
             final(self).unchanged_except(old(self), index),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             wlock_ensures(old(self).spec_index(index).view(), final(self).spec_index(index).view(), old(self).lock_id_by_index(index), final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), old(self).lock_id_by_index(index), obj_id.view()),
     {
@@ -526,7 +526,7 @@ impl<const N: usize> LockedArray<Page, (), (), N, NO_KILL_STATE, TokenCells<Page
             old(self).spec_index(index).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(index).view().locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_index(index), obj_id.view()),
         ensures
             final(self).inv(),

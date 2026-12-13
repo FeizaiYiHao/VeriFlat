@@ -76,7 +76,7 @@ pub open spec fn unmap_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 /// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds,
 /// and clears at most one TLB entry for the process's PCID.
 #[verifier::opaque]
-pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn current_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let locked = KernelU {
         container_map: old_u.container_map.insert(thread.owning_container,
@@ -84,14 +84,14 @@ pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id:
         ..old_u
     };
     &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
-    &&& new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
+    &&& new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
 }
 
 /// A per-address TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu
 /// write-holds, and every TLB entry it changes is a flush of the `count` pages from `va`, 4K or 2M apart by `stride_2m`,
 /// under the process's PCID on that entry's cpu, which changes no other entry.
 #[verifier::opaque]
-pub open spec fn unmap_4k_tlb_va_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, count: usize, stride_2m: bool) -> bool {
+pub open spec fn current_process_tlb_va_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, count: usize, stride_2m: bool) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let pcid = old_u.process_map.spec_index(thread.owning_proc).pcid;
     let locked = KernelU {
@@ -158,8 +158,8 @@ pub open spec fn unmap_4k_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let range = thread.syscall_progress->Some_0->Unmap4k_range;
     ||| unmap_4k_leaf_step_pre(step.old_u, cpu_id) && unmap_4k_leaf_step(step.old_u, step.new_u, cpu_id)
-    ||| unmap_4k_flush_step_pre(step.old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < range.len && unmap_4k_tlb_flush_step(step.old_u, step.new_u, cpu_id)
-    ||| unmap_4k_flush_step_pre(step.old_u, cpu_id) && range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K && unmap_4k_tlb_va_flush_step(step.old_u, step.new_u, cpu_id, range.start, range.len, false)
+    ||| unmap_4k_flush_step_pre(step.old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < range.len && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_4k_flush_step_pre(step.old_u, cpu_id) && range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K && current_process_tlb_va_flush_step(step.old_u, step.new_u, cpu_id, range.start, range.len, false)
     ||| unmap_4k_flush_step_pre(step.old_u, cpu_id) && unmap_4k_flushed_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_4k_refund_step_pre(step.old_u, cpu_id) && unmap_4k_refund_step(step.old_u, step.new_u, cpu_id)
 }

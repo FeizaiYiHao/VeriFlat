@@ -24,13 +24,13 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), local_cpu, TypedLockMode::Write),
         cpu_perm.view().state() is WriteLock,
         cpu_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_perm.view().lock_id() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+        cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
         old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr),
@@ -95,7 +95,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             let step = final(steps).view()[old(steps).view().len() + k];
             let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_caller_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m)
+            &&& caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m)
             &&& s.inv()
             &&& held_threads_unchanged(old(krnl).thrd_mp, s.thrd_mp, old(lctx))
             &&& held_processes_unchanged(old(krnl).prc_mp, s.prc_mp, old(lctx))
@@ -118,7 +118,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id)
             ==> final(krnl).cpu_arr.spec_index(held_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(held_cpu_id).view().view(),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
@@ -217,13 +217,13 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             cpu_id <= NUM_CPUS,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             index_valid(NUM_CPUS, local_cpu),
             lctx.cpu_id() == local_cpu,
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), local_cpu, TypedLockMode::Write),
             cpu_perm.view().state() is WriteLock,
             cpu_perm.view().thread_id() == lctx.thread_id(),
-            cpu_perm.view().lock_id() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+            cpu_perm.view().token() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
             krnl.cpu_hw_cr3_pcid[local_cpu as int].view() == (krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
             krnl.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
             old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)

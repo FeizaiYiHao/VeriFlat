@@ -16,13 +16,13 @@ use veriflat_syscall_alloc_quota::syscall_alloc_quota::syscall_alloc_quota_spec:
 
 verus! {
 /// The 2M window that page `k` of `r` lies in.
-pub open spec fn range_page_window(r: VaRange4K, k: int) -> WindowVa {
+pub open spec fn range_page_window(r: VaRange4k, k: int) -> WindowVa {
     let va = r.view()[k];
     WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0usize)) }
 }
 
 /// The pages of `r` whose 2M window `m` lacks.
-pub open spec fn missing_pages(m: Map<WindowVa, LockStateU>, r: VaRange4K) -> Set<int> {
+pub open spec fn missing_pages(m: Map<WindowVa, LockStateU>, r: VaRange4k) -> Set<int> {
     set_int_range(0, r.len as int).filter(|k: int| !m.dom().contains(range_page_window(r, k)))
 }
 
@@ -44,14 +44,14 @@ pub proof fn fill_quota_implies_fill_quota_at(u: KernelU, c: CpuId)
 {}
 
 /// Every 2M window of `r` holds a page of `r`, the returned one.
-pub proof fn range_window_implies_page_in_window(r: VaRange4K, w: WindowVa) -> (k: int)
+pub proof fn range_window_implies_page_in_window(r: VaRange4k, w: WindowVa) -> (k: int)
     requires r.wf(), r.len > 0, va_range_2m_windows(r).contains(w),
     ensures 0 <= k < r.len, range_page_window(r, k) == w,
 {
     let first = spec_va2index(r.start);
     let last = r.view()[r.len - 1];
     r.wf_implies_view_index_is_start_plus_offset();
-    assert(r.view()[0] == r.start && last == spec_va_add_range(r.start, (r.len - 1) as usize));
+    assert(r.view()[0] == r.start && last == spec_va_add_range_4k(r.start, (r.len - 1) as usize));
     spec_va_4k_valid_index_roundtrip(r.start);
     spec_va_4k_valid_index_roundtrip(last);
     let x = w.va;
@@ -69,14 +69,14 @@ pub proof fn range_window_implies_page_in_window(r: VaRange4K, w: WindowVa) -> (
         let page = ((x - r.start) / 4096) as int;
         assert(r.start + page * 4096 == x && 0 <= page < r.len) by (nonlinear_arith)
             requires x % 4096 == 0, r.start % 4096 == 0, r.start < x, x <= r.start + (r.len - 1) * 4096, page == (x - r.start) / 4096;
-        assert(r.view()[page] == spec_va_add_range(r.start, page as usize));
+        assert(r.view()[page] == spec_va_add_range_4k(r.start, page as usize));
         assert(range_page_window(r, page).va == x);
         page
     }
 }
 
 /// At most every page of `r` is missing.
-pub proof fn missing_pages_len_le_range_len(m: Map<WindowVa, LockStateU>, r: VaRange4K)
+pub proof fn missing_pages_len_le_range_len(m: Map<WindowVa, LockStateU>, r: VaRange4k)
     ensures missing_pages(m, r).len() <= r.len,
 {
     lemma_int_range(0, r.len as int);
@@ -84,7 +84,7 @@ pub proof fn missing_pages_len_le_range_len(m: Map<WindowVa, LockStateU>, r: VaR
 }
 
 /// More windows leave no more pages missing, and a new window of `r` holding page `k` leaves fewer.
-pub proof fn windows_grown_implies_missing_pages_shrunk(m: Map<WindowVa, LockStateU>, m2: Map<WindowVa, LockStateU>, r: VaRange4K, k: int)
+pub proof fn windows_grown_implies_missing_pages_shrunk(m: Map<WindowVa, LockStateU>, m2: Map<WindowVa, LockStateU>, r: VaRange4k, k: int)
     requires m.dom().subset_of(m2.dom()),
     ensures
         missing_pages(m2, r).len() <= missing_pages(m, r).len(),
@@ -104,7 +104,7 @@ pub proof fn windows_grown_implies_missing_pages_shrunk(m: Map<WindowVa, LockSta
 }
 
 /// A missing window of `r` leaves some page missing.
-pub proof fn window_missing_implies_missing_pages_nonempty(m: Map<WindowVa, LockStateU>, r: VaRange4K)
+pub proof fn window_missing_implies_missing_pages_nonempty(m: Map<WindowVa, LockStateU>, r: VaRange4k)
     requires r.wf(), r.len > 0, !pagetable_range_windows_exist(m, r),
     ensures missing_pages(m, r).len() > 0,
 {
@@ -124,13 +124,13 @@ proof fn traced_own_step_implies_fill_quota_at(u: KernelU, u2: KernelU, l: StepL
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); },
         StepLabel::Mmap4kLeaf => { reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step); },
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
-        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); },
@@ -141,7 +141,7 @@ proof fn traced_own_step_implies_fill_quota_at(u: KernelU, u2: KernelU, l: StepL
             reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step);
             missing_pages_len_le_range_len(table_windows(u2, table_proc(u2, d)), range);
         },
-        StepLabel::Mmap4kDirectory => {
+        StepLabel::Map4kDirectory => {
             reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step);
             traced_step_implies_pagetable_locks_consistent_kept(u, u2, l, d);
             assert(table_op(u, d) && table_filling(u, d));
@@ -206,7 +206,7 @@ pub proof fn table_invariants_implies_mmap_4k_never_blocked(u: KernelU, c: CpuId
     requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), in_mmap_4k(u, c),
     ensures traced_next_pre(u, c),
 {
-    reveal(mmap_4k_release_step_pre);
+    reveal(mmap_release_step_pre);
     table_invariants_implies_mmap_4k_never_blocked_steps(u, c);
     let t = cur_thread(u, c);
     if t.syscall_progress is Some && t.syscall_progress->Some_0->Mmap4k_phase is Fill {

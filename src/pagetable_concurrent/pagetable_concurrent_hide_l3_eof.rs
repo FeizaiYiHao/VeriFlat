@@ -30,7 +30,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -55,7 +55,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -85,7 +85,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -108,7 +108,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -142,7 +142,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -179,7 +179,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -207,7 +207,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -232,7 +232,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -267,7 +267,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,
@@ -299,7 +299,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is Some,
             pre.spec_resolve_mapping_l4(target_l4i)->0.addr == target_l3_p,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
-            forall|i: L2Index| #![trigger pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_owner(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
+            forall|i: L2Index| #![trigger pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i)] pei_valid(i) ==> pre.lower.l2_locking_thread(pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr, i) is None,
             forall|i: L2Index| #![trigger pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i)] pei_valid(i) ==> pre.spec_resolve_mapping_2m_l2(target_l4i, target_l3i, i) is None,
             forall|i: L2Index, j: L1Index| #![trigger pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j)]
                 pei_valid(i) && pei_valid(j) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, i, j) is None,

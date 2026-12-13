@@ -43,9 +43,9 @@ pub(super) open spec fn new_container_cpu_transfer_eof_transition_framing(
                 &&& after.view().owning_container == before.view().owning_container
                 &&& after.view().container_depth == before.view().container_depth
                 &&& after.view().owned_cpus.view() == if key == parent_cpu_set { before.view().owned_cpus.view().remove(transfer_cpu_id) } else { before.view().owned_cpus.view().insert(transfer_cpu_id) }
-                &&& after.view().owned_cpus.closed_view() == if key == parent_cpu_set { before.view().owned_cpus.closed_view().remove(transfer_cpu_id) } else { before.view().owned_cpus.closed_view().insert(transfer_cpu_id) }
+                &&& after.view().owned_cpus.off_view() == if key == parent_cpu_set { before.view().owned_cpus.off_view().remove(transfer_cpu_id) } else { before.view().owned_cpus.off_view().insert(transfer_cpu_id) }
                 &&& after.view().owned_cpus.data.view() == before.view().owned_cpus.data.view().update(transfer_cpu_id as int, key == child_cpu_set)
-                &&& after.view().owned_cpus.closed.view() == before.view().owned_cpus.closed.view().update(transfer_cpu_id as int, key == child_cpu_set)
+                &&& after.view().owned_cpus.off.view() == before.view().owned_cpus.off.view().update(transfer_cpu_id as int, key == child_cpu_set)
                 &&& after.view().owned_cpus.len as int == before.view().owned_cpus.len as int + if key == parent_cpu_set { -1int } else { 1int }
             }
         }

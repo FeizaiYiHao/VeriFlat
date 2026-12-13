@@ -102,7 +102,7 @@ pub fn va_4k_valid(va: usize) -> (ret: bool)
 }
 
 pub open spec fn spec_va_4k_range_valid(va: usize, len: usize) -> bool {
-    forall|i: usize| #![trigger spec_va_add_range(va, i)] 0 <= i < len ==> spec_va_4k_valid(spec_va_add_range(va, i))
+    forall|i: usize| #![trigger spec_va_add_range_4k(va, i)] 0 <= i < len ==> spec_va_4k_valid(spec_va_add_range_4k(va, i))
 }
 
 #[verifier(when_used_as_spec(spec_va_4k_range_valid))]
@@ -119,13 +119,13 @@ pub fn va_4k_range_valid(va: usize, len: usize) -> (ret: bool)
             va_4k_valid(va),
             len <= usize::MAX / 4096,
             va < usize::MAX - len * 4096,
-            forall|i: usize| #![trigger spec_va_add_range(va, i)] 0 <= i < idx ==> spec_va_4k_valid(spec_va_add_range(va, i)),
+            forall|i: usize| #![trigger spec_va_add_range_4k(va, i)] 0 <= i < idx ==> spec_va_4k_valid(spec_va_add_range_4k(va, i)),
     {
         assert(idx <= usize::MAX / 4096) by (bit_vector)
             requires
                 idx < len,
                 len <= usize::MAX / 4096;
-        if va_4k_valid(va_add_range(va, idx)) == false {
+        if va_4k_valid(va_add_range_4k(va, idx)) == false {
             return false;
         }
     }
@@ -356,14 +356,14 @@ pub fn va2index(va: usize) -> (ret: (L4Index, L3Index, L2Index, L1Index))
     (v2l4index(va), v2l3index(va), v2l2index(va), v2l1index(va))
 }
 
-pub open spec fn spec_va_add_range(va: usize, i: usize) -> usize { (va + (i * 4096)) as usize }
+pub open spec fn spec_va_add_range_4k(va: usize, i: usize) -> usize { (va + (i * 4096)) as usize }
 
-pub fn va_add_range(va: usize, i: usize) -> (ret: usize)
+pub fn va_add_range_4k(va: usize, i: usize) -> (ret: usize)
     requires
         i <= usize::MAX / 4096,
         va <= usize::MAX - i * 4096,
     ensures
-        ret == spec_va_add_range(va, i),
+        ret == spec_va_add_range_4k(va, i),
 {
     (va + (i * 4096)) as usize
 }

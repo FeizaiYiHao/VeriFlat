@@ -128,7 +128,7 @@ impl IommuTable {
             post.disjoint_l4(),
             post.disjoint_l3(),
             post.disjoint_l2(),
-            post.user_only(),
+            post.no_user_bit(),
             post.rwx_upper_level_entries(),
             post.table_pages_wf(),
             post.page_closure() =~= pre.page_closure().remove(target_l1_p),
@@ -141,7 +141,7 @@ impl IommuTable {
         assert(post.disjoint_l4()) by { reveal(IommuTable::disjoint_l4); };
         assert(post.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
         assert(post.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
         assert(post.rwx_upper_level_entries()) by { reveal(IommuTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(IommuTable::table_pages_wf); };
         assert(post.page_closure() =~= pre.page_closure().remove(target_l1_p)) by { reveal(IommuTable::table_pages_wf); };
@@ -209,7 +209,7 @@ impl IommuTable {
             post.disjoint_l4(),
             post.disjoint_l3(),
             post.disjoint_l2(),
-            post.user_only(),
+            post.no_user_bit(),
             post.rwx_upper_level_entries(),
             post.table_pages_wf(),
             post.page_closure() =~= pre.page_closure().remove(target_l2_p),
@@ -222,7 +222,7 @@ impl IommuTable {
         assert(post.disjoint_l4()) by { reveal(IommuTable::disjoint_l4); };
         assert(post.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
         assert(post.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
         assert(post.rwx_upper_level_entries()) by { reveal(IommuTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(IommuTable::table_pages_wf); };
         assert(post.page_closure() =~= pre.page_closure().remove(target_l2_p)) by { reveal(IommuTable::table_pages_wf); };

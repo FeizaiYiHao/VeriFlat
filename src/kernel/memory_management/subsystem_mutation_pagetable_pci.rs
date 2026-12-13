@@ -25,7 +25,7 @@ pub fn pagetable_map_update_pci_mapping(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == lctx.thread_id(),
-        pagetable_lock_perm.lock_id() == old(pagetable_map).spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == old(pagetable_map).spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         index < PCI_FUNCTIONS_PER_PROCESS,
         old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).used,
         add ==> !old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.view()[old(pagetable_map).spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).bdf].contains(m),

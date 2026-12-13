@@ -10,14 +10,14 @@ verus! {
 /// if missing, recording one directory step per installed page. A new L2 page starts with the range's windows under it held,
 /// whose perms join `window_perms`, so the held windows stay exactly the range's windows with an L2 page.
 fn mmap_2m_fill_page_directories(
-    krnl: &mut KernelK, range: &VaRange2M, cover: &VaRange4K, i: usize, start_indices: (L4Index, L3Index, L2Index, L1Index), end_indices: (L4Index, L3Index, L2Index, L1Index),
+    krnl: &mut KernelK, range: &VaRange2m, cover: &VaRange4k, i: usize, start_indices: (L4Index, L3Index, L2Index, L1Index), end_indices: (L4Index, L3Index, L2Index, L1Index),
     alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId,
     pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(thread_lock_perm): Tracked<&LockPerm>,
     Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 ) -> (ret: Tracked<Map<WindowVa, LockPerm>>)
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
@@ -41,8 +41,8 @@ fn mmap_2m_fill_page_directories(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap2m,
@@ -53,12 +53,12 @@ fn mmap_2m_fill_page_directories(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_flushed,
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.dom().contains(pagetable_ptr),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-        pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
@@ -83,12 +83,12 @@ fn mmap_2m_fill_page_directories(
             &&& window_perms.index(w).state() is WriteLock
             &&& window_perms.index(w).thread_id() == old(lctx).thread_id()
             &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).lock_id() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         nonwindow_typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -120,8 +120,8 @@ fn mmap_2m_fill_page_directories(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 2 <= final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
@@ -131,9 +131,9 @@ fn mmap_2m_fill_page_directories(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_phase is Fill,
         !final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_flushed,
         !(final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_directory is L4),
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).pt_mp.dom().contains(pagetable_ptr),
-        pagetable_lock_perm.lock_id() == final(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == final(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_2m(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_1g(),
@@ -157,7 +157,7 @@ fn mmap_2m_fill_page_directories(
             &&& ret.view().index(w).state() is WriteLock
             &&& ret.view().index(w).thread_id() == final(lctx).thread_id()
             &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).lock_id() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
 {
@@ -216,13 +216,13 @@ fn mmap_2m_fill_page_directories(
 /// step per installed page. A new L2 page starts with the range's windows under it held, and their perms join the returned
 /// map, so afterwards every window of the range exists and is held through it.
 pub(super) fn mmap_2m_fill_range_structure(
-    krnl: &mut KernelK, range: &VaRange2M, cover: &VaRange4K, alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
+    krnl: &mut KernelK, range: &VaRange2m, cover: &VaRange4k, alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
     ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 ) -> (ret: Tracked<Map<WindowVa, LockPerm>>)
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
@@ -246,18 +246,18 @@ pub(super) fn mmap_2m_fill_range_structure(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *range, mapped: 0, directory: Mmap2mDirectory::None, phase: Mmap2mPhase::Fill, flushed: false }),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.dom().contains(pagetable_ptr),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-        pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
@@ -280,12 +280,12 @@ pub(super) fn mmap_2m_fill_range_structure(
             &&& window_perms.index(w).state() is WriteLock
             &&& window_perms.index(w).thread_id() == old(lctx).thread_id()
             &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-            &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).lock_id() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
     ensures
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         nonwindow_typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -316,8 +316,8 @@ pub(super) fn mmap_2m_fill_range_structure(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 2 * range.len <= final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
@@ -326,9 +326,9 @@ pub(super) fn mmap_2m_fill_range_structure(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_mapped == 0,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_phase is Fill,
         !final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_flushed,
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).pt_mp.dom().contains(pagetable_ptr),
-        pagetable_lock_perm.lock_id() == final(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == final(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_2m(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_1g(),
@@ -346,7 +346,7 @@ pub(super) fn mmap_2m_fill_range_structure(
             &&& ret.view().dom().contains(w)
             &&& ret.view().index(w).state() is WriteLock
             &&& ret.view().index(w).thread_id() == final(lctx).thread_id()
-            &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).lock_id() })
+            &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: ret.view().index(w).thread_id(), lock_id: ret.view().index(w).token() })
             &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
 {
@@ -364,7 +364,7 @@ pub(super) fn mmap_2m_fill_range_structure(
     while i < range_len
         invariant
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             typed_lock_maps_aligned(krnl, lctx),
             nonwindow_typed_lock_maps_unchanged(old(lctx), lctx),
             lctx.cpu_id() == old(lctx).cpu_id(),
@@ -408,8 +408,8 @@ pub(super) fn mmap_2m_fill_range_structure(
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
             krnl.thrd_mp.spec_index(thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(thrd_ptr).view().state,
-            krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-            krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range_len,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 2 * i <= krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
             krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m,
@@ -422,11 +422,11 @@ pub(super) fn mmap_2m_fill_range_structure(
             !krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_flushed,
             thread_lock_perm.state() is WriteLock,
             thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            thread_lock_perm.lock_id() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             krnl.pt_mp.dom().contains(pagetable_ptr),
             pagetable_lock_perm.state() is WriteLock,
             pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-            pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+            pagetable_lock_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k(),
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_2m(),
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_1g(),
@@ -460,8 +460,8 @@ pub(super) fn mmap_2m_fill_range_structure(
                 &&& window_perms.index(w).state() is WriteLock
                 &&& window_perms.index(w).thread_id() == lctx.thread_id()
                 &&& typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
-                &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).lock_id() })
+                &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: window_perms.index(w).thread_id(), lock_id: window_perms.index(w).token() })
                 &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
             },
             0 < i ==> forall|l4i: L4Index, l3i: L3Index|

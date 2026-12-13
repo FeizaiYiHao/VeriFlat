@@ -155,7 +155,7 @@
 //! - Containers: the want `dynamic_container_lock_id(.., r)` is at most the K id because the lock word waits only while
 //!   the holder's recorded owner `h >= r` and returns `DepthConflict` when `h < r` (`dynamic_wlock` in
 //!   `lock_inner_t.rs`): **TCB** (b).
-//! - Marked (killed) objects have id (High, High, `KILLED_LOCK_MAJOR`, minor). Killable waiters return as soon as they
+//! - Marked (killed) objects have id (Min, Min, `KILLED_LOCK_MAJOR`, minor). Killable waiters return as soon as they
 //!   see `WORD_KILLED` or `SLOT_KILLED`, so they add no wait edge: **TCB** (b). `unkill` requires the Release phase and
 //!   the killer unlocks in that same phase, and plain per-cpu reader-lock readers (`rlock`), which do not check the mark,
 //!   require `lock_id_acyclic` against the marked (minimal) id: **Verified**. `rlock_unless_killed`

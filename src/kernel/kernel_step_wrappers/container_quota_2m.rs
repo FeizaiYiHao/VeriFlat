@@ -92,7 +92,7 @@ impl KernelK {
             kernel_container_quota_2m_changed(&old(steps).snapshot_k(), old(self), ctn_ptr, delta),
             old(steps).snapshot_k().ctn_mp.dom().contains(origin),
             ctn_ptr == origin || old(steps).snapshot_k().ctn_mp.spec_index(origin).view().uppertree_seq.view().contains(ctn_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             kernel_u_container_quota_2m_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
@@ -116,7 +116,7 @@ impl KernelK {
             },
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),

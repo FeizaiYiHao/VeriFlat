@@ -17,8 +17,8 @@ pub(super) proof fn iommu_unmap_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let process = krnl.prc_mp.spec_index(thread.view().owning_proc);
             let table = krnl.it_mp.spec_index(process.view().iommu_table->Some_0).view();
             let iova_range = spec_va_range_4k(iova, range);
-            let unowned = container.lock_process_owner_u() is None;
-            let conflict = container.lock_process_owner_u() is Some && container.lock_process_owner_u()->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
+            let unowned = container.write_owner_u() is None;
+            let conflict = container.write_owner_u() is Some && container.write_owner_u()->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
             let live = !container.being_killed() && unowned && !container.view().zombie && !process.being_killed() && !thread.being_killed() && !process.view().zombie;
             let mapped = spec_v2l4index(iova) >= krnl.dflt_pt.view().kernel_l4_end && forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < range
                 ==> table.mapping_4k().dom().contains(iova_range.view()[j]) && table.mapping_4k()[iova_range.view()[j]].present;
@@ -97,7 +97,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_u(pre: KernelU, post: KernelU
             &&& progress is IommuUnmap4k
             &&& progress->IommuUnmap4k_unmapped == progress->IommuUnmap4k_iova_range.len
             &&& !progress->IommuUnmap4k_flushed
-            &&& did matches Some(d) ==> iommu_tlb_within_may_cache_u(post, d, post.iommu_tlb[d])
+            &&& did matches Some(d) ==> iommu_tlb_subset_of_cacheable_u(post, d, post.iommu_tlb[d])
             &&& post == (KernelU {
                 iommu_tlb: match did { Some(d) => pre.iommu_tlb.insert(d, post.iommu_tlb[d]), None => pre.iommu_tlb },
                 thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
@@ -112,7 +112,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_u(pre: KernelU, post: KernelU
 { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); reveal(iommu_unmap_4k_range_step); }
 
 /// The enter step pushed onto an empty trace is the partial trace after entering.
-pub(super) proof fn iommu_unmap_4k_trace_enter_step(before: Seq<KernelStep>, trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, iova_range: VaRange4K)
+pub(super) proof fn iommu_unmap_4k_trace_enter_step(before: Seq<KernelStep>, trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, iova_range: VaRange4k)
     requires
         before.len() == 0,
         trace == before.push(KernelStep { old_u: pre, new_u: post }),
@@ -123,7 +123,7 @@ pub(super) proof fn iommu_unmap_4k_trace_enter_step(before: Seq<KernelStep>, tra
 { reveal(iommu_unmap_4k_partial_trace); }
 
 /// Range steps appended after the partial trace `before` extend it.
-pub(super) proof fn iommu_unmap_4k_trace_range_steps(before: Seq<KernelStep>, after: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4K)
+pub(super) proof fn iommu_unmap_4k_trace_range_steps(before: Seq<KernelStep>, after: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4k)
     requires
         iommu_unmap_4k_partial_trace(before, cpu_id, iova_range),
         before.len() <= after.len(),
@@ -186,7 +186,7 @@ pub(super) proof fn iommu_unmap_4k_enter_step_from_k(
         post.ctn_mp.spec_index(ctn_ptr).view_ghost() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost(),
         post.ctn_mp.spec_index(ctn_ptr).being_killed() == pre.ctn_mp.spec_index(ctn_ptr).being_killed(),
         post.ctn_mp.spec_index(ctn_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
-        post.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u() == Some(LockOwnerId::Some(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
+        post.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
         !pre.prc_mp.spec_index(prc_ptr).locked(),
         post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         post.prc_mp.spec_index(prc_ptr).view() == pre.prc_mp.spec_index(prc_ptr).view(),
@@ -225,7 +225,7 @@ pub(super) proof fn iommu_unmap_4k_enter_step_from_k(
 /// IOMMU-unmap locks is one leaf step from `pre` to `post`.
 pub(super) proof fn iommu_unmap_4k_leaf_step_from_k(
     pre: &KernelK, mid: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    iommu_table_ptr: RwLockPageTableRoot, iova_range: VaRange4K, unmapped: usize,
+    iommu_table_ptr: RwLockPageTableRoot, iova_range: VaRange4k, unmapped: usize,
 )
     requires
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
@@ -278,7 +278,7 @@ pub(super) proof fn iommu_unmap_4k_leaf_step_from_k(
 /// hidden iova under the IOMMU-unmap locks is the flush step from `pre` to `post`.
 pub(super) proof fn iommu_unmap_4k_flush_step_from_k(
     pre: &KernelK, mid: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    iommu_table_ptr: RwLockPageTableRoot, iova_range: VaRange4K,
+    iommu_table_ptr: RwLockPageTableRoot, iova_range: VaRange4k,
 )
     requires
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
@@ -303,7 +303,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_k(
         *mid == (KernelK { iommu_tlb: mid.iommu_tlb, ..*pre }),
         pre.it_mp.spec_index(iommu_table_ptr).view().did matches Some(did) ==> {
             &&& mid.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, mid.iommu_tlb.spec_index(did))
-            &&& iommu_tlb_within_may_cache(*mid, did, mid.iommu_tlb.spec_index(did))
+            &&& iommu_tlb_subset_of_cacheable(*mid, did, mid.iommu_tlb.spec_index(did))
         },
         pre.it_mp.spec_index(iommu_table_ptr).view().did is None ==> mid.iommu_tlb == pre.iommu_tlb,
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*mid }),
@@ -319,7 +319,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_k(
     if let Some(did) = pre.it_mp.spec_index(iommu_table_ptr).view().did {
         assert(mid.iommu_tlb.view().dom().contains(did) ==> vtd_domain_id_valid(did)) by { reveal(IommuTLB::inv); };
         kernel_iommu_tlb_domain_invalidated_implies_u_step(pre, mid, did);
-        iommu_tlb_within_may_cache_implies_iommu_tlb_within_may_cache_u(mid, did, mid.iommu_tlb.spec_index(did));
+        iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable_u(mid, did, mid.iommu_tlb.spec_index(did));
     }
     kernel_thread_syscall_progress_changed_implies_u_step(mid, post, thrd_ptr);
     kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_thread_projection_at(pre, thrd_ptr);
@@ -397,7 +397,7 @@ pub(super) proof fn iommu_unmap_4k_exit_step_from_k(
 /// flush, which credit the thread's container only with the thread's direct pending amount and only when it would take the
 /// thread's quota past the cap, extend the partial trace `before`.
 pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
-    before: Seq<KernelStep>, after: Seq<KernelStep>, krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, iova_range: VaRange4K,
+    before: Seq<KernelStep>, after: Seq<KernelStep>, krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, iova_range: VaRange4k,
 )
     requires
         iommu_unmap_4k_partial_trace(before, cpu_id, iova_range),
@@ -442,7 +442,7 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
 /// partial trace `before` by one refund step.
 pub(super) proof fn iommu_unmap_4k_thread_refund_step_from_k(
     before: Seq<KernelStep>, after: Seq<KernelStep>, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, iova_range: VaRange4K,
+    thrd_ptr: RwLockThreadPtr, iova_range: VaRange4k,
 )
     requires
         iommu_unmap_4k_partial_trace(before, cpu_id, iova_range),

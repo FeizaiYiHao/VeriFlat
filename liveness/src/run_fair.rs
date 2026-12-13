@@ -44,7 +44,7 @@ pub open spec fn schedule_wanted(u: KernelU, c: CpuId) -> bool {
 }
 
 /// The orphan pull of cpu `c` from cursor `x` would pull now: its `rebalance_orphan_pull` call would return `Pulled`.
-pub open spec fn orphan_pull_wanted(u: KernelU, c: CpuId, x: CpuId) -> bool { index_valid(NUM_CPUS, c) && orphan_pull_syscall_result(u, c, x) is Pulled }
+pub open spec fn orphan_pull_wanted(u: KernelU, c: CpuId, x: CpuId) -> bool { index_valid(NUM_CPUS, c) && rebalance_orphan_pull_syscall_result(u, c, x) is Pulled }
 
 /// At `k` cpu `c` takes a Schedule step, or its scheduler would not switch.
 pub open spec fn schedule_tick_at(b: Execution<Snap>, c: CpuId, k: nat) -> bool { b(k).cpu == c && b(k).label is Schedule || !schedule_wanted(b(k).u, c) }

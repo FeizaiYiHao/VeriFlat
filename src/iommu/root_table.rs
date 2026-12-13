@@ -19,7 +19,7 @@ pub const VTD_CONTEXT_ADDRESS_WIDTH_MASK: usize = 0x7;
 pub const VTD_CONTEXT_DID_MASK: usize = 0xffff;
 pub const VTD_CONTEXT_AW_4_LEVEL: usize = 0x2;
 
-pub type Seq3<A> = Seq<Seq<Seq<A>>>;
+pub type PerBdf<A> = Seq<Seq<Seq<A>>>;
 
 pub const IOMMU_ROOT_TABLE_HARDWARE_PAGES: usize = 1 + PCI_BUS_COUNT;
 /// One `bool` owned flag per B/D/F: 65,536 flags occupy exactly 16 pages.
@@ -54,13 +54,13 @@ pub open spec fn pci_bdf_of_did(did: VtdDomainId) -> PciBdf {
 pub open spec fn pci_bdf_lt(a: PciBdf, b: PciBdf) -> bool { a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2))) }
 
 /// `s` with the one B/D/F slot replaced by `v`.
-pub open spec fn seq3_update<A>(s: Seq3<A>, bus: int, device: int, function: int, v: A) -> Seq3<A> {
+pub open spec fn seq3_update<A>(s: PerBdf<A>, bus: int, device: int, function: int, v: A) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |b: int| Seq::new(PCI_DEVICE_COUNT as nat, |d: int|
         Seq::new(PCI_FUNCTION_COUNT as nat, |f: int| if b == bus && d == device && f == function { v } else { s[b][d][f] })))
 }
 
 /// The B/D/F view of a flat per-function sequence indexed by `pci_bdf_did`.
-pub open spec fn seq3_from_flat<A>(flat: Seq<A>) -> Seq3<A> {
+pub open spec fn seq3_from_flat<A>(flat: Seq<A>) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int|
         Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| flat[pci_bdf_did(bus as usize, device as usize, function as usize) as int])))
 }
@@ -205,17 +205,17 @@ impl IommuRootTable {
 
     /// Logical hardware interface. `None` means the context entry is not
     /// present; `Some(root)` exposes only its second-level page-table root.
-    pub closed spec fn iommu_roots(&self) -> Seq3<Option<PageTableRoot>> {
+    pub closed spec fn iommu_roots(&self) -> PerBdf<Option<PageTableRoot>> {
         seq3_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_root()))
     }
 
     /// Logical ownership interface: the owning process of each B/D/F, `None` for
     /// an unowned function, independently of whether its context entry is present.
-    pub closed spec fn owners(&self) -> Seq3<Option<RwLockProcessPtr>> { seq3_from_flat(self.owner_procs.view()) }
+    pub closed spec fn owners(&self) -> PerBdf<Option<RwLockProcessPtr>> { seq3_from_flat(self.owner_procs.view()) }
 
     /// Logical domain-ID interface. `None` means the context entry is not
     /// present; `Some(did)` exposes the VT-d domain ID the entry carries.
-    pub closed spec fn iommu_dids(&self) -> Seq3<Option<VtdDomainId>> {
+    pub closed spec fn iommu_dids(&self) -> PerBdf<Option<VtdDomainId>> {
         seq3_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_did()))
     }
 

@@ -12,14 +12,14 @@ verus! {
 /// over `range`, which turn `old_windows` into `windows`, and recording the progress is the enter step on `pre`/`post`.
 pub(super) proof fn new_container_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, locked_k: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, ep_ptr: Option<RwLockEndpointPtr>, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers,
+    ctn_ptr: RwLockContainerPtr, ep_ptr: Option<RwLockEndpointPtr>, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers,
     ep_idx: Option<EndpointIdx>, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
         locked == kernel_k_to_kernel_u(*locked_k),
         locked_k.prc_mp.dom().contains(prc_ptr),
-        locked_k.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u() == Some(LockOwnerId::Some(locked_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
+        locked_k.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(locked_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
         {
             let cpu = pre.cpu_array[cpu_id as int];
             let thread = pre.thread_map.spec_index(thrd_ptr);
@@ -70,7 +70,7 @@ pub(super) proof fn new_container_enter_step_from_u(
         locked == (KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
             container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: locked_k.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u(), cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id },
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: locked_k.ctn_mp.spec_index(ctn_ptr).write_owner_u(), cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id },
                 ..pre.container_map[ctn_ptr]
             }),
             process_map: pre.process_map.insert(prc_ptr, ProcessU {
@@ -143,7 +143,7 @@ pub(super) proof fn new_container_publish_step_from_u(pre: KernelU, post: Kernel
         pre.thread_map.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewContainer(record)),
         pre.thread_map.spec_index(thrd_ptr).owning_container == ctn_ptr,
         kernel_u_container_root_created(pre, post, ctn_ptr, child_ptr, root_ptr, thrd_ptr, record.transfer_cpu, record.funding, record.process_quota,
-            Some(SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Mmap4kDirectory::None,
+            Some(SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Map4kDirectory::None,
                 origin: Share4kOrigin::NewContainer(NewContainerProgress { child_container: Some(child_ptr), ..record }) }), cpu_id),
         post.container_map[ctn_ptr].children.last() == child_ptr,
         post.container_map[child_ptr].root_process == root_ptr,
@@ -259,7 +259,7 @@ pub(super) proof fn new_container_finish_step_from_u(
 
 /// The one step pushed since `before` is the partial trace after entering.
 pub(super) proof fn new_container_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId,
-    range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu, ep_idx),
@@ -270,7 +270,7 @@ pub(super) proof fn new_container_trace_enter_step(steps: &KernelSteps, before: 
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
 pub(super) proof fn new_container_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
         new_container_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx),
@@ -286,7 +286,7 @@ pub(super) proof fn new_container_trace_publish_step(steps: &KernelSteps, before
 
 /// The share steps pushed after the partial trace that starts at `start` give the partial trace after sharing.
 pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
         new_container_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx),
@@ -302,7 +302,7 @@ pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before:
 
 /// The finish step pushed after the shared partial trace that starts at `start` completes the commit trace.
 pub(super) proof fn new_container_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
         new_container_trace_after_share(before, start, pre, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx),
@@ -334,7 +334,7 @@ pub(super) proof fn new_container_result_from_k(
             let process = krnl.prc_mp.spec_index(t.owning_proc);
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
             let transfer = krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view();
-            let owner = container.lock_process_owner_u();
+            let owner = container.write_owner_u();
             let va_range = spec_va_range_4k(va, range);
             let bad_args = range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 9) / 3 || !spec_va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS
                 || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || process_quota_4k > funding_page_count

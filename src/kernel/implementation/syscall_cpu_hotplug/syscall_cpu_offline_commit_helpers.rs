@@ -111,7 +111,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
             &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write)
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
         },
         current_thread is Some ==> {
             let thrd_ptr = current_thread.unwrap();
@@ -119,14 +119,14 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
             &&& old(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
         },
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
@@ -164,36 +164,36 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, KERNEL_DEFAULT_PCID), TypedLockMode::Write),
         needflush_perm.state() is WriteLock,
         needflush_perm.thread_id() == old(lctx).thread_id(),
-        needflush_perm.lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
+        needflush_perm.token() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.state() is WriteLock,
         scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
-        scheduler_lock_perm.lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Write),
         cpu_set_lock_perm.state() is WriteLock,
         cpu_set_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_set_lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
+        cpu_set_lock_perm.token() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (flags_ptr, cpu_id), TypedLockMode::Write),
         flag_lock_perm.state() is WriteLock,
         flag_lock_perm.thread_id() == old(lctx).thread_id(),
-        flag_lock_perm.lock_id() == old(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        flag_lock_perm.token() == old(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
-        cpu_offline_check_step_pre(final(steps).view().last().old_u, cpu_id),
-        cpu_offline_check_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id, cpu_offline_check_flushed_default_pcid(entry_k, cpu_id)),
+        cpu_offline_check_go_off_step_pre(final(steps).view().last().old_u, cpu_id),
+        cpu_offline_check_go_off_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id, cpu_offline_check_flushed_default_pcid(entry_k, cpu_id)),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off,
         forall|other_cpu: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu)]
             index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu).view().view().view() == entry_k.cpu_arr.spec_index(other_cpu).view().view().view(),
@@ -214,7 +214,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         let flushed = cpu_offline_check_flushed_default_pcid(entry_k, cpu_id);
         cpu_went_off_eof_fields(steps.snapshot_k(), entry_k, before_k, mid, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr, current_process, current_thread);
         steps.end_kernel_step_cpu_went_off(&*krnl, &*lctx, cpu_id, flushed);
-        cpu_offline_check_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed);
+        cpu_offline_check_go_off_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed);
     }
 }
 
@@ -255,7 +255,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
@@ -299,7 +299,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.view().lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
@@ -329,7 +329,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
             &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write)
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id
         },
         current_thread is Some ==> {
             let thrd_ptr = current_thread.unwrap();
@@ -338,35 +338,35 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == current_process.unwrap()
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& !old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr)
             &&& typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
         },
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.view().state() is WriteLock,
         scheduler_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        scheduler_lock_perm.view().lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.view().token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Write),
         cpu_set_lock_perm.view().state() is WriteLock,
         cpu_set_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_set_lock_perm.view().lock_id() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
+        cpu_set_lock_perm.view().token() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (flags_ptr, cpu_id), TypedLockMode::Write),
         flag_lock_perm.view().state() is WriteLock,
         flag_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        flag_lock_perm.view().lock_id() == old(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        flag_lock_perm.view().token() == old(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).sched_mp.perms_wf(),
         old(krnl).sched_mp.spec_index(sched_ptr).inv(),
         old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.length <= NUM_PAGES,
         old(krnl).cpu_set_mp.perms_wf(),
         old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).inv(),
         old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.view().contains(cpu_id),
-        !old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.closed_view().contains(cpu_id),
+        !old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(cpu_id),
         old(krnl).cpu_offline_mp.perms_wf(),
         old(krnl).cpu_offline_mp.spec_index(flags_ptr).inv(),
         old(krnl).cpu_arr.inv(),
@@ -386,14 +386,14 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
-        cpu_offline_check_step_pre(final(steps).view().last().old_u, cpu_id),
-        cpu_offline_check_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id, cpu_offline_check_flushed_default_pcid(*old(krnl), cpu_id)),
+        cpu_offline_check_go_off_step_pre(final(steps).view().last().old_u, cpu_id),
+        cpu_offline_check_go_off_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id, cpu_offline_check_flushed_default_pcid(*old(krnl), cpu_id)),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off,
         forall|other_cpu: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu)]
             index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu).view().view().view() == old(krnl).cpu_arr.spec_index(other_cpu).view().view().view(),
@@ -435,7 +435,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     let ghost pre_flush = *krnl;
     krnl.cpu_tlb.flush_all_local_pcids(cpu_id, Ghost(pre_flush), Tracked(&*lctx));
     let cpu_set = krnl.cpu_set_mp.borrow_mut_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_lock_perm));
-    cpu_set.owned_cpus.mark_closed(cpu_id);
+    cpu_set.owned_cpus.mark_off(cpu_id);
     krnl.cpu_offline_mp.set_flag(flags_ptr, cpu_id, false, Tracked(&*lctx), Tracked(&flag_lock_perm));
     proof {
         lctx.update_lock_id(KernelObjId::Cpu(cpu_id), idle_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));

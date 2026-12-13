@@ -14,7 +14,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
@@ -66,7 +66,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
     let Tracked(cpu_set_lock_perm) = krnl.wlock_cpu_set(cpu_set_ptr, Tracked(lctx));
     let cpu_set = krnl.cpu_set_mp.borrow_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_lock_perm));
     let result = if !cpu_set.owned_cpus.contains(target) { RetValueType::ErrorCpuOwnerMismatch }
-        else if !cpu_set.owned_cpus.is_closed(target) { RetValueType::ErrorCpuNotOff }
+        else if !cpu_set.owned_cpus.is_off(target) { RetValueType::ErrorCpuNotOff }
         else { RetValueType::Success };
     proof {
         assert(result == cpu_online_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, target)) by {
@@ -100,7 +100,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
     let ghost online_pre = *krnl;
     {
         let cpu_set_mut = krnl.cpu_set_mp.borrow_mut_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_lock_perm));
-        cpu_set_mut.owned_cpus.mark_open(target);
+        cpu_set_mut.owned_cpus.mark_on(target);
         let target_cpu = krnl.cpu_arr.borrow_mut_typed(target, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&target_lock_perm));
         target_cpu.publish_idle_from_off();
     }

@@ -4,7 +4,7 @@ use crate::*;
 use super::unmap_4k_spec::*;
 use super::unmap_4k_tlb::*;
 #[cfg(verus_keep_ghost)]
-use super::unmap_4k_trace::{unmap_4k_tlb_flush_step_pre_from_k, unmap_4k_tlb_va_flush_step_from_k};
+use super::unmap_4k_trace::{current_process_tlb_flush_step_pre_from_k, current_process_tlb_va_flush_step_from_k};
 
 verus! {
 /// Flushes the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under `pcid` on cpu `cpu_id`, drops `cpu_id` from the
@@ -43,7 +43,7 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         entry.inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&held, old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
@@ -96,7 +96,7 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
             let s = rec.view()[k];
             let step = final(steps).view()[old(steps).view().len() + k];
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m)
+            &&& current_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m)
             &&& s.inv()
             &&& held_threads_unchanged(entry.thrd_mp, s.thrd_mp, &held)
             &&& held_processes_unchanged(entry.prc_mp, s.prc_mp, &held)
@@ -115,7 +115,7 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view(),
         final(krnl).cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
@@ -166,9 +166,9 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         old(krnl).pt_mp.typed_lock_map_aligned_read_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         krnl.kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, va, count, stride_2m, cpu_id == local_cpu || (hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid), ctn_ptr);
-        unmap_4k_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, pagetable, snap_u, ctn_ptr);
+        current_process_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
-            unmap_4k_tlb_va_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, ctn_ptr, pcid, va, count, stride_2m);
+            current_process_tlb_va_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, ctn_ptr, pcid, va, count, stride_2m);
         }
     }
     Ghost(if steps.view().len() > before.len() { seq![snap] } else { Seq::empty() })
@@ -182,7 +182,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
@@ -208,7 +208,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { cpu_tlb: final(krnl).cpu_tlb, pcid_needflush: final(krnl).pcid_needflush, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
         final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
@@ -277,7 +277,7 @@ fn flush_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLockPageTa
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
@@ -308,7 +308,7 @@ fn flush_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLockPageTa
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { cpu_tlb: final(krnl).cpu_tlb, pcid_needflush: final(krnl).pcid_needflush, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, cpu_op: final(krnl).cpu_op,
             ..*old(krnl) }),
         final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view(),

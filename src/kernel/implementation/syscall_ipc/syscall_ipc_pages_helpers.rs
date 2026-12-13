@@ -6,7 +6,7 @@ verus! {
 /// the source range is owner-compatible exactly when it maps no device memory.
 pub(super) proof fn ipc_share_pages_source_owners_in_target_uppertree(
     krnl: &KernelK, cpu_id: CpuId, caller_thread: RwLockThreadPtr, peer_thread: RwLockThreadPtr, source_thread: RwLockThreadPtr,
-    source_pagetable: RwLockPageTableRoot, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr, source_range: &VaRange4K,
+    source_pagetable: RwLockPageTableRoot, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr, source_range: &VaRange4k,
 )
     requires
         krnl.inv(),

@@ -13,7 +13,7 @@ pub fn mmap_4k_lock_current_thread(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k().inv(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ..old(steps).snapshot_k() }),
@@ -27,7 +27,7 @@ pub fn mmap_4k_lock_current_thread(
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().inv(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
@@ -75,7 +75,7 @@ pub fn mmap_4k_lock_current_thread(
             &&& ret is Some ==> ret.unwrap().1 == thrd_ptr && !snap.thrd_mp.spec_index(thrd_ptr).being_killed() && snap.thrd_mp.spec_index(thrd_ptr).view().quota_4k == ret.unwrap().5
         },
         ret is None ==> {
-            &&& final(lctx).kernel_view_locking_state() is Release
+            &&& final(lctx).lock_phase() is Release
             &&& final(lctx).no_locks_held()
             &&& final(krnl).all_objects_unlocked(final(lctx))
             &&& final(steps).view() == old(steps).view()
@@ -86,7 +86,7 @@ pub fn mmap_4k_lock_current_thread(
             let cpu = final(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             let thread = final(krnl).thrd_mp.spec_index(thrd_ptr);
             &&& *final(steps) == *old(steps)
-            &&& final(lctx).kernel_view_locking_state() is Acquire
+            &&& final(lctx).lock_phase() is Acquire
             &&& *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
             &&& final(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, thrd_ptr)
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), final(krnl))
@@ -112,8 +112,8 @@ pub fn mmap_4k_lock_current_thread(
             &&& thread.view().owning_proc == prc_ptr
             &&& thread.view().proc_pagetable_ptr == pagetable_ptr
             &&& thread.view().quota_4k == quota_4k
-            &&& thread.view().free_quota_pending_clean()
-            &&& thread.view().temp_alloc_clean()
+            &&& thread.view().free_quota_pending_empty()
+            &&& thread.view().temp_alloc_empty()
             &&& thread.view().syscall_progress.view() is None
             &&& !thread.view().exited.view()
             &&& typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write)
@@ -221,7 +221,7 @@ pub fn mmap_4k_unlock_and_finish(
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -233,8 +233,8 @@ pub fn mmap_4k_unlock_and_finish(
         wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), old(krnl).thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), old(lctx), thread_lock_perm),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -267,7 +267,7 @@ pub fn mmap_4k_unlock_and_finish(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -303,7 +303,7 @@ pub fn mmap_4k_unlock_read_rejected(
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, thrd_ptr),
         old(krnl).pt_mp.unchanged_except(&old(steps).snapshot_k().pt_mp, pagetable_ptr),
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -312,7 +312,7 @@ pub fn mmap_4k_unlock_read_rejected(
         !old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locked_by_thread(old(lctx).thread_id()),
         old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread() == (RwLockState::Read {
             reader_map: (if old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread() is Read { old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map } else { Map::empty() })
-                .insert(old(lctx).thread_id(), pagetable_lock_perm.lock_id()),
+                .insert(old(lctx).thread_id(), pagetable_lock_perm.token()),
         }),
         old(krnl).pt_mp.spec_index(pagetable_ptr).view() == old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).view(),
         old(krnl).pt_mp.spec_index(pagetable_ptr).being_killed() == old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).being_killed(),
@@ -332,8 +332,8 @@ pub fn mmap_4k_unlock_read_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).pt_mp.dom().contains(pagetable_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -366,7 +366,7 @@ pub fn mmap_4k_unlock_read_rejected(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -375,10 +375,10 @@ pub fn mmap_4k_unlock_read_rejected(
 {
     proof {
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread() is Read {
-            assert_maps_equal!(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.lock_id())
+            assert_maps_equal!(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.token())
                 .remove(lctx.thread_id()), old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map);
         } else {
-            assert_sets_equal!(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id()).dom(), Set::empty());
+            assert_sets_equal!(Map::<LockThreadId, LockToken>::empty().insert(lctx.thread_id(), pagetable_lock_perm.token()).remove(lctx.thread_id()).dom(), Set::empty());
         }
     }
     krnl.runlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
@@ -391,7 +391,7 @@ pub fn mmap_4k_unlock_read_rejected(
 
 /// The L2 bounds `(lo, hi)` of the 2M windows of `range` below the L3 entry of its page `cur_va`: such a window covers `range`
 /// exactly when its L2 index lies in `lo..=hi`.
-pub fn mmap_4k_range_l2_bounds(range: &VaRange4K, cur_va: VAddr, cur: (L4Index, L3Index, L2Index, L1Index), start_indices: (L4Index, L3Index, L2Index, L1Index),
+pub fn mmap_4k_range_l2_bounds(range: &VaRange4k, cur_va: VAddr, cur: (L4Index, L3Index, L2Index, L1Index), start_indices: (L4Index, L3Index, L2Index, L1Index),
     end_indices: (L4Index, L3Index, L2Index, L1Index)) -> (ret: (L2Index, L2Index))
     requires
         range.wf(),

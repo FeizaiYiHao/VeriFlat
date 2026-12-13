@@ -85,8 +85,8 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
@@ -122,8 +122,8 @@ pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
@@ -151,8 +151,8 @@ pub proof fn unmap_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU,
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
@@ -175,8 +175,8 @@ pub proof fn unmap_caller_step_implies_sched_frame(u: KernelU, u2: KernelU, l: S
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
@@ -252,8 +252,8 @@ pub proof fn unmap_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: Ste
             assert(thread_wf_at(u.thread_map[cur_thread(u, d).caller->Some_0]));
         },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
@@ -371,12 +371,12 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
             unmap_caller_leaf_implies_others_vas_kept(u, u2, d, r.view()[m]);
         },
         StepLabel::UnmapCaller4kTlbFlush => {
-            reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+            reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
         StepLabel::UnmapCaller4kTlbVaFlush => {
-            reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_tlb_va_flush_step);
+            reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             table_mappings_same_implies_vas_kept(u, u2, d);
         },

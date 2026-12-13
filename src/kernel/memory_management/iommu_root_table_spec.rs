@@ -11,7 +11,7 @@ use crate::*;
 /// `d` is anchored at the B/D/F `pci_bdf_of_did(d)`: owned by the table's
 /// process, attached to the table, and carrying `d`.
 #[verifier::opaque]
-pub open spec fn iommu_root_table_process_wf(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap) -> bool {
+pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap) -> bool {
     &&& irt.wf()
     // A present context entry names its owner's IOMMU table, its root, and its DID.
     &&& forall|bus: usize, device: usize, function: usize|
@@ -43,10 +43,10 @@ pub open spec fn iommu_root_table_process_wf(irt: IommuRootTable, prc_mp: Proces
         }
 }
 
-/// The DID anchoring of `iommu_root_table_process_wf` at the IOMMU table `it_ptr`.
-pub proof fn iommu_root_table_process_wf_table_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, it_ptr: RwLockPageTableRoot)
+/// The DID anchoring of `process_iommu_root_table_wf` at the IOMMU table `it_ptr`.
+pub proof fn process_iommu_root_table_wf_table_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, it_ptr: RwLockPageTableRoot)
     requires
-        iommu_root_table_process_wf(irt, prc_mp, it_mp),
+        process_iommu_root_table_wf(irt, prc_mp, it_mp),
         it_mp.dom().contains(it_ptr),
     ensures
         it_mp.spec_index(it_ptr).view().did is Some ==> {
@@ -58,14 +58,14 @@ pub proof fn iommu_root_table_process_wf_table_at(irt: IommuRootTable, prc_mp: P
             &&& irt.spec_index_iommu_root(anchor.0, anchor.1, anchor.2) == Some(table.cr3)
             &&& irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)
         },
-{ reveal(iommu_root_table_process_wf); }
+{ reveal(process_iommu_root_table_wf); }
 
-/// `iommu_root_table_process_wf` at the B/D/F `(bus, device, function)`: a present context entry names its owner's IOMMU
+/// `process_iommu_root_table_wf` at the B/D/F `(bus, device, function)`: a present context entry names its owner's IOMMU
 /// table, its root, and its DID.
-pub proof fn iommu_root_table_process_wf_function_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, bus: usize, device: usize,
+pub proof fn process_iommu_root_table_wf_function_at(irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap, bus: usize, device: usize,
     function: usize)
     requires
-        iommu_root_table_process_wf(irt, prc_mp, it_mp),
+        process_iommu_root_table_wf(irt, prc_mp, it_mp),
         pci_bdf_valid(bus, device, function),
     ensures
         irt.spec_index_iommu_root(bus, device, function) is Some ==> {
@@ -80,5 +80,5 @@ pub proof fn iommu_root_table_process_wf_function_at(irt: IommuRootTable, prc_mp
             &&& it_mp.spec_index(it_ptr).view().did is Some
             &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
         },
-{ reveal(iommu_root_table_process_wf); }
+{ reveal(process_iommu_root_table_wf); }
 }

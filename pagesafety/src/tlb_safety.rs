@@ -112,10 +112,10 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_page_at(k: Kernel
     let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
     assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)) by { reveal(iommu_tlb_wf); };
     k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2);
-    iommu_root_table_process_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+    process_iommu_root_table_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
     assert(k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr)
         by { reveal(iommu_tlb_wf); };
-    page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova);
+    page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova);
 }
 
 /// A pending user store of cpu `c` targets the head of a `Mapped*` page of its size, or for a 4K or 2M store a BAR page or 2M BAR chunk.
@@ -232,7 +232,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
     let oc = whole_pagetable(k.pt_mp, k.pt_lower.view(), other);
-    structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+    cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
     if !cache.is_empty() {
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         if cache.pml4e.dom().contains(l4i) {
@@ -308,7 +308,7 @@ pub proof fn kernel_inv_implies_iommu_cached_directory_entry_names_table_page_at
     let cache = k.iommu_tlb.structure_cache(did);
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
     if !cache.is_empty() {
-        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); iommu_root_table_process_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
         iommu_table_perms_wf_at(k.it_mp, it);
         if cache.pml4e.dom().contains(l4i) {
             t.wf_l4_at(l4i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pml4e[l4i]);
@@ -348,7 +348,7 @@ pub proof fn kernel_inv_implies_cached_context_entry_names_table_root_at(k: Kern
     let it = k.prc_mp.spec_index(prc).view().iommu_table->Some_0;
     assert(pci_bdf_valid(bdf.0, bdf.1, bdf.2) && irt.spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].0)
         && irt.spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
-    iommu_root_table_process_wf_function_at(irt, k.prc_mp, k.it_mp, bdf.0, bdf.1, bdf.2);
+    process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, bdf.0, bdf.1, bdf.2);
     iommu_table_perms_wf_at(k.it_mp, it); k.it_mp.spec_index(it).view().wf_l4_at(0);
     iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, k.iommu_tlb.context_cache()[bdf].0);
 }

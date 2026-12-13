@@ -108,7 +108,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
 
 /// A container kill step pushed after the partial trace of the container kill that starts at `start` extends it. It adds no
 /// table step when it starts at a container stage, and one retire step when it retires the target's root process.
-pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillTraceCtx)
+pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillCall)
     requires
         ctx is Container,
         0 <= start <= before.len(),

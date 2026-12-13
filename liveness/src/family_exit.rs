@@ -74,7 +74,7 @@ pub open spec fn exit_holds(u: KernelU, c: CpuId) -> bool {
     &&& prog is ThreadExitQuota ==> pt.pci_functions == Map::<PciBdf, nat>::empty()
     &&& exit_cleared(prog) ==> pt.mapping_4k == Map::<VAddr, MapEntry>::empty() && pt.mapping_2m == Map::<VAddr, MapEntry>::empty()
         && pt.mapping_1g == Map::<VAddr, MapEntry>::empty() && pt.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
-    &&& prog is ThreadExitQuota ==> (pr.iommu_table is Some ==> process_iommu_4k_unmapped(pr.iommu_table->Some_0))
+    &&& prog is ThreadExitQuota ==> (pr.iommu_table is Some ==> iommu_table_4k_empty(pr.iommu_table->Some_0))
     &&& exit_returned(prog, PageSize::SZ4k) ==> pr.quota_4k == 0 && t.quota_4k == 0
     &&& exit_returned(prog, PageSize::SZ2m) ==> pr.quota_2m == 0 && t.quota_2m == 0
     &&& exit_returned(prog, PageSize::SZ1g) ==> pr.quota_1g == 0 && t.quota_1g == 0
@@ -514,7 +514,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
                 assert(labeled_step(StepLabel::ThreadExitTlbFlush, u, u2, c));
             }
         } else {
-            reveal(process_table_hidden_step);
+            reveal(process_pagetable_lowest_l4_hidden);
             let o = pr.pagetable->Some_0;
             assert(o.mapping_4k.restrict(o.mapping_4k.dom()) =~= o.mapping_4k);
             assert(o.mapping_2m.restrict(o.mapping_2m.dom()) =~= o.mapping_2m);
@@ -524,7 +524,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
             assert(labeled_step(StepLabel::ThreadExitTableHidden, u, u, c));
         }
     } else if prog == (SyscallProgress::ThreadExitReclaim { flushed: true }) && !exit_unowned(u, c) {
-        reveal(thread_exit_unown_step_pre); reveal(thread_exit_unown_step);
+        reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_unown_functions_step);
         let pagetable = pr.pagetable->Some_0;
         let functions = pagetable.pci_functions.dom();
         let table = u.iommu_root_table;
@@ -544,7 +544,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
             ..u
         };
         assert(labeled_step(StepLabel::ThreadExitUnown, u, u2, c));
-    } else if prog == (SyscallProgress::ThreadExitReclaim { flushed: true }) && pr.iommu_table is Some && !process_iommu_4k_unmapped(pr.iommu_table->Some_0) {
+    } else if prog == (SyscallProgress::ThreadExitReclaim { flushed: true }) && pr.iommu_table is Some && !iommu_table_4k_empty(pr.iommu_table->Some_0) {
         reveal(thread_exit_iommu_leaf_step);
         let it = pr.iommu_table->Some_0;
         let m = it.mapping_4k;

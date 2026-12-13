@@ -120,10 +120,10 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_other_suffix_excludes_page
         let other_position = other_list.addr_list.view().index_of(other.node.unwrap());
         other_list.view().skip(other_position).to_set_ensures();
         vstd::seq_lib::lemma_seq_skip_contains(other_list.view(), other_position, cursor.page);
-        if other.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, other.source, cursor.page); }
-        else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
-        if cursor.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
-        else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
+        if other.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, other.source, cursor.page); }
+        else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
+        if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
+        else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
     }
 }
 
@@ -321,8 +321,8 @@ pub proof fn merge_2m_scan_page_eof_implies_candidate_prefix(pre: Merge2mScanner
     list.wf_implies_view_len_eq_len();
     let position = list.addr_list.view().index_of(cursor.node.unwrap());
     list.view().lemma_index_contains(position);
-    if cursor.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
-    else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
+    if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
+    else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
     assert(post.candidate_prefix_valid(krnl, allocator)) by {
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); page_index_roundtrip(); reveal(Merge2mScanner::candidate_prefix_valid);
     };

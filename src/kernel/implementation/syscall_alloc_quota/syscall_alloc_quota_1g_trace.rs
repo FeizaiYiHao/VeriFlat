@@ -13,7 +13,7 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let process = krnl.prc_mp.spec_index(prc_ptr);
             let quota = krnl.allc_1g_mp.spec_index(container.view_rodata().view().allocator_ptr_1g).quota.view().value;
-            let owner = container.lock_process_owner_u();
+            let owner = container.write_owner_u();
             let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(process.view_rodata().view().depth);
             let unblocked = !container.being_killed() && !conflict;
             let live = unblocked && !container.view().zombie && !process.being_killed();
@@ -42,7 +42,7 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
 /// The quota wrapper's user-view facts are exactly the quota step on `pre`/`post`.
 pub(super) proof fn alloc_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, alloc_amount: usize)
     requires
-        kernel_u_only_process_quota_1g_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int),
+        kernel_u_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int),
         {
             let cpu = pre.cpu_array[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
@@ -119,7 +119,7 @@ pub(super) proof fn alloc_thread_quota_1g_result_from_k(krnl: &KernelK, cpu_id: 
 /// The thread quota wrapper's user-view facts are exactly the thread quota step on `pre`/`post`.
 pub(super) proof fn alloc_thread_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, alloc_amount: usize)
     requires
-        kernel_u_only_process2thread_quota_1g_changed(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int),
+        kernel_u_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int),
         {
             let cpu = pre.cpu_array[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)

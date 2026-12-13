@@ -65,7 +65,7 @@
 //! - The trusted TLB invalidation primitives (`CpuTLB::flush_all_local_pcids`, `IommuTLB::invalidate_domain`) and
 //!   `write_cr3_pcid`, which the kernel's proofs use to re-establish `cpu_tlb_wf` and `iommu_tlb_wf`, and the running-to-idle
 //!   IPI `ipi_remote_running_to_idle_raw`, which loads the kernel's PCID without a flush.
-//! - The hardware fill model (`cpu_tlb_within_may_cache`, `iommu_tlb_within_may_cache` in
+//! - The hardware fill model (`cpu_tlb_subset_of_cacheable`, `iommu_tlb_subset_of_cacheable` in
 //!   `src/kernel/kernel_env_step_spec.rs`): between steps the hardware adds only present leaves of the active table, and the
 //!   2M-split representation assumption of `src/cpu/cpu_tlb_def.rs`.
 //! - The hardware model: the hardware translates every access of a cpu under the (cr3, pcid) in its CR3 register, and only

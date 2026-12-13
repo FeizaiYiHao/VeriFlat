@@ -26,7 +26,7 @@ pub open spec fn mmap_2m_peer_objects_agree(label: StepLabel, u1: KernelU, u2: K
 }
 
 /// Entering 2M mmap on a cpu of `a` locks only objects of `a`.
-pub proof fn mmap_2m_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_2m_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -38,7 +38,7 @@ pub proof fn mmap_2m_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 
 /// Equal views of `b` and the same 2M mmap entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
-    cpu_id: CpuId, range_2m: VaRange2M, phase_2m: Mmap2mPhase, b: RwLockContainerPtr)
+    cpu_id: CpuId, range_2m: VaRange2m, phase_2m: Mmap2mPhase, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -74,7 +74,7 @@ pub proof fn mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1: Kernel
 }
 
 /// The step of `mmap_2m_enter_step_lr` preserves isolation.
-pub proof fn mmap_2m_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2M, phase: Mmap2mPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_2m_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -89,25 +89,25 @@ pub proof fn mmap_2m_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 }
 
 /// Holding the cpu and thread for a 2M mmap on a cpu of `a` locks only objects of `a`.
-pub proof fn mmap_2m_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2M, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_2m_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         mmap_2m_hold_step_pre(old_u, cpu_id, range),
-        mmap_4k_hold_step(old_u, new_u, cpu_id),
+        mmap_hold_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(mmap_2m_hold_step_pre); reveal(mmap_4k_hold_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+{ reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
 /// Equal views of `b` and the same 2M mmap hold step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn mmap_2m_hold_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
-    cpu_id: CpuId, range_2m: VaRange2M, b: RwLockContainerPtr)
+    cpu_id: CpuId, range_2m: VaRange2m, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        mmap_2m_hold_step_pre(u1, cpu_id, range_2m), mmap_4k_hold_step(u1, n1, cpu_id),
-        mmap_2m_hold_step_pre(u2, cpu_id, range_2m), mmap_4k_hold_step(u2, n2, cpu_id),
+        mmap_2m_hold_step_pre(u1, cpu_id, range_2m), mmap_hold_step(u1, n1, cpu_id),
+        mmap_2m_hold_step_pre(u2, cpu_id, range_2m), mmap_hold_step(u2, n2, cpu_id),
         step_choice(StepLabel::Mmap2mHold { range_2m }, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap2mHold { range_2m }, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Mmap2mHold { range_2m }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -121,24 +121,24 @@ pub proof fn mmap_2m_hold_steps_from_equal_views_implies_equal_views(u1: KernelU
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(mmap_2m_hold_step_pre); reveal(mmap_4k_hold_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(mmap_2m_hold_step_pre); reveal(mmap_4k_hold_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
 /// The step of `mmap_2m_hold_step_lr` preserves isolation.
-pub proof fn mmap_2m_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2M, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_2m_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         mmap_2m_hold_step_pre(old_u, cpu_id, range),
-        mmap_4k_hold_step(old_u, new_u, cpu_id),
+        mmap_hold_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(mmap_2m_hold_step_pre); reveal(mmap_4k_hold_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -149,10 +149,10 @@ pub proof fn mmap_2m_release_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        mmap_4k_release_step_pre(old_u, cpu_id),
-        mmap_4k_release_step(old_u, new_u, cpu_id),
+        mmap_release_step_pre(old_u, cpu_id),
+        mmap_release_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
+{ reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
 /// Equal views of `b` and the same 2M mmap release step, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards.
@@ -162,8 +162,8 @@ pub proof fn mmap_2m_release_steps_from_equal_views_implies_equal_views(u1: Kern
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        mmap_4k_release_step_pre(u1, cpu_id), mmap_4k_release_step(u1, n1, cpu_id),
-        mmap_4k_release_step_pre(u2, cpu_id), mmap_4k_release_step(u2, n2, cpu_id),
+        mmap_release_step_pre(u1, cpu_id), mmap_release_step(u1, n1, cpu_id),
+        mmap_release_step_pre(u2, cpu_id), mmap_release_step(u2, n2, cpu_id),
         step_choice(StepLabel::Mmap2mRelease, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap2mRelease, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Mmap2mRelease, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -177,10 +177,10 @@ pub proof fn mmap_2m_release_steps_from_equal_views_implies_equal_views(u1: Kern
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -190,11 +190,11 @@ pub proof fn mmap_2m_release_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        mmap_4k_release_step_pre(old_u, cpu_id),
-        mmap_4k_release_step(old_u, new_u, cpu_id),
+        mmap_release_step_pre(old_u, cpu_id),
+        mmap_release_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+    reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -326,9 +326,9 @@ pub proof fn mmap_2m_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         mmap_2m_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(mmap_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same 2M mmap flush step, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards.
@@ -338,8 +338,8 @@ pub proof fn mmap_2m_flush_steps_from_equal_views_implies_equal_views(u1: Kernel
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        mmap_2m_flush_step_pre(u1, cpu_id), unmap_4k_tlb_flush_step(u1, n1, cpu_id),
-        mmap_2m_flush_step_pre(u2, cpu_id), unmap_4k_tlb_flush_step(u2, n2, cpu_id),
+        mmap_2m_flush_step_pre(u1, cpu_id), current_process_tlb_flush_step(u1, n1, cpu_id),
+        mmap_2m_flush_step_pre(u2, cpu_id), current_process_tlb_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::Mmap2mFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap2mFlush, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Mmap2mFlush, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -350,10 +350,10 @@ pub proof fn mmap_2m_flush_steps_from_equal_views_implies_equal_views(u1: Kernel
         DomainView { containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(mmap_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(mmap_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf);
+        reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -364,10 +364,10 @@ pub proof fn mmap_2m_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         mmap_2m_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(mmap_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+    reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -438,10 +438,10 @@ pub proof fn mmap_2m_l1_reclaim_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        mmap_2m_l1_reclaim_step_pre(old_u, cpu_id),
+        mmap_2m_reclaim_step_pre(old_u, cpu_id),
         kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(mmap_2m_l1_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
+{ reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
 
 /// Equal views of `b` and the same 2M mmap L1 reclaim, taken by a cpu of `b` in both states and leaving the same quotas in `b`,
 /// give equal views of `b` afterwards.
@@ -451,8 +451,8 @@ pub proof fn mmap_2m_l1_reclaim_steps_from_equal_views_and_quotas_implies_equal_
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        mmap_2m_l1_reclaim_step_pre(u1, cpu_id), kernel_u_container_quota_4k_increased(u1, n1, u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-        mmap_2m_l1_reclaim_step_pre(u2, cpu_id), kernel_u_container_quota_4k_increased(u2, n2, u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        mmap_2m_reclaim_step_pre(u1, cpu_id), kernel_u_container_quota_4k_increased(u1, n1, u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        mmap_2m_reclaim_step_pre(u2, cpu_id), kernel_u_container_quota_4k_increased(u2, n2, u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
         step_choice(StepLabel::Mmap2mL1Reclaim, u1, n1, cpu_id, b) == step_choice(StepLabel::Mmap2mL1Reclaim, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Mmap2mL1Reclaim, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -475,11 +475,11 @@ pub proof fn mmap_2m_l1_reclaim_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        mmap_2m_l1_reclaim_step_pre(old_u, cpu_id),
+        mmap_2m_reclaim_step_pre(old_u, cpu_id),
         kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
     ensures isolated(new_u, a, b),
 {
-    reveal(mmap_2m_l1_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

@@ -22,7 +22,7 @@ pub open spec fn unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr,
 /// process and container exist; no thread write-holds the process's pagetable; every 2M window of the range exists and is unlocked;
 /// and every VA of the valid, non-empty user range is mapped to RAM.
 #[verifier::opaque]
-pub open spec fn unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -45,7 +45,7 @@ pub open spec fn unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: V
 /// Entering write-locks the cpu, which enters its kernel step, and its running thread, read-locks the pagetable of the
 /// thread's process, write-locks the existing 2M windows of the range, and starts progress at the first page.
 #[verifier::opaque]
-pub open spec fn unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -80,7 +80,7 @@ pub open spec fn unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 
 /// The partial trace after entering: the single enter step.
 #[verifier::opaque]
-pub open spec fn unmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn unmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k) -> bool {
     &&& trace.len() == 1
     &&& unmap_4k_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& unmap_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
@@ -89,7 +89,7 @@ pub open spec fn unmap_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuI
 /// The partial trace after unmapping the range: the enter step followed by one step per cleared leaf,
 /// flushed cpu TLB, recorded flush, or quota refund.
 #[verifier::opaque]
-pub open spec fn unmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4K) -> bool {
+pub open spec fn unmap_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k) -> bool {
     // enter + one leaf per page + at most one TLB flush per cpu + the recorded flush + one refund per container of the
     // caller's chain, at most MAX_CONTAINER_TREE_DEPTH + 1; a refund to the running thread can take the place of the
     // own-container refund

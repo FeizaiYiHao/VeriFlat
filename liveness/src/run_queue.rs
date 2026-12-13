@@ -3,7 +3,7 @@
 //! A thread `t` waits when it is in the thread map, not killed, and SCHEDULED. It waits in shard `shard_of(u, t)` (the cpu
 //! id its state names) of its container's scheduler, and its position `pos(u, t)` is the index of its first occurrence in
 //! that shard. `queue_inv` says every waiting thread is in its shard; U's ownership facts do not say so (the kernel's
-//! `container_thread_scheduler_wf` does), so the theorems take it at their start and every world step keeps it.
+//! `thread_scheduler_wf` does), so the theorems take it at their start and every world step keeps it.
 //! `waiting_step` is what one world step does to a waiting thread: it keeps waiting in its container, or it runs, or it
 //! is killed or gone; on the same shard its position never grows, and does not move at all unless something in front of
 //! it leaves; a step that pops the head of its shard lowers it; a Schedule of the shard's own cpu with `t` at the head

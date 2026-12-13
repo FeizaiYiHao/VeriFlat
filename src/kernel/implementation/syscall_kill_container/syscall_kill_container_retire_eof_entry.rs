@@ -66,7 +66,7 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_endpoint_holder(pre: 
 {
     let (t, idx) = m;
     assert(!pre.ep_mp.spec_index(e).view().owning_threads.view().contains((t, idx))) by {
-        reveal(thread_endpoint_ref_counter_wf); reveal(container_thread_endpoint_wf); reveal(container_thread_wf); broadcast use kill_container_retire_eof_subtree_empty;
+        reveal(thread_endpoint_descriptors_wf); reveal(container_thread_endpoint_wf); reveal(container_thread_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
 }
 
@@ -107,7 +107,7 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_mapping(pre: KernelK,
         reveal(container_process_page_pagetable_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
     assert(!pre.pg_arr.spec_index(i).view().view().iommu_mappings().contains((table, va))) by {
-        reveal(page_iommu_table_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
+        reveal(page_mappings_iommu_table_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
 }
 
@@ -168,13 +168,13 @@ proof fn kill_container_retire_eof_no_free_4k_page_at(pre: KernelK, ctn_ptr: RwL
     let page = pre.pg_arr.spec_index(i).view().view();
     if page.state is Free4k {
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
-        allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, i);
+        allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, i);
         let a = page.state->Free4k_allocator_ptr.view();
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_4k_mp.spec_index(a);
         allocator_perms_wf_at(pre.allc_4k_mp, a);
-        if page.state->Free4k_state is PreCpuCache {
-            let cpu = page.state->Free4k_state->PreCpuCache_cpu_id;
+        if page.state->Free4k_state is PerCpuCache {
+            let cpu = page.state->Free4k_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);
             allocator.cpu_caches.spec_index(cpu).view().view().linked_list.wf_implies_view_len_eq_len();
         } else {
@@ -200,13 +200,13 @@ proof fn kill_container_retire_eof_no_free_2m_page_at(pre: KernelK, ctn_ptr: RwL
     let page = pre.pg_arr.spec_index(i).view().view();
     if page.state is Free2m {
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
-        allocator_free_2m_pages_wf_at(pre.allc_2m_mp, pre.pg_arr, i);
+        allocator_2m_free_lists_wf_at(pre.allc_2m_mp, pre.pg_arr, i);
         let a = page.state->Free2m_allocator_ptr.view();
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_2m_mp.spec_index(a);
         allocator_perms_wf_at(pre.allc_2m_mp, a);
-        if page.state->Free2m_state is PreCpuCache {
-            let cpu = page.state->Free2m_state->PreCpuCache_cpu_id;
+        if page.state->Free2m_state is PerCpuCache {
+            let cpu = page.state->Free2m_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);
             allocator.cpu_caches.spec_index(cpu).view().view().linked_list.wf_implies_view_len_eq_len();
         } else {
@@ -234,22 +234,22 @@ proof fn kill_container_retire_eof_no_free_1g_page_at(pre: KernelK, ctn_ptr: RwL
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
         let a = page.state->Free1g_allocator_ptr.view();
         let ptr = page_index2page_ptr(i);
-        if page.state->Free1g_state is PreCpuCache {
-            let cpu = page.state->Free1g_state->PreCpuCache_cpu_id;
+        if page.state->Free1g_state is PerCpuCache {
+            let cpu = page.state->Free1g_state->PerCpuCache_cpu_id;
             assert(index_valid(NUM_CPUS, cpu) && pre.allc_1g_mp.dom().contains(a) && pre.allc_1g_mp.spec_index(a).owning_container == ctn_ptr
                 && pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu).view().view().view().contains(ptr)) by {
-                reveal(allocator_free_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
+                reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf);
             };
         } else {
             assert(pre.allc_1g_mp.dom().contains(a) && pre.allc_1g_mp.spec_index(a).owning_container == ctn_ptr && pre.allc_1g_mp.spec_index(a).global_pool.view().view().contains(ptr)) by {
-                reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf);
+                reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf);
             };
         }
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g) by { reveal(container_allocator_wf); };
         let allocator = pre.allc_1g_mp.spec_index(a);
         allocator_perms_wf_at(pre.allc_1g_mp, a);
-        if page.state->Free1g_state is PreCpuCache {
-            let cpu = page.state->Free1g_state->PreCpuCache_cpu_id;
+        if page.state->Free1g_state is PerCpuCache {
+            let cpu = page.state->Free1g_state->PerCpuCache_cpu_id;
             allocator.cpu_caches.view_index_eq_element_value(); cache_len_fold_implies_ge_cache_len_at_index(allocator.cpu_caches.view(), cpu as int);
             allocator.cpu_caches.spec_index(cpu).view().view().linked_list.wf_implies_view_len_eq_len();
         } else {
@@ -284,7 +284,7 @@ proof fn kill_container_retire_eof_owned_head_2m_at(pre: KernelK, ctn_ptr: RwLoc
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
         index_valid(NUM_PAGES, i),
         pre.pg_arr.spec_index(i).view().view().owning_container == ctn_ptr,
-        page_state_2m_related(pre.pg_arr.spec_index(i).view().view().state),
+        page_state_2m_head_or_tail(pre.pg_arr.spec_index(i).view().view().state),
         !pre.pg_arr.spec_index(i).view().view().is_merged(),
     ensures
         i == page_ptr2page_index(ctn_ptr) || i == page_ptr2page_index(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator),
@@ -366,19 +366,19 @@ pub(crate) proof fn kill_container_retire_eof_object_pages(pre: KernelK, ctn_ptr
                 &&& page.owning_container == ctn_ptr
                 &&& page.state is Allocated4k
             }
-            &&& pre.pg_arr.spec_index(pages_4k[0]).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })
-            &&& pre.pg_arr.spec_index(pages_4k[1]).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
-            &&& pre.pg_arr.spec_index(pages_4k[2]).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })
-            &&& pre.pg_arr.spec_index(pages_4k[3]).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })
-            &&& pre.pg_arr.spec_index(pages_4k[4]).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })
+            &&& pre.pg_arr.spec_index(pages_4k[0]).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
+            &&& pre.pg_arr.spec_index(pages_4k[1]).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
+            &&& pre.pg_arr.spec_index(pages_4k[2]).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })
+            &&& pre.pg_arr.spec_index(pages_4k[3]).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
+            &&& pre.pg_arr.spec_index(pages_4k[4]).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })
             &&& forall|k: int| #![trigger heads[k]] 0 <= k < 2 ==> {
                 let page = pre.pg_arr.spec_index(heads[k]).view().view();
                 &&& page_index_2m_valid(heads[k])
                 &&& page.owning_container == ctn_ptr
                 &&& page.state is Allocated2m
             }
-            &&& pre.pg_arr.spec_index(heads[0]).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer })
-            &&& pre.pg_arr.spec_index(heads[1]).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
+            &&& pre.pg_arr.spec_index(heads[0]).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer })
+            &&& pre.pg_arr.spec_index(heads[1]).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
         }),
 {
     let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();

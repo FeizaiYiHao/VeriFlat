@@ -10,7 +10,7 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
         post.ctn_mp.perms_wf(),
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
         !acquired ==> post.ctn_mp.spec_index(ctn_ptr) == pre.ctn_mp.spec_index(ctn_ptr),
-        acquired ==> requested != LockOwnerId::High,
+        acquired ==> requested != LockOwnerId::Min,
         acquired ==> {
             &&& !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& !pre.ctn_mp.spec_index(ctn_ptr).locked()
@@ -18,7 +18,7 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
             &&& post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view()
             &&& post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata()
             &&& post.ctn_mp.spec_index(ctn_ptr).view_ghost() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost()
-            &&& post.ctn_mp.spec_index(ctn_ptr).control() == LockControl::DynamicProcess(requested)
+            &&& post.ctn_mp.spec_index(ctn_ptr).control() == LockControl::WriteOwner(requested)
         },
     ensures
         post.inv(),
@@ -109,7 +109,7 @@ pub(super) proof fn wunlock_container_eof(pre: KernelK, post: KernelK, pre_lctx:
         typed_lock_maps_aligned(&pre, &pre_lctx),
         !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
         forall|t: RwLockThreadPtr, i: PageIndex| #![trigger pre.thrd_mp.spec_index(t), pre.pg_arr.spec_index(i).view().view().state]
-            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).wlocked_by_thread(pre_lctx.thread_id()) && !pre.thrd_mp.spec_index(t).view().temp_alloc_clean() && index_valid(NUM_PAGES, i)
+            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).wlocked_by_thread(pre_lctx.thread_id()) && !pre.thrd_mp.spec_index(t).view().temp_alloc_empty() && index_valid(NUM_PAGES, i)
                 && pre.pg_arr.spec_index(i).view().view().owning_container == ctn_ptr && {
                 let state = pre.pg_arr.spec_index(i).view().view().state;
                 state == (PageState::Owned4k { thread_ptr: t }) || state == (PageState::Owned2m { thread_ptr: t }) || state == (PageState::Owned1g { thread_ptr: t })

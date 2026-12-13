@@ -4,8 +4,8 @@ use crate::*;
 
 verus! {
 /// Releasing descriptor `index`, the lowest holding an endpoint, of the write-held killed thread `thrd_ptr` projects to
-/// `kernel_u_killed_descriptor_dropped`, changes the projection, and changes no thread outside `thrd_ptr`'s container.
-pub proof fn kernel_killed_descriptor_dropped_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+/// `kernel_u_killed_thread_descriptor_dropped`, changes the projection, and changes no thread outside `thrd_ptr`'s container.
+pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { thrd_mp: after.thrd_mp, ep_mp: after.ep_mp, ..*before }),
@@ -32,7 +32,7 @@ pub proof fn kernel_killed_descriptor_dropped_implies_u_step(before: &KernelK, a
         after.ep_mp.spec_index(ep_ptr).locking_thread() == before.ep_mp.spec_index(ep_ptr).locking_thread(),
         after.ep_mp.spec_index(ep_ptr).being_killed() == before.ep_mp.spec_index(ep_ptr).being_killed(),
     ensures
-        kernel_u_killed_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -48,13 +48,13 @@ pub proof fn kernel_killed_descriptor_dropped_implies_u_step(before: &KernelK, a
     let thread = pre.thread_map[thrd_ptr];
     assert_sets_equal!(pre.thread_map.dom().filter(|t: RwLockThreadPtr| post.thread_map[t] != pre.thread_map[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thread_map[thrd_ptr].endpoint_descriptors[j] != thread.endpoint_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_descriptor_dropped);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
 }
 
 /// Waking `caller_ptr`, the unlocked caller of the write-held killed thread `thrd_ptr` waiting for its reply in the same
-/// container, projects to `kernel_u_killed_caller_woken`, changes the projection, and changes no thread outside that
+/// container, projects to `kernel_u_killed_thread_caller_woken`, changes the projection, and changes no thread outside that
 /// container.
-pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
         after.inv(),
         before.thrd_mp.dom().contains(thrd_ptr),
@@ -85,7 +85,7 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
                 scheduler_shards_of(before.sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(before.sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
             } else { scheduler_shards_of(before.sched_mp.spec_index(s)) },
     ensures
-        kernel_u_killed_caller_woken(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_caller_woken(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -99,13 +99,13 @@ pub proof fn kernel_killed_caller_woken_implies_u_step(before: &KernelK, after: 
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_sets_equal!(pre.thread_map.dom().filter(|t: RwLockThreadPtr| pre.thread_map[t].state is WAITING_REPLY && post.thread_map[t].state is SCHEDULED), set![caller_ptr]);
-    reveal(kernel_u_killed_caller_woken);
+    reveal(kernel_u_killed_thread_caller_woken);
 }
 
 /// Taking over `caller_ptr`, the unlocked dangling thread of the killed caller of the write-held killed thread `thrd_ptr`
-/// in the same container, projects to `kernel_u_killed_caller_taken_over`, changes the projection, and changes no thread
+/// in the same container, projects to `kernel_u_killed_thread_dangling_caller_taken_over`, changes the projection, and changes no thread
 /// outside that container.
-pub proof fn kernel_killed_caller_taken_over_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, cpu_id: CpuId)
+pub proof fn kernel_killed_thread_dangling_caller_taken_over_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, cpu_id: CpuId)
     requires
         before.thrd_mp.dom().contains(thrd_ptr),
         before.thrd_mp.dom().contains(caller_ptr),
@@ -128,7 +128,7 @@ pub proof fn kernel_killed_caller_taken_over_implies_u_step(before: &KernelK, af
         after.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
         after.thrd_mp.spec_index(caller_ptr).being_killed() == before.thrd_mp.spec_index(caller_ptr).being_killed(),
     ensures
-        kernel_u_killed_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_dangling_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -142,7 +142,7 @@ pub proof fn kernel_killed_caller_taken_over_implies_u_step(before: &KernelK, af
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_sets_equal!(pre.thread_map.dom().filter(|t: RwLockThreadPtr| pre.thread_map[t].state is DANGLING && post.thread_map[t].state is KILLED), set![caller_ptr]);
-    reveal(kernel_u_killed_caller_taken_over);
+    reveal(kernel_u_killed_thread_dangling_caller_taken_over);
 }
 
 /// A callee taking over its dangling caller `dangling_ptr` drops its caller link and turns the write-locked dangling thread into a

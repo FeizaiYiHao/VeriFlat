@@ -120,7 +120,7 @@ impl CpuTLB {
             cpu_id == lctx.cpu_id(),
             page_ptr_valid(cr3),
             pcid_valid(pcid),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             next_table matches Some(ptr) ==> k.pt_mp.dom().contains(ptr) && k.pt_mp.spec_index(ptr).view().higher.cr3 == cr3,
         ensures
             final(self).inv(),
@@ -142,7 +142,7 @@ impl CpuTLB {
                 old(self).structure_caches().insert((cpu_id, pcid), final(self).structure_cache((cpu_id, pcid)))
             } else { old(self).structure_caches() },
             flush ==> match next_table {
-                Some(ptr) => single_cpu_single_pcid_tlb_subset_of_present_pagetable(final(self).spec_index((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr))
+                Some(ptr) => single_tlb_subset_of_present_pagetable(final(self).spec_index((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr))
                     && single_structure_cache_subset_of_present_pagetable(final(self).structure_cache((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr)),
                 None => final(self).spec_index((cpu_id, pcid)).is_empty() && final(self).structure_cache((cpu_id, pcid)).is_empty(),
             },

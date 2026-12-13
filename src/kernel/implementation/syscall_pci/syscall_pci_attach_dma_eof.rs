@@ -44,14 +44,14 @@ proof fn pci_attach_dma_eof_process_tables(pre: KernelK, post: KernelK, prc_ptr:
     ensures
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
-        iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
+        process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(pci_attach_dma_eof_transition_framing);
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by {
-        reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf);
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by {
+        reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
         assert(pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
     };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
@@ -72,12 +72,12 @@ proof fn pci_attach_dma_eof_pages(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
     ensures
-        page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         iommu_table_pages_wf(post.it_mp, post.pg_arr),
         process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
 {
     reveal(pci_attach_dma_eof_transition_framing);
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_iommu_table_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); reveal(iommu_table_pages_wf); };
 }
@@ -97,12 +97,12 @@ proof fn pci_attach_dma_eof_iotlb(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
         process_iommu_table_wf(post.prc_mp, post.it_mp),
-        iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
+        process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
     ensures iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp),
 {
     reveal(pci_attach_dma_eof_transition_framing);
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by {
-        reveal(iommu_tlb_wf); reveal(IommuTLB::inv); reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf); pre.irt.view().wf_context_entry_at(bus, device, function);
+        reveal(iommu_tlb_wf); reveal(IommuTLB::inv); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); pre.irt.view().wf_context_entry_at(bus, device, function);
     };
 }
 
@@ -123,7 +123,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
         pre.irt.view().spec_index_owner(bus, device, function) == Some(prc_ptr),
         pre.irt.view().spec_index_iommu_root(bus, device, function) is None,
         process_iommu_table_wf(post.prc_mp, post.it_mp),
-        iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
+        process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
     ensures iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
 {
     reveal(pci_attach_dma_eof_transition_framing);

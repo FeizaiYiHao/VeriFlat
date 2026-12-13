@@ -186,7 +186,7 @@ proof fn exit_table_hidden_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitTableHidden, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_reclaim_step_pre); reveal(process_table_hidden_step);
+    reveal(thread_exit_reclaim_step_pre); reveal(process_pagetable_lowest_l4_hidden);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     let td = u.cpu_array[d as int].current_thread->Some_0;
@@ -203,7 +203,7 @@ proof fn exit_tlb_flush_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitTlbFlush, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     assert(u2.process_map == u.process_map && u2.thread_map == u.thread_map && u2.cpu_array == u.cpu_array);
@@ -234,7 +234,7 @@ proof fn exit_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitUnown, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_step_pre); reveal(thread_exit_unown_step);
+    reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_unown_functions_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map == u.thread_map);
@@ -371,9 +371,9 @@ pub proof fn exit_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     requires exit_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures
         thread_exit_drop_step_pre(u, d), thread_exit_reclaim_in_container(u, u2, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
-        l is ThreadExitDescriptorDropped ==> kernel_u_killed_descriptor_dropped(u, u2, d), l is ThreadExitCallerWoken ==> kernel_u_killed_caller_woken(u, u2, d),
-        l is ThreadExitCallerTakenOver ==> kernel_u_killed_caller_taken_over(u, u2, d), l is ThreadExitDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
-        l is ThreadExitEndpointReleased ==> kernel_u_killed_endpoint_released(u, u2, d),
+        l is ThreadExitDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is ThreadExitCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
+        l is ThreadExitCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is ThreadExitDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
+        l is ThreadExitEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
 {
     match l {
         StepLabel::ThreadExitDescriptorDropped => {},

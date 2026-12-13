@@ -26,7 +26,7 @@ pub fn wlock_flag(pptr: &PPtr<CpuOfflineFlags>, Tracked(perm): Tracked<&mut Poin
         final(perm).value().flags.unchanged_except(&old(perm).value().flags, cpu_id),
         final(perm).value().owning_container == old(perm).value().owning_container,
         final(perm).value().container_depth == old(perm).value().container_depth,
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         wlock_ensures(old(perm).value().flags.spec_index(cpu_id).view(), final(perm).value().flags.spec_index(cpu_id).view(), old(perm).value().flags.lock_id_by_index(cpu_id), final(lctx), ret.view()),
         lock_ensures(old(lctx), final(lctx), old(perm).value().flags.lock_id_by_index(cpu_id), obj_id.view()),
 {
@@ -48,7 +48,7 @@ pub fn wunlock_flag(pptr: &PPtr<CpuOfflineFlags>, Tracked(perm): Tracked<&mut Po
         old(perm).value().flags.spec_index(cpu_id).view().being_killed() == false,
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(old(perm).value().flags.lock_id_by_index(cpu_id), obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -80,7 +80,7 @@ pub fn borrow_mut_flag<'a>(pptr: &PPtr<CpuOfflineFlags>, Tracked(perm): Tracked<
         old(perm).value().flags.spec_index(cpu_id).view().is_init(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == lctx.thread_id(),
-        lp.view().lock_id() == old(perm).value().flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),

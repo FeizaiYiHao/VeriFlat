@@ -60,7 +60,7 @@ proof fn move_cache_page_to_pool_2m_eof_free_pages(pre: KernelK, post: KernelK, 
             &&& pre.allc_2m_mp.spec_index(allocator).wf()
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().len() > 0
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().spec_index(0) == pg_ptr
-            &&& old_page.state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PreCpuCache { cpu_id } })
+            &&& old_page.state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
             &&& !old_allocator.global_pool.view().view().contains(pg_ptr)
             &&& node == old_page.free_list_node_storage.addr()
         }),
@@ -68,15 +68,15 @@ proof fn move_cache_page_to_pool_2m_eof_free_pages(pre: KernelK, post: KernelK, 
         post.allc_2m_mp.perms_wf(),
         post.allc_2m_mp.spec_index(allocator).wf(),
     ensures
-        allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
+        allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
 {
     reveal(move_cache_page_to_pool_2m_eof_transition_framing);
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); page_index_roundtrip();
-    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
-        reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf);
+        reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf);
     };
-    reveal(allocator_free_2m_pages_wf);
+    reveal(allocator_2m_free_lists_wf);
 }
 
 pub(super) proof fn move_cache_page_to_pool_2m_eof(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, cpu_id: CpuId, pg_ptr: PagePtr, node: usize)
@@ -93,7 +93,7 @@ pub(super) proof fn move_cache_page_to_pool_2m_eof(pre: KernelK, post: KernelK, 
             &&& pre.allc_2m_mp.spec_index(allocator).wf()
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().len() > 0
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().spec_index(0) == pg_ptr
-            &&& old_page.state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PreCpuCache { cpu_id } })
+            &&& old_page.state == (PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
             &&& !old_allocator.global_pool.view().view().contains(pg_ptr)
             &&& node == old_page.free_list_node_storage.addr()
         }),
@@ -117,7 +117,7 @@ pub(super) proof fn move_cache_page_to_pool_2m_eof(pre: KernelK, post: KernelK, 
         };
         assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { container_process_page_pagetable_wf_preserved_for_page_mapping_fields_eq(post.ctn_mp, post.prc_mp, post.pt_mp, pre.pg_arr, post.pg_arr); };
-        assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_iommu_table_wf_preserved_for_nonmapped_page_change(post.ctn_mp, post.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_mappings_iommu_table_wf_preserved_for_nonmapped_page_change(post.ctn_mp, post.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, pg_idx); };
         assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_pages_wf_preserved_for_page_state_eq(pre.prc_mp, post.prc_mp, pre.pg_arr, post.pg_arr); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
@@ -143,12 +143,12 @@ pub(super) proof fn move_cache_page_to_pool_2m_eof(pre: KernelK, post: KernelK, 
         };
         assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
         assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
-        assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
-            container_process_allocator_quota_2m_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, post.prc_mp, post.thrd_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_4k_mp, pre.allc_1g_mp);
+        assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
+            container_allocator_quota_sum_2m_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, post.prc_mp, post.thrd_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_4k_mp, pre.allc_1g_mp);
         };
         move_cache_page_to_pool_2m_eof_free_pages(pre, post, allocator, cpu_id, pg_ptr, node);
-        assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-        assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }

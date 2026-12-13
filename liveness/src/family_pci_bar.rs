@@ -51,7 +51,7 @@ pub open spec fn in_pci_bar(u: KernelU, c: CpuId) -> bool {
 pub open spec fn pci_bar_next_pre(u: KernelU, c: CpuId) -> bool {
     let p = cur_thread(u, c).syscall_progress->Some_0;
     ||| map_pci_bar_4k_exit_step_pre(u, c, p->MapPciBar4k_va) || map_pci_bar_2m_exit_step_pre(u, c, p->MapPciBar2m_va)
-    ||| unmap_pci_bar_4k_flush_step_pre(u, c) || unmap_pci_bar_4k_flushed_step_pre(u, c) || unmap_pci_bar_2m_flush_step_pre(u, c) || unmap_pci_bar_2m_flushed_step_pre(u, c)
+    ||| unmap_pci_bar_4k_flush_step_pre(u, c) || unmap_pci_bar_4k_exit_step_pre(u, c) || unmap_pci_bar_2m_flush_step_pre(u, c) || unmap_pci_bar_2m_exit_step_pre(u, c)
 }
 
 /// One call with its arguments.
@@ -111,7 +111,7 @@ pub proof fn pci_bar_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::MapPciBar4kExit { bar_slot, page_index } => { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); },
         StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); },
-        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); },
         StepLabel::MapPciBar2mL1Reclaim => {
             reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
@@ -122,13 +122,13 @@ pub proof fn pci_bar_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
-        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); },
-        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
+        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
-        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); },
-        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
+        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
@@ -154,18 +154,18 @@ pub proof fn pci_bar_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::MapPciBar4kExit { bar_slot, page_index } => { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); },
         StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); },
-        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
-        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); },
-        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
+        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
-        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); },
-        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
+        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
     assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
@@ -186,7 +186,7 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
         StepLabel::MapPciBar4kExit { bar_slot, page_index } => { reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_4k_exit_step); },
         StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); },
-        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); },
         StepLabel::MapPciBar2mL1Reclaim => {
             reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
@@ -197,13 +197,13 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
         },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
-        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); },
-        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
+        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
-        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); },
-        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
+        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
 }
@@ -226,7 +226,7 @@ pub proof fn one_page_range_wf_implies_windows_are_window_of(va: VAddr)
 {
     let r = spec_va_range_4k(va, 1);
     r.wf_implies_view_index_is_start_plus_offset();
-    assert(r.view()[0] == spec_va_add_range(va, 0usize));
+    assert(r.view()[0] == spec_va_add_range_4k(va, 0usize));
     va_range_2m_windows_contains_window_of_first_n_pages(r, 1);
     assert(va_range_2m_windows(r).contains(window_of(r.view()[0])));
     assert forall|w: WindowVa| #![trigger va_range_2m_windows(spec_va_range_4k(va, 1)).contains(w)] va_range_2m_windows(spec_va_range_4k(va, 1)).contains(w) implies w == window_of(va) by {
@@ -298,18 +298,18 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
                 if va_range_2m_windows(table_range(u, d)).contains(w) { assert(w == window_of(va)); }
             };
         },
-        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
-        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); },
-        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_flushed_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
+        StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
-        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); },
-        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_flushed_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
+        StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
     assert(table_present(u, p0) && table_present(u2, p0));
@@ -341,8 +341,8 @@ pub proof fn table_invariants_implies_pci_bar_never_blocked(u: KernelU, c: CpuId
     ensures pci_bar_next_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step_pre);
-    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step_pre);
+    reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_exit_step_pre);
+    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_exit_step_pre);
     assert(table_op(u, c)); assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
 }

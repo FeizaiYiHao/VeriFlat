@@ -193,7 +193,7 @@ pub proof fn aligned_iommu_leaf_guard_holder_implies_mapped_page_want_is_kernel_
         krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write),
     ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
-{ page_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, it, iova); }
+{ page_mappings_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, it, iova); }
 
 /// No lock minor is below itself.
 pub proof fn lock_minor_lt_self_implies_false(m: LockMinorId)
@@ -208,8 +208,8 @@ pub proof fn two_aligned_acquirers_with_ordered_wants_implies_no_wait_cycle(krnl
         krnl.inv(),
         typed_lock_maps_aligned(krnl, a),
         typed_lock_maps_aligned(krnl, b),
-        a.kernel_view_locking_state() is Acquire,
-        b.kernel_view_locking_state() is Acquire,
+        a.lock_phase() is Acquire,
+        b.lock_phase() is Acquire,
         b.typed_lock_entry(x) is Some,
         a.typed_lock_entry(y) is Some,
         want_x.spec_le(kernel_obj_lock_id(krnl, x)),
@@ -255,7 +255,7 @@ pub proof fn aligned_acquirers_with_ordered_wants_implies_no_wait_cycle(krnl: &K
         objs.len() == cpus.len(),
         wants.len() == cpus.len(),
         forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> typed_lock_maps_aligned(krnl, &cpus[i]),
-        forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> cpus[i].kernel_view_locking_state() is Acquire,
+        forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> cpus[i].lock_phase() is Acquire,
         forall|i: int| #![trigger objs[i]] 0 <= i < cpus.len() ==> cpus[if i + 1 == cpus.len() { 0 } else { i + 1 }].typed_lock_entry(objs[i]) is Some,
         forall|i: int| #![trigger objs[i]] 0 <= i < cpus.len() ==> wants[i].spec_le(kernel_obj_lock_id(krnl, objs[i])),
         forall|i: int| #![trigger wants[i]] 0 <= i < cpus.len() ==> cpus[i].lock_id_acyclic(wants[i]),
@@ -316,7 +316,7 @@ pub proof fn aligned_acquirers_with_holder_or_same_want_edges_implies_no_wait_cy
         objs.len() == cpus.len(),
         wants.len() == cpus.len(),
         forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> typed_lock_maps_aligned(krnl, &cpus[i]),
-        forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> cpus[i].kernel_view_locking_state() is Acquire,
+        forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> cpus[i].lock_phase() is Acquire,
         forall|i: int| #![trigger objs[i]] 0 <= i < cpus.len() ==> {
             ||| cpus[if i + 1 == cpus.len() { 0 } else { i + 1 }].typed_lock_entry(objs[i]) is Some && wants[i].spec_le(kernel_obj_lock_id(krnl, objs[i]))
             ||| objs[if i + 1 == cpus.len() { 0 } else { i + 1 }] == objs[i] && wants[if i + 1 == cpus.len() { 0 } else { i + 1 }] == wants[i]

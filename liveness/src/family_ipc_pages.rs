@@ -111,7 +111,7 @@ pub open spec fn ipc_pages_next_pre(u: KernelU, c: CpuId) -> bool {
 }
 
 /// One call with its arguments and result.
-pub ghost struct IpcPagesCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub range: VaRange4K, pub flushed_default_pcid: bool, pub ret: RetValueType }
+pub ghost struct IpcPagesCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub range: VaRange4k, pub flushed_default_pcid: bool, pub ret: RetValueType }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it, or nothing.
 pub open spec fn ipc_pages_call_trace_ok(call: IpcPagesCall, t: Seq<KernelStep>, c: CpuId) -> bool {

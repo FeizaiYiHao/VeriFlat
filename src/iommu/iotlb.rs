@@ -88,9 +88,9 @@ impl IommuTLB {
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert(did, final(self).spec_index(did)),
-            iommu_tlb_within_may_cache(k, did, final(self).spec_index(did)),
+            iommu_tlb_subset_of_cacheable(k, did, final(self).spec_index(did)),
             final(self).structure_caches() == old(self).structure_caches().insert(did, final(self).structure_cache(did)),
-            iommu_structure_cache_within_may_cache(k, did, final(self).structure_cache(did)),
+            iommu_structure_cache_subset_of_cacheable(k, did, final(self).structure_cache(did)),
             Map::new(final(self).context_cache().dom().filter(|bdf: PciBdf| final(self).context_cache()[bdf].1 != did), |bdf: PciBdf| final(self).context_cache()[bdf])
                 == Map::new(old(self).context_cache().dom().filter(|bdf: PciBdf| old(self).context_cache()[bdf].1 != did), |bdf: PciBdf| old(self).context_cache()[bdf]),
             forall|bdf: PciBdf| #![trigger final(self).context_cache().dom().contains(bdf)] final(self).context_cache().dom().contains(bdf) && final(self).context_cache()[bdf].1 == did
@@ -121,9 +121,9 @@ impl IommuTLB {
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert(did, final(self).spec_index(did)),
-            iommu_tlb_within_may_cache(k, did, final(self).spec_index(did)),
+            iommu_tlb_subset_of_cacheable(k, did, final(self).spec_index(did)),
             final(self).structure_caches() == old(self).structure_caches().insert(did, final(self).structure_cache(did)),
-            iommu_structure_cache_within_may_cache(k, did, final(self).structure_cache(did)),
+            iommu_structure_cache_subset_of_cacheable(k, did, final(self).structure_cache(did)),
             final(self).context_cache() == old(self).context_cache(),
             final(self).pending_dma() == old(self).pending_dma().filter(|r: PendingDma| r.did != did),
     {

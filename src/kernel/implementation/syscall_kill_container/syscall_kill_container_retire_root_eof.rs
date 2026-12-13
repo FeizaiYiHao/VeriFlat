@@ -45,17 +45,17 @@ pub(crate) proof fn kill_container_retire_root_eof_tree(
     ensures
         post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
-        per_container_process_tree_wf(post.ctn_mp, post.prc_mp),
+        container_process_tree_wf(post.ctn_mp, post.prc_mp),
         post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
 {
     reveal(kill_retire_eof_transition_framing);
     let tree = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
-    container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, target); per_container_process_tree_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr);
+    container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, target); container_process_tree_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr);
     assert(tree.remove(target) =~= Set::<RwLockProcessPtr>::empty()) by { broadcast use kill_container_retire_root_eof_only_root; };
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); broadcast use kill_container_retire_root_eof_only_root; };
-    assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
-        reveal(per_container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall();
+    assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
+        reveal(container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall();
     };
 }
 

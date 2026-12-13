@@ -18,7 +18,7 @@ verus! {
 pub open spec fn ipc_label(l: StepLabel) -> bool { l is IpcBlock || l is IpcRendezvous }
 
 /// One call with its arguments and result.
-pub ghost struct IpcCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub payload: IPCPayLoad, pub flushed_default_pcid: bool, pub ret: RetValueType }
+pub ghost struct IpcCall { pub ep_idx: EndpointIdx, pub waiting_state: ThreadState, pub payload: IpcPayload, pub flushed_default_pcid: bool, pub ret: RetValueType }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the block or rendezvous step, or nothing.
 pub open spec fn ipc_call_trace_ok(call: IpcCall, t: Seq<KernelStep>, c: CpuId) -> bool {

@@ -242,12 +242,12 @@ proof fn kill_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: CpuId, x
     assert(proc_kept(u, u2, d, pp));
     if kill_ctn(u, x) { foreign_frames_implies_kc_holds_kept(u, u2, d, x); }
     if kill_walking(u, x) {
-        let tp = kill_target(u, x);
-        let st = kill_stage(u, x);
-        assert(kill_target(u2, x) == tp && kill_stage(u2, x) == st);
+        let tp = kill_process_target(u, x);
+        let st = kill_process_stage(u, x);
+        assert(kill_process_target(u2, x) == tp && kill_process_stage(u2, x) == st);
         assert(proc_kept(u, u2, d, tp));
-        assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, x)].uppertree_seq.contains(q)]
-            u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.process_map[q].uppertree_seq.contains(pp))
+        assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q)]
+            u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.process_map[q].uppertree_seq.contains(pp))
             implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: x }) by {
             assert(proc_kept(u, u2, d, q));
         };
@@ -273,7 +273,7 @@ pub proof fn kill_frame_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, d: 
         assert(cur_thread(u2, d) == cur_thread(u, d));
         assert(in_kill(u, d) && in_kill(u2, d));
         kill_holds_at(u, d);
-        assert(kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d) && kill_own(u2, d) == kill_own(u, d));
+        assert(kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d) && kill_own(u2, d) == kill_own(u, d));
         assert(kc_target(u2, d) == kc_target(u, d) && kc_stage(u2, d) == kc_stage(u, d));
         assert forall|y: RwLockContainerPtr| #![trigger held_ctn_same(u, u2, y)]
             u.container_map.dom().contains(y) && u.container_map[y].lock_state == (LockStateU::WriteLocked { writer: d }) implies held_ctn_same(u, u2, y) by {};
@@ -303,7 +303,7 @@ pub proof fn kill_frame_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, d: 
         if w != d { assert(cpu_kept(u, u2, w)); }
         assert(cur_thread(u2, w) == cur_thread(u, w));
         kill_holds_at(u, w);
-        let tw = kill_target(u, w);
+        let tw = kill_process_target(u, w);
         if kill_walking(u, w) {
             assert(proc_kept(u, u2, d, tw));
             if p != tw { assert(proc_kept(u, u2, d, p)); }
@@ -386,18 +386,18 @@ pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
             reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed);
             assert(in_new_endpoint(u, d));
         },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
-        StepLabel::Mmap4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); },
+        StepLabel::Map4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); },
         StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step); },
         StepLabel::Mmap4kLeaf => { reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step); },
         StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); },
         StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); },
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
-        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
@@ -432,11 +432,11 @@ pub proof fn alloc_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::AllocThreadQuota4k { alloc_amount } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_only_process2thread_quota_4k_changed); },
-        StepLabel::AllocQuota2m { alloc_amount } => { reveal(alloc_quota_2m_step_pre); reveal(kernel_u_only_process_quota_2m_changed); },
-        StepLabel::AllocThreadQuota2m { alloc_amount } => { reveal(alloc_thread_quota_2m_step_pre); reveal(kernel_u_only_process2thread_quota_2m_changed); },
-        StepLabel::AllocQuota1g { alloc_amount } => { reveal(alloc_quota_1g_step_pre); reveal(kernel_u_only_process_quota_1g_changed); },
-        StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_only_process2thread_quota_1g_changed); },
+        StepLabel::AllocThreadQuota4k { alloc_amount } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_process2thread_quota_4k_moved); },
+        StepLabel::AllocQuota2m { alloc_amount } => { reveal(alloc_quota_2m_step_pre); reveal(kernel_u_container2process_quota_2m_moved); },
+        StepLabel::AllocThreadQuota2m { alloc_amount } => { reveal(alloc_thread_quota_2m_step_pre); reveal(kernel_u_process2thread_quota_2m_moved); },
+        StepLabel::AllocQuota1g { alloc_amount } => { reveal(alloc_quota_1g_step_pre); reveal(kernel_u_container2process_quota_1g_moved); },
+        StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_process2thread_quota_1g_moved); },
         _ => {},
     }
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {
@@ -570,7 +570,7 @@ pub proof fn schedule_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLa
     match l {
         StepLabel::Schedule { flushed_pcid } => { reveal(schedule_step_pre); reveal(kernel_u_context_switch_changed); },
         StepLabel::RebalancePull => { reveal(rebalance_pull_step_pre); reveal(kernel_u_rebalance_pull_changed); },
-        StepLabel::OrphanPull { cursor } => { reveal(orphan_pull_step_pre); reveal(kernel_u_orphan_pull_changed); },
+        StepLabel::OrphanPull { cursor } => { reveal(rebalance_orphan_pull_step_pre); reveal(kernel_u_rebalance_orphan_pull_changed); },
         _ => {},
     }
 }
@@ -623,7 +623,7 @@ pub proof fn env_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step_pre); reveal(kernel_u_trap_enter_step); },
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
-        StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_changed_step_pre); reveal(kernel_u_regs_changed_step); },
+        StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => {
             reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step);
         },

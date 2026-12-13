@@ -11,7 +11,7 @@ use veriflat_map_4k::*;
 verus! {
 /// The enter step of `d` into a creation on `p0` for range `r` keeps pagetable lock consistency: it read-locks the
 /// pagetable, which no cpu writes, and write-locks the windows of `r`, which are free.
-pub proof fn sharer_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, r: VaRange4K)
+pub proof fn sharer_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, r: VaRange4k)
     requires
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), !table_killer(u, d), !table_op(u, d), !table_sharer(u, d), !table_op(u2, d),
         !table_killer(u2, d), table_sharer(u2, d), creation_sharer(u2, d), table_windowed(u2, d), cpu_refs_held(u2, d), table_proc(u2, d) == p0,

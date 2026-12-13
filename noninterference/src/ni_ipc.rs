@@ -20,7 +20,7 @@ pub open spec fn ipc_peer_objects_agree(label: StepLabel, u1: KernelU, u2: Kerne
             let peer_ptr = u1.endpoint_map[thread.endpoint_descriptors[channel_index as int]->Some_0].queue[0];
             let sent = if waiting_state is SENDING { payload } else { u1.thread_map[peer_ptr].ipc_payload };
             &&& u1.thread_map[peer_ptr] == u2.thread_map[peer_ptr]
-            &&& sent matches IPCPayLoad::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
+            &&& sent matches IpcPayload::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
             &&& sent is Pci ==> u1.process_map[u1.thread_map[peer_ptr].owning_proc] == u2.process_map[u1.thread_map[peer_ptr].owning_proc]
         },
         StepLabel::IpcEndpointFinish => {
@@ -52,7 +52,7 @@ pub open spec fn ipc_peer_objects_agree(label: StepLabel, u1: KernelU, u2: Kerne
 }
 
 /// Blocking a running thread of `a` on an endpoint it holds leaves the view of `b` unchanged.
-pub proof fn ipc_block_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_block_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -66,7 +66,7 @@ pub proof fn ipc_block_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep
 }
 
 /// Equal views of `b` and the same blocking step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
-pub proof fn ipc_block_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+pub proof fn ipc_block_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
     flushed_default_pcid: bool, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
@@ -108,7 +108,7 @@ pub proof fn ipc_block_steps_from_equal_views_implies_equal_views(u1: KernelU, n
 }
 
 /// The step of `ipc_block_step_lr` preserves isolation.
-pub proof fn ipc_block_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_block_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -152,7 +152,7 @@ pub proof fn ipc_block_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, e
 /// endpoint, the head, which is outside `b`, a cpu moving between the head's container and `a`, and a PCI
 /// function moving between the processes of the thread and the head, which no process of `b` owns, together with
 /// the DID of the sender's IOMMU table, so it leaves the view of `b` unchanged.
-pub proof fn ipc_rendezvous_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_rendezvous_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -169,7 +169,7 @@ pub proof fn ipc_rendezvous_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 /// (`ipc_rendezvous_post_view_inputs`): the peer, the handed-over cpu, the peer's process for a PCI handover, the new DID of a
 /// PCI sender in `b`, and the caller's result.
 #[verifier::opaque]
-pub open spec fn ipc_rendezvous_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+pub open spec fn ipc_rendezvous_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
     inputs: (ThreadU, Option<CpuU>, Option<ProcessU>, Option<Option<VtdDomainId>>, RetValueType)) -> DomainView {
     let (peer, xcpu, pproc, did, result) = inputs;
     let caller_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
@@ -181,7 +181,7 @@ pub open spec fn ipc_rendezvous_post_view(v: DomainView, cpu_id: CpuId, ep_idx: 
     let wake_cpu = if peer.owning_container == caller.owning_container { cpu_id } else { peer.last_cpu };
     let pc = v.containers[peer.owning_container];
     let new_peer = ThreadU {
-        state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(ipc_peer_result(payload, result, peer.state)), ..peer
+        state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(ipc_peer_result(payload, result, peer.state)), ..peer
     };
     let transfer = if payload is Cpu && result is Success { Some((payload->Cpu_cpu_id, peer.owning_container)) }
         else if payload is ReceiveCpu && result is SuccessUsize { Some((result->SuccessUsize_value, caller.owning_container)) } else { None };
@@ -215,7 +215,7 @@ pub open spec fn ipc_rendezvous_post_view(v: DomainView, cpu_id: CpuId, ep_idx: 
 
 /// The objects a rendezvous from `u` to `n` on a cpu of `b` reads besides the view of `b` before it: the peer, the handed-over cpu,
 /// the peer's process for a PCI handover, the new DID of a PCI sender in `b`, and the caller's result.
-pub open spec fn ipc_rendezvous_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+pub open spec fn ipc_rendezvous_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
     b: RwLockContainerPtr) -> (ThreadU, Option<CpuU>, Option<ProcessU>, Option<Option<VtdDomainId>>, RetValueType) {
     let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
     let peer_ptr = u.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0];
@@ -231,7 +231,7 @@ pub open spec fn ipc_rendezvous_post_view_inputs(u: KernelU, n: KernelU, cpu_id:
 
 /// The view of `b` after a rendezvous taken by a cpu of `b` is `ipc_rendezvous_post_view` of its view before.
 pub proof fn ipc_rendezvous_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
-    payload: IPCPayLoad, b: RwLockContainerPtr)
+    payload: IpcPayload, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
@@ -252,7 +252,7 @@ pub proof fn ipc_rendezvous_step_implies_domain_view_is_post_view(u: KernelU, n:
 /// for a PCI handover, peer process, give equal views of `b` afterwards. A PCI sender of `b` re-anchors its IOMMU table at the
 /// least remaining attached function of its own, which its view fixes.
 pub proof fn ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
-    cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, b: RwLockContainerPtr)
+    cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -318,7 +318,7 @@ pub proof fn ipc_rendezvous_steps_from_equal_views_and_peer_objects_implies_equa
 }
 
 /// The step of `ipc_rendezvous_step_lr` preserves isolation.
-pub proof fn ipc_rendezvous_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_rendezvous_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -543,7 +543,7 @@ pub proof fn ipc_reply_handoff_steps_from_equal_views_implies_equal_views(u1: Ke
         let caller = v.threads[caller_ptr];
         let new_ep = EndpointU { queue: endpoint.queue.push(callee_ptr), queue_state: if endpoint.queue.len() == 0 { EndpointState::RECEIVE } else { endpoint.queue_state }, ..endpoint };
         DomainView {
-            threads: v.threads.insert(callee_ptr, ThreadU { state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(ep_ptr), ipc_payload: IPCPayLoad::Empty, ..callee })
+            threads: v.threads.insert(callee_ptr, ThreadU { state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(ep_ptr), ipc_payload: IpcPayload::Empty, ..callee })
                 .insert(caller_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, callee: None, last_cpu: cpu_id, ..caller }),
             held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
                 |i: int| if v.threads[t].endpoint_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
@@ -582,10 +582,10 @@ pub proof fn ipc_reply_dangling_caller_taken_over_step_lr(old_u: KernelU, new_u:
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_step_pre(old_u, cpu_id, ep_idx),
-        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+        ipc_reply_and_receive_take_over_step_pre(old_u, cpu_id, ep_idx),
+        ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
+{ reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
 
 /// Equal views of `b` and the same takeover of the dangling thread of a killed caller, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_reply_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
@@ -593,8 +593,8 @@ pub proof fn ipc_reply_dangling_caller_taken_over_steps_from_equal_views_implies
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        ipc_reply_dangling_caller_step_pre(u1, cpu_id, ep_idx), ipc_reply_dangling_caller_taken_over_step(u1, n1, cpu_id),
-        ipc_reply_dangling_caller_step_pre(u2, cpu_id, ep_idx), ipc_reply_dangling_caller_taken_over_step(u2, n2, cpu_id),
+        ipc_reply_and_receive_take_over_step_pre(u1, cpu_id, ep_idx), ipc_reply_dangling_caller_take_over_step(u1, n1, cpu_id),
+        ipc_reply_and_receive_take_over_step_pre(u2, cpu_id, ep_idx), ipc_reply_dangling_caller_take_over_step(u2, n2, cpu_id),
         step_choice(StepLabel::IpcReplyDanglingCallerTakenOver { channel_index: ep_idx }, u1, n1, cpu_id, b) == step_choice(StepLabel::IpcReplyDanglingCallerTakenOver { channel_index: ep_idx }, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::IpcReplyDanglingCallerTakenOver { channel_index: ep_idx }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -611,10 +611,10 @@ pub proof fn ipc_reply_dangling_caller_taken_over_steps_from_equal_views_implies
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+        reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+        reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     };
 }
 
@@ -624,18 +624,18 @@ pub proof fn ipc_reply_dangling_caller_taken_over_step_iso(old_u: KernelU, new_u
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_step_pre(old_u, cpu_id, ep_idx),
-        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+        ipc_reply_and_receive_take_over_step_pre(old_u, cpu_id, ep_idx),
+        ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(ipc_reply_dangling_caller_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+    reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
 /// A reply that wakes the caller of a running thread of `a` touches only that thread, its caller, which shares its container,
 /// and the scheduler of that container, so it leaves the view of `b` unchanged.
-pub proof fn ipc_reply_wake_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_reply_wake_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IpcPayload, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -646,7 +646,7 @@ pub proof fn ipc_reply_wake_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same waking reply, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
-pub proof fn ipc_reply_wake_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, payload: IPCPayLoad, b: RwLockContainerPtr)
+pub proof fn ipc_reply_wake_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, payload: IpcPayload, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -679,7 +679,7 @@ pub proof fn ipc_reply_wake_steps_from_equal_views_implies_equal_views(u1: Kerne
 }
 
 /// The step of `ipc_reply_wake_step_lr` preserves isolation.
-pub proof fn ipc_reply_wake_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IPCPayLoad, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_reply_wake_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IpcPayload, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -699,10 +699,10 @@ pub proof fn ipc_reply_wake_dangling_caller_taken_over_step_lr(old_u: KernelU, n
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_wake_dangling_caller_step_pre(old_u, cpu_id),
-        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+        ipc_reply_wake_take_over_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
+{ reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
 
 /// Equal views of `b` and the same takeover of the dangling thread of a killed caller by a waking reply, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_reply_wake_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
@@ -710,8 +710,8 @@ pub proof fn ipc_reply_wake_dangling_caller_taken_over_steps_from_equal_views_im
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        ipc_reply_wake_dangling_caller_step_pre(u1, cpu_id), ipc_reply_dangling_caller_taken_over_step(u1, n1, cpu_id),
-        ipc_reply_wake_dangling_caller_step_pre(u2, cpu_id), ipc_reply_dangling_caller_taken_over_step(u2, n2, cpu_id),
+        ipc_reply_wake_take_over_step_pre(u1, cpu_id), ipc_reply_dangling_caller_take_over_step(u1, n1, cpu_id),
+        ipc_reply_wake_take_over_step_pre(u2, cpu_id), ipc_reply_dangling_caller_take_over_step(u2, n2, cpu_id),
         step_choice(StepLabel::IpcReplyWakeDanglingCallerTakenOver, u1, n1, cpu_id, b) == step_choice(StepLabel::IpcReplyWakeDanglingCallerTakenOver, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::IpcReplyWakeDanglingCallerTakenOver, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -728,10 +728,10 @@ pub proof fn ipc_reply_wake_dangling_caller_taken_over_steps_from_equal_views_im
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+        reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+        reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
     };
 }
 
@@ -741,11 +741,11 @@ pub proof fn ipc_reply_wake_dangling_caller_taken_over_step_iso(old_u: KernelU, 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_wake_dangling_caller_step_pre(old_u, cpu_id),
-        ipc_reply_dangling_caller_taken_over_step(old_u, new_u, cpu_id),
+        ipc_reply_wake_take_over_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(ipc_reply_wake_dangling_caller_step_pre); reveal(ipc_reply_dangling_caller_taken_over_step);
+    reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
 }
 
@@ -756,10 +756,10 @@ pub proof fn ipc_reply_dangling_caller_released_step_lr(old_u: KernelU, new_u: K
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_held_step_pre(old_u, cpu_id),
-        ipc_reply_dangling_caller_released_step(old_u, new_u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_release_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same release after a reply to a dangling thread, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_reply_dangling_caller_released_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
@@ -767,8 +767,8 @@ pub proof fn ipc_reply_dangling_caller_released_steps_from_equal_views_implies_e
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        ipc_reply_dangling_caller_held_step_pre(u1, cpu_id), ipc_reply_dangling_caller_released_step(u1, n1, cpu_id),
-        ipc_reply_dangling_caller_held_step_pre(u2, cpu_id), ipc_reply_dangling_caller_released_step(u2, n2, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u1, cpu_id), ipc_reply_dangling_caller_release_step(u1, n1, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u2, cpu_id), ipc_reply_dangling_caller_release_step(u2, n2, cpu_id),
         step_choice(StepLabel::IpcReplyDanglingCallerReleased, u1, n1, cpu_id, b) == step_choice(StepLabel::IpcReplyDanglingCallerReleased, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::IpcReplyDanglingCallerReleased, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -782,10 +782,10 @@ pub proof fn ipc_reply_dangling_caller_released_steps_from_equal_views_implies_e
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -795,11 +795,11 @@ pub proof fn ipc_reply_dangling_caller_released_step_iso(old_u: KernelU, new_u: 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_held_step_pre(old_u, cpu_id),
-        ipc_reply_dangling_caller_released_step(old_u, new_u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_release_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(ipc_reply_dangling_caller_held_step_pre); reveal(ipc_reply_dangling_caller_released_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -812,25 +812,25 @@ pub proof fn ipc_reply_dangling_reclaimed_step_lr(old_u: KernelU, new_u: KernelU
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_held_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id),
         killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(ipc_reply_dangling_caller_held_step_pre); reveal(kernel_u_cpu_ownership_wf);
-    if kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(ipc_reply_dangling_caller_release_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
         let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
         assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
             let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != old_u.thread_map[t].endpoint_descriptors[j]);
             if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(dropped =~= Set::<int>::empty()); }
         };
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
-    } else if kernel_u_killed_caller_woken(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_caller_woken);
+    } else if kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_caller_woken);
         let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is WAITING_REPLY && new_u.thread_map[t].state is SCHEDULED);
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(woken =~= Set::<RwLockThreadPtr>::empty()); }
-    } else if kernel_u_killed_caller_taken_over(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_caller_taken_over);
+    } else if kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_dangling_caller_taken_over);
         let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is DANGLING && new_u.thread_map[t].state is KILLED);
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(taken =~= Set::<RwLockThreadPtr>::empty()); }
     } else if kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id) {
@@ -838,7 +838,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_lr(old_u: KernelU, new_u: KernelU
         let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
     } else {
-        reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+        reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_object_page_owner_wf);
         let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
         assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
             let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != old_u.thread_map[t].endpoint_descriptors[j]);
@@ -978,11 +978,11 @@ pub open spec fn ipc_reply_dangling_reclaimed_post_view(v: DomainView, cpu_id: C
 
 /// The container of the running thread of a reply to a dangling thread on a cpu of `b` lies in `b`.
 pub proof fn ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), steps_in_domain(u, cpu_id, b), ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+    requires kernel_u_ownership_wf(u), steps_in_domain(u, cpu_id, b), ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
     ensures
         u.container_map.dom().contains(u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
         in_domain(u, b, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-{ reveal(ipc_reply_dangling_caller_held_step_pre); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(ipc_reply_dangling_caller_release_step_pre); reveal(kernel_u_cpu_ownership_wf); }
 
 /// The view of `b` after a reclaim step that wakes the caller of a killed thread is `ipc_reply_dangling_reclaimed_post_view` of its
 /// view before.
@@ -990,14 +990,14 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_woken_implies_domain_view_is_po
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-        kernel_u_killed_caller_woken(u, n, cpu_id),
+        kernel_u_killed_thread_caller_woken(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
     let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && n.thread_map[t].state is SCHEDULED);
     ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u, cpu_id, b);
-    assert(woken.len() == 1) by { reveal(kernel_u_killed_caller_woken); };
+    assert(woken.len() == 1) by { reveal(kernel_u_killed_thread_caller_woken); };
     ipc_nonempty_implies_least_usize_member(woken);
     let caller_ptr = ipc_least_usize(woken);
     let caller = u.thread_map[caller_ptr];
@@ -1012,7 +1012,7 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_woken_implies_domain_view_is_po
             state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
         }),
         ..u
-    })) by { reveal(kernel_u_killed_caller_woken); };
+    })) by { reveal(kernel_u_killed_thread_caller_woken); };
     assert(domain_view(n, b) =~~= ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, StepChoice::Reclaim(thrd_ptr, -1))) by {
         reveal(ipc_reply_dangling_reclaimed_post_view);
     };
@@ -1024,15 +1024,15 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_taken_over_implies_domain_view_
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-        kernel_u_killed_caller_taken_over(u, n, cpu_id),
+        kernel_u_killed_thread_dangling_caller_taken_over(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
     let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && n.thread_map[t].state is SCHEDULED);
     let taken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is DANGLING && n.thread_map[t].state is KILLED);
     ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u, cpu_id, b);
-    assert(taken.len() == 1) by { reveal(kernel_u_killed_caller_taken_over); };
+    assert(taken.len() == 1) by { reveal(kernel_u_killed_thread_dangling_caller_taken_over); };
     ipc_nonempty_implies_least_usize_member(taken);
     let caller_ptr = ipc_least_usize(taken);
     let caller = u.thread_map[caller_ptr];
@@ -1043,7 +1043,7 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_taken_over_implies_domain_view_
             state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..caller
         }),
         ..u
-    })) by { reveal(kernel_u_killed_caller_taken_over); };
+    })) by { reveal(kernel_u_killed_thread_dangling_caller_taken_over); };
     assert(woken =~= Set::<RwLockThreadPtr>::empty());
     assert(domain_view(n, b) =~~= ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, StepChoice::Reclaim(thrd_ptr, -2))) by {
         reveal(ipc_reply_dangling_reclaimed_post_view);
@@ -1056,7 +1056,7 @@ pub proof fn ipc_reply_dangling_reclaimed_thread_reclaimed_implies_domain_view_i
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
         kernel_u_dangling_thread_reclaimed(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
@@ -1093,9 +1093,9 @@ pub proof fn ipc_reply_dangling_reclaimed_descriptor_released_implies_domain_vie
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-        kernel_u_killed_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_endpoint_released(u, n, cpu_id),
+        kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_thread_last_descriptor_released(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
     let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && n.thread_map[t].state is SCHEDULED);
@@ -1103,12 +1103,12 @@ pub proof fn ipc_reply_dangling_reclaimed_descriptor_released_implies_domain_vie
     let removed = u.thread_map.dom().difference(n.thread_map.dom());
     let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| n.thread_map[t] != u.thread_map[t]);
     ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u, cpu_id, b);
-    assert(changed.len() == 1) by { reveal(kernel_u_killed_descriptor_dropped); reveal(kernel_u_killed_endpoint_released); };
+    assert(changed.len() == 1) by { reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released); };
     ipc_nonempty_implies_least_usize_member(changed);
     let thrd_ptr = ipc_least_usize(changed);
     let thread = u.thread_map[thrd_ptr];
     let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thread_map[thrd_ptr].endpoint_descriptors[j] != u.thread_map[thrd_ptr].endpoint_descriptors[j]);
-    assert(dropped.len() == 1) by { reveal(kernel_u_killed_descriptor_dropped); reveal(kernel_u_killed_endpoint_released); };
+    assert(dropped.len() == 1) by { reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released); };
     ipc_nonempty_implies_least_int_from_member(dropped, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
     let index = ipc_least_int_from(dropped, 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
     if index >= thread.endpoint_descriptors.len() { assert(thread.endpoint_descriptors.update(index, None) =~= thread.endpoint_descriptors); }
@@ -1116,18 +1116,18 @@ pub proof fn ipc_reply_dangling_reclaimed_descriptor_released_implies_domain_vie
     let endpoint = u.endpoint_map[ep_ptr];
     assert(n.thread_map == u.thread_map.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread })
         && thread.endpoint_descriptors[index] is Some && u.endpoint_map.dom().contains(ep_ptr)) by {
-        reveal(kernel_u_killed_descriptor_dropped); reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released);
+        reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     };
     assert(woken =~= Set::<RwLockThreadPtr>::empty());
     assert(taken =~= Set::<RwLockThreadPtr>::empty());
     assert(removed =~= Set::<RwLockThreadPtr>::empty());
     reveal(kernel_u_endpoint_ownership_wf);
-    if kernel_u_killed_descriptor_dropped(u, n, cpu_id) {
+    if kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) {
         assert(endpoint.owning_threads.len() > 1 && n == (KernelU {
             thread_map: n.thread_map,
             endpoint_map: u.endpoint_map.insert(ep_ptr, EndpointU { owning_threads: endpoint.owning_threads.remove((thrd_ptr, index as EndpointIdx)), ..endpoint }),
             ..u
-        })) by { reveal(kernel_u_killed_descriptor_dropped); };
+        })) by { reveal(kernel_u_killed_thread_descriptor_dropped); };
         assert(domain_view(n, b) =~~= ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, StepChoice::Reclaim(thrd_ptr, index))) by {
             reveal(ipc_reply_dangling_reclaimed_post_view);
         };
@@ -1141,7 +1141,7 @@ pub proof fn ipc_reply_dangling_reclaimed_descriptor_released_implies_domain_vie
                 }
             })
             && n == (KernelU { container_map: n.container_map, thread_map: n.thread_map, endpoint_map: n.endpoint_map, ..u })) by {
-            reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released);
+            reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
         };
         assert forall|t2: RwLockThreadPtr, i: int| #![trigger u.thread_map[t2].endpoint_descriptors[i]]
             u.thread_map.dom().contains(t2) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && u.thread_map[t2].endpoint_descriptors[i] == Some(ep_ptr)
@@ -1158,13 +1158,13 @@ pub proof fn ipc_reply_dangling_reclaimed_step_implies_domain_view_is_post_view(
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        ipc_reply_dangling_caller_held_step_pre(u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u, cpu_id),
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::IpcReplyDanglingReclaimed, u, n, cpu_id, b)),
 {
-    if kernel_u_killed_caller_woken(u, n, cpu_id) {
+    if kernel_u_killed_thread_caller_woken(u, n, cpu_id) {
         ipc_reply_dangling_reclaimed_caller_woken_implies_domain_view_is_post_view(u, n, cpu_id, b);
-    } else if kernel_u_killed_caller_taken_over(u, n, cpu_id) {
+    } else if kernel_u_killed_thread_dangling_caller_taken_over(u, n, cpu_id) {
         ipc_reply_dangling_reclaimed_caller_taken_over_implies_domain_view_is_post_view(u, n, cpu_id, b);
     } else if kernel_u_dangling_thread_reclaimed(u, n, cpu_id) {
         ipc_reply_dangling_reclaimed_thread_reclaimed_implies_domain_view_is_post_view(u, n, cpu_id, b);
@@ -1181,9 +1181,9 @@ pub proof fn ipc_reply_dangling_reclaimed_steps_from_equal_views_and_reclaim_imp
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        ipc_reply_dangling_caller_held_step_pre(u1, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u1, cpu_id),
         killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
-        ipc_reply_dangling_caller_held_step_pre(u2, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(u2, cpu_id),
         killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
         step_choice(StepLabel::IpcReplyDanglingReclaimed, u1, n1, cpu_id, b) == step_choice(StepLabel::IpcReplyDanglingReclaimed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::IpcReplyDanglingReclaimed, u1, u2, cpu_id),
@@ -1202,13 +1202,13 @@ pub proof fn ipc_reply_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Kernel
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        ipc_reply_dangling_caller_held_step_pre(old_u, cpu_id),
+        ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id),
         killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
         kernel_u_ownership_wf(new_u),
     ensures isolated(new_u, a, b),
 {
-    if kernel_u_killed_descriptor_dropped(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_descriptor_dropped);
+    if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_descriptor_dropped);
         let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
         assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
             let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != old_u.thread_map[t].endpoint_descriptors[j]);
@@ -1219,16 +1219,16 @@ pub proof fn ipc_reply_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Kernel
             if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
         };
         if !isolated(new_u, a, b) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
-    } else if kernel_u_killed_caller_woken(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_caller_woken);
+    } else if kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_caller_woken);
         let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is WAITING_REPLY && new_u.thread_map[t].state is SCHEDULED);
         assert forall|t: RwLockThreadPtr| #![trigger woken.contains(t)] woken.contains(t) implies isolated(new_u, a, b) by {
             process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
             memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(woken =~= Set::<RwLockThreadPtr>::empty()); }
-    } else if kernel_u_killed_caller_taken_over(old_u, new_u, cpu_id) {
-        reveal(kernel_u_killed_caller_taken_over);
+    } else if kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id) {
+        reveal(kernel_u_killed_thread_dangling_caller_taken_over);
         let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is DANGLING && new_u.thread_map[t].state is KILLED);
         assert forall|t: RwLockThreadPtr| #![trigger taken.contains(t)] taken.contains(t) implies isolated(new_u, a, b) by {
             process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
@@ -1244,7 +1244,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Kernel
         };
         if !isolated(new_u, a, b) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
     } else {
-        reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_wait_wf);
+        reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_wait_wf);
         let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
         assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
             let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != old_u.thread_map[t].endpoint_descriptors[j]);
@@ -1395,7 +1395,7 @@ pub open spec fn ipc_endpoint_finish_post_view(v: DomainView, cpu_id: CpuId, inp
     let pc = v.containers[peer.owning_container];
     let new_threads = if v.threads.dom().contains(peer_ptr) {
         threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None,
-            ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer_ptr] })
+            ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer_ptr] })
     } else { threads };
     DomainView {
         containers: if v.containers.dom().contains(peer.owning_container) {
@@ -1540,7 +1540,7 @@ pub proof fn ipc_endpoint_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
 
 /// Entering a pages rendezvous on a cpu of `a` locks only objects of `a`, the queue head of a channel its running thread
 /// holds, which is outside `b`, and that channel, and moves the head into transit with the running thread as its partner.
-pub proof fn ipc_pages_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_pages_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -1553,7 +1553,7 @@ pub proof fn ipc_pages_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 /// The view of `b` after a pages rendezvous entered by a cpu of `b`, from its view `v` before the step and the queue head `peer`
 /// (`ipc_pages_enter_post_view_inputs`), whose payload range the caller records.
 #[verifier::opaque]
-pub open spec fn ipc_pages_enter_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, peer: ThreadU) -> DomainView {
+pub open spec fn ipc_pages_enter_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, peer: ThreadU) -> DomainView {
     let cpu = v.cpus[cpu_id as int]->Some_0;
     let caller_ptr = cpu.current_thread->Some_0;
     let caller = v.threads[caller_ptr];
@@ -1580,7 +1580,7 @@ pub open spec fn ipc_pages_enter_post_view(v: DomainView, cpu_id: CpuId, ep_idx:
 }
 
 /// The object a pages entry from `u` to `n` on a cpu of `b` reads besides the view of `b` before it: the queue head it meets.
-pub open spec fn ipc_pages_enter_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K,
+pub open spec fn ipc_pages_enter_post_view_inputs(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k,
     b: RwLockContainerPtr) -> ThreadU {
     let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
     u.thread_map[u.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0]]
@@ -1588,7 +1588,7 @@ pub open spec fn ipc_pages_enter_post_view_inputs(u: KernelU, n: KernelU, cpu_id
 
 /// The view of `b` after a pages rendezvous entered by a cpu of `b` is `ipc_pages_enter_post_view` of its view before.
 pub proof fn ipc_pages_enter_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
-    range: VaRange4K, b: RwLockContainerPtr)
+    range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
@@ -1607,7 +1607,7 @@ pub proof fn ipc_pages_enter_step_implies_domain_view_is_post_view(u: KernelU, n
 /// Equal views of `b` and the same pages entry, taken by a cpu of `b` in both states with the same queue head, give equal views of
 /// `b` afterwards.
 pub proof fn ipc_pages_enter_steps_from_equal_views_and_peer_objects_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
-    cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, b: RwLockContainerPtr)
+    cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -1633,7 +1633,7 @@ pub proof fn ipc_pages_enter_steps_from_equal_views_and_peer_objects_implies_equ
 }
 
 /// The step of `ipc_pages_enter_step_lr` preserves isolation.
-pub proof fn ipc_pages_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn ipc_pages_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -1799,7 +1799,7 @@ pub open spec fn ipc_pages_check_post_view(v: DomainView, cpu_id: CpuId, ep_idx:
     let tr = progress->IpcPages_target_range;
     let user = spec_v2l4index(sr.start) >= v.kernel_l4_end && spec_v2l4index(tr.start) >= v.kernel_l4_end;
     let next = if result is Success {
-        SyscallProgress::Share4k { source_range: sr, target_range: tr, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: progress->IpcPages_peer } }
+        SyscallProgress::Share4k { source_range: sr, target_range: tr, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: progress->IpcPages_peer } }
     } else { SyscallProgress::IpcPages { source_range: sr, target_range: tr, peer: progress->IpcPages_peer, tables: IpcPagesTables::Unlocked, released: Some(result) } };
     let new_sp = ProcessU { pagetable: Some(PageTableU {
         lock_state: st.lock_state.without_reader(cpu_id),
@@ -2127,7 +2127,7 @@ pub proof fn ipc_pages_finish_steps_from_equal_views_implies_equal_views(u1: Ker
             } else { v.containers },
             threads: if v.threads.dom().contains(peer_ptr) {
                 threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None,
-                    ipc_payload: IPCPayLoad::Empty, error_code: Some(progress->IpcPages_released->Some_0), ..peer })
+                    ipc_payload: IpcPayload::Empty, error_code: Some(progress->IpcPages_released->Some_0), ..peer })
             } else { threads },
             held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
                 |i: int| if v.threads[t].endpoint_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
@@ -2213,9 +2213,9 @@ pub proof fn ipc_reply_entry_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, 
             let thread = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0];
             u1.thread_map[thread.caller->Some_0].killed == u2.thread_map[thread.caller->Some_0].killed
         }),
-    ensures ipc_reply_entry_result(u1, cpu_id, ep_idx) == ipc_reply_entry_result(u2, cpu_id, ep_idx),
+    ensures ipc_reply_and_receive_entry_result(u1, cpu_id, ep_idx) == ipc_reply_and_receive_entry_result(u2, cpu_id, ep_idx),
 {
-    reveal(ipc_reply_entry_result);
+    reveal(ipc_reply_and_receive_entry_result);
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
@@ -2235,7 +2235,7 @@ pub proof fn caller_pcid_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, b: R
         steps_in_domain(u1, cpu_id, b),
         u1.cpu_array[cpu_id as int].state is Running,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures caller_pcid_result(u1, cpu_id) == caller_pcid_result(u2, cpu_id),
+    ensures caller_pcid_syscall_result(u1, cpu_id) == caller_pcid_syscall_result(u2, cpu_id),
 {
     reveal(page_fault_caller_entry_result);
     assert({
@@ -2281,7 +2281,7 @@ pub proof fn ipc_accept_call_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, 
 /// The rendezvous result of a cpu of `b` reads only the view of `b`, the queue head it meets, the cpu a
 /// Cpu payload hands over, and the head's process when a PCI function is sent either way: the sender's function array
 /// and the receiver's array size decide the result.
-pub proof fn ipc_rendezvous_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, b: RwLockContainerPtr)
+pub proof fn ipc_rendezvous_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1),
         steps_in_domain(u1, cpu_id, b),
@@ -2292,7 +2292,7 @@ pub proof fn ipc_rendezvous_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, e
             let peer_ptr = u1.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0];
             let sent = if waiting_state is SENDING { payload } else { u1.thread_map[peer_ptr].ipc_payload };
             &&& u1.thread_map[peer_ptr] == u2.thread_map[peer_ptr]
-            &&& sent matches IPCPayLoad::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
+            &&& sent matches IpcPayload::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
             &&& sent is Pci ==> u1.process_map[u1.thread_map[peer_ptr].owning_proc] == u2.process_map[u1.thread_map[peer_ptr].owning_proc]
         }),
     ensures ipc_rendezvous_result(u1, cpu_id, ep_idx, waiting_state, payload) == ipc_rendezvous_result(u2, cpu_id, ep_idx, waiting_state, payload),

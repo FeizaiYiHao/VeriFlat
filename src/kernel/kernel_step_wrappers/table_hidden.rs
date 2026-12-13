@@ -27,7 +27,7 @@ pub proof fn pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(pre:
         ({
             let a = kernel_k_to_kernel_u(pre);
             let prc_ptr = pre.pt_mp.spec_index(root).view().higher.proc_ptr;
-            let table = pagetable_map_user_view(pre.pt_mp, pre.pt_lower.view()).spec_index(root);
+            let table = pagetable_map_to_u(pre.pt_mp, pre.pt_lower.view()).spec_index(root);
             let hidden = PageTableU {
                 mapping_4k: table.mapping_4k.remove_keys(table.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
                 mapping_2m: table.mapping_2m.remove_keys(table.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
@@ -46,7 +46,7 @@ pub proof fn pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(pre:
     let a = kernel_k_to_kernel_u(pre);
     let b = kernel_k_to_kernel_u(post);
     let prc_ptr = pre.pt_mp.spec_index(root).view().higher.proc_ptr;
-    let table = pagetable_map_user_view(pre.pt_mp, pre.pt_lower.view()).spec_index(root);
+    let table = pagetable_map_to_u(pre.pt_mp, pre.pt_lower.view()).spec_index(root);
     let hidden = PageTableU {
         mapping_4k: table.mapping_4k.remove_keys(table.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
         mapping_2m: table.mapping_2m.remove_keys(table.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
@@ -54,7 +54,7 @@ pub proof fn pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(pre:
         pagetable_window_locks: table.pagetable_window_locks.remove_keys(table.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i)),
         ..table
     };
-    let post_table = pagetable_map_user_view(post.pt_mp, post.pt_lower.view()).spec_index(root);
+    let post_table = pagetable_map_to_u(post.pt_mp, post.pt_lower.view()).spec_index(root);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&post);
     kernel_cpu_array_unchanged_implies_u_cpu_array(&pre, &post); kernel_container_maps_unchanged_implies_u_container_map(&pre, &post);
     kernel_thread_map_unchanged_implies_u_thread_map(&pre, &post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(&pre, &post);

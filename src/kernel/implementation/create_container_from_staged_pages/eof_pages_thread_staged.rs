@@ -202,7 +202,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_thread_staged_pa
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k, pg_idx,
     );
-    assert(thread_staged_2m_pages_forward_wf(pre.thrd_mp, pre.pg_arr)) by { reveal(thread_staged_2m_pages_wf); };
+    assert(thread_staged_2m_pages_page2thread_wf(pre.thrd_mp, pre.pg_arr)) by { reveal(thread_staged_2m_pages_wf); };
 }
 
 pub(super) broadcast proof fn publish_staged_container_root_eof_thread_staged_pages_2m_backward(
@@ -250,7 +250,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_thread_staged_pa
         },
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
-    assert(hugepage_2m_tail_forward_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
+    assert(hugepage_2m_head2tail_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
     page_ptr_2m_valid_implies_page_index_2m_valid(container_page); page_ptr_2m_valid_implies_page_index_2m_valid(pcid_allocator_page);
     assert(pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr })) by { reveal(thread_staged_2m_pages_wf); };
     assert(page_ptr_valid(pg_ptr)) by { reveal(thread_staged_2m_pages_wf); };
@@ -314,8 +314,8 @@ pub(super) proof fn publish_staged_container_root_eof_thread_staged_pages_wf(
 {
     hide(Seq::contains); reveal(publish_staged_container_root_eof_transition_framing);
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_thread_staged_pages_4k_forward; broadcast use publish_staged_container_root_eof_thread_staged_pages_4k_backward; reveal(thread_staged_4k_pages_wf); };
-    assert(thread_staged_2m_pages_backward_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_thread_staged_pages_2m_backward; };
-    assert(thread_staged_2m_pages_forward_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_thread_staged_pages_2m_forward; };
+    assert(thread_staged_2m_pages_thread2page_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_thread_staged_pages_2m_backward; };
+    assert(thread_staged_2m_pages_page2thread_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_thread_staged_pages_2m_forward; };
     reveal(thread_staged_2m_pages_wf);
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(thread_staged_1g_pages_wf); };
 }

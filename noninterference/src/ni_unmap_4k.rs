@@ -21,7 +21,7 @@ pub open spec fn unmap_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: 
 }
 
 /// Entering unmap on a cpu of `a` locks only objects of `a`.
-pub proof fn unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -33,7 +33,7 @@ pub proof fn unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 
 /// Equal views of `b` and the same unmap entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    range: VaRange4K, b: RwLockContainerPtr)
+    range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -62,7 +62,7 @@ pub proof fn unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1: Kerne
 }
 
 /// The step of `unmap_4k_enter_step_lr` preserves isolation.
-pub proof fn unmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn unmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -140,9 +140,9 @@ pub proof fn unmap_4k_tlb_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_4k_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same unmap TLB flush, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_4k_tlb_flush_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -152,9 +152,9 @@ pub proof fn unmap_4k_tlb_flush_steps_from_equal_views_implies_equal_views(u1: K
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_4k_flush_step_pre(u1, cpu_id), TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range.len,
-        unmap_4k_tlb_flush_step(u1, n1, cpu_id),
+        current_process_tlb_flush_step(u1, n1, cpu_id),
         unmap_4k_flush_step_pre(u2, cpu_id), TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range.len,
-        unmap_4k_tlb_flush_step(u2, n2, cpu_id),
+        current_process_tlb_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::Unmap4kTlbFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::Unmap4kTlbFlush, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Unmap4kTlbFlush, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -164,10 +164,10 @@ pub proof fn unmap_4k_tlb_flush_steps_from_equal_views_implies_equal_views(u1: K
         DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: v.containers[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..v.containers[ctn_ptr] }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf);
+        reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); reveal(kernel_u_cpu_ownership_wf);
+        reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -178,10 +178,10 @@ pub proof fn unmap_4k_tlb_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_4k_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_flush_step(old_u, new_u, cpu_id),
+        current_process_tlb_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -193,9 +193,9 @@ pub proof fn unmap_4k_tlb_va_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_4k_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_va_flush_step(old_u, new_u, cpu_id, va, count, false),
+        current_process_tlb_va_flush_step(old_u, new_u, cpu_id, va, count, false),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same unmap per-address TLB flush, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards.
@@ -209,13 +209,13 @@ pub proof fn unmap_4k_tlb_va_flush_steps_from_equal_views_implies_equal_views(u1
             let range = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range;
             &&& unmap_4k_flush_step_pre(u1, cpu_id)
             &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
-            &&& unmap_4k_tlb_va_flush_step(u1, n1, cpu_id, range.start, range.len, false)
+            &&& current_process_tlb_va_flush_step(u1, n1, cpu_id, range.start, range.len, false)
         }),
         ({
             let range = u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range;
             &&& unmap_4k_flush_step_pre(u2, cpu_id)
             &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
-            &&& unmap_4k_tlb_va_flush_step(u2, n2, cpu_id, range.start, range.len, false)
+            &&& current_process_tlb_va_flush_step(u2, n2, cpu_id, range.start, range.len, false)
         }),
         step_choice(StepLabel::Unmap4kTlbVaFlush, u1, n1, cpu_id, b) == step_choice(StepLabel::Unmap4kTlbVaFlush, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::Unmap4kTlbVaFlush, u1, u2, cpu_id),
@@ -226,10 +226,10 @@ pub proof fn unmap_4k_tlb_va_flush_steps_from_equal_views_implies_equal_views(u1
         DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: v.containers[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..v.containers[ctn_ptr] }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -240,10 +240,10 @@ pub proof fn unmap_4k_tlb_va_flush_step_iso(old_u: KernelU, new_u: KernelU, cpu_
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_4k_flush_step_pre(old_u, cpu_id),
-        unmap_4k_tlb_va_flush_step(old_u, new_u, cpu_id, va, count, false),
+        current_process_tlb_va_flush_step(old_u, new_u, cpu_id, va, count, false),
     ensures isolated(new_u, a, b),
 {
-    reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

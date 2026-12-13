@@ -16,17 +16,17 @@ pub open spec fn ipc_recorded_caller(pre: KernelK, cpu_id: CpuId) -> RwLockThrea
 
 /// The value a call-family syscall returns for the `payload` it delivers: the carried usize, the error code, address and instruction
 /// of a page fault, or Success.
-pub open spec fn ipc_call_result(payload: IPCPayLoad) -> RetValueType {
+pub open spec fn ipc_call_result(payload: IpcPayload) -> RetValueType {
     match payload {
-        IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value },
-        IPCPayLoad::PageFault { error_code, addr, rip } => RetValueType::SuccessThreeUsize { value1: error_code as usize, value2: addr, value3: rip },
+        IpcPayload::Usize { value } => RetValueType::SuccessUsize { value },
+        IpcPayload::PageFault { error_code, addr, rip } => RetValueType::SuccessThreeUsize { value1: error_code as usize, value2: addr, value3: rip },
         _ => RetValueType::Success,
     }
 }
 
 /// The value a reply of `payload` delivers to a caller in state `caller_state`: a caller blocked by the page-fault entry resumes with
 /// its registers unchanged for an empty reply and ends for a usize reply; any other caller receives the call result of `payload`.
-pub open spec fn ipc_reply_result(caller_state: ThreadState, payload: IPCPayLoad) -> RetValueType {
+pub open spec fn ipc_reply_result(caller_state: ThreadState, payload: IpcPayload) -> RetValueType {
     if caller_state == (ThreadState::WAITING_REPLY { in_interrupt: true }) {
         if payload is Usize { RetValueType::EndThread } else { RetValueType::ResumeUnchanged }
     } else { ipc_call_result(payload) }
@@ -41,7 +41,7 @@ pub open spec fn ipc_accept_call_result(pre: KernelU, cpu_id: CpuId, ep_idx: End
 /// The rejection of a reply decided from the state at entry: a cpu no longer Running or marked by a killer, a killed caller, no recorded caller, a missing
 /// descriptor, a queue of waiting senders or callers, or a killed recorded caller.
 #[verifier::opaque]
-pub open spec fn ipc_reply_entry_result(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> Option<RetValueType> {
+pub open spec fn ipc_reply_and_receive_entry_result(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> Option<RetValueType> {
     let cpu = pre.cpu_array[cpu_id as int];
     let thread = pre.thread_map[cpu.current_thread->Some_0];
     let endpoint = pre.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0];
@@ -155,7 +155,7 @@ pub open spec fn ipc_reply_handoff_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// foreign receive-call waiter, one handoff step, or a stuttering rejection; `in_interrupt` marks a call made by the page-fault entry.
 #[verifier::opaque]
 pub open spec fn ipc_call_syscall_trace(
-    trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, in_interrupt: bool, payload: IPCPayLoad,
+    trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, in_interrupt: bool, payload: IpcPayload,
     flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
     if ret is CpuIdle {
@@ -185,14 +185,14 @@ pub open spec fn ipc_call_syscall_trace(
 #[verifier::opaque]
 pub open spec fn ipc_receive_call_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType) -> bool {
     if ret is CpuIdle {
-        ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty, flushed_default_pcid, ret)
+        ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, flushed_default_pcid, ret)
     } else if ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
-        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
-        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
-        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IPCPayLoad::Empty)
+        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty)
+        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty)
+        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty)
     } else if ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
@@ -209,7 +209,7 @@ pub open spec fn ipc_receive_call_syscall_trace(trace: Seq<KernelStep>, pre: Ker
 /// The running thread records the unlocked dangling thread of a killed caller that waits for its reply, and the endpoint at
 /// `ep_idx` is empty or waits in the receive direction.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> bool {
+pub open spec fn ipc_reply_and_receive_take_over_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let callee = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let endpoint = old_u.endpoint_map.spec_index(callee.endpoint_descriptors[ep_idx as int]->Some_0);
@@ -229,7 +229,7 @@ pub open spec fn ipc_reply_dangling_caller_step_pre(old_u: KernelU, cpu_id: CpuI
 /// Taking over the dangling thread write-locks the cpu, the running thread, and the dangling thread, drops the running thread's caller and
 /// records the reply to the dangling thread in its progress, and leaves the dangling thread a killed thread without a callee.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_taken_over_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_reply_dangling_caller_take_over_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let callee_ptr = cpu.current_thread->Some_0;
     let dangling_ptr = old_u.thread_map.spec_index(callee_ptr).caller->Some_0;
@@ -245,7 +245,7 @@ pub open spec fn ipc_reply_dangling_caller_taken_over_step(old_u: KernelU, new_u
 
 /// The cpu and its running thread, which records a reply to a dangling thread, stay write-held between the steps of that reply.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_held_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_reply_dangling_caller_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -260,7 +260,7 @@ pub open spec fn ipc_reply_dangling_caller_held_step_pre(old_u: KernelU, cpu_id:
 
 /// Releasing the cpu and the running thread and clearing its progress after the dangling thread is reclaimed.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_released_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_reply_dangling_caller_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let callee_ptr = cpu.current_thread->Some_0;
     new_u == (KernelU {
@@ -275,7 +275,7 @@ pub open spec fn ipc_reply_dangling_caller_released_step(old_u: KernelU, new_u: 
 /// thread's container, and releases the cpu and the running thread; a rejection stutters.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_syscall_trace(
-    trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad,
+    trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IpcPayload,
     flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
     if ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread {
@@ -291,14 +291,14 @@ pub open spec fn ipc_reply_and_receive_syscall_trace(
         // take over + at least one reclaim step + release
         &&& trace.len() >= 3
         &&& trace[0].old_u == pre
-        &&& ipc_reply_dangling_caller_step_pre(pre, cpu_id, ep_idx)
-        &&& ipc_reply_dangling_caller_taken_over_step(pre, trace[0].new_u, cpu_id)
+        &&& ipc_reply_and_receive_take_over_step_pre(pre, cpu_id, ep_idx)
+        &&& ipc_reply_dangling_caller_take_over_step(pre, trace[0].new_u, cpu_id)
         &&& forall|j: int| #![trigger trace[j]] 0 < j < last
-            ==> ipc_reply_dangling_caller_held_step_pre(trace[j].old_u, cpu_id)
+            ==> ipc_reply_dangling_caller_release_step_pre(trace[j].old_u, cpu_id)
                 && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thread_map[trace[j].old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container)
-        &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
+        &&& ipc_reply_dangling_caller_release_step_pre(trace[last].old_u, cpu_id)
         &&& trace[last].new_u == post
-        &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, post, cpu_id)
+        &&& ipc_reply_dangling_caller_release_step(trace[last].old_u, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre
@@ -426,7 +426,7 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
     &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
-    &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
 }
 
@@ -561,7 +561,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         &&& (ptr == callee_ptr ==> {
             &&& after.view() == (Thread {
                 state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(ep_ptr), blocking_endpoint_index: Some(ep_idx),
-                ipc_payload: IPCPayLoad::Empty, trap_frame: after.view().trap_frame, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, ..before.view()
+                ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, ..before.view()
             })
             &&& !after.view().endpoint_linkedlist_node.is_init()
             &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
@@ -611,7 +611,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
     &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
-    &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
 }
 }

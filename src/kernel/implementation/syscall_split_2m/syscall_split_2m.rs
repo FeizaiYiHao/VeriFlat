@@ -13,7 +13,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -21,7 +21,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -79,8 +79,8 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             let snap = steps.snapshot_k();
             allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(snap.allc_4k_mp, alloc_ptr_4k);
             container_thread_wf_thread_at(snap.ctn_mp, snap.thrd_mp, thrd_ptr);
-            container_allocator_4k_forward_wf_at(snap.ctn_mp, snap.allc_4k_mp, snap.allc_2m_mp, snap.allc_1g_mp, alloc_ptr_4k);
-            container_process_allocator_quota_4k_wf_at(snap.ctn_mp, snap.prc_mp, snap.thrd_mp, snap.allc_4k_mp, ctn_ptr);
+            container_allocator_4k_allocator2container_wf_at(snap.ctn_mp, snap.allc_4k_mp, snap.allc_2m_mp, snap.allc_1g_mp, alloc_ptr_4k);
+            container_allocator_quota_sum_4k_wf_at(snap.ctn_mp, snap.prc_mp, snap.thrd_mp, snap.allc_4k_mp, ctn_ptr);
             container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(snap.ctn_mp, snap.prc_mp, snap.thrd_mp, ctn_ptr, thrd_ptr);
             split_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, n, RetValueType::SuccessUsize { value: 0 });
         }
@@ -96,7 +96,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                     &&& source_locks.cache[cpu].state() is WriteLock
                     &&& source_locks.cache[cpu].thread_id() == lctx.thread_id()
                     &&& krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-                    &&& source_locks.cache[cpu].lock_id() == krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+                    &&& source_locks.cache[cpu].token() == krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
                 },
                 forall|held: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(held)] lctx.allocator_cache_2m_lock_map().dom().contains(held) <==> held.0 == alloc_ptr_2m && held.1 < NUM_CPUS,
                 lctx.allocator_global_pool_4k_lock_map().dom() =~= set![alloc_ptr_4k],
@@ -109,8 +109,8 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 source_locks.pool2m.thread_id() == lctx.thread_id(),
                 krnl.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread() is Write,
                 krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread() is Write,
-                source_locks.pool4k.lock_id() == krnl.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread()->Write_lock_id,
-                source_locks.pool2m.lock_id() == krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread()->Write_lock_id,
+                source_locks.pool4k.token() == krnl.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread()->Write_lock_id,
+                source_locks.pool2m.token() == krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread()->Write_lock_id,
                 index_valid(NUM_CPUS, cpu_id),
                 lctx.cpu_id() == cpu_id,
                 lctx.thread_id() == old(lctx).thread_id(),
@@ -125,20 +125,20 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id),
                 cpu_lock_perm.state() is WriteLock,
                 cpu_lock_perm.thread_id() == lctx.thread_id(),
-                cpu_lock_perm.lock_id() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+                cpu_lock_perm.token() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
                 krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
                 krnl.thrd_mp.dom().contains(thrd_ptr),
                 !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-                krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-                krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+                krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+                krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
                 !krnl.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
                 krnl.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
                 thread_lock_perm.state() is WriteLock,
                 thread_lock_perm.thread_id() == lctx.thread_id(),
-                thread_lock_perm.lock_id() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+                thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
                 krnl.ctn_mp.dom().contains(ctn_ptr),
                 krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
                 krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == alloc_ptr_2m,
@@ -214,7 +214,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 },
                 m <= n,
                 n <= usize::MAX / 512,
-                m < n ==> lctx.kernel_view_locking_state() is Acquire,
+                m < n ==> lctx.lock_phase() is Acquire,
                 krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m + m == quota_2m,
                 quota_2m >= n,
             decreases n - m,
@@ -222,8 +222,8 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); }
             proof {
                 container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-                container_allocator_2m_forward_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, alloc_ptr_2m);
-                container_process_allocator_quota_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
+                container_allocator_2m_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, alloc_ptr_2m);
+                container_allocator_quota_sum_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
                 container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container, thrd_ptr);
             }
             let head = split_2m_select_source(krnl, alloc_ptr_2m, &mut source, Tracked(&*lctx), Tracked(&source_locks.cache), Tracked(&source_locks.pool2m));

@@ -18,9 +18,9 @@ pub open spec fn call_reply_label(l: StepLabel) -> bool { l is IpcCallHandoff ||
 
 /// One call with its arguments and result.
 pub ghost enum CallReplyCall {
-    Call { ep_idx: EndpointIdx, in_interrupt: bool, payload: IPCPayLoad, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType },
+    Call { ep_idx: EndpointIdx, in_interrupt: bool, payload: IpcPayload, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType },
     PageFault { error_code: u32, addr: VAddr, rip: VAddr, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType },
-    ReplyAndReceive { ep_idx: EndpointIdx, payload: IPCPayLoad, flushed_pcid: Option<Pcid>, ret: RetValueType }, ReceiveCall { ep_idx: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType }, Reply { payload: IPCPayLoad, ret: RetValueType },
+    ReplyAndReceive { ep_idx: EndpointIdx, payload: IpcPayload, flushed_pcid: Option<Pcid>, ret: RetValueType }, ReceiveCall { ep_idx: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType }, Reply { payload: IpcPayload, ret: RetValueType },
     SetPager { pager_endpoint: Option<EndpointIdx>, ret: RetValueType }, CallerPcid,
 }
 

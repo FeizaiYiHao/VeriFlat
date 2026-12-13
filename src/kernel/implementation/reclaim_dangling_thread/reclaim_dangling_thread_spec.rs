@@ -14,7 +14,7 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     let dangling = pre.thrd_mp.spec_index(dangling_ptr).view();
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
     let post_page = post.pg_arr.spec_index(pg_idx).view();
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();

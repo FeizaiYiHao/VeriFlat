@@ -64,7 +64,7 @@ pub(super) proof fn ipc_pages_finish_step_pre_from_k(
 /// enter pre and the user-view context of the enter step.
 pub(super) proof fn ipc_pages_enter_step_pre_from_k(
     krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, peer_range: VaRange4K,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, peer_range: VaRange4k,
 )
     requires
         range.wf(),
@@ -104,7 +104,7 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_k(
             &&& peer.view().state == (if waiting_state is SENDING { ThreadState::RECEIVING } else { ThreadState::SENDING })
             &&& peer.view().blocking_endpoint_ptr == Some(channel_ptr)
             &&& krnl.ctn_mp.dom().contains(peer.view().owning_container)
-            &&& peer.view().ipc_payload == (IPCPayLoad::Pages { va_range: peer_range })
+            &&& peer.view().ipc_payload == (IpcPayload::Pages { va_range: peer_range })
             &&& peer_range.len == range.len
             &&& peer.view().owning_proc != prc_ptr
         }),
@@ -116,7 +116,7 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_k(
             &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& pre.thread_map[thrd_ptr].endpoint_descriptors[ep_idx as int] == Some(channel_ptr)
             &&& pre.endpoint_map[channel_ptr].queue[0] == peer_ptr
-            &&& pre.thread_map[peer_ptr].ipc_payload == (IPCPayLoad::Pages { va_range: peer_range })
+            &&& pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: peer_range })
         }),
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, Some(channel_ptr)); kernel_thread_projection_at(krnl, peer_ptr);
@@ -291,7 +291,7 @@ pub(super) proof fn ipc_pages_check_step_pre_from_k(
 pub(super) proof fn ipc_pages_check_result_from_k(
     krnl: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
     source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
-    target_container: RwLockContainerPtr, source_range: VaRange4K, target_range: VaRange4K, tables: IpcPagesTables, ret: RetValueType,
+    target_container: RwLockContainerPtr, source_range: VaRange4k, target_range: VaRange4k, tables: IpcPagesTables, ret: RetValueType,
     found: Option<(L4Index, L3Index, L2Index, L1Index)>,
 )
     requires
@@ -374,7 +374,7 @@ pub(super) proof fn ipc_pages_check_result_from_k(
             let last = target_range.view()[target_range.len - 1];
             let (s4, s3, s2, s1) = spec_va2index(start);
             let (e4, e3, e2, e1) = spec_va2index(last);
-            assert(last == spec_va_add_range(start, (target_range.len - 1) as usize) && spec_va_4k_valid(last) && spec_va_4k_valid(start)) by {
+            assert(last == spec_va_add_range_4k(start, (target_range.len - 1) as usize) && spec_va_4k_valid(last) && spec_va_4k_valid(start)) by {
                 target_range.wf_implies_view_index_is_start_plus_offset();
             };
             assert(spec_index2va((s4, s3, s2, s1)) == start && spec_index2va((e4, e3, e2, e1)) == last && pei_valid(s4) && pei_valid(s3) && pei_valid(s2) && pei_valid(s1)
@@ -401,7 +401,7 @@ pub(super) proof fn ipc_pages_check_result_from_k(
 pub(super) proof fn ipc_pages_unlock_tables_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, source_thread: RwLockThreadPtr,
     target_thread: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot,
-    target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
+    target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         typed_lock_maps_aligned(krnl, lctx),
@@ -453,7 +453,7 @@ pub(super) proof fn ipc_pages_unlock_tables_step_pre_from_k(
 /// process is the pages enter pre.
 pub(super) proof fn ipc_pages_enter_step_pre_from_u(
     pre: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, peer_range: VaRange4K,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, peer_range: VaRange4k,
 )
     requires
         range.wf(),
@@ -493,7 +493,7 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_u(
             &&& peer.state == (if waiting_state is SENDING { ThreadState::RECEIVING } else { ThreadState::SENDING })
             &&& peer.blocking_endpoint_ptr == Some(channel_ptr)
             &&& pre.container_map.dom().contains(peer.owning_container)
-            &&& peer.ipc_payload == (IPCPayLoad::Pages { va_range: peer_range })
+            &&& peer.ipc_payload == (IpcPayload::Pages { va_range: peer_range })
             &&& peer_range.len == range.len
             &&& peer.owning_proc != prc_ptr
         },
@@ -505,14 +505,14 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_u(
 /// step on `pre`/`post`.
 pub(super) proof fn ipc_pages_enter_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr,
-    peer_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, source_range: VaRange4K, target_range: VaRange4K,
+    peer_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map[thrd_ptr].endpoint_descriptors[ep_idx as int] == Some(channel_ptr),
         pre.endpoint_map[channel_ptr].queue[0] == peer_ptr,
-        pre.thread_map[peer_ptr].ipc_payload == (IPCPayLoad::Pages { va_range: if waiting_state is SENDING { target_range } else { source_range } }),
+        pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: if waiting_state is SENDING { target_range } else { source_range } }),
         post == (KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
@@ -557,7 +557,7 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_u(pre: KernelU, cpu_id: 
 /// `target_windows` the K-state window locks after locking both ranges' windows when both are user ranges, and recording `tables` is the
 /// lock-tables step on `pre`/`post`.
 pub(super) proof fn ipc_pages_lock_tables_step_from_u(
-    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4K, target_range: VaRange4K, peer_ptr: RwLockThreadPtr,
+    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr,
     source: RwLockProcessPtr, target: RwLockProcessPtr, source_table: RwLockPageTableRoot, target_table: RwLockPageTableRoot, tables: IpcPagesTables,
     source_windows: Map<WindowVa, LockStateU>, target_windows: Map<WindowVa, LockStateU>,
 )
@@ -619,7 +619,7 @@ pub(super) proof fn ipc_pages_check_step_pre_from_u(pre: KernelU, cpu_id: CpuId,
 
 /// Recording a passed check as the start of sharing is the check step on `pre`/`post`.
 pub(super) proof fn ipc_pages_passed_check_step_from_u(
-    pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4K, target_range: VaRange4K, peer_ptr: RwLockThreadPtr, tables: IpcPagesTables,
+    pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr, tables: IpcPagesTables,
 )
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
@@ -627,7 +627,7 @@ pub(super) proof fn ipc_pages_passed_check_step_from_u(
         ipc_pages_check_result(pre, cpu_id) is Success,
         post == (KernelU {
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
+                syscall_progress: Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
                 ..pre.thread_map[thrd_ptr]
             }),
             ..pre
@@ -638,7 +638,7 @@ pub(super) proof fn ipc_pages_passed_check_step_from_u(
 /// Recording the share progress on the running thread of a passed pages check, with only that thread's progress changed from `pre` to
 /// `post`, is the check step on their user projections.
 pub(super) proof fn ipc_pages_passed_check_step_from_k(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4K, target_range: VaRange4K, peer_ptr: RwLockThreadPtr, tables: IpcPagesTables,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr, tables: IpcPagesTables,
 )
     requires
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*pre }),
@@ -650,7 +650,7 @@ pub(super) proof fn ipc_pages_passed_check_step_from_k(
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables, released: None }),
-        post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
+        post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
         ipc_pages_check_result(kernel_k_to_kernel_u(*pre), cpu_id) is Success,
     ensures ipc_pages_check_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
 {
@@ -662,7 +662,7 @@ pub(super) proof fn ipc_pages_passed_check_step_from_k(
 /// `target_windows` the K-state window locks after unlocking both ranges' windows when both are user ranges, is the check step on
 /// `pre`/`post`.
 pub(super) proof fn ipc_pages_failed_check_step_from_u(
-    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4K, target_range: VaRange4K, peer_ptr: RwLockThreadPtr,
+    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr,
     tables: IpcPagesTables, result: RetValueType, source: RwLockProcessPtr, target: RwLockProcessPtr, source_table: RwLockPageTableRoot, target_table: RwLockPageTableRoot,
     source_windows: Map<WindowVa, LockStateU>, target_windows: Map<WindowVa, LockStateU>,
 )
@@ -731,7 +731,7 @@ pub(super) proof fn ipc_pages_unlock_tables_step_pre_from_u(pre: KernelU, cpu_id
 /// Releasing both page tables after sharing, which other readers may still hold, leaving `source_windows` and `target_windows` the K-state
 /// window locks after unlocking both ranges' windows, and recording Success is the unlock-tables step on `pre`/`post`.
 pub(super) proof fn ipc_pages_unlock_tables_step_from_u(
-    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4K, target_range: VaRange4K, peer_ptr: RwLockThreadPtr,
+    pre: KernelU, post: KernelU, pre_k: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr,
     source: RwLockProcessPtr, target: RwLockProcessPtr, source_table: RwLockPageTableRoot, target_table: RwLockPageTableRoot,
     source_windows: Map<WindowVa, LockStateU>, target_windows: Map<WindowVa, LockStateU>,
 )
@@ -795,7 +795,7 @@ pub(super) proof fn ipc_pages_finish_step_from_u(
                     scheduler: pre.container_map[container].scheduler.update(wake_cpu as int, pre.container_map[container].scheduler[wake_cpu as int].push(peer_ptr)), ..pre.container_map[container]
                 }),
                 thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }).insert(peer_ptr, ThreadU {
-                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..pre.thread_map[peer_ptr]
+                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..pre.thread_map[peer_ptr]
                 }),
                 endpoint_map: pre.endpoint_map.insert(channel_ptr, EndpointU { lock_state: LockStateU::Unlocked, queue: pre.endpoint_map[channel_ptr].queue,
                     owning_threads: pre.endpoint_map[channel_ptr].owning_threads, ..pre.endpoint_map[channel_ptr]
@@ -809,7 +809,7 @@ pub(super) proof fn ipc_pages_finish_step_from_u(
 { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); }
 
 /// The enter step pushed since `before` is the partial pages trace after entering.
-pub(super) proof fn ipc_pages_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K)
+pub(super) proof fn ipc_pages_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         ipc_pages_enter_step_pre(pre, cpu_id, ep_idx, waiting_state, range),
@@ -821,7 +821,7 @@ pub(super) proof fn ipc_pages_trace_enter_step(steps: &KernelSteps, before: Seq<
 /// The lock-tables step in mode `tables` pushed after the partial trace that starts at `start` is the partial trace after locking.
 pub(super) proof fn ipc_pages_trace_lock_step(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, lock_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, range: VaRange4K, tables: IpcPagesTables,
+    waiting_state: ThreadState, range: VaRange4k, tables: IpcPagesTables,
 )
     requires
         0 <= start <= before.len(),
@@ -836,7 +836,7 @@ pub(super) proof fn ipc_pages_trace_lock_step(
 /// A failed check step pushed after the partial trace that starts at `start` completes the mapping trace.
 pub(super) proof fn ipc_pages_trace_failed_check_step(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, check_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, range: VaRange4K, tables: IpcPagesTables, result: RetValueType,
+    waiting_state: ThreadState, range: VaRange4k, tables: IpcPagesTables, result: RetValueType,
 )
     requires
         0 <= start <= before.len(),
@@ -855,7 +855,7 @@ pub(super) proof fn ipc_pages_trace_failed_check_step(
 /// partial trace after sharing.
 pub(super) proof fn ipc_pages_trace_share_steps(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
-    range: VaRange4K, tables: IpcPagesTables,
+    range: VaRange4k, tables: IpcPagesTables,
 )
     requires
         0 <= start <= before.len(),
@@ -873,7 +873,7 @@ pub(super) proof fn ipc_pages_trace_share_steps(
 { reveal(ipc_pages_trace_after_lock); reveal(ipc_pages_trace_after_share); }
 
 /// The unlock-tables step pushed after the partial trace that starts at `start` completes the successful mapping trace.
-pub(super) proof fn ipc_pages_trace_unlock_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, unlock_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K)
+pub(super) proof fn ipc_pages_trace_unlock_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, unlock_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k)
     requires
         0 <= start <= before.len(),
         ipc_pages_trace_after_share(before, start, pre, cpu_id, ep_idx, waiting_state, range),
@@ -885,7 +885,7 @@ pub(super) proof fn ipc_pages_trace_unlock_step(steps: &KernelSteps, before: Seq
 { reveal(ipc_pages_trace_after_share); reveal(ipc_pages_mapping_trace); }
 
 /// The finish step pushed after the mapping trace that starts at `start` completes the pages rendezvous trace.
-pub(super) proof fn ipc_pages_rendezvous_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, result: RetValueType)
+pub(super) proof fn ipc_pages_rendezvous_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, result: RetValueType)
     requires
         0 <= start <= before.len(),
         ipc_pages_mapping_trace(before.subrange(start, before.len() as int), pre, cpu_id, ep_idx, waiting_state, range, result),
@@ -902,7 +902,7 @@ pub(super) proof fn ipc_pages_rendezvous_trace_finish_step(steps: &KernelSteps, 
 }
 
 /// A pages call rejected before any visible change records no step.
-pub(super) proof fn ipc_pages_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, flushed_default_pcid: bool, ret: RetValueType)
+pub(super) proof fn ipc_pages_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, flushed_default_pcid: bool, ret: RetValueType)
     requires
         trace.len() == 0,
         ret is Error,
@@ -916,7 +916,7 @@ pub(super) proof fn ipc_pages_syscall_trace_stutter(trace: Seq<KernelStep>, pre:
 pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, source_thread: RwLockThreadPtr,
     target_thread: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot,
-    target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
+    target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         krnl.inv(),

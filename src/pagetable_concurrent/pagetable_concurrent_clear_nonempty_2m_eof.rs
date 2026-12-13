@@ -13,12 +13,12 @@ impl WholePageTable {
         &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
         &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
         &&& post.lower.l2_perms.spec_index(l2_p).addr() == l2_p && post.lower.l2_perms.spec_index(l2_p).is_init()
-        &&& post.lower.l2_page(l2_p).addr() == l2_p
-        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page(p).entry_lock(i)]
-            p == l2_p && i != target_l2i ==> post.lower.l2_page(p).entry_lock(i) == pre.lower.l2_page(p).entry_lock(i)
+        &&& post.lower.l2_page_map(l2_p).addr() == l2_p
+        &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
+            p == l2_p && i != target_l2i ==> post.lower.l2_page_map(p).entry_lock(i) == pre.lower.l2_page_map(p).entry_lock(i)
         &&& post.lower.l2_entry(l2_p, target_l2i).is_empty()
-        &&& post.lower.l2_owner(l2_p, target_l2i) == pre.lower.l2_owner(l2_p, target_l2i)
-        &&& post.lower.l2_page(l2_p).entry_lock(target_l2i).l1() == pre.lower.l2_page(l2_p).entry_lock(target_l2i).l1()
+        &&& post.lower.l2_locking_thread(l2_p, target_l2i) == pre.lower.l2_locking_thread(l2_p, target_l2i)
+        &&& post.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table() == pre.lower.l2_page_map(l2_p).entry_lock(target_l2i).l1_table()
     }
 
     /// EOF closure of `clear_nonempty_2m_leaf`: every page-table invariant leaf and the unchanged page closure. No path to the leaf
@@ -32,7 +32,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is None,
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             post.wf(),
             post.page_closure() =~= pre.page_closure(),
@@ -56,7 +56,7 @@ impl WholePageTable {
             pre.wf(),
             pei_valid(target_l2i),
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             post.higher.inv(),
             post.va_addr_valid(),
@@ -87,12 +87,12 @@ impl WholePageTable {
     proof fn clear_nonempty_2m_leaf_eof_l1_pages_unchanged(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index)
         requires
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
-            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page(p, l2i).spec_index(l1i)]
-                post.lower.l2_perms.dom().contains(p) && post.lower.l2_page(p).entry_lock(l2i).l1() is Some
-                    ==> pre.lower.l2_perms.dom().contains(p) && pre.lower.l2_page(p).entry_lock(l2i).l1() is Some
-                    && post.lower.l1_page(p, l2i).spec_index(l1i) == pre.lower.l1_page(p, l2i).spec_index(l1i),
+            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)]
+                post.lower.l2_perms.dom().contains(p) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                    ==> pre.lower.l2_perms.dom().contains(p) && pre.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                    && post.lower.l1_page_map(p, l2i).spec_index(l1i) == pre.lower.l1_page_map(p, l2i).spec_index(l1i),
     { reveal(WholePageTable::clear_nonempty_2m_leaf_eof_transition_framing); }
 
     /// EOF closure of `clear_nonempty_2m_leaf`: `tables_reachable_wf`; no L2 entry changed its L1 page.
@@ -100,7 +100,7 @@ impl WholePageTable {
         requires
             pre.wf(),
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             post.tables_reachable_wf(),
     {
@@ -120,7 +120,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is None,
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                 #![trigger post.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)]
@@ -144,7 +144,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l4(target_l4i) is None,
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             Self::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i),
-            pre.lower.l2_page(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1() is None,
+            pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger post.spec_nonempty_l2(l4i, l3i, l2i)]
                 pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> post.spec_nonempty_l2(l4i, l3i, l2i) == pre.spec_nonempty_l2(l4i, l3i, l2i),

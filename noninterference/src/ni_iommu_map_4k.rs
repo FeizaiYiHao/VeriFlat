@@ -22,7 +22,7 @@ pub open spec fn iommu_map_4k_peer_objects_agree(label: StepLabel, u1: KernelU, 
 }
 
 /// Entering IOMMU map on a cpu of `a` locks only objects of `a`.
-pub proof fn iommu_map_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn iommu_map_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -34,7 +34,7 @@ pub proof fn iommu_map_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
 
 /// Equal views of `b` and the same IOMMU map entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    va_range: VaRange4K, iova_range: VaRange4K, b: RwLockContainerPtr)
+    va_range: VaRange4k, iova_range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -52,7 +52,7 @@ pub proof fn iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1: K
         let process = v.processes[thread.owning_proc];
         let pagetable = process.pagetable->Some_0;
         let locked = LockStateU::WriteLocked { writer: cpu_id };
-        let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Mmap4kDirectory::None };
+        let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None };
         let windows = pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, va_range, cpu_id);
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
@@ -68,7 +68,7 @@ pub proof fn iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1: K
 }
 
 /// The step of `iommu_map_4k_enter_step_lr` preserves isolation.
-pub proof fn iommu_map_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn iommu_map_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),

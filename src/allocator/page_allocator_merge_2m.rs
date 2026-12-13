@@ -20,9 +20,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             (source as usize) < NUM_CPUS ==> typed_lock_map_contains_mode(cache_locks, (allocator, source as usize), TypedLockMode::Write),
-            (source as usize) < NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
+            (source as usize) < NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
-            source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            source as usize == NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),
@@ -71,9 +71,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             (source as usize) < NUM_CPUS ==> typed_lock_map_contains_mode(cache_locks, (allocator, source as usize), TypedLockMode::Write),
-            (source as usize) < NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
+            (source as usize) < NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
-            source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            source as usize == NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),

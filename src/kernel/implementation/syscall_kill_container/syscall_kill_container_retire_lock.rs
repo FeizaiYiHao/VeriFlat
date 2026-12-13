@@ -15,7 +15,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -54,7 +54,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { cpu_offline_mp: final(krnl).cpu_offline_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
@@ -91,13 +91,13 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
                 &&& final(flag_perms).dom().contains(i)
                 &&& final(flag_perms)[i].state() is WriteLock
                 &&& final(flag_perms)[i].thread_id() == final(lctx).thread_id()
-                &&& final(flag_perms)[i].lock_id() == final(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(i).view().locking_thread()->Write_lock_id
+                &&& final(flag_perms)[i].token() == final(krnl).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(i).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(final(lctx).cpu_offline_flag_lock_map(), (flags_ptr, i), TypedLockMode::Write)
             }
             &&& final(lctx).pcid_allocator_lock_map().dom() == set![pcid_ptr]
             &&& typed_lock_map_contains_mode(final(lctx).pcid_allocator_lock_map(), pcid_ptr, TypedLockMode::Write)
             &&& ret.view().state() is WriteLock && ret.view().thread_id() == final(lctx).thread_id()
-            &&& ret.view().lock_id() == final(krnl).pcid_allc_mp.spec_index(pcid_ptr).locking_thread()->Write_lock_id
+            &&& ret.view().token() == final(krnl).pcid_allc_mp.spec_index(pcid_ptr).locking_thread()->Write_lock_id
         }),
 {
     proof {
@@ -115,7 +115,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
         invariant
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -156,7 +156,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { cpu_offline_mp: krnl.cpu_offline_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
@@ -189,7 +189,7 @@ pub(crate) fn kill_container_retire_lock_flags_pcid(
                 &&& flag_perms.dom().contains(i)
                 &&& flag_perms[i].state() is WriteLock
                 &&& flag_perms[i].thread_id() == lctx.thread_id()
-                &&& flag_perms[i].lock_id() == krnl.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(i).view().locking_thread()->Write_lock_id
+                &&& flag_perms[i].token() == krnl.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(i).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(lctx.cpu_offline_flag_lock_map(), (flags_ptr, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -222,7 +222,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -251,7 +251,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
@@ -290,7 +290,7 @@ pub(crate) fn kill_container_retire_lock_object_pages(
             &&& index_valid(NUM_PAGES, p)
             &&& typed_lock_map_contains_mode(final(lctx).page_lock_map(), p, TypedLockMode::Write)
             &&& ret.view()[p].state() is WriteLock && ret.view()[p].thread_id() == final(lctx).thread_id()
-            &&& ret.view()[p].lock_id() == final(krnl).pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
+            &&& ret.view()[p].token() == final(krnl).pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
             &&& final(krnl).pg_arr.spec_index(p).view().view().orders_below_allocator_locks()
         },
 {
@@ -339,7 +339,7 @@ pub(crate) fn kill_container_retire_lock_shards(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -365,7 +365,7 @@ pub(crate) fn kill_container_retire_lock_shards(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
@@ -402,7 +402,7 @@ pub(crate) fn kill_container_retire_lock_shards(
                 &&& final(shard_perms).dom().contains(i)
                 &&& final(shard_perms)[i].state() is WriteLock
                 &&& final(shard_perms)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(shard_perms)[i].lock_id() })
+                &&& final(krnl).sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(shard_perms)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (sched, i), TypedLockMode::Write)
             }
         }),
@@ -419,7 +419,7 @@ pub(crate) fn kill_container_retire_lock_shards(
         invariant
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -445,7 +445,7 @@ pub(crate) fn kill_container_retire_lock_shards(
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { sched_mp: krnl.sched_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
@@ -484,7 +484,7 @@ pub(crate) fn kill_container_retire_lock_shards(
                 &&& shard_perms.dom().contains(i)
                 &&& shard_perms[i].state() is WriteLock
                 &&& shard_perms[i].thread_id() == lctx.thread_id()
-                &&& krnl.sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: shard_perms[i].lock_id() })
+                &&& krnl.sched_mp.spec_index(sched).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: shard_perms[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -510,7 +510,7 @@ pub(crate) fn kill_container_retire_lock_caches(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -536,7 +536,7 @@ pub(crate) fn kill_container_retire_lock_caches(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
@@ -587,7 +587,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_4k).dom().contains(i)
                 &&& final(caches_4k)[i].state() is WriteLock
                 &&& final(caches_4k)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_4k)[i].lock_id() })
+                &&& final(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_4k)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             }
             &&& forall|i: CpuId| #![trigger final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -598,7 +598,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_2m).dom().contains(i)
                 &&& final(caches_2m)[i].state() is WriteLock
                 &&& final(caches_2m)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_2m)[i].lock_id() })
+                &&& final(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_2m)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             }
             &&& forall|i: CpuId| #![trigger final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i)
@@ -609,7 +609,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& final(caches_1g).dom().contains(i)
                 &&& final(caches_1g)[i].state() is WriteLock
                 &&& final(caches_1g)[i].thread_id() == final(lctx).thread_id()
-                &&& final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_1g)[i].lock_id() })
+                &&& final(krnl).allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: final(caches_1g)[i].token() })
                 &&& typed_lock_map_contains_mode(final(lctx).allocator_cache_1g_lock_map(), (a1, i), TypedLockMode::Write)
             }
             &&& final(lctx).allocator_quota_4k_lock_map().dom().is_empty() && final(lctx).allocator_global_pool_4k_lock_map().dom().is_empty()
@@ -632,7 +632,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         invariant
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -657,7 +657,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
@@ -700,7 +700,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].lock_id() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -719,7 +719,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         invariant
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -744,7 +744,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
@@ -794,7 +794,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].lock_id() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(x)] lctx.allocator_cache_2m_lock_map().dom().contains(x) ==> x.0 == a2 && x.1 < c,
@@ -802,7 +802,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_2m.dom().contains(i)
                 &&& caches_2m[i].state() is WriteLock
                 &&& caches_2m[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].lock_id() })
+                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -821,7 +821,7 @@ pub(crate) fn kill_container_retire_lock_caches(
         invariant
             old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -846,7 +846,7 @@ pub(crate) fn kill_container_retire_lock_caches(
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
@@ -903,7 +903,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_4k.dom().contains(i)
                 &&& caches_4k[i].state() is WriteLock
                 &&& caches_4k[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].lock_id() })
+                &&& krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_4k[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (a4, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_2m_lock_map().dom().contains(x)] lctx.allocator_cache_2m_lock_map().dom().contains(x) ==> x.0 == a2 && index_valid(NUM_CPUS, x.1),
@@ -911,7 +911,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_2m.dom().contains(i)
                 &&& caches_2m[i].state() is WriteLock
                 &&& caches_2m[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].lock_id() })
+                &&& krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_2m[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_2m_lock_map(), (a2, i), TypedLockMode::Write)
             },
             forall|x: (RwLockPageAllocatorPtr, CpuId)| #![trigger lctx.allocator_cache_1g_lock_map().dom().contains(x)] lctx.allocator_cache_1g_lock_map().dom().contains(x) ==> x.0 == a1 && x.1 < c,
@@ -919,7 +919,7 @@ pub(crate) fn kill_container_retire_lock_caches(
                 &&& caches_1g.dom().contains(i)
                 &&& caches_1g[i].state() is WriteLock
                 &&& caches_1g[i].thread_id() == lctx.thread_id()
-                &&& krnl.allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_1g[i].lock_id() })
+                &&& krnl.allc_1g_mp.spec_index(a1).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: caches_1g[i].token() })
                 &&& typed_lock_map_contains_mode(lctx.allocator_cache_1g_lock_map(), (a1, i), TypedLockMode::Write)
             },
         decreases NUM_CPUS - c,
@@ -946,7 +946,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             &&& index_valid(NUM_CPUS, old(lctx).cpu_id())
@@ -972,7 +972,7 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
@@ -1017,42 +1017,42 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
             &&& final(pools_4k).dom() == set![a4, o4]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_global_pool_4k_lock_map(), a4, TypedLockMode::Write)
             &&& final(pools_4k)[a4].state() is WriteLock && final(pools_4k)[a4].thread_id() == final(lctx).thread_id()
-            &&& final(pools_4k)[a4].lock_id() == final(krnl).allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id
+            &&& final(pools_4k)[a4].token() == final(krnl).allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(final(lctx).allocator_global_pool_4k_lock_map(), o4, TypedLockMode::Write)
             &&& final(pools_4k)[o4].state() is WriteLock && final(pools_4k)[o4].thread_id() == final(lctx).thread_id()
-            &&& final(pools_4k)[o4].lock_id() == final(krnl).allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id
+            &&& final(pools_4k)[o4].token() == final(krnl).allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id
             &&& final(lctx).allocator_global_pool_2m_lock_map().dom() == set![a2, o2]
             &&& final(pools_2m).dom() == set![a2, o2]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_global_pool_2m_lock_map(), a2, TypedLockMode::Write)
             &&& final(pools_2m)[a2].state() is WriteLock && final(pools_2m)[a2].thread_id() == final(lctx).thread_id()
-            &&& final(pools_2m)[a2].lock_id() == final(krnl).allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id
+            &&& final(pools_2m)[a2].token() == final(krnl).allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(final(lctx).allocator_global_pool_2m_lock_map(), o2, TypedLockMode::Write)
             &&& final(pools_2m)[o2].state() is WriteLock && final(pools_2m)[o2].thread_id() == final(lctx).thread_id()
-            &&& final(pools_2m)[o2].lock_id() == final(krnl).allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id
+            &&& final(pools_2m)[o2].token() == final(krnl).allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id
             &&& final(lctx).allocator_global_pool_1g_lock_map().dom() == set![a1]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_global_pool_1g_lock_map(), a1, TypedLockMode::Write)
             &&& ret.0.view().state() is WriteLock && ret.0.view().thread_id() == final(lctx).thread_id()
-            &&& ret.0.view().lock_id() == final(krnl).allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id
+            &&& ret.0.view().token() == final(krnl).allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id
             &&& final(lctx).allocator_quota_4k_lock_map().dom() == set![a4, o4]
             &&& final(quotas_4k).dom() == set![a4, o4]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_quota_4k_lock_map(), a4, TypedLockMode::Write)
             &&& final(quotas_4k)[a4].state() is WriteLock && final(quotas_4k)[a4].thread_id() == final(lctx).thread_id()
-            &&& final(quotas_4k)[a4].lock_id() == final(krnl).allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id
+            &&& final(quotas_4k)[a4].token() == final(krnl).allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(final(lctx).allocator_quota_4k_lock_map(), o4, TypedLockMode::Write)
             &&& final(quotas_4k)[o4].state() is WriteLock && final(quotas_4k)[o4].thread_id() == final(lctx).thread_id()
-            &&& final(quotas_4k)[o4].lock_id() == final(krnl).allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id
+            &&& final(quotas_4k)[o4].token() == final(krnl).allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id
             &&& final(lctx).allocator_quota_2m_lock_map().dom() == set![a2, o2]
             &&& final(quotas_2m).dom() == set![a2, o2]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_quota_2m_lock_map(), a2, TypedLockMode::Write)
             &&& final(quotas_2m)[a2].state() is WriteLock && final(quotas_2m)[a2].thread_id() == final(lctx).thread_id()
-            &&& final(quotas_2m)[a2].lock_id() == final(krnl).allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id
+            &&& final(quotas_2m)[a2].token() == final(krnl).allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(final(lctx).allocator_quota_2m_lock_map(), o2, TypedLockMode::Write)
             &&& final(quotas_2m)[o2].state() is WriteLock && final(quotas_2m)[o2].thread_id() == final(lctx).thread_id()
-            &&& final(quotas_2m)[o2].lock_id() == final(krnl).allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id
+            &&& final(quotas_2m)[o2].token() == final(krnl).allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id
             &&& final(lctx).allocator_quota_1g_lock_map().dom() == set![a1]
             &&& typed_lock_map_contains_mode(final(lctx).allocator_quota_1g_lock_map(), a1, TypedLockMode::Write)
             &&& ret.1.view().state() is WriteLock && ret.1.view().thread_id() == final(lctx).thread_id()
-            &&& ret.1.view().lock_id() == final(krnl).allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id
+            &&& ret.1.view().token() == final(krnl).allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id
         }),
 {
     proof {

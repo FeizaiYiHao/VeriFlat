@@ -192,7 +192,7 @@ impl IommuTable {
 
     /// No present entry carries the CPU user bit.
     #[verifier::opaque]
-    pub open spec fn user_only(&self) -> bool {
+    pub open spec fn no_user_bit(&self) -> bool {
         &&& forall|i: L4Index|
             #![trigger self.l4_entry(i)]
             pei_valid(i) && self.l4_entry(i).perm.present ==> !self.l4_entry(i).perm.user
@@ -368,7 +368,7 @@ impl IommuTable {
         &&& self.disjoint_l3()
         &&& self.disjoint_l2()
         &&& self.wf_mapping_4k()
-        &&& self.user_only()
+        &&& self.no_user_bit()
         &&& self.rwx_upper_level_entries()
         &&& self.table_pages_wf()
         &&& self.tables_reachable_wf()

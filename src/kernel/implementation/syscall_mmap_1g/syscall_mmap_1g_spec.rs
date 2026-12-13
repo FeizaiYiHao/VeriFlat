@@ -15,7 +15,7 @@ pub open spec fn mmap_1g_syscall_range_mapped(pagetable: WholePageTable, va: VAd
 }
 
 /// No 1G leaf maps the 1G slot at `va`, and no 2M or 4K leaf maps a VA inside it.
-pub open spec fn mmap_1g_slot_unmapped(pagetable: PageTableU, va: VAddr) -> bool {
+pub open spec fn mmap_1g_page_unmapped(pagetable: PageTableU, va: VAddr) -> bool {
     let idx = spec_va2index(va);
     &&& !pagetable.mapping_1g.dom().contains(va)
     &&& forall|l2i: L2Index| #![trigger pagetable.mapping_2m.dom().contains(spec_index2va((idx.0, idx.1, l2i, 0)))] pei_valid(l2i)
@@ -35,7 +35,7 @@ pub open spec fn mmap_1g_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, 
     else if thread.killed { RetValueType::ErrorThreadKilled }
     else if thread.quota_1g < range || thread.quota_4k < range { RetValueType::ErrorNoQuota }
     else if !user_va_range(pre, va_range.covering_4k_range()) { RetValueType::Error }
-    else if forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range ==> mmap_1g_slot_unmapped(pagetable, va_range.view()[j]) { RetValueType::Success }
+    else if forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range ==> mmap_1g_page_unmapped(pagetable, va_range.view()[j]) { RetValueType::Success }
     else { RetValueType::ErrorVaInUse }
 }
 
@@ -50,7 +50,7 @@ pub open spec fn mmap_1g_progress_after_leaf(progress: Option<SyscallProgress>) 
 /// The cpu runs a live thread of an existing container with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process are unlocked; and the thread has one 1G quota and one 4K quota per page of a valid, non-empty user range none of whose 1G slots a
 /// 4K, 2M, or 1G leaf maps.
 #[verifier::opaque]
-pub open spec fn mmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn mmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange1g) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -66,12 +66,12 @@ pub open spec fn mmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: Va
     &&& user_va_range(old_u, range.covering_4k_range())
     &&& thread.quota_1g >= range.len
     &&& thread.quota_4k >= range.len
-    &&& forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> mmap_1g_slot_unmapped(pagetable, range.view()[i])
+    &&& forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> mmap_1g_page_unmapped(pagetable, range.view()[i])
 }
 
 /// Entering write-locks the cpu, with the cpu inside its kernel step, its running thread, and the thread's pagetable, and starts progress at the first page.
 #[verifier::opaque]
-pub open spec fn mmap_1g_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn mmap_1g_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange1g) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -175,7 +175,7 @@ pub open spec fn mmap_1g_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& progress is Mmap1g
     &&& progress->Mmap1g_mapped < progress->Mmap1g_range.len
     &&& thread.quota_1g >= 1
-    &&& mmap_1g_slot_unmapped(old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0, va)
+    &&& mmap_1g_page_unmapped(old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0, va)
 }
 
 /// A leaf page consumes one 1G quota and publishes a present, writable, executable 1G mapping of a frame that no other 1G mapping reaches, that contains no 2M, 4K, or IOMMU 4K frame,
@@ -205,7 +205,7 @@ pub open spec fn mmap_1g_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[p].iommu_table->Some_0.mapping_4k[v]]
         old_u.process_map.dom().contains(p) && old_u.process_map[p].iommu_table is Some && old_u.process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
         ==> !(entry.addr <= old_u.process_map[p].iommu_table->Some_0.mapping_4k[v].addr < entry.addr + 0x40000000)
-    &&& kernel_u_frame_named_by_no_current_translation(old_u, PageSize::SZ1g, entry.addr)
+    &&& kernel_u_no_current_translation_overlaps_frame(old_u, PageSize::SZ1g, entry.addr)
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_1g: (thread.quota_1g - 1) as usize, syscall_progress: mmap_1g_progress_after_leaf(thread.syscall_progress), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { mapping_1g: pagetable.mapping_1g.insert(va, entry), ..pagetable }), ..process }),
@@ -247,7 +247,7 @@ pub open spec fn mmap_1g_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 pub open spec fn mmap_1g_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     ||| mmap_1g_hide_step_pre(step.old_u, cpu_id) && mmap_1g_hide_step(step.old_u, step.new_u, cpu_id)
-    ||| mmap_1g_flush_step_pre(step.old_u, cpu_id) && unmap_4k_tlb_flush_step(step.old_u, step.new_u, cpu_id)
+    ||| mmap_1g_flush_step_pre(step.old_u, cpu_id) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| mmap_1g_flush_step_pre(step.old_u, cpu_id) && mmap_1g_flushed_step(step.old_u, step.new_u, cpu_id)
     ||| mmap_1g_reclaim_step_pre(step.old_u, cpu_id) && kernel_u_container_quota_4k_increased(step.old_u, step.new_u, thread.owning_container)
     ||| mmap_1g_directory_step_pre(step.old_u, cpu_id) && mmap_1g_directory_step(step.old_u, step.new_u, cpu_id)
@@ -256,7 +256,7 @@ pub open spec fn mmap_1g_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
 
 /// The partial trace after entering: the single enter step.
 #[verifier::opaque]
-pub open spec fn mmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn mmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
     &&& trace.len() == 1
     &&& mmap_1g_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& mmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
@@ -264,7 +264,7 @@ pub open spec fn mmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 
 /// The partial trace after mapping the range: the enter step followed by one range step per recorded mutation: one hide, 513 reclaimed table pages, and one directory page per page, one TLB flush per cpu and its record, and one leaf per page.
 #[verifier::opaque]
-pub open spec fn mmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn mmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
     &&& range.len + 1 <= trace.len() <= 516 * range.len + NUM_CPUS + 2
     &&& mmap_1g_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& mmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)

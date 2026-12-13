@@ -21,7 +21,7 @@ pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, po
     &&& new_set.being_killed() == old_set.being_killed()
     &&& new_set.view() == (CpuSet { owned_cpus: new_set.view().owned_cpus, ..old_set.view() })
     &&& new_set.view().owned_cpus.view() == old_set.view().owned_cpus.view()
-    &&& new_set.view().owned_cpus.closed_view() == old_set.view().owned_cpus.closed_view().remove(target)
+    &&& new_set.view().owned_cpus.off_view() == old_set.view().owned_cpus.off_view().remove(target)
     &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, target)
     &&& new_cpu.is_init() == old_cpu.is_init()
     &&& new_cpu.view_rodata() == old_cpu.view_rodata()
@@ -40,7 +40,7 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
         pre.ctn_mp.dom().contains(child_ptr),
         pre.ctn_mp.spec_index(child_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
         pre.cpu_set_mp.dom().contains(cpu_set_ptr),
-        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.closed_view().contains(target),
+        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         pre.cpu_arr.spec_index(target).view().view().view().state is Off,
         pre.cpu_arr.spec_index(target).view().view().view().owning_container == child_ptr,
@@ -61,7 +61,7 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
         pre.ctn_mp.dom().contains(child_ptr),
         pre.ctn_mp.spec_index(child_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
         pre.cpu_set_mp.dom().contains(cpu_set_ptr),
-        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.closed_view().contains(target),
+        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         pre.cpu_arr.spec_index(target).view().view().view().state is Off,
         pre.cpu_arr.spec_index(target).view().view().view().owning_container == child_ptr,
@@ -77,10 +77,10 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     assert(post.memory_management_inv()) by { reveal(cpu_set_pages_wf); };
     cpu_online_child_eof_process_management_inv(pre, post, cpu_set_ptr, target, child_ptr);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }

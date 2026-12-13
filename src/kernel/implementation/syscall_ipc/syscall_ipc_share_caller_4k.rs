@@ -29,7 +29,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -38,7 +38,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -84,8 +84,8 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         };
     }
     let ctn_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).owning_container;
-    let source_range = VaRange4K::new(source_va, range);
-    let target_range = VaRange4K::new(target_va, range);
+    let source_range = VaRange4k::new(source_va, range);
+    let target_range = VaRange4k::new(target_va, range);
     let (source_user, target_user, Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows)) =
         ipc_pages_lock_tables_and_windows::<false>(krnl, cpu_id, &source_range, &target_range, source_pagetable, target_pagetable, Tracked(&mut *lctx));
     let ghost tables_k = *krnl;
@@ -96,12 +96,12 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let passed = match tables { RetValueType::Success => true, _ => false };
     let present = passed && ipc_pages_target_l2_present(&*krnl, &target_range, target_pagetable, Tracked(&*lctx), Tracked(&target_perm));
     proof {
-        share_caller_4k_tables_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range,
+        share_caller_4k_check_result_from_k(&*krnl, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, source_range, target_range,
             tables, found);
         krnl.default_pagetable_wf_at(source_pagetable); krnl.default_pagetable_wf_at(target_pagetable);
     }
     if present {
-        krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None,
+        krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None,
             origin: Share4kOrigin::ShareCaller4k })), Tracked(&*lctx), Tracked(&thread_perm));
         let ghost entered_k = *krnl;
         proof {
@@ -137,13 +137,13 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     proof {
         if locked_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
             let readers = locked_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
-            assert(readers.insert(lctx.thread_id(), source_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
+            assert(readers.insert(lctx.thread_id(), source_perm.token()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), source_pagetable);
             };
         }
         if locked_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
             let readers = locked_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
-            assert(readers.insert(lctx.thread_id(), target_perm.lock_id()).remove(lctx.thread_id()) =~= readers) by {
+            assert(readers.insert(lctx.thread_id(), target_perm.token()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), target_pagetable);
             };
         }

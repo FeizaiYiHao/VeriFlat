@@ -35,7 +35,7 @@ use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_share_caller_4k_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
-use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::mmap_2m_window_unmapped;
+use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::mmap_2m_page_unmapped;
 
 verus! {
 pub open spec fn share_caller_label(l: StepLabel) -> bool {
@@ -309,7 +309,7 @@ pub proof fn frame_implies_share_callers_hold_kept(u: KernelU, u2: KernelU, d: C
 /// The step of `d` that makes it a downgrading sharer (a pager's enter step, a pages rendezvous locking its tables), which
 /// read-holds its source table `p0` and reads or (`write`) write-holds the table `p1` it shares into, write-holding, if it holds
 /// windows, the free existing 2M windows of `rs` in `p0` and of `rt` in `p1`, keeps pagetable lock consistency.
-pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, p1: RwLockProcessPtr, rs: VaRange4K, rt: VaRange4K,
+pub proof fn pager_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, p1: RwLockProcessPtr, rs: VaRange4k, rt: VaRange4k,
     write: bool)
     requires
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), !table_killer(u, d), !table_op(u, d), !table_sharer(u, d), !table_op(u2, d),

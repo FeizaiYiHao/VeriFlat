@@ -7,7 +7,7 @@ use super::page_map::*;
 
 impl IommuTable {
     /// Every address in the 4K range resolves to a user-present concrete leaf whose abstract mapping carries a valid physical page pointer.
-    pub open spec fn spec_mapping_4k_va_range_present(&self, range: &VaRange4K) -> bool
+    pub open spec fn spec_mapping_4k_va_range_present(&self, range: &VaRange4k) -> bool
         recommends
             self.wf(),
             range.wf(),
@@ -428,7 +428,7 @@ impl IommuTable {
     }
 
     /// Check whether every address in a 4K range has a user-present leaf. This scans only the page table and does not mutate any page-table state.
-    pub fn mapping_4k_va_range_present(&self, range: &VaRange4K) -> (ret: bool)
+    pub fn mapping_4k_va_range_present(&self, range: &VaRange4k) -> (ret: bool)
         requires
             self.wf(),
             range.wf(),
@@ -470,7 +470,7 @@ impl IommuTable {
                     },
             decreases range_len - i,
         {
-            let va = va_add_range(range_start, i);
+            let va = va_add_range_4k(range_start, i);
             proof { assert(va_4k_valid(va)) by { range.wf_implies_view_index_is_start_plus_offset(); }; }
             let (l4i, l3i, l2i, l1i) = va2index(va);
             let resolved = self.resolve_mapping_4k_l1(l4i, l3i, l2i, l1i);
@@ -511,7 +511,7 @@ impl IommuTable {
     }
 
     /// Check whether no address in a 4K range has an abstract 4K mapping. This scans only the page table and does not mutate any page-table state.
-    pub fn mapping_4k_va_range_absent(&self, range: &VaRange4K) -> (ret: bool)
+    pub fn mapping_4k_va_range_absent(&self, range: &VaRange4k) -> (ret: bool)
         requires
             self.wf(),
             range.wf(),
@@ -531,7 +531,7 @@ impl IommuTable {
                 forall|j: int| #![trigger range.view().spec_index(j)] 0 <= j < i ==> !self.mapping_4k().dom().contains(range.view().spec_index(j)),
             decreases range_len - i,
         {
-            let va = va_add_range(range_start, i);
+            let va = va_add_range_4k(range_start, i);
             proof { assert(va_4k_valid(va)) by { range.wf_implies_view_index_is_start_plus_offset(); }; }
             let (l4i, l3i, l2i, l1i) = va2index(va);
             let resolved = self.resolve_mapping_4k_l1(l4i, l3i, l2i, l1i);

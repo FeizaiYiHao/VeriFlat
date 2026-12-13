@@ -6,7 +6,7 @@ verus! {
 /// existing windows over `source_range` held with perms `source_window_perms`; the table's lock state returns to the one
 /// it had in `base`, before this thread read-locked it.
 pub(super) fn new_container_release_source_table(
-    krnl: &mut KernelK, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4K, windows_held: bool,
+    krnl: &mut KernelK, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4k, windows_held: bool,
     Ghost(base): Ghost<KernelK>, Tracked(pagetable_lock_perm): Tracked<LockPerm>, Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
@@ -21,7 +21,7 @@ pub(super) fn new_container_release_source_table(
             let entry = base.pt_mp.spec_index(pagetable_ptr);
             &&& entry.inv() && !entry.wlocked() && !entry.locked_by_thread(old(lctx).thread_id())
             &&& old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread() == (RwLockState::Read {
-                reader_map: (if entry.locking_thread() is Read { entry.locking_thread()->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), pagetable_lock_perm.lock_id()),
+                reader_map: (if entry.locking_thread() is Read { entry.locking_thread()->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), pagetable_lock_perm.token()),
             })
         },
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
@@ -38,7 +38,7 @@ pub(super) fn new_container_release_source_table(
                 &&& table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
                 &&& source_window_perms.index(w).state() is WriteLock && source_window_perms.index(w).thread_id() == old(lctx).thread_id()
-                &&& table.lower.l2_owner(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: source_window_perms.index(w).thread_id(), lock_id: source_window_perms.index(w).lock_id() })
+                &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: source_window_perms.index(w).thread_id(), lock_id: source_window_perms.index(w).token() })
                 &&& table.window_leaves_present(w)
                 &&& !table.lower.window_stale_cpus.dom().contains((table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
                 &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
@@ -47,7 +47,7 @@ pub(super) fn new_container_release_source_table(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
@@ -86,7 +86,7 @@ pub(super) fn new_container_release_source_table(
     proof {
         let entry = base.pt_mp.spec_index(pagetable_ptr);
         if entry.locking_thread() is Read {
-            assert(entry.locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id()) =~= entry.locking_thread()->Read_reader_map);
+            assert(entry.locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.token()).remove(lctx.thread_id()) =~= entry.locking_thread()->Read_reader_map);
         }
     }
     krnl.runlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));

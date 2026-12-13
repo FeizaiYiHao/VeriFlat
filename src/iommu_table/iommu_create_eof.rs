@@ -53,7 +53,7 @@ impl IommuTable {
         Self::create_entry_l4_eof_disjoint_l3(pre, post, target_l4i, page_map_ptr);
         Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::create_entry_l4_eof_wf_mapping_4k(pre, post, target_l4i, page_map_ptr);
-        Self::create_entry_l4_eof_user_only(pre, post, target_l4i, page_map_ptr);
+        Self::create_entry_l4_eof_no_user_bit(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_rwx_upper_level_entries(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_table_pages_wf(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_tables_reachable_wf(pre, post, target_l4i, page_map_ptr);
@@ -159,8 +159,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); };
     }
 
-    /// EOF closure of `create_entry_l4`: `user_only`.
-    proof fn create_entry_l4_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l4`: `no_user_bit`.
+    proof fn create_entry_l4_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -169,10 +169,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l4_eof_transition_framing(pre, post, target_l4i, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l4_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l4`: `rwx_upper_level_entries`.
@@ -276,7 +276,7 @@ impl IommuTable {
         Self::create_entry_l3_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
-        Self::create_entry_l3_eof_user_only(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
+        Self::create_entry_l3_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
@@ -419,8 +419,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); };
     }
 
-    /// EOF closure of `create_entry_l3`: `user_only`.
-    proof fn create_entry_l3_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l3`: `no_user_bit`.
+    proof fn create_entry_l3_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -432,10 +432,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l3_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l3`: `rwx_upper_level_entries`.
@@ -549,7 +549,7 @@ impl IommuTable {
         Self::l3_tables_unchanged_implies_disjoint_l3_preserved(pre, post);
         Self::create_entry_l2_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
-        Self::create_entry_l2_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
+        Self::create_entry_l2_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
@@ -679,8 +679,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::wf_l2); };
     }
 
-    /// EOF closure of `create_entry_l2`: `user_only`.
-    proof fn create_entry_l2_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l2`: `no_user_bit`.
+    proof fn create_entry_l2_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -693,10 +693,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l2_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l2_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l2`: `rwx_upper_level_entries`.

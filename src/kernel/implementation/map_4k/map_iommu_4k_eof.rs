@@ -38,17 +38,17 @@ pub(super) open spec fn map_shared_page_into_iommu_4k_eof_transition_framing(
 }
 
 /// A `(it_ptr, iova)` record on the mapped page `p_i` names a 4K leaf of IOMMU table `it_ptr`.
-pub(super) proof fn page_iommu_table_wf_page_at(
+pub(super) proof fn page_mappings_iommu_table_wf_page_at(
     container_map: ContainerLockedMap, process_map: ProcessLockedMap, iommu_table_map: IommuTableLockedMap, page_array: PageLockedArray, p_i: PageIndex, it_ptr: RwLockPageTableRoot, iova: VAddr,
 )
     requires
-        page_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
+        page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
         index_valid(NUM_PAGES, p_i),
         page_array.spec_index(p_i).view().view().is_mapped(),
     ensures
         page_array.spec_index(p_i).view().view().state is Mapped4k && page_array.spec_index(p_i).view().view().iommu_mappings().contains((it_ptr, iova))
             ==> iommu_table_map.dom().contains(it_ptr) && iommu_table_map.spec_index(it_ptr).view().mapping_4k().contains_key(iova),
-{ reveal(page_iommu_table_wf); }
+{ reveal(page_mappings_iommu_table_wf); }
 
 pub(super) proof fn map_shared_page_into_iommu_4k_eof(
     pre: KernelK, post: KernelK, pg_idx: PageIndex, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, source_pagetable: RwLockPageTableRoot, va: VAddr,
@@ -115,12 +115,12 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
             reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
             process_perms_wf_at(pre.prc_mp, prc_ptr); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, prc_ptr, thrd_ptr);
         };
-        assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-        assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-        assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+        assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     };
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
-    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
+    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
 }
 
@@ -153,7 +153,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
-    ensures page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     reveal(map_shared_page_into_iommu_4k_eof_transition_framing);
     let entry = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va);
@@ -168,7 +168,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         &&& (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == owner
             || pre.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container))
     }) by { reveal(container_process_page_pagetable_wf); };
-    reveal(page_iommu_table_wf); reveal(iommu_table_perms_wf);
+    reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf);
 }
 
 /// Page-table mapping records of all pages are preserved, since only the IOMMU record set of `pg_idx` changed.

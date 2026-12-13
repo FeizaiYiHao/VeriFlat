@@ -47,8 +47,8 @@ pub(crate) open spec fn kill_container_cpus_eof_transition_framing(
                 &&& after.view().owning_container == before.view().owning_container
                 &&& after.view().container_depth == before.view().container_depth
                 &&& after.view().owned_cpus.view() == if key == source_set { before.view().owned_cpus.view().remove(moved) } else { before.view().owned_cpus.view().insert(moved) }
-                &&& after.view().owned_cpus.closed_view() == if key == source_set { before.view().owned_cpus.closed_view().remove(moved) }
-                    else if closed { before.view().owned_cpus.closed_view().insert(moved) } else { before.view().owned_cpus.closed_view() }
+                &&& after.view().owned_cpus.off_view() == if key == source_set { before.view().owned_cpus.off_view().remove(moved) }
+                    else if closed { before.view().owned_cpus.off_view().insert(moved) } else { before.view().owned_cpus.off_view() }
             }
         }
     &&& post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr)
@@ -85,7 +85,7 @@ proof fn kill_container_cpus_eof_subsystems_inv(
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
-        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.closed_view().contains(moved),
+        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
         pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
@@ -126,7 +126,7 @@ proof fn kill_container_cpus_eof_process_management_inv(
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
-        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.closed_view().contains(moved),
+        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
         pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
@@ -170,7 +170,7 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
-        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.closed_view().contains(moved),
+        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
         pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
@@ -190,8 +190,8 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
     reveal(kill_container_cpus_eof_transition_framing);
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
     assert(post.inv()) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match);
-        reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); reveal(structure_cache_wf);
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
+        reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
     };
 }
 
@@ -216,7 +216,7 @@ pub(crate) proof fn kill_container_cpus_eof(
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
-        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.closed_view().contains(moved),
+        closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
         pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,

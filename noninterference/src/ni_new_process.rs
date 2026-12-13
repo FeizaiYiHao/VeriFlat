@@ -23,7 +23,7 @@ pub open spec fn new_process_peer_objects_agree(label: StepLabel, u1: KernelU, u
 
 /// Entering process creation on a cpu of `a` locks only objects of `a` and an endpoint its running
 /// thread holds.
-pub proof fn new_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn new_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -36,7 +36,7 @@ pub proof fn new_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
 /// Equal views of `b` and the same process creation entry, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards. The endpoint it locks is one the running thread holds, so the view of `b` holds it.
 pub proof fn new_process_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, b: RwLockContainerPtr)
+    range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -79,7 +79,7 @@ pub proof fn new_process_enter_steps_from_equal_views_implies_equal_views(u1: Ke
 }
 
 /// The step of `new_process_enter_step_lr` preserves isolation.
-pub proof fn new_process_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn new_process_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -136,7 +136,7 @@ pub proof fn new_process_publish_steps_from_equal_views_and_process_implies_equa
         };
         let cost: usize = if record.with_iommu { 5 } else { 3 };
         let origin = Share4kOrigin::NewProcess(NewProcessProgress { child: Some(child), ..record });
-        let sharing = SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Mmap4kDirectory::None, origin };
+        let sharing = SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Map4kDirectory::None, origin };
         let container = v.containers[ctn_ptr];
         DomainView {
             containers: v.containers.insert(ctn_ptr, ContainerU {
@@ -251,7 +251,7 @@ pub proof fn new_process_finish_steps_from_equal_views_and_thread_implies_equal_
             lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_container: ctn_ptr,
             owning_proc: child_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
             endpoint_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep } else { None }),
-            blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None, regs: record.regs,
+            blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, pager_endpoint_index: None, error_code: None, regs: record.regs,
             syscall_progress: None, killed: false,
         };
         DomainView {

@@ -17,7 +17,7 @@ verus! {
     /// Kernel mappings retain the backing records of translations awaiting
     /// invalidation, including entries whose hardware present bit is clear.
     /// This relation describes the IOTLB against its IOMMU table, which maps 4K leaves only: the IOTLB caches no 2M or 1G entry.
-    pub open spec fn single_tlb_subset_of_pagetable(cpu_tlb: SingleTLB, pagetable: IommuTable) -> bool {
+    pub open spec fn single_iotlb_subset_of_iommu_table(cpu_tlb: SingleTLB, pagetable: IommuTable) -> bool {
         &&& forall|va: VAddr|
             #![trigger pagetable.mapping_4k().dom().contains(va)]
             #![trigger cpu_tlb.tlb_4k().spec_index(va)]
@@ -28,8 +28,8 @@ verus! {
     }
 
     /// Every cached translation names a present leaf of the sequential table.
-    pub open spec fn single_tlb_subset_of_present_pagetable(tlb: SingleTLB, pagetable: IommuTable) -> bool {
-        &&& single_tlb_subset_of_pagetable(tlb, pagetable)
+    pub open spec fn single_iotlb_subset_of_present_iommu_table(tlb: SingleTLB, pagetable: IommuTable) -> bool {
+        &&& single_iotlb_subset_of_iommu_table(tlb, pagetable)
         &&& forall|va: VAddr| #![trigger tlb.tlb_4k().spec_index(va)] #![trigger pagetable.mapping_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va) ==> pagetable.mapping_4k().spec_index(va).present
     }
 
@@ -69,7 +69,7 @@ verus! {
 
     /// Every translation a CPU TLB caches is a non-empty leaf of the table that also resolves and is present: the shape after a
     /// flush or a CR3 write.
-    pub open spec fn single_cpu_single_pcid_tlb_subset_of_present_pagetable(cpu_tlb: SingleTLB, pagetable: WholePageTable) -> bool {
+    pub open spec fn single_tlb_subset_of_present_pagetable(cpu_tlb: SingleTLB, pagetable: WholePageTable) -> bool {
         &&& single_tlb_subset_of_whole_pagetable(cpu_tlb, pagetable)
         &&& forall|va: VAddr| #![trigger cpu_tlb.tlb_4k().spec_index(va)] #![trigger pagetable.spec_resolve_mapping_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va))] cpu_tlb.tlb_4k().dom().contains(va) ==> {
                 let leaf = pagetable.spec_resolve_mapping_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -132,7 +132,7 @@ verus! {
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             && (!needflush.spec_index(cpu_id, pcid).view().needflush || cpu_array.spec_index(cpu_id).view().view().view().current_pcid == pcid)
             && cpu_array.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && cpu_array.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr == pagetable_ptr
-                ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), pagetable)
+                ==> single_tlb_subset_of_present_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), pagetable)
     }
 
     /// A TLB keeps only non-empty leaves of its CPU's dirty table, and a leaf the table no longer shows only while the CPU is

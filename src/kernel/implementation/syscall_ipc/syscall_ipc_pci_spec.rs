@@ -87,7 +87,7 @@ pub(super) open spec fn ipc_pci_rendezvous_eof_pci_handoff(
             else if anchored { None } else { table.view().did }
         &&& old_did matches Some(did) ==> {
             &&& mid.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, mid.iommu_tlb.spec_index(did))
-            &&& iommu_tlb_within_may_cache(KernelK { irt: mid.irt, ..pre }, did, mid.iommu_tlb.spec_index(did))
+            &&& iommu_tlb_subset_of_cacheable(KernelK { irt: mid.irt, ..pre }, did, mid.iommu_tlb.spec_index(did))
         }
         &&& old_did is None ==> mid.iommu_tlb.view() == pre.iommu_tlb.view()
     }
@@ -124,7 +124,7 @@ pub(super) open spec fn ipc_pci_rendezvous_eof_transition_framing(
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
-        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(peer_result),
+        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result),
             endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view() }
         &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
         &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()

@@ -43,7 +43,7 @@ pub open spec fn alloc_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_am
 /// The container's 1G quota decreases by `alloc_amount` and the running process's increases by it.
 pub open spec fn alloc_quota_1g_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
-    kernel_u_only_process_quota_1g_changed(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
+    kernel_u_container2process_quota_1g_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
 #[verifier::opaque]
@@ -99,7 +99,7 @@ pub open spec fn alloc_thread_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, a
 /// The running process's 1G quota decreases by `alloc_amount` and its running thread's increases by it.
 pub open spec fn alloc_thread_quota_1g_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
-    kernel_u_only_process2thread_quota_1g_changed(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
+    kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
 #[verifier::opaque]

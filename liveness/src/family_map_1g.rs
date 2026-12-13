@@ -40,7 +40,7 @@ pub open spec fn in_map_1g(u: KernelU, c: CpuId) -> bool {
 
 /// Some step of `c` inside a 1G call is enabled: a leaf while pages remain, the unmap flush, or the exit.
 pub open spec fn map_1g_next_pre(u: KernelU, c: CpuId) -> bool {
-    mmap_1g_leaf_step_pre(u, c) || mmap_1g_exit_step_pre(u, c) || unmap_1g_leaf_step_pre(u, c) || unmap_1g_flush_step_pre(u, c) || unmap_1g_exit_step_pre(u, c)
+    mmap_1g_leaf_step_pre(u, c) || mmap_1g_exit_step_pre(u, c) || unmap_1g_leaf_step_pre(u, c) || unmap_1g_flush_step_pre(u, c) || unmap_1g_refund_step_pre(u, c)
 }
 
 /// One call with its arguments.
@@ -82,7 +82,7 @@ pub proof fn map_1g_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     match l {
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
-        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
         StepLabel::Mmap1gReclaim => {
             reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
@@ -96,16 +96,16 @@ pub proof fn map_1g_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Mmap1gExit => { reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); },
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
-        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
         StepLabel::Unmap1gRefund => {
-            reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
+            reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
                 && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
                 if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
             };
         },
-        StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_exit_step); },
+        StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
@@ -128,7 +128,7 @@ pub proof fn map_1g_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
     match l {
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
-        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
         StepLabel::Mmap1gReclaim => { reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step_pre); reveal(mmap_1g_directory_step); },
@@ -136,10 +136,10 @@ pub proof fn map_1g_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Mmap1gExit => { reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); },
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
-        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
-        StepLabel::Unmap1gRefund => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
-        StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_exit_step); },
+        StepLabel::Unmap1gRefund => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
+        StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},
     }
     assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
@@ -157,7 +157,7 @@ pub proof fn map_1g_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     match l {
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
-        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
         StepLabel::Mmap1gReclaim => {
             reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
@@ -171,16 +171,16 @@ pub proof fn map_1g_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Mmap1gExit => { reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); },
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
-        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
         StepLabel::Unmap1gRefund => {
-            reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
+            reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
                 implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
                 if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
             };
         },
-        StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_exit_step); },
+        StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},
     }
 }
@@ -340,7 +340,7 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
     match l {
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
-        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
         StepLabel::Mmap1gReclaim => { reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step_pre); reveal(mmap_1g_directory_step); },
@@ -349,9 +349,9 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
             let prog = cur_thread(u, d).syscall_progress->Some_0;
             let r = prog->Mmap1g_range;
             let m = prog->Mmap1g_mapped as int;
-            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len implies mmap_1g_slot_unmapped(table_pagetable(u2, d), r.view()[k]) by {
+            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len implies mmap_1g_page_unmapped(table_pagetable(u2, d), r.view()[k]) by {
                 assert(r.view()[k] != r.view()[m]);
-                assert(mmap_1g_slot_unmapped(table_pagetable(u, d), r.view()[k]));
+                assert(mmap_1g_page_unmapped(table_pagetable(u, d), r.view()[k]));
             };
         },
         StepLabel::Mmap1gExit => { reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); },
@@ -366,10 +366,10 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
                 assert(table_pagetable(u, d).mapping_1g.dom().contains(r.view()[k]));
             };
         },
-        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
-        StepLabel::Unmap1gRefund => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
-        StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step_pre); reveal(unmap_1g_exit_step); },
+        StepLabel::Unmap1gRefund => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
+        StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},
     }
     assert(table_present(u, p0) && table_present(u2, p0));
@@ -394,13 +394,13 @@ pub proof fn table_invariants_implies_map_1g_never_blocked(u: KernelU, c: CpuId)
     ensures map_1g_next_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_exit_step_pre); reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_exit_step_pre);
+    reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_exit_step_pre); reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_refund_step_pre);
     assert(table_op(u, c));
     assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
     assert(table_op_vas(u, c));
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
-    if prog is Mmap1g && prog->Mmap1g_mapped < prog->Mmap1g_range.len { assert(mmap_1g_slot_unmapped(table_pagetable(u, c), prog->Mmap1g_range.view()[prog->Mmap1g_mapped as int])); }
+    if prog is Mmap1g && prog->Mmap1g_mapped < prog->Mmap1g_range.len { assert(mmap_1g_page_unmapped(table_pagetable(u, c), prog->Mmap1g_range.view()[prog->Mmap1g_mapped as int])); }
     if prog is Unmap1g && prog->Unmap1g_unmapped < prog->Unmap1g_range.len {
         assert(table_pagetable(u, c).mapping_1g.dom().contains(prog->Unmap1g_range.view()[prog->Unmap1g_unmapped as int]));
     }

@@ -12,8 +12,8 @@ use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
 use veriflat_syscall_new_thread::syscall_new_endpoint::syscall_new_endpoint_spec::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::syscall_alloc_quota_spec::*;
-use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::mmap_2m_window_unmapped;
-use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::mmap_1g_slot_unmapped;
+use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::mmap_2m_page_unmapped;
+use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::mmap_1g_page_unmapped;
 
 verus! {
 /// The progress of a call that holds one page table across steps: the 4K, 2M and 1G map and unmap calls, the IOMMU map, the
@@ -83,7 +83,7 @@ pub open spec fn table_proc(u: KernelU, c: CpuId) -> RwLockProcessPtr {
 
 /// The 4K range `c` records in the table of `table_proc`: its range, the 4K pages of a 2M or 1G range, the one page of a BAR
 /// call, the VA range of an IOMMU map, the recorded range of a creation, or the source range of another share.
-pub open spec fn table_range(u: KernelU, c: CpuId) -> VaRange4K {
+pub open spec fn table_range(u: KernelU, c: CpuId) -> VaRange4k {
     match table_progress(u, c) {
         SyscallProgress::Mmap4k { range, .. } => range,
         SyscallProgress::Unmap4k { range, .. } => range,
@@ -108,7 +108,7 @@ pub open spec fn table_range(u: KernelU, c: CpuId) -> VaRange4K {
 }
 
 /// The 4K range sharer `c` shares into: the recorded range of a creation, the target range of another share.
-pub open spec fn sharer_target_range(u: KernelU, c: CpuId) -> VaRange4K {
+pub open spec fn sharer_target_range(u: KernelU, c: CpuId) -> VaRange4k {
     match table_progress(u, c) {
         SyscallProgress::Share4k { target_range, origin, .. } => match origin {
             Share4kOrigin::NewProcess(r) => r.range,
@@ -426,11 +426,11 @@ pub open spec fn table_op_vas(u: KernelU, c: CpuId) -> bool {
     &&& prog is UnmapCaller4k ==> forall|k: int| #![trigger prog->UnmapCaller4k_range.view()[k]] prog->UnmapCaller4k_unmapped <= k < prog->UnmapCaller4k_range.len
         ==> table_mapping(u, c).dom().contains(prog->UnmapCaller4k_range.view()[k]) && !table_mapping(u, c)[prog->UnmapCaller4k_range.view()[k]].is_io
     &&& prog is Mmap2m ==> forall|k: int| #![trigger prog->Mmap2m_range.view()[k]] prog->Mmap2m_mapped <= k < prog->Mmap2m_range.len
-        ==> mmap_2m_window_unmapped(pt, prog->Mmap2m_range.view()[k])
+        ==> mmap_2m_page_unmapped(pt, prog->Mmap2m_range.view()[k])
     &&& prog is Unmap2m ==> forall|k: int| #![trigger prog->Unmap2m_range.view()[k]] prog->Unmap2m_unmapped <= k < prog->Unmap2m_range.len
         ==> pt.mapping_2m.dom().contains(prog->Unmap2m_range.view()[k]) && !pt.mapping_2m[prog->Unmap2m_range.view()[k]].is_io
     &&& prog is Mmap1g ==> forall|k: int| #![trigger prog->Mmap1g_range.view()[k]] prog->Mmap1g_mapped <= k < prog->Mmap1g_range.len
-        ==> mmap_1g_slot_unmapped(pt, prog->Mmap1g_range.view()[k])
+        ==> mmap_1g_page_unmapped(pt, prog->Mmap1g_range.view()[k])
     &&& prog is Unmap1g ==> forall|k: int| #![trigger prog->Unmap1g_range.view()[k]] prog->Unmap1g_unmapped <= k < prog->Unmap1g_range.len
         ==> pt.mapping_1g.dom().contains(prog->Unmap1g_range.view()[k])
     &&& prog is IommuMap4k ==> forall|k: int| #![trigger prog->IommuMap4k_va_range.view()[k]] prog->IommuMap4k_mapped <= k < prog->IommuMap4k_va_range.len
@@ -695,7 +695,7 @@ pub proof fn other_table_op_kept(u: KernelU, u2: KernelU, d: CpuId, c: CpuId, p0
 
 /// An enter step of `d`, which becomes a table op on `p0` for range `r`, write-holding the table (`write`) or reading it, and
 /// write-holding the free existing 2M windows of `r`, keeps pagetable lock consistency.
-pub proof fn table_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, r: VaRange4K, write: bool)
+pub proof fn table_enter_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr, r: VaRange4k, write: bool)
     requires
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), !table_killer(u, d), !table_op(u, d), !table_sharer(u, d),
         table_op(u2, d), table_proc(u2, d) == p0, table_op_writes(u2, d) == write, table_range(u2, d) == r, table_windowed(u2, d), table_op_shape(u2, d),
@@ -933,13 +933,13 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); },
         StepLabel::Mmap4kLeaf => { reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step); },
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
-        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared); },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -947,7 +947,7 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
         StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step); },
         StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
-        StepLabel::Mmap4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); },
+        StepLabel::Map4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger table_sharer(u, x)] x != d && table_sharer(u, x) && sharer_into_child_container(u, x)
@@ -984,9 +984,9 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
             reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::Mmap4kLeaf => {
             reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step);
             assert(table_op(u, d));
@@ -1000,10 +1000,10 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
         StepLabel::Unmap4kTlbFlush => {
-            reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+            reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::Unmap4kRefund => {
             reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
@@ -1025,7 +1025,7 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
         },
         StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd); },
-        StepLabel::Mmap4kDirectory => {
+        StepLabel::Map4kDirectory => {
             reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step);
             assert(table_op(u, d));
             assert(table_op_shape(u, d));
@@ -1118,7 +1118,7 @@ pub proof fn page_in_2m_window_implies_window_of(va2m: VAddr, l1i: L1Index)
 }
 
 /// The 2M window of page `k` of a 2M range is among the 2M windows of its 4K pages.
-pub proof fn range_2m_page_implies_covering_window(r: VaRange2M, k: int)
+pub proof fn range_2m_page_implies_covering_window(r: VaRange2m, k: int)
     requires r.wf(), 0 <= k < r.len, r.covering_4k_range().wf(),
     ensures va_range_2m_windows(r.covering_4k_range()).contains(WindowVa { va: r.view()[k] }),
 {
@@ -1130,7 +1130,7 @@ pub proof fn range_2m_page_implies_covering_window(r: VaRange2M, k: int)
     r.wf_implies_view_index_is_start_plus_offset();
     c.wf_implies_view_index_is_start_plus_offset();
     assert(r.view()[k] == spec_va_add_range_2m(r.start, k as usize));
-    assert(c.view()[j] == spec_va_add_range(c.start, j as usize));
+    assert(c.view()[j] == spec_va_add_range_4k(c.start, j as usize));
     assert(c.view()[j] == r.view()[k]);
     spec_va_2m_valid_index_roundtrip(r.view()[k]);
 }
@@ -1223,10 +1223,10 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
                 if prog is Mmap2m && map {
                     let r2 = prog->Mmap2m_range;
                     assert forall|k: int| #![trigger r2.view()[k]] prog->Mmap2m_mapped <= k < r2.len
-                        implies mmap_2m_window_unmapped(u2.process_map[p0].pagetable->Some_0, r2.view()[k]) by {
+                        implies mmap_2m_page_unmapped(u2.process_map[p0].pagetable->Some_0, r2.view()[k]) by {
                         let va2m = r2.view()[k];
                         let idx = spec_va2index(va2m);
-                        assert(mmap_2m_window_unmapped(u.process_map[p0].pagetable->Some_0, va2m));
+                        assert(mmap_2m_page_unmapped(u.process_map[p0].pagetable->Some_0, va2m));
                         range_2m_page_implies_covering_window(r2, k);
                         assert forall|l1i: L1Index| #![trigger u2.process_map[p0].pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
                             pei_valid(l1i) implies !u2.process_map[p0].pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i))) by {
@@ -1285,10 +1285,10 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
     } else if prog is Mmap2m {
         let r2 = prog->Mmap2m_range;
         assert forall|k: int| #![trigger r2.view()[k]] prog->Mmap2m_mapped <= k < r2.len
-            implies mmap_2m_window_unmapped(u2.process_map[p].pagetable->Some_0, r2.view()[k]) by {
+            implies mmap_2m_page_unmapped(u2.process_map[p].pagetable->Some_0, r2.view()[k]) by {
             let va2m = r2.view()[k];
             let idx = spec_va2index(va2m);
-            assert(mmap_2m_window_unmapped(u.process_map[p].pagetable->Some_0, va2m));
+            assert(mmap_2m_page_unmapped(u.process_map[p].pagetable->Some_0, va2m));
             if map {
                 range_2m_page_implies_covering_window(r2, k);
                 assert forall|l1i: L1Index| #![trigger m2.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
@@ -1327,19 +1327,19 @@ pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: 
             reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed);
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_only_process_quota_4k_changed); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_4k_hold_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step_pre); reveal(mmap_4k_release_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Map4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Unmap4kTlbFlush => {
-            reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_flush_step); reveal(kernel_u_cpu_tlb_cleared);
+            reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_tlb_va_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Unmap4kRefund => {
             reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
@@ -1427,7 +1427,7 @@ pub proof fn table_invariants_implies_mmap_4k_never_blocked_steps(u: KernelU, c:
     ensures ({
         let t = cur_thread(u, c);
         let prog = t.syscall_progress->Some_0;
-        &&& t.syscall_progress is None ==> mmap_4k_release_step_pre(u, c)
+        &&& t.syscall_progress is None ==> mmap_release_step_pre(u, c)
         &&& t.syscall_progress is Some && !(prog->Mmap4k_phase is Fill) ==> traced_next_pre(u, c)
         &&& t.syscall_progress is Some && !(prog->Mmap4k_phase is Fill) && prog->Mmap4k_mapped < prog->Mmap4k_range.len ==> mmap_4k_leaf_step_pre(u, c)
         &&& t.syscall_progress is Some && !(prog->Mmap4k_phase is Fill) && prog->Mmap4k_mapped == prog->Mmap4k_range.len ==> mmap_4k_exit_step_pre(u, c)
@@ -1438,7 +1438,7 @@ pub proof fn table_invariants_implies_mmap_4k_never_blocked_steps(u: KernelU, c:
     }),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(mmap_4k_release_step_pre); reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_directory_step_pre);
+    reveal(mmap_release_step_pre); reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_directory_step_pre);
     assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
     if cur_thread(u, c).syscall_progress is Some {
         assert(table_op(u, c));

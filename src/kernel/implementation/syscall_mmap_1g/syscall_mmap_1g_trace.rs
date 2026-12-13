@@ -64,7 +64,7 @@ pub(super) proof fn mmap_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAd
             assert(spec_v2l4index(va_range.covering_4k_range().start) >= kernel_k_to_kernel_u(*krnl).kernel_l4_end) by { spec_va_1g_valid_index_roundtrip(va); };
             if ret is ErrorVaInUse {
                 let u_pt = kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0;
-                assert(!mmap_1g_slot_unmapped(u_pt, va_range.view()[at])) by { kernel_pagetable_mappings_projection_at(krnl, prc_ptr); };
+                assert(!mmap_1g_page_unmapped(u_pt, va_range.view()[at])) by { kernel_pagetable_mappings_projection_at(krnl, prc_ptr); };
             } else {
                 kernel_pagetable_mappings_projection_at(krnl, prc_ptr);
             }
@@ -74,7 +74,7 @@ pub(super) proof fn mmap_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAd
 
 /// Write-locking the caller's cpu, with the cpu inside its kernel step, its running thread, and the pagetable `pagetable_ptr` of its process, and recording the first page is the enter step from `krnl`'s projection to `post` when the syscall succeeds there.
 pub(super) proof fn mmap_1g_enter_step_from_u(
-    krnl: &KernelK, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange1G,
+    krnl: &KernelK, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange1g,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -155,7 +155,7 @@ pub(super) proof fn mmap_1g_exit_step_from_u(krnl: &KernelK, post: KernelU, cpu_
 { kernel_process_projection_at(krnl, prc_ptr); reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); }
 
 /// The enter step pushed onto an empty trace is the partial trace after entering.
-pub(super) proof fn mmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange1G)
+pub(super) proof fn mmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange1g)
     requires
         before.len() == 0,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
@@ -165,7 +165,7 @@ pub(super) proof fn mmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 { reveal(mmap_1g_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after mapping the range.
-pub(super) proof fn mmap_1g_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G)
+pub(super) proof fn mmap_1g_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g)
     requires
         mmap_1g_trace_after_enter(before, cpu_id, range),
         before.len() + range.len <= steps.view().len() <= before.len() + 516 * range.len + NUM_CPUS + 1,

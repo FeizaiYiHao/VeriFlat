@@ -7,7 +7,7 @@ verus! {
 // indexed by depth; `subtree_set` holds all descendants; `parent_linkedlist_node` is the node in the parent's child list.
 
 /// The container map's permissions are well formed, every container satisfies its own invariant, keeps its parent node in its page's
-/// tail slot, and records no live write acquisition under the killer owner `High`, and its tree fields are well formed.
+/// tail slot, and records no live write acquisition under the killer owner `Min`, and its tree fields are well formed.
 #[verifier::opaque]
 pub open spec fn container_perms_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()
@@ -18,7 +18,7 @@ pub open spec fn container_perms_wf(ctn_mp: ContainerLockedMap) -> bool {
             &&& ctn_mp.spec_index(c).inv()
             &&& ctn_mp.spec_index(c).view().root_process_removed.view() ==> ctn_mp.spec_index(c).being_killed()
             &&& ctn_mp.spec_index(c).view().parent_linkedlist_node.addr() == container_parent_node_addr(c)
-            &&& ctn_mp.spec_index(c).dynamic_process_owner() != Some(LockOwnerId::High)
+            &&& ctn_mp.spec_index(c).write_owner() != Some(LockOwnerId::Min)
         }
     &&& container_tree_fields_wf(ctn_mp)
 }
@@ -39,7 +39,7 @@ pub proof fn container_perms_wf_at(ctn_mp: ContainerLockedMap, ctn_ptr: RwLockCo
         ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth <= MAX_CONTAINER_TREE_DEPTH,
         ctn_mp.spec_index(ctn_ptr).view().children.view().no_duplicates(),
         !ctn_mp.spec_index(ctn_ptr).view().children.view().contains(ctn_ptr),
-        ctn_mp.spec_index(ctn_ptr).dynamic_process_owner() != Some(LockOwnerId::High),
+        ctn_mp.spec_index(ctn_ptr).write_owner() != Some(LockOwnerId::Min),
 { reveal(container_perms_wf); reveal(container_tree_fields_wf); }
 
 pub proof fn container_perms_wf_implies_parent_node_addr(ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)

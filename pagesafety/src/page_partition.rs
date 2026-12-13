@@ -24,7 +24,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
             let h = spec_page_index_truncate_2m(p_i);
             let head = k.pg_arr.spec_index(h).view().view();
             k.pg_arr.spec_index(p_i).view().view().state is Merged2m ==> {
-                &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_2m_related(head.state) && !head.is_merged()
+                &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_2m_head_or_tail(head.state) && !head.is_merged()
                 &&& k.ctn_mp.dom().contains(head.owning_container) && k.ctn_mp.spec_index(head.owning_container).view().owned_pages.view().contains(pg_ptr)
                 &&& k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == head.owning_container
             }
@@ -34,7 +34,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
             let h = spec_page_index_truncate_1g(p_i);
             let head = k.pg_arr.spec_index(h).view().view();
             k.pg_arr.spec_index(p_i).view().view().state is Merged1g ==> {
-                &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_1g_related(head.state) && !head.is_merged()
+                &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_1g_head_or_tail(head.state) && !head.is_merged()
                 &&& k.ctn_mp.dom().contains(head.owning_container) && k.ctn_mp.spec_index(head.owning_container).view().owned_pages.view().contains(pg_ptr)
                 &&& k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == head.owning_container
             }
@@ -49,7 +49,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
     } else if page.state is Merged2m {
         let h = spec_page_index_truncate_2m(p_i);
         assert(h <= p_i && p_i < h + 0x200) by (nonlinear_arith) requires h == (p_i / 512usize * 512usize) as usize, p_i < NUM_PAGES;
-        assert(page_state_2m_related(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_2m_wf); };
+        assert(page_state_2m_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_2m_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
         assert(spec_page_index_merge_2m_valid(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
             && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_container))
@@ -57,7 +57,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
     } else {
         let h = spec_page_index_truncate_1g(p_i);
         assert(h <= p_i && p_i < h + 0x40000) by (nonlinear_arith) requires h == (p_i / 512usize / 512usize * 512usize * 512usize) as usize, p_i < NUM_PAGES;
-        assert(page_state_1g_related(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_1g_wf); };
+        assert(page_state_1g_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_1g_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
         assert(spec_page_index_merge_1g_valid(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
             && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_container))
@@ -76,24 +76,24 @@ pub proof fn kernel_inv_implies_free_page_in_named_allocator_list_at(k: KernelK,
             let page = k.pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
             let allc = page.state->Free4k_allocator_ptr.view();
-            let cpu = page.state->Free4k_state->PreCpuCache_cpu_id;
+            let cpu = page.state->Free4k_state->PerCpuCache_cpu_id;
             page.state is Free4k ==> {
                 &&& k.allc_4k_mp.dom().contains(allc) && k.allc_4k_mp.spec_index(allc).owning_container == page.owning_container
                 &&& k.ctn_mp.dom().contains(page.owning_container) && k.ctn_mp.spec_index(page.owning_container).view_rodata().view().allocator_ptr_4k == allc
                 &&& page.state->Free4k_state is GlobalList ==> k.allc_4k_mp.spec_index(allc).global_pool.view().view().contains(pg_ptr)
-                &&& page.state->Free4k_state is PreCpuCache ==> index_valid(NUM_CPUS, cpu) && k.allc_4k_mp.spec_index(allc).cpu_caches.spec_index(cpu).view().view().view().contains(pg_ptr)
+                &&& page.state->Free4k_state is PerCpuCache ==> index_valid(NUM_CPUS, cpu) && k.allc_4k_mp.spec_index(allc).cpu_caches.spec_index(cpu).view().view().view().contains(pg_ptr)
             }
         }),
         ({
             let page = k.pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
             let allc = page.state->Free2m_allocator_ptr.view();
-            let cpu = page.state->Free2m_state->PreCpuCache_cpu_id;
+            let cpu = page.state->Free2m_state->PerCpuCache_cpu_id;
             page.state is Free2m ==> {
                 &&& k.allc_2m_mp.dom().contains(allc) && k.allc_2m_mp.spec_index(allc).owning_container == page.owning_container
                 &&& k.ctn_mp.dom().contains(page.owning_container) && k.ctn_mp.spec_index(page.owning_container).view_rodata().view().allocator_ptr_2m == allc
                 &&& page.state->Free2m_state is GlobalList ==> k.allc_2m_mp.spec_index(allc).global_pool.view().view().contains(pg_ptr)
-                &&& page.state->Free2m_state is PreCpuCache ==> index_valid(NUM_CPUS, cpu) && k.allc_2m_mp.spec_index(allc).cpu_caches.spec_index(cpu).view().view().view().contains(pg_ptr)
+                &&& page.state->Free2m_state is PerCpuCache ==> index_valid(NUM_CPUS, cpu) && k.allc_2m_mp.spec_index(allc).cpu_caches.spec_index(cpu).view().view().view().contains(pg_ptr)
             }
         }),
         ({
@@ -109,28 +109,28 @@ pub proof fn kernel_inv_implies_free_page_in_named_allocator_list_at(k: KernelK,
         k.allc_4k_mp.dom().contains(a) && k.allc_4k_mp.spec_index(a).global_pool.view().view().contains(page_index2page_ptr(p_i))
             ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(a), state: FreePageAllocatorState::GlobalList }),
         k.allc_4k_mp.dom().contains(a) && index_valid(NUM_CPUS, cpu_id) && k.allc_4k_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(p_i))
-            ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(a), state: FreePageAllocatorState::PreCpuCache { cpu_id } }),
+            ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(a), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         k.allc_2m_mp.dom().contains(a) && k.allc_2m_mp.spec_index(a).global_pool.view().view().contains(page_index2page_ptr(p_i))
             ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(a), state: FreePageAllocatorState::GlobalList }),
         k.allc_2m_mp.dom().contains(a) && index_valid(NUM_CPUS, cpu_id) && k.allc_2m_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(p_i))
-            ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(a), state: FreePageAllocatorState::PreCpuCache { cpu_id } }),
+            ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(a), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         k.allc_1g_mp.dom().contains(a) && k.allc_1g_mp.spec_index(a).global_pool.view().view().contains(page_index2page_ptr(p_i))
             ==> k.pg_arr.spec_index(p_i).view().view().state == (PageState::Free1g { allocator_ptr: Ghost(a), state: FreePageAllocatorState::GlobalList }),
         k.allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, cpu_id) ==> !k.allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(p_i)),
 {
     let page = k.pg_arr.spec_index(p_i).view().view();
     let pg_ptr = page_index2page_ptr(p_i);
-    page_index_roundtrip(); allocator_free_4k_pages_wf_at(k.allc_4k_mp, k.pg_arr, p_i); allocator_free_2m_pages_wf_at(k.allc_2m_mp, k.pg_arr, p_i);
+    page_index_roundtrip(); allocator_4k_free_lists_wf_at(k.allc_4k_mp, k.pg_arr, p_i); allocator_2m_free_lists_wf_at(k.allc_2m_mp, k.pg_arr, p_i);
     if page.state is Free1g {
         let allc = page.state->Free1g_allocator_ptr.view();
-        if page.state->Free1g_state is PreCpuCache {
-            let cpu = page.state->Free1g_state->PreCpuCache_cpu_id;
+        if page.state->Free1g_state is PerCpuCache {
+            let cpu = page.state->Free1g_state->PerCpuCache_cpu_id;
             assert(index_valid(NUM_CPUS, cpu) && k.allc_1g_mp.dom().contains(allc) && k.allc_1g_mp.spec_index(allc).cpu_caches.spec_index(cpu).view().view().view().contains(pg_ptr))
-                by { reveal(allocator_free_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); };
+                by { reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); };
             allocator_1g_cpu_caches_empty_wf_at(k.allc_1g_mp, allc, cpu);
         }
         assert(k.allc_1g_mp.dom().contains(allc) && k.allc_1g_mp.spec_index(allc).owning_container == page.owning_container && k.allc_1g_mp.spec_index(allc).global_pool.view().view().contains(pg_ptr))
-            by { reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); };
+            by { reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); };
     }
     assert(page.is_free() ==> k.ctn_mp.dom().contains(page.owning_container) && {
         &&& page.state is Free4k ==> k.ctn_mp.spec_index(page.owning_container).view_rodata().view().allocator_ptr_4k == page.state->Free4k_allocator_ptr.view()
@@ -138,15 +138,15 @@ pub proof fn kernel_inv_implies_free_page_in_named_allocator_list_at(k: KernelK,
         &&& page.state is Free1g ==> k.ctn_mp.spec_index(page.owning_container).view_rodata().view().allocator_ptr_1g == page.state->Free1g_allocator_ptr.view()
     }) by { reveal(container_allocator_wf); };
     if k.allc_4k_mp.dom().contains(a) {
-        allocator_free_4k_pages_wf_global_at(k.allc_4k_mp, k.pg_arr, a, pg_ptr);
-        if index_valid(NUM_CPUS, cpu_id) { allocator_free_4k_pages_wf_cache_at(k.allc_4k_mp, k.pg_arr, a, cpu_id, pg_ptr); }
+        allocator_4k_free_lists_wf_global_at(k.allc_4k_mp, k.pg_arr, a, pg_ptr);
+        if index_valid(NUM_CPUS, cpu_id) { allocator_4k_free_lists_wf_cache_at(k.allc_4k_mp, k.pg_arr, a, cpu_id, pg_ptr); }
     }
     if k.allc_2m_mp.dom().contains(a) {
-        allocator_free_2m_pages_wf_global_at(k.allc_2m_mp, k.pg_arr, a, pg_ptr);
-        if index_valid(NUM_CPUS, cpu_id) { allocator_free_2m_pages_wf_cache_at(k.allc_2m_mp, k.pg_arr, a, cpu_id, pg_ptr); }
+        allocator_2m_free_lists_wf_global_at(k.allc_2m_mp, k.pg_arr, a, pg_ptr);
+        if index_valid(NUM_CPUS, cpu_id) { allocator_2m_free_lists_wf_cache_at(k.allc_2m_mp, k.pg_arr, a, cpu_id, pg_ptr); }
     }
     if k.allc_1g_mp.dom().contains(a) {
-        allocator_free_1g_pages_wf_global_at(k.allc_1g_mp, k.pg_arr, a, pg_ptr);
+        allocator_1g_free_lists_wf_global_at(k.allc_1g_mp, k.pg_arr, a, pg_ptr);
         if index_valid(NUM_CPUS, cpu_id) { allocator_1g_cpu_caches_empty_wf_at(k.allc_1g_mp, a, cpu_id); }
     }
 }
@@ -298,11 +298,11 @@ pub proof fn kernel_inv_implies_mapped_page_iommu_mappings_are_table_leaves_at(k
     page_array_wf_at(k.pg_arr, p_i);
     if page.iommu_mappings().contains((it, iova)) {
         assert(page.is_mapped()) by { if !page.is_mapped() { page.iommu_mappings().lemma_len0_is_empty(); } };
-        page_iommu_table_wf_page_owner_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, p_i, it, iova);
+        page_mappings_iommu_table_wf_page_owner_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, p_i, it, iova);
         assert(page.state is Mapped4k && k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova)
-            && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(p_i)) by { reveal(page_iommu_table_wf); };
+            && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(p_i)) by { reveal(page_mappings_iommu_table_wf); };
     }
-    if k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) { page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova); }
+    if k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) { page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova); }
 }
 
 /// Page `p_i` in an `Allocated` state holds exactly the live object or table node its state names, and belongs to that object's
@@ -316,34 +316,34 @@ pub proof fn kernel_inv_implies_allocated_page_holds_named_object_at(k: KernelK,
             let page = k.pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
             let owner = k.ctn_mp.spec_index(page.owning_container);
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess }) ==> k.prc_mp.dom().contains(pg_ptr) && k.prc_mp.spec_index(pg_ptr).view_rodata().view().owning_container == page.owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr) && owner.view_ghost().owned_threads.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }) ==> k.ep_mp.dom().contains(pg_ptr) && owner.view_ghost().owned_endpoints.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr) && owner.view_rodata().view().scheduler == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr) && owner.view_rodata().view().cpu_set == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_4k == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_2m == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_1g == pg_ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr) && page.owning_container == pg_ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr) && owner.view_rodata().view().pcid_allocator == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) ==> k.prc_mp.dom().contains(pg_ptr) && k.prc_mp.spec_index(pg_ptr).view_rodata().view().owning_container == page.owning_container
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr) && owner.view_ghost().owned_threads.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> k.ep_mp.dom().contains(pg_ptr) && owner.view_ghost().owned_endpoints.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr) && owner.view_rodata().view().scheduler == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr) && owner.view_rodata().view().cpu_set == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_4k == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_2m == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr) && owner.view_rodata().view().allocator_ptr_1g == pg_ptr
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr) && page.owning_container == pg_ptr
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr) && owner.view_rodata().view().pcid_allocator == pg_ptr
         }),
         ({
             let page = k.pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
             let root = page.state->Allocated4k_state->PageTable_pagetable_root;
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
                 ==> k.pt_mp.dom().contains(pg_ptr) && k.prc_mp.dom().contains(k.pt_mp.spec_index(pg_ptr).view().higher.proc_ptr)
                 && k.prc_mp.spec_index(k.pt_mp.spec_index(pg_ptr).view().higher.proc_ptr).view().pagetable == pg_ptr
                 && page.owning_container == k.prc_mp.spec_index(k.pt_mp.spec_index(pg_ptr).view().higher.proc_ptr).view_rodata().view().owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
                 ==> k.it_mp.dom().contains(pg_ptr) && k.prc_mp.dom().contains(k.it_mp.spec_index(pg_ptr).view().proc_ptr)
                 && k.prc_mp.spec_index(k.it_mp.spec_index(pg_ptr).view().proc_ptr).view().iommu_table == Some(pg_ptr)
                 && page.owning_container == k.prc_mp.spec_index(k.it_mp.spec_index(pg_ptr).view().proc_ptr).view_rodata().view().owning_container
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { table_type: PT_TYPE, .. } })
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { table_type: PT_TYPE, .. } })
                 ==> k.pt_mp.dom().contains(root) && whole_pagetable(k.pt_mp, k.pt_lower.view(), root).page_closure().contains(pg_ptr)
                 && k.prc_mp.dom().contains(k.pt_mp.spec_index(root).view().higher.proc_ptr)
                 && page.owning_container == k.prc_mp.spec_index(k.pt_mp.spec_index(root).view().higher.proc_ptr).view_rodata().view().owning_container
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { table_type: IOMMU_TYPE, .. } })
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { table_type: IOMMU_TYPE, .. } })
                 ==> k.it_mp.dom().contains(root) && k.it_mp.spec_index(root).view().page_closure().contains(pg_ptr)
                 && k.prc_mp.dom().contains(k.it_mp.spec_index(root).view().proc_ptr)
                 && page.owning_container == k.prc_mp.spec_index(k.it_mp.spec_index(root).view().proc_ptr).view_rodata().view().owning_container
@@ -351,43 +351,43 @@ pub proof fn kernel_inv_implies_allocated_page_holds_named_object_at(k: KernelK,
         ({
             let state = k.pg_arr.spec_index(p_i).view().view().state;
             let pg_ptr = page_index2page_ptr(p_i);
-            &&& k.prc_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
-            &&& k.thrd_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread })
-            &&& k.ep_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint })
-            &&& k.sched_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })
-            &&& k.cpu_set_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
-            &&& k.allc_4k_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })
-            &&& k.allc_2m_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })
-            &&& k.allc_1g_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })
-            &&& k.ctn_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer })
-            &&& k.pcid_allc_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
-            &&& k.pt_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
-            &&& k.it_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            &&& k.prc_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
+            &&& k.thrd_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })
+            &&& k.ep_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint })
+            &&& k.sched_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
+            &&& k.cpu_set_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
+            &&& k.allc_4k_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })
+            &&& k.allc_2m_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
+            &&& k.allc_1g_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })
+            &&& k.ctn_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer })
+            &&& k.pcid_allc_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
+            &&& k.pt_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
+            &&& k.it_mp.dom().contains(pg_ptr) ==> state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
             &&& k.pt_mp.dom().contains(pt) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).page_closure().contains(pg_ptr)
-                ==> state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pt, table_type: PT_TYPE } })
+                ==> state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: pt, table_type: PT_TYPE } })
             &&& k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().page_closure().contains(pg_ptr)
-                ==> state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: it, table_type: IOMMU_TYPE } })
+                ==> state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: it, table_type: IOMMU_TYPE } })
         }),
 {
     let page = k.pg_arr.spec_index(p_i).view().view();
     let pg_ptr = page_index2page_ptr(p_i);
     let root = page.state->Allocated4k_state->PageTable_pagetable_root;
     page_index_roundtrip(); page_object_owner_wf_at(k.ctn_mp, k.thrd_mp, k.pg_arr, p_i); process_object_pages_owner_wf_at(k.prc_mp, k.pt_mp, k.it_mp, k.pg_arr, p_i);
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess }) ==> k.prc_mp.dom().contains(pg_ptr)) by { reveal(process_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr)) by { reveal(thread_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }) ==> k.ep_mp.dom().contains(pg_ptr)) by { reveal(endpoint_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr)) by { reveal(scheduler_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr)) by { reveal(cpu_set_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr)) by { reveal(allocator_4k_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr)) by { reveal(allocator_2m_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr)) by { reveal(allocator_1g_pages_wf); };
-    assert(page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr)) by { reveal(container_pages_wf); };
-    assert(page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr)) by { reveal(pcid_allocator_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } }) ==> k.pt_mp.dom().contains(pg_ptr)) by { reveal(pagetable_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) ==> k.it_mp.dom().contains(pg_ptr)) by { reveal(iommu_table_pages_wf); };
-    assert((page.state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && page.state->Allocated4k_state->PageTable_table_type == PT_TYPE
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) ==> k.prc_mp.dom().contains(pg_ptr)) by { reveal(process_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr)) by { reveal(thread_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> k.ep_mp.dom().contains(pg_ptr)) by { reveal(endpoint_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr)) by { reveal(scheduler_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr)) by { reveal(cpu_set_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr)) by { reveal(allocator_4k_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr)) by { reveal(allocator_2m_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr)) by { reveal(allocator_1g_pages_wf); };
+    assert(page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr)) by { reveal(container_pages_wf); };
+    assert(page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr)) by { reveal(pcid_allocator_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } }) ==> k.pt_mp.dom().contains(pg_ptr)) by { reveal(pagetable_pages_wf); };
+    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) ==> k.it_mp.dom().contains(pg_ptr)) by { reveal(iommu_table_pages_wf); };
+    assert((page.state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && page.state->Allocated4k_state->PageTable_table_type == PT_TYPE
         ==> k.pt_mp.dom().contains(root) && whole_pagetable(k.pt_mp, k.pt_lower.view(), root).page_closure().contains(pg_ptr)) by { reveal(pagetable_pages_wf); };
-    assert((page.state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } }) && page.state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
+    assert((page.state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && page.state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
         ==> k.it_mp.dom().contains(root) && k.it_mp.spec_index(root).view().page_closure().contains(pg_ptr)) by { reveal(iommu_table_pages_wf); };
     process_pagetable_wf_pagetable_at(k.prc_mp, k.pt_mp, pg_ptr); process_iommu_table_wf_table_at(k.prc_mp, k.it_mp, pg_ptr);
     process_pagetable_wf_pagetable_at(k.prc_mp, k.pt_mp, root); process_iommu_table_wf_table_at(k.prc_mp, k.it_mp, root);

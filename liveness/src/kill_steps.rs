@@ -112,7 +112,7 @@ pub open spec fn kill_target_table_step(u: KernelU, u2: KernelU, d: CpuId, tp: R
 /// The tables after a kill step: kept, with `d` reclaiming the same table or none, or changed only at the empty target.
 pub open spec fn kill_table_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     ||| tables_kept(u, u2) && table_killer(u2, d) == table_killer(u, d) && (table_killer(u, d) ==> table_killer_proc(u2, d) == table_killer_proc(u, d))
-    ||| kill_target_table_step(u, u2, d, kill_target(u, d))
+    ||| kill_target_table_step(u, u2, d, kill_process_target(u, d))
 }
 
 /// No duplicate is left by removing a value, which then is gone, and every other element stays.
@@ -230,13 +230,13 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
         assert(proc_kview(u2.process_map[pp]) == proc_kview(u.process_map[pp]));
         if kill_ctn(u, x) { foreign_frames_implies_kc_holds_kept(u, u2, d, x); }
         if kill_walking(u, x) {
-            let tp = kill_target(u, x);
-            let st = kill_stage(u, x);
-            assert(kill_target(u2, x) == tp && kill_stage(u2, x) == st);
+            let tp = kill_process_target(u, x);
+            let st = kill_process_stage(u, x);
+            assert(kill_process_target(u2, x) == tp && kill_process_stage(u2, x) == st);
             assert(held_by_other(u.process_map[tp].lock_state, d));
             assert(proc_kview(u2.process_map[tp]) == proc_kview(u.process_map[tp]));
-            assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, x)].uppertree_seq.contains(q)]
-                u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.process_map[q].uppertree_seq.contains(pp))
+            assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q)]
+                u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.process_map[q].uppertree_seq.contains(pp))
                 implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: x }) by {
                 assert(u.process_map[tp].uppertree_seq.contains(q));
                 assert(kill_ctn(u, x) || u.process_map[q].uppertree_seq.contains(pp));
@@ -263,7 +263,7 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
         assert(cpu_kept(u, u2, w));
         assert(cur_thread(u2, w) == cur_thread(u, w));
         kill_holds_at(u, w);
-        let tw = kill_target(u, w);
+        let tw = kill_process_target(u, w);
         assert(held_by_other(u.process_map[tw].lock_state, d));
         assert(proc_kview(u2.process_map[tw]) == proc_kview(u.process_map[tw]));
     };

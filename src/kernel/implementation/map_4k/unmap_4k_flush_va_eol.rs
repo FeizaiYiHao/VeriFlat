@@ -26,7 +26,7 @@ pub(super) open spec fn flush_pagetable_tlbs_va_range_eol_loop_framing(pre: Kern
         let s = snaps[k];
         let step = cur_steps.view()[pre_steps.view().len() + k];
         &&& step.old_u == kernel_k_to_kernel_u(s)
-        &&& if caller { unmap_caller_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { unmap_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
+        &&& if caller { caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { current_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
         &&& s.inv()
         &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
         &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -84,7 +84,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_flush_step(pre: KernelK, m
             let s = rec[k];
             let step = post_steps.view()[mid_steps.view().len() + k];
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& if caller { unmap_caller_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { unmap_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
+            &&& if caller { caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { current_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -186,7 +186,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
             let step = steps.view()[pre_steps.view().len() + k];
             let ctn_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_container;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& if caller { unmap_caller_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { unmap_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
+            &&& if caller { caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) } else { current_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, pre_lctx)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, pre_lctx)

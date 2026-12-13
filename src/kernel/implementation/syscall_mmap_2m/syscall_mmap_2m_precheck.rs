@@ -14,7 +14,7 @@ pub(super) enum Mmap2mPrecheck {
 /// on the pagetable; under a read lock the caller holds the range's 2M windows. A free range is also stated per 2M window of its
 /// covering 4K range `cover`. The first page found in use is returned as `at`, with the first 4K leaf of its window as the
 /// witness when the window holds one. No krnl or LocalContext state changes.
-pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRange4K, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
+pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2m, cover: &VaRange4k, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: (Mmap2mPrecheck, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>, Ghost<int>))
     requires
         krnl.inv(),
@@ -27,9 +27,9 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
         pagetable_lock_perm.thread_id() == lctx.thread_id(),
         pagetable_lock_perm.state() is WriteLock || pagetable_lock_perm.state() is ReadLock,
         pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
-        pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
-        pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.lock_id()),
+        pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.token()),
         pagetable_lock_perm.state() is ReadLock ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w))] va_range_2m_windows(*cover).contains(w)
             ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
     ensures

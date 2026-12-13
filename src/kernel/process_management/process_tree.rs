@@ -633,9 +633,9 @@ pub proof fn process_no_change_to_tree_fields_implies_wf_forall()
     reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf);
 }
 
-pub proof fn per_container_process_tree_wf_preserved_for_tree_fields_eq(ctn_mp: ContainerLockedMap, old_prc_mp: ProcessLockedMap, new_prc_mp: ProcessLockedMap)
+pub proof fn container_process_tree_wf_preserved_for_tree_fields_eq(ctn_mp: ContainerLockedMap, old_prc_mp: ProcessLockedMap, new_prc_mp: ProcessLockedMap)
     requires
-        per_container_process_tree_wf(ctn_mp, old_prc_mp),
+        container_process_tree_wf(ctn_mp, old_prc_mp),
         container_process_wf(ctn_mp, old_prc_mp),
         old_prc_mp.dom() == new_prc_mp.dom(),
         forall|p: RwLockProcessPtr| #![trigger new_prc_mp.spec_index(p)]
@@ -646,9 +646,9 @@ pub proof fn per_container_process_tree_wf_preserved_for_tree_fields_eq(ctn_mp: 
                 && new_prc_mp.spec_index(p).view_ghost().subtree_set == old_prc_mp.spec_index(p).view_ghost().subtree_set
                 && new_prc_mp.spec_index(p).view_rodata() == old_prc_mp.spec_index(p).view_rodata(),
     ensures
-        per_container_process_tree_wf(ctn_mp, new_prc_mp),
+        container_process_tree_wf(ctn_mp, new_prc_mp),
 {
-    reveal(per_container_process_tree_wf); reveal(process_root_wf); reveal(process_children_parent_wf);
+    reveal(container_process_tree_wf); reveal(process_root_wf); reveal(process_children_parent_wf);
     reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf); reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf);
 }
 }

@@ -9,7 +9,7 @@ impl KernelK {
         requires
             self.inv(),
             index_valid(NUM_CPUS, cpu_id),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             ret == self.cpu_hw_cr3_pcid[cpu_id as int].view(),
             page_ptr_valid(ret.0) && pcid_valid(ret.1),
@@ -20,7 +20,7 @@ impl KernelK {
                 ==> ret == (self.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, self.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
     {
         proof { cpu_hw_cr3_pcid_wf_at(self.cpu_hw_cr3_pcid, self.cpu_arr, self.pcid_needflush, self.cpu_op.view().view(), cpu_id); }

@@ -26,7 +26,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -42,7 +42,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& !(r is Success)
             &&& !(r is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running
             &&& kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl))
-            &&& final(lctx).kernel_view_locking_state() is Release
+            &&& final(lctx).lock_phase() is Release
             &&& final(lctx).no_locks_held()
             &&& final(krnl).all_objects_unlocked(final(lctx))
             &&& final(steps).snapshot_k() == *final(krnl)
@@ -57,7 +57,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             let thread = final(krnl).thrd_mp.spec_index(e.thread_ptr).view();
             let caller = final(krnl).thrd_mp.spec_index(e.caller_ptr).view();
             &&& *final(steps) == *old(steps)
-            &&& final(lctx).kernel_view_locking_state() is Acquire
+            &&& final(lctx).lock_phase() is Acquire
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
             &&& final(lctx).container_lock_map().dom().is_empty()
             &&& final(lctx).process_lock_map().dom().is_empty()
@@ -80,7 +80,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.thread_ptr, TypedLockMode::Write)
             &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.caller_ptr, TypedLockMode::Write)
             &&& !old_cpu.locked()
-            &&& cpu_lock.locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: e.cpu_lock_perm.view().lock_id() })
+            &&& cpu_lock.locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: e.cpu_lock_perm.view().token() })
             &&& cpu == old_cpu.view().view() && cpu_lock.view().kernel_call_perm() is None
             &&& cpu_lock.being_killed() == old_cpu.being_killed() && cpu_lock.killer_info() == old_cpu.killer_info()
             &&& e.cpu_lock_perm.view().state() is WriteLock && e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
@@ -102,11 +102,11 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).thrd_mp.dom().contains(e.thread_ptr) && !final(krnl).thrd_mp.spec_index(e.thread_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.proc_pagetable_ptr == e.pagetable
             &&& thread.caller == Some(e.caller_ptr)
-            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_clean() && thread.temp_alloc_clean() && !thread.exited.view()
+            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_empty() && thread.temp_alloc_empty() && !thread.exited.view()
             &&& final(krnl).thrd_mp.dom().contains(e.caller_ptr) && e.caller_ptr != e.thread_ptr && !final(krnl).thrd_mp.spec_index(e.caller_ptr).being_killed()
             &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true }) && caller.callee == Some(e.thread_ptr)
             &&& caller.owning_container == thread.owning_container && caller.owning_proc == e.caller_process_ptr && caller.proc_pagetable_ptr == e.caller_pagetable
-            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_clean() && caller.temp_alloc_clean() && !caller.exited.view()
+            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_empty() && caller.temp_alloc_empty() && !caller.exited.view()
             &&& e.caller_process_ptr != e.process_ptr
             &&& final(krnl).prc_mp.dom().contains(e.process_ptr) && !final(krnl).prc_mp.spec_index(e.process_ptr).view().zombie
             &&& final(krnl).prc_mp.spec_index(e.process_ptr).view().pagetable == e.pagetable

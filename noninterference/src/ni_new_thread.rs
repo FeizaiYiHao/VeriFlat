@@ -122,7 +122,7 @@ pub proof fn new_thread_finish_steps_from_equal_views_and_thread_implies_equal_v
             lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_container: ctn_ptr,
             owning_proc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
             endpoint_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep } else { None }),
-            blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None, regs: progress->NewThread_regs,
+            blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, pager_endpoint_index: None, error_code: None, regs: progress->NewThread_regs,
             syscall_progress: None, killed: false,
         };
         DomainView {

@@ -319,7 +319,7 @@ proof fn kc_mark_root_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(u.process_map[root].uppertree_seq.len() == 0);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     kc_killer_at_implies_record(u, u2, d, tc, ContainerKillStage::Process { process: root, stage: KillStage::Walk });
-    assert(kill_target(u2, d) == root && kill_stage(u2, d) == KillStage::Walk);
+    assert(kill_process_target(u2, d) == root && kill_process_stage(u2, d) == KillStage::Walk);
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
     ctns_shape_same_implies_own_marks_kept(u, u2, d);
@@ -348,7 +348,7 @@ proof fn kc_retire_root_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_container_retire_root_step); reveal(kernel_u_process_ownership_wf);
     kc_step_pre_implies_holds(u, d);
     let tc = kc_target(u, d);
-    let root = kill_target(u, d);
+    let root = kill_process_target(u, d);
     let pp = kill_own(u, d);
     let k = kill_killer(u, d);
     let r = u.process_map[root];
@@ -483,7 +483,7 @@ proof fn kc_cpus_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillContainerCpus, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_container_cpus_step);
+    reveal(kill_container_mark_cpu_set_step);
     kc_step_pre_implies_holds(u, d);
     let tc = kc_target(u, d);
     kc_killer_at_implies_record(u, u2, d, tc, ContainerKillStage::Cpus);
@@ -519,7 +519,7 @@ proof fn kc_pages_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillContainerPages, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_container_pages_step);
+    reveal(kill_container_start_pages_step);
     kc_step_pre_implies_holds(u, d);
     let tc = kc_target(u, d);
     kc_killer_at_implies_record(u, u2, d, tc, ContainerKillStage::Pages);
@@ -545,7 +545,7 @@ proof fn kc_retire_stage_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillContainerRetireStage, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_container_retire_stage_step);
+    reveal(kill_container_start_retire_step);
     kc_step_pre_implies_holds(u, d);
     let tc = kc_target(u, d);
     kc_killer_at_implies_record(u, u2, d, tc, ContainerKillStage::Retire);
@@ -689,7 +689,7 @@ proof fn kc_walk_implies_enabled(u: KernelU, c: CpuId)
         };
         assert(labeled_step(StepLabel::KillContainerMarkRoot, u, u2, c));
     } else {
-        reveal(kill_container_cpus_step);
+        reveal(kill_container_mark_cpu_set_step);
         let u2 = KernelU {
             container_map: u.container_map.insert(tc, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: c }, cpu_set_killed: true, ..t }),
             thread_map: kc_moved(u, c, tc, ContainerKillStage::Cpus),
@@ -753,7 +753,7 @@ proof fn kc_cpus_implies_enabled(u: KernelU, c: CpuId)
         } by { assert(x == i); };
         assert(labeled_step(StepLabel::KillContainerMoveCpu, u, u2, c));
     } else {
-        reveal(kill_container_pages_step);
+        reveal(kill_container_start_pages_step);
         assert forall|x: int| #![trigger u.cpu_array[x]] 0 <= x < NUM_CPUS implies u.cpu_array[x].owning_container != tc by {
             let y = x as CpuId;
             assert(index_valid(NUM_CPUS, y) && u.cpu_array[y as int] == u.cpu_array[x]);
@@ -798,7 +798,7 @@ proof fn kc_pages_implies_enabled(u: KernelU, c: CpuId)
     kc_holds_implies_step_pre(u, c);
     kc_allowed_at(u, c);
     if t.quota_4k == 0 && t.quota_2m == 0 && t.quota_1g == 0 {
-        reveal(kill_container_retire_stage_step);
+        reveal(kill_container_start_retire_step);
         let u2 = KernelU { thread_map: kc_moved(u, c, tc, ContainerKillStage::Retire), ..u };
         assert(labeled_step(StepLabel::KillContainerRetireStage, u, u2, c));
         return;

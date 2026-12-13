@@ -9,7 +9,7 @@ impl KernelK {
         requires
             old(self).inv(),
             old(self).pcid_allc_mp.dom().contains(allc_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             !old(lctx).pcid_allocator_lock_map().dom().contains(allc_ptr),
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
@@ -101,7 +101,7 @@ impl KernelK {
             final(self).pcid_allc_mp.unchanged_except(&old(self).pcid_allc_mp, allc_ptr),
             final(self).pcid_allc_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             wlock_ensures(old(self).pcid_allc_mp.spec_index(allc_ptr), final(self).pcid_allc_mp.spec_index(allc_ptr), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr), final(lctx), ret.view()),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr), TypedHeldLock { lock_id: final(self).pcid_allc_mp.lock_id_by_key(allc_ptr), mode: TypedLockMode::Write }),
     {
@@ -152,7 +152,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(self).inv(),
@@ -164,7 +164,7 @@ impl KernelK {
             final(self).pcid_allc_mp.perms_wf(),
             final(self).pcid_allc_mp.lock_id_by_key(allc_ptr) == old(self).pcid_allc_mp.lock_id_by_key(allc_ptr),
             wunlock_ensures(old(self).pcid_allc_mp.spec_index(allc_ptr), final(self).pcid_allc_mp.spec_index(allc_ptr)),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             unlock_ensures(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr)),
     {
         proof {

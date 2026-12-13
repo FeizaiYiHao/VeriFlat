@@ -94,17 +94,17 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 map_pci_bar_2m_syscall_result(us1[i], cpu_id, slot, index, va) == map_pci_bar_2m_syscall_result(us2[j], cpu_id, slot, index, va)
             &&& forall|va: VAddr| #![trigger unmap_pci_bar_4k_syscall_result(us1[i], cpu_id, va)] unmap_pci_bar_4k_syscall_result(us1[i], cpu_id, va) == unmap_pci_bar_4k_syscall_result(us2[j], cpu_id, va)
             &&& forall|va: VAddr| #![trigger unmap_pci_bar_2m_syscall_result(us1[i], cpu_id, va)] unmap_pci_bar_2m_syscall_result(us1[i], cpu_id, va) == unmap_pci_bar_2m_syscall_result(us2[j], cpu_id, va)
-            &&& caller_pcid_result(us1[i], cpu_id) == caller_pcid_result(us2[j], cpu_id)
+            &&& caller_pcid_syscall_result(us1[i], cpu_id) == caller_pcid_syscall_result(us2[j], cpu_id)
             &&& forall|e: EndpointIdx, w: ThreadState, blocking: bool| #![trigger ipc_entry_result(us1[i], cpu_id, e, w, blocking)]
                 edp_idx_valid(e) && ({
                     let peer = us1[i].endpoint_map[us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
                     us1[i].thread_map[peer].killed == us2[j].thread_map[peer].killed
                 }) ==> ipc_entry_result(us1[i], cpu_id, e, w, blocking) == ipc_entry_result(us2[j], cpu_id, e, w, blocking)
-            &&& forall|e: EndpointIdx| #![trigger ipc_reply_entry_result(us1[i], cpu_id, e)]
+            &&& forall|e: EndpointIdx| #![trigger ipc_reply_and_receive_entry_result(us1[i], cpu_id, e)]
                 edp_idx_valid(e) && ({
                     let caller = us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0;
                     us1[i].thread_map[caller].killed == us2[j].thread_map[caller].killed
-                }) ==> ipc_reply_entry_result(us1[i], cpu_id, e) == ipc_reply_entry_result(us2[j], cpu_id, e)
+                }) ==> ipc_reply_and_receive_entry_result(us1[i], cpu_id, e) == ipc_reply_and_receive_entry_result(us2[j], cpu_id, e)
         },
         forall|n: CpuId| #![trigger cpu_offline_request_syscall_result(us1[i], cpu_id, n)]
             cpu_offline_request_syscall_result(us1[i], cpu_id, n) == cpu_offline_request_syscall_result(us2[j], cpu_id, n),
@@ -118,18 +118,18 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         thread_exit_syscall_result(us1[i], cpu_id) == thread_exit_syscall_result(us2[j], cpu_id),
         rebalance_pull_syscall_result(us1[i], cpu_id) == rebalance_pull_syscall_result(us2[j], cpu_id),
         schedule_syscall_result(us1[i], cpu_id) == schedule_syscall_result(us2[j], cpu_id),
-        cpu_offline_check_result(us1[i], cpu_id) == cpu_offline_check_result(us2[j], cpu_id),
+        cpu_offline_check_syscall_result(us1[i], cpu_id) == cpu_offline_check_syscall_result(us2[j], cpu_id),
         forall|e: EndpointIdx| #![trigger ipc_accept_call_result(us1[i], cpu_id, e)]
             ipc_accept_call_step_pre(us1[i], cpu_id, e) && ({
                 let peer = us1[i].endpoint_map[us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
                 us1[i].thread_map[peer].ipc_payload == us2[j].thread_map[peer].ipc_payload
             }) ==> ipc_accept_call_result(us1[i], cpu_id, e) == ipc_accept_call_result(us2[j], cpu_id, e),
-        forall|e: EndpointIdx, w: ThreadState, payload: IPCPayLoad| #![trigger ipc_rendezvous_result(us1[i], cpu_id, e, w, payload)]
+        forall|e: EndpointIdx, w: ThreadState, payload: IpcPayload| #![trigger ipc_rendezvous_result(us1[i], cpu_id, e, w, payload)]
             ipc_rendezvous_step_pre(us1[i], cpu_id, e, w, payload) && ({
                 let peer = us1[i].endpoint_map[us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
                 let sent = if w is SENDING { payload } else { us1[i].thread_map[peer].ipc_payload };
                 &&& us1[i].thread_map[peer] == us2[j].thread_map[peer]
-                &&& sent matches IPCPayLoad::Cpu { cpu_id: transfer } ==> us1[i].cpu_array[transfer as int] == us2[j].cpu_array[transfer as int]
+                &&& sent matches IpcPayload::Cpu { cpu_id: transfer } ==> us1[i].cpu_array[transfer as int] == us2[j].cpu_array[transfer as int]
                 &&& sent is Pci ==> us1[i].process_map[us1[i].thread_map[peer].owning_proc] == us2[j].process_map[us1[i].thread_map[peer].owning_proc]
             }) ==> ipc_rendezvous_result(us1[i], cpu_id, e, w, payload) == ipc_rendezvous_result(us2[j], cpu_id, e, w, payload),
         ipc_endpoint_finish_step_pre(us1[i], cpu_id) && ({
@@ -236,11 +236,11 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 let peer = u1.endpoint_map[u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
                 u1.thread_map[peer].killed == u2.thread_map[peer].killed
             }) implies ipc_entry_result(u1, cpu_id, e, w, blocking) == ipc_entry_result(u2, cpu_id, e, w, blocking) by { ipc_entry_result_oc(u1, u2, cpu_id, e, w, blocking, b); };
-        assert forall|e: EndpointIdx| #![trigger ipc_reply_entry_result(u1, cpu_id, e)]
+        assert forall|e: EndpointIdx| #![trigger ipc_reply_and_receive_entry_result(u1, cpu_id, e)]
             edp_idx_valid(e) && ({
                 let caller = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0;
                 u1.thread_map[caller].killed == u2.thread_map[caller].killed
-            }) implies ipc_reply_entry_result(u1, cpu_id, e) == ipc_reply_entry_result(u2, cpu_id, e) by { ipc_reply_entry_result_oc(u1, u2, cpu_id, e, b); };
+            }) implies ipc_reply_and_receive_entry_result(u1, cpu_id, e) == ipc_reply_and_receive_entry_result(u2, cpu_id, e) by { ipc_reply_entry_result_oc(u1, u2, cpu_id, e, b); };
     }
     assert forall|n: CpuId| #![trigger cpu_offline_request_syscall_result(u1, cpu_id, n)]
         cpu_offline_request_syscall_result(u1, cpu_id, n) == cpu_offline_request_syscall_result(u2, cpu_id, n) by { cpu_offline_request_syscall_result_oc(u1, u2, cpu_id, n, b); };
@@ -265,12 +265,12 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             let peer = u1.endpoint_map[u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
             u1.thread_map[peer].ipc_payload == u2.thread_map[peer].ipc_payload
         }) implies ipc_accept_call_result(u1, cpu_id, e) == ipc_accept_call_result(u2, cpu_id, e) by { ipc_accept_call_result_oc(u1, u2, cpu_id, e, b); };
-    assert forall|e: EndpointIdx, w: ThreadState, payload: IPCPayLoad| #![trigger ipc_rendezvous_result(u1, cpu_id, e, w, payload)]
+    assert forall|e: EndpointIdx, w: ThreadState, payload: IpcPayload| #![trigger ipc_rendezvous_result(u1, cpu_id, e, w, payload)]
         ipc_rendezvous_step_pre(u1, cpu_id, e, w, payload) && ({
             let peer = u1.endpoint_map[u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].endpoint_descriptors[e as int]->Some_0].queue[0];
             let sent = if w is SENDING { payload } else { u1.thread_map[peer].ipc_payload };
             &&& u1.thread_map[peer] == u2.thread_map[peer]
-            &&& sent matches IPCPayLoad::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
+            &&& sent matches IpcPayload::Cpu { cpu_id: transfer } ==> u1.cpu_array[transfer as int] == u2.cpu_array[transfer as int]
             &&& sent is Pci ==> u1.process_map[u1.thread_map[peer].owning_proc] == u2.process_map[u1.thread_map[peer].owning_proc]
         }) implies ipc_rendezvous_result(u1, cpu_id, e, w, payload) == ipc_rendezvous_result(u2, cpu_id, e, w, payload) by {
         ipc_rendezvous_result_oc(u1, u2, cpu_id, e, w, payload, b);

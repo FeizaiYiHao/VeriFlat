@@ -41,7 +41,7 @@
   do not. Approval to retain an existing abstraction does not authorize a new one.
 - `LockId` equality is structural and its order is concrete and
   lexicographic: container owner, process owner, major, minor. `LockOwnerId`
-  is `High < Some(depth) < None`; there is no wildcard. `None` is an
+  is `Min < Some(depth) < None`; there is no wildcard. `None` is an
   intentional ownerless component, not a fallback. Owner components come from
   `OwnerSource::{Payload, Fixed, Dynamic}`; the live per-family mapping is
   summarized in `LockId.md`.
@@ -51,7 +51,7 @@
   holder `h < r`, waits and rechecks for `h >= r`, and on a free lock records
   `r`; unlock clears it. Ordinary container locks request the current process
   depth and stutter with `ErrorContainerLockOrderConflict`; marking a deeper
-  container requests `High`; a new child container is published with
+  container requests `Min`; a new child container is published with
   `Some(0)`. `ContainerU.lock_process_owner` projects the recorded owner.
 - Thread ownership metadata never disappears. Running, scheduled, and blocked
   states use their established dynamic lock-id majors; a `None` owner

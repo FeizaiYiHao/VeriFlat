@@ -57,10 +57,10 @@ pub open spec fn reclaim_wakes_none(u: KernelU, u2: KernelU) -> bool {
 }
 
 proof fn descriptor_dropped_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_killed_descriptor_dropped(u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_killed_thread_descriptor_dropped(u, u2, d),
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
-    reveal(kernel_u_killed_descriptor_dropped);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
     let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
     if changed =~= Set::<RwLockThreadPtr>::empty() { assert(changed.len() == 0); }
     let t = choose|t: RwLockThreadPtr| changed.contains(t);
@@ -79,10 +79,10 @@ proof fn descriptor_dropped_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cp
 }
 
 proof fn endpoint_released_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_killed_endpoint_released(u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_killed_thread_last_descriptor_released(u, u2, d),
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
-    reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
     if changed =~= Set::<RwLockThreadPtr>::empty() { assert(changed.len() == 0); }
     let t = choose|t: RwLockThreadPtr| changed.contains(t);
@@ -105,10 +105,10 @@ proof fn endpoint_released_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cpu
 }
 
 proof fn caller_woken_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_killed_caller_woken(u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_killed_thread_caller_woken(u, u2, d),
     ensures reclaim_frame(u, u2, d),
 {
-    reveal(kernel_u_killed_caller_woken); reveal(kernel_u_thread_ownership_wf);
+    reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_thread_ownership_wf);
     let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && u2.thread_map[t].state is SCHEDULED);
     if woken =~= Set::<RwLockThreadPtr>::empty() { assert(woken.len() == 0); }
     let c = choose|c: RwLockThreadPtr| woken.contains(c);
@@ -124,10 +124,10 @@ proof fn caller_woken_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
 }
 
 proof fn caller_taken_over_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_killed_caller_taken_over(u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d),
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
-    reveal(kernel_u_killed_caller_taken_over);
+    reveal(kernel_u_killed_thread_dangling_caller_taken_over);
     let taken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is DANGLING && u2.thread_map[t].state is KILLED);
     if taken =~= Set::<RwLockThreadPtr>::empty() { assert(taken.len() == 0); }
     let c = choose|c: RwLockThreadPtr| taken.contains(c);
@@ -159,9 +159,9 @@ pub proof fn reclaim_step_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuI
     requires kernel_u_ownership_wf(u), kernel_u_killed_thread_reclaim_step(u, u2, d),
     ensures reclaim_frame(u, u2, d),
 {
-    if kernel_u_killed_descriptor_dropped(u, u2, d) { descriptor_dropped_implies_reclaim_frame(u, u2, d); }
-    else if kernel_u_killed_caller_woken(u, u2, d) { caller_woken_implies_reclaim_frame(u, u2, d); }
-    else if kernel_u_killed_caller_taken_over(u, u2, d) { caller_taken_over_implies_reclaim_frame(u, u2, d); }
+    if kernel_u_killed_thread_descriptor_dropped(u, u2, d) { descriptor_dropped_implies_reclaim_frame(u, u2, d); }
+    else if kernel_u_killed_thread_caller_woken(u, u2, d) { caller_woken_implies_reclaim_frame(u, u2, d); }
+    else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) { caller_taken_over_implies_reclaim_frame(u, u2, d); }
     else if kernel_u_dangling_thread_reclaimed(u, u2, d) { dangling_reclaimed_implies_reclaim_frame(u, u2, d); }
     else { endpoint_released_implies_reclaim_frame(u, u2, d); }
 }
@@ -170,12 +170,12 @@ pub proof fn reclaim_step_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuI
 pub proof fn reclaim_step_not_woken_implies_frames(u: KernelU, u2: KernelU, d: CpuId)
     requires
         kernel_u_ownership_wf(u),
-        kernel_u_killed_descriptor_dropped(u, u2, d) || kernel_u_killed_caller_taken_over(u, u2, d) || kernel_u_dangling_thread_reclaimed(u, u2, d)
-            || kernel_u_killed_endpoint_released(u, u2, d),
+        kernel_u_killed_thread_descriptor_dropped(u, u2, d) || kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) || kernel_u_dangling_thread_reclaimed(u, u2, d)
+            || kernel_u_killed_thread_last_descriptor_released(u, u2, d),
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
-    if kernel_u_killed_descriptor_dropped(u, u2, d) { descriptor_dropped_implies_reclaim_frame(u, u2, d); }
-    else if kernel_u_killed_caller_taken_over(u, u2, d) { caller_taken_over_implies_reclaim_frame(u, u2, d); }
+    if kernel_u_killed_thread_descriptor_dropped(u, u2, d) { descriptor_dropped_implies_reclaim_frame(u, u2, d); }
+    else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) { caller_taken_over_implies_reclaim_frame(u, u2, d); }
     else if kernel_u_dangling_thread_reclaimed(u, u2, d) { dangling_reclaimed_implies_reclaim_frame(u, u2, d); }
     else { endpoint_released_implies_reclaim_frame(u, u2, d); }
 }
@@ -256,10 +256,10 @@ pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: C
     assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
     assert(u.thread_map.dom().contains(k) && u.thread_map[k].state is RUNNING);
     assert(cur_thread(u2, d) == cur_thread(u, d));
-    assert(kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d) && kill_own(u2, d) == kill_own(u, d));
-    if kill_stage(u, d) is Thread {
-        let v = kill_stage(u, d)->Thread_thread;
-        let tp = kill_target(u, d);
+    assert(kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d) && kill_own(u2, d) == kill_own(u, d));
+    if kill_process_stage(u, d) is Thread {
+        let v = kill_process_stage(u, d)->Thread_thread;
+        let tp = kill_process_target(u, d);
         assert(u.process_map.dom().contains(tp) && u.process_map[tp].owned_threads.contains(v));
         assert(u2.thread_map.dom().contains(v));
         proc_wf_at_of(u, tp);

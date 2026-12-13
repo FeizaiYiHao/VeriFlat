@@ -24,7 +24,7 @@ pub broadcast proof fn merge_2m_commit_eof_implies_region_page_left_source(pre: 
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
         source <= NUM_CPUS,
@@ -36,9 +36,9 @@ pub broadcast proof fn merge_2m_commit_eof_implies_region_page_left_source(pre: 
 {
     if pre.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).view().contains(pointer) {
         if source < NUM_CPUS {
-            allocator_free_page_ptrs_wf_cache_at(pre.allc_4k_mp, allocator_4k, source, pointer); allocator_free_4k_pages_wf_cache_at(pre.allc_4k_mp, pre.pg_arr, allocator_4k, source, pointer);
+            allocator_free_page_ptrs_wf_cache_at(pre.allc_4k_mp, allocator_4k, source, pointer); allocator_4k_free_lists_wf_cache_at(pre.allc_4k_mp, pre.pg_arr, allocator_4k, source, pointer);
         } else {
-            allocator_free_page_ptrs_wf_global_at(pre.allc_4k_mp, allocator_4k, pointer); allocator_free_4k_pages_wf_global_at(pre.allc_4k_mp, pre.pg_arr, allocator_4k, pointer);
+            allocator_free_page_ptrs_wf_global_at(pre.allc_4k_mp, allocator_4k, pointer); allocator_4k_free_lists_wf_global_at(pre.allc_4k_mp, pre.pg_arr, allocator_4k, pointer);
         }
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     }
@@ -58,7 +58,7 @@ pub proof fn merge_2m_commit_eof_implies_source_region_removed(pre: KernelK, pos
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
     ensures
@@ -89,7 +89,7 @@ pub proof fn merge_2m_commit_eof_implies_complete_head_removed(pre: KernelK, pos
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
     ensures

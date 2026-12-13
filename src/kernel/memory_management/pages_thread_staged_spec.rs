@@ -46,7 +46,7 @@ pub proof fn thread_staged_4k_pages_wf_at(thrd_mp: ThreadLockedMap, pg_arr: Page
 // ---------- 2M ----------
 
 /// Page -> thread: a page in state Owned2m is staged in its thread's 2M cache.
-pub open spec fn thread_staged_2m_pages_forward_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
+pub open spec fn thread_staged_2m_pages_page2thread_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
         index_valid(NUM_PAGES, p_i)
@@ -59,7 +59,7 @@ pub open spec fn thread_staged_2m_pages_forward_wf(thrd_mp: ThreadLockedMap, pg_
 }
 
 /// Thread -> page: a page staged in a thread's 2M cache is a valid page in state Owned2m naming that thread.
-pub open spec fn thread_staged_2m_pages_backward_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
+pub open spec fn thread_staged_2m_pages_thread2page_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.dom().contains(t)]
         thrd_mp.dom().contains(t)
@@ -75,8 +75,8 @@ pub open spec fn thread_staged_2m_pages_backward_wf(thrd_mp: ThreadLockedMap, pg
 /// 2M pages staged by threads agree with Owned2m pages in both directions.
 #[verifier::opaque]
 pub open spec fn thread_staged_2m_pages_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
-    &&& thread_staged_2m_pages_forward_wf(thrd_mp, pg_arr)
-    &&& thread_staged_2m_pages_backward_wf(thrd_mp, pg_arr)
+    &&& thread_staged_2m_pages_page2thread_wf(thrd_mp, pg_arr)
+    &&& thread_staged_2m_pages_thread2page_wf(thrd_mp, pg_arr)
 }
 
 /// A page staged in thread `thrd_ptr`'s 2M cache is a valid page owned by that thread.

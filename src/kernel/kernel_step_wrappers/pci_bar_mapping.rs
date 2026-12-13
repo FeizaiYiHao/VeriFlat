@@ -26,7 +26,7 @@ pub proof fn pagetable_unlocked_implies_projected_window_unlocked(krnl: &KernelK
     if e.lower.pagetable_window_locks.dom().contains(w) {
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt); e.wf_window_locks_va_at(w); spec_va_2m_valid_index_roundtrip(w.va);
         pagetable_window_holders_hold_pagetable_at(krnl.pt_mp, krnl.pt_lower.view(), pt, spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va),
-            e.lower.l2_owner(e.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))->Write_thread_id);
+            e.lower.l2_locking_thread(e.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))->Write_thread_id);
     }
 }
 

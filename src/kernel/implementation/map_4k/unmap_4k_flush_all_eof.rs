@@ -30,7 +30,7 @@ pub(super) proof fn cpu_outside_container_implies_no_tlb_of_container_pagetable(
     container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
     if (!krnl.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !krnl.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty())
         && !(krnl.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && cpu.view().current_pcid != pcid) {
-        reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_proc_pcid_match);
+        reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         let dirty = cpu.tlb_dirty_bitmap().spec_index(pcid).unwrap();
         container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr, prc_ptr); container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, cpu.view().owning_container, dirty.process_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, dirty.process_ptr);
@@ -56,7 +56,7 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
         let s = snaps[k];
         let step = cur_steps.view()[pre_steps.view().len() + k];
         &&& step.old_u == kernel_k_to_kernel_u(s)
-        &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
+        &&& if caller { caller_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { current_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
         &&& s.inv()
         &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
         &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -124,7 +124,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
             let s = rec[k];
             let step = post_steps.view()[mid_steps.view().len() + k];
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
+            &&& if caller { caller_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { current_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, held)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, held)
@@ -247,7 +247,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_exit(pre: KernelK, cur: KernelK, po
             let step = steps.view()[pre_steps.view().len() + k];
             let ctn_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_container;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& if caller { unmap_caller_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { unmap_4k_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
+            &&& if caller { caller_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) } else { current_process_tlb_flush_step(step.old_u, step.new_u, local_cpu) }
             &&& s.inv()
             &&& held_threads_unchanged(pre.thrd_mp, s.thrd_mp, pre_lctx)
             &&& held_processes_unchanged(pre.prc_mp, s.prc_mp, pre_lctx)

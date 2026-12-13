@@ -49,7 +49,7 @@ impl IommuTable {
         Self::l3_tables_unchanged_implies_disjoint_l3_preserved(pre, post);
         Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::unmap_4k_page_kernel_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
-        Self::unmap_4k_page_kernel_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
+        Self::unmap_4k_page_kernel_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::upper_tables_unchanged_implies_rwx_upper_level_entries_preserved(pre, post);
         Self::unmap_4k_page_kernel_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
         Self::unmap_4k_page_kernel_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p);
@@ -169,8 +169,8 @@ impl IommuTable {
         broadcast use IommuTable::disjoint_l2_implies_resolve_l2_addr_unique_at, IommuTable::wf_l2_implies_resolve_l2_target_in_l1_rev_map_at;
     }
 
-    /// EOF closure of `unmap_4k_page_kernel`: `user_only`.
-    proof fn unmap_4k_page_kernel_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr)
+    /// EOF closure of `unmap_4k_page_kernel`: `no_user_bit`.
+    proof fn unmap_4k_page_kernel_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L2Index, target_l1_p: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -182,10 +182,10 @@ impl IommuTable {
             pre.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
             Self::unmap_4k_page_kernel_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::unmap_4k_page_kernel_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `unmap_4k_page_kernel`: `table_pages_wf`.

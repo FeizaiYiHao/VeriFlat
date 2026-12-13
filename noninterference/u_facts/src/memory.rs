@@ -82,8 +82,8 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
 {
     reveal(kernel_k_to_kernel_u);
     reveal(iommu_tlb_wf);
-    reveal(iommu_root_table_process_wf);
-    reveal(page_iommu_table_wf);
+    reveal(process_iommu_root_table_wf);
+    reveal(page_mappings_iommu_table_wf);
     reveal(IommuTLB::inv);
     krnl.irt.view().user_view_eq_owners_and_attached();
     let u = kernel_k_to_kernel_u(*krnl);
@@ -100,7 +100,7 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
         let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
         let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
         assert(krnl.it_mp.spec_index(it).view().did == Some(did));
-        assert(single_tlb_subset_of_pagetable(dtlb, krnl.it_mp.spec_index(it).view()));
+        assert(single_iotlb_subset_of_iommu_table(dtlb, krnl.it_mp.spec_index(it).view()));
         assert forall|iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb[did].tlb_4k.dom().contains(iova) implies {
             let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
             let t = u.process_map[q->Some_0].iommu_table;

@@ -140,7 +140,7 @@ pub(super) proof fn publish_staged_container_root_eof_container_endpoint_relatio
         ),
     ensures
         container_endpoint_wf(post.ctn_mp, post.ep_mp),
-        thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
@@ -151,8 +151,8 @@ pub(super) proof fn publish_staged_container_root_eof_container_endpoint_relatio
         assert(forall|e: RwLockEndpointPtr| #![trigger post.ctn_mp.spec_index(container_page).view_ghost().owned_endpoints.view().contains(e)] !post.ctn_mp.spec_index(container_page).view_ghost().owned_endpoints.view().contains(e));
         reveal(container_endpoint_wf);
     };
-    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_descriptors_wf); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
 }
 
 /// The new process owns no thread and every other process keeps its threads.
@@ -224,18 +224,18 @@ pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(
         ),
     ensures
         container_endpoint_wf(post.ctn_mp, post.ep_mp),
-        thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_thread_wf(post.ctn_mp, post.thrd_mp),
         container_process_wf(post.ctn_mp, post.prc_mp),
-        per_container_process_tree_wf(post.ctn_mp, post.prc_mp),
+        container_process_tree_wf(post.ctn_mp, post.prc_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
         container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp),
         container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
         container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp),
         process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp),
-        container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
+        thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         process_thread_wf(post.prc_mp, post.thrd_mp),
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
@@ -246,13 +246,13 @@ pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(
         reveal(process_root_wf); reveal(process_children_parent_wf); reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf); reveal(process_subtree_set_wf);
         reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf);
     };
-    assert(per_container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(per_container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall(); };
+    assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall(); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { pcid_allocator_perms_wf_at(post.pcid_allc_mp, pcid_allocator_page); reveal(process_pcid_allocator_wf); };
-    assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp,)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(container_thread_scheduler_wf); };
+    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp,)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
     publish_staged_container_root_eof_container_endpoint_relations_wf(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
@@ -332,16 +332,16 @@ pub(super) proof fn publish_staged_container_root_eof_direct_invariants(
     ensures
         cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush,),
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
-        structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
         store_buffers_empty_in_step_or_off(post.cpu_op.view()),
         pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
 {
     reveal(publish_staged_container_root_eof_transition_framing);
     assert(cpu_dirty_map_process_in_cpu_container(post.ctn_mp, post.cpu_set_mp, post.cpu_arr, post.pcid_needflush, post.cpu_tlb,)) by { reveal(container_cpu_wf); reveal(cpu_dirty_map_process_in_cpu_container); };
-    assert(cpu_dirty_map_proc_pcid_match(post.prc_mp, post.cpu_arr, post.pcid_needflush, post.cpu_tlb,)) by { reveal(cpu_dirty_map_proc_pcid_match); };
+    assert(cpu_dirty_map_process_pcid_match(post.prc_mp, post.cpu_arr, post.pcid_needflush, post.cpu_tlb,)) by { reveal(cpu_dirty_map_process_pcid_match); };
     assert(cpu_dirty_map_pagetable_pcid_match(post.pt_mp, post.cpu_arr, post.pcid_needflush, post.cpu_tlb)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
 }
 
 pub(super) proof fn publish_staged_container_root_eof_iommu_invariants(
@@ -358,16 +358,16 @@ pub(super) proof fn publish_staged_container_root_eof_iommu_invariants(
             allocator_quota_4k, process_quota_4k,
         ),
     ensures
-        iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
+        process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
         iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp),
         iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
         pending_dma_covered_by_iotlb(post.iommu_tlb),
 {
     reveal(publish_staged_container_root_eof_transition_framing);
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
-    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
+    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
 }
 
@@ -379,7 +379,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
 )
     requires
         pre.memory_management_inv(),
-        container_owned_pages_forward_wf(pre.ctn_mp, pre.pg_arr),
+        container_owned_pages_container2page_wf(pre.ctn_mp, pre.pg_arr),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_ptr_valid(allocator_4k_page),
@@ -493,7 +493,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
 )
     requires
         pre.memory_management_inv(),
-        container_owned_pages_backward_wf(pre.ctn_mp, pre.pg_arr),
+        container_owned_pages_page2container_wf(pre.ctn_mp, pre.pg_arr),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_ptr_valid(allocator_4k_page),
@@ -607,7 +607,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_owned_
         post.ctn_mp.dom().contains(c_ptr),
         index_valid(NUM_PAGES, p_i),
         index_valid(NUM_PAGES, p_j),
-        page_state_2m_related(post.pg_arr.spec_index(p_i).view().view().state),
+        page_state_2m_head_or_tail(post.pg_arr.spec_index(p_i).view().view().state),
         !(post.pg_arr.spec_index(p_i).view().view().state is Merged2m),
         spec_page_index_merge_2m_valid(p_i, p_j),
     ensures
@@ -703,7 +703,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_owned_
         post.ctn_mp.dom().contains(c_ptr),
         index_valid(NUM_PAGES, p_i),
         index_valid(NUM_PAGES, p_j),
-        page_state_1g_related(post.pg_arr.spec_index(p_i).view().view().state),
+        page_state_1g_head_or_tail(post.pg_arr.spec_index(p_i).view().view().state),
         !(post.pg_arr.spec_index(p_i).view().view().state is Merged1g),
         spec_page_index_merge_1g_valid(p_i, p_j),
     ensures
@@ -777,10 +777,10 @@ pub(super) proof fn publish_staged_container_root_eof_container_page_owner_wf(
     ensures
         container_owned_pages_wf(post.ctn_mp, post.pg_arr),
 {
-    assert(container_owned_pages_forward_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_owned_pages_wf); };
-    assert(container_owned_pages_backward_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_owned_pages_wf); };
-    assert(container_owned_pages_forward_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_page_owner_forward; };
-    assert(container_owned_pages_backward_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_page_owner_backward; };
+    assert(container_owned_pages_container2page_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_owned_pages_wf); };
+    assert(container_owned_pages_page2container_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_owned_pages_wf); };
+    assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_page_owner_forward; };
+    assert(container_owned_pages_page2container_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_page_owner_backward; };
     assert(container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_owned_pages_2m_region; };
     assert(container_owned_pages_1g_region_wf(post.ctn_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_container_owned_pages_1g_region; };
     assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_wf); };
@@ -860,7 +860,7 @@ pub(super) proof fn publish_staged_container_root_eof_memory_management_inv(
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
         broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
     };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf); };
     publish_staged_container_root_eof_allocator_free_pages_wf(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
@@ -1033,15 +1033,15 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_page_object_owne
             let page = post.pg_arr.spec_index(pg_idx).view().view();
             let ptr = page_index2page_ptr(pg_idx);
             let container = post.ctn_mp.spec_index(page.owning_container);
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsThread }) ==> container.view_ghost().owned_threads.view().contains(ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }) ==> container.view_ghost().owned_endpoints.view().contains(ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }) ==> container.view_rodata().view().scheduler == ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }) ==> container.view_rodata().view().cpu_set == ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }) ==> container.view_rodata().view().allocator_ptr_4k == ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }) ==> container.view_rodata().view().allocator_ptr_2m == ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }) ==> container.view_rodata().view().allocator_ptr_1g == ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer }) ==> page.owning_container == ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }) ==> container.view_rodata().view().pcid_allocator == ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> container.view_ghost().owned_threads.view().contains(ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> container.view_ghost().owned_endpoints.view().contains(ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> container.view_rodata().view().scheduler == ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> container.view_rodata().view().cpu_set == ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> container.view_rodata().view().allocator_ptr_4k == ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> container.view_rodata().view().allocator_ptr_2m == ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> container.view_rodata().view().allocator_ptr_1g == ptr
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> page.owning_container == ptr
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> container.view_rodata().view().pcid_allocator == ptr
             &&& page.state is Unavailable ==> container.view_rodata().view().parent is None
             &&& page.state is Owned4k || page.state is Owned2m || page.state is Owned1g ==> {
                 let thrd_ptr = if page.state is Owned4k { page.state->Owned4k_thread_ptr } else if page.state is Owned2m { page.state->Owned2m_thread_ptr } else { page.state->Owned1g_thread_ptr };

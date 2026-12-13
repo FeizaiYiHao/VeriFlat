@@ -108,12 +108,12 @@ pub proof fn process_iommu_table_fields_unchanged_implies_process_iommu_table_wf
                 }) ==> process_iommu_table_wf(post, iommu_table_map),
 { reveal(process_iommu_table_wf); }
 
-pub proof fn iommu_root_table_process_wf_preserved_for_process_fields_except_quota()
+pub proof fn process_iommu_root_table_wf_preserved_for_process_fields_except_quota()
     ensures
         forall|root_table: IommuRootTable, pre: ProcessLockedMap, post: ProcessLockedMap, iommu_table_map: IommuTableLockedMap|
-            #![trigger iommu_root_table_process_wf(root_table, pre, iommu_table_map), iommu_root_table_process_wf(root_table, post, iommu_table_map)]
-            iommu_root_table_process_wf(root_table, pre, iommu_table_map) && process_invariant_fields_except_quota_unchanged(pre, post) ==> iommu_root_table_process_wf(root_table, post, iommu_table_map),
-{ reveal(iommu_root_table_process_wf); }
+            #![trigger process_iommu_root_table_wf(root_table, pre, iommu_table_map), process_iommu_root_table_wf(root_table, post, iommu_table_map)]
+            process_iommu_root_table_wf(root_table, pre, iommu_table_map) && process_invariant_fields_except_quota_unchanged(pre, post) ==> process_iommu_root_table_wf(root_table, post, iommu_table_map),
+{ reveal(process_iommu_root_table_wf); }
 
 pub proof fn pci_function_ownership_wf_preserved_for_process_fields_except_quota()
     ensures
@@ -150,9 +150,9 @@ pub proof fn iommu_tlb_wf_spec_preserved_for_process_fields_except_quota()
     ensures
         forall|iommu_tlb: IommuTLB, root_table: IommuRootTable, pre: ProcessLockedMap, post: ProcessLockedMap, iommu_table_map: IommuTableLockedMap|
             #![trigger iommu_tlb_wf(iommu_tlb, root_table, pre, iommu_table_map), iommu_tlb_wf(iommu_tlb, root_table, post, iommu_table_map)]
-            iommu_tlb_wf(iommu_tlb, root_table, pre, iommu_table_map) && iommu_root_table_process_wf(root_table, pre, iommu_table_map) && process_invariant_fields_except_quota_unchanged(pre, post)
+            iommu_tlb_wf(iommu_tlb, root_table, pre, iommu_table_map) && process_iommu_root_table_wf(root_table, pre, iommu_table_map) && process_invariant_fields_except_quota_unchanged(pre, post)
                 ==> iommu_tlb_wf(iommu_tlb, root_table, post, iommu_table_map),
-{ reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); }
+{ reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); }
 
 pub proof fn process_rodata_unchanged_implies_container_process_wf_preserved_forall()
     ensures
@@ -216,12 +216,12 @@ pub proof fn thread_invariant_fields_unchanged_implies_thread_staged_pages_wf_pr
             thread_staged_pages_wf(pre, page_array) && thread_invariant_fields_unchanged(pre, post) ==> thread_staged_pages_wf(post, page_array),
 { reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf); }
 
-pub proof fn per_container_process_tree_wf_preserved_for_process_fields_except_quota()
+pub proof fn container_process_tree_wf_preserved_for_process_fields_except_quota()
     ensures
         forall|container_map: ContainerLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap|
-            #![trigger per_container_process_tree_wf(container_map, pre), per_container_process_tree_wf(container_map, post)]
-            per_container_process_tree_wf(container_map, pre) && container_process_wf(container_map, pre) && process_invariant_fields_except_quota_unchanged(pre, post) ==> per_container_process_tree_wf(container_map, post),
-{ reveal(per_container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall(); }
+            #![trigger container_process_tree_wf(container_map, pre), container_process_tree_wf(container_map, post)]
+            container_process_tree_wf(container_map, pre) && container_process_wf(container_map, pre) && process_invariant_fields_except_quota_unchanged(pre, post) ==> container_process_tree_wf(container_map, post),
+{ reveal(container_process_tree_wf); reveal(container_process_wf); process_no_change_to_tree_fields_implies_wf_forall(); }
 
 pub proof fn process_pagetable_fields_unchanged_implies_process_cpu_wf_preserved_forall()
     ensures
@@ -261,7 +261,7 @@ pub proof fn cpu_dirty_map_wf_preserved_for_process_fields_except_quota()
             #![trigger cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, pagetable_map, needflush), cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, pagetable_map, needflush)]
             cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, pagetable_map, needflush) && process_cpu_wf(pre, cpu_array) && container_cpu_wf(container_map, cpu_set_map, cpu_array) && process_invariant_fields_except_quota_unchanged(pre, post)
                 ==> cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, pagetable_map, needflush),
-{ reveal(cpu_dirty_map_proc_pcid_match); }
+{ reveal(cpu_dirty_map_process_pcid_match); }
 
 pub proof fn process_pagetable_match_preserved_for_pagetable_fields_eq(process_map: ProcessLockedMap, old_pagetable_map: PageTableLockedMap, new_pagetable_map: PageTableLockedMap)
     requires

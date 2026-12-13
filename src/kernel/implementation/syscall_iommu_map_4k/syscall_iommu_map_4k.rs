@@ -18,7 +18,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -28,7 +28,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -50,7 +50,7 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
     let Tracked(iommu_table_lock_perm) = locked.iommu_table_lock_perm;
     let Tracked(window_perms) = locked.window_perms;
     let (ctn_ptr, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr) = (locked.container_ptr, locked.process_ptr, locked.thread_ptr, locked.pagetable_ptr, locked.iommu_table_ptr);
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Mmap4kDirectory::None })), Tracked(&*lctx),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None })), Tracked(&*lctx),
         Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;
     proof {

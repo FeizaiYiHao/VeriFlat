@@ -3,9 +3,9 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_pci_bar_spec::*;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_map_4k::map_4k::{unmap_4k_spec::unmap_4k_tlb_flush_step, mmap_4k_build_structure_spec::{map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
+use veriflat_map_4k::map_4k::{unmap_4k_spec::current_process_tlb_flush_step, mmap_4k_build_structure_spec::{map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::map_4k::{unmap_4k_spec::unmap_4k_tlb_flush_step, mmap_4k_build_structure_spec::{map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
+use crate::kernel::implementation::map_4k::{unmap_4k_spec::current_process_tlb_flush_step, mmap_4k_build_structure_spec::{map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
 
 verus! {
 /// The entry state's K facts on the running thread's cpu, process, pagetable, and the BAR table decide the BAR map result `ret`.
@@ -22,7 +22,7 @@ pub(super) proof fn map_pci_bar_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
             let bars = krnl.pci_bars.view();
             let idx = spec_va2index(va);
-            let slot_ok = slot < bars.len() && bars[slot as int].spec_chunk_2m(index) is Some;
+            let slot_ok = slot < bars.len() && bars[slot as int].spec_page_2m(index) is Some;
             let owned = table.higher.pci.view().dom().contains(bars[slot as int].bdf);
             let free = !table.mapping_1g().dom().contains(spec_index2va((idx.0, idx.1, 0, 0))) && !table.mapping_2m().dom().contains(va)
                 && forall|l1i: L1Index| #![trigger table.mapping_4k().dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))] pei_valid(l1i)
@@ -173,7 +173,7 @@ pub(super) proof fn map_pci_bar_2m_enter_step_from_k(
             &&& krnl.pt_mp.dom().contains(pagetable_ptr)
             &&& !krnl.pt_mp.spec_index(pagetable_ptr).locked()
             &&& table.leaves_present()
-            &&& slot < bars.len() && bars[slot as int].spec_chunk_2m(index) is Some
+            &&& slot < bars.len() && bars[slot as int].spec_page_2m(index) is Some
             &&& table.higher.pci.view().dom().contains(bars[slot as int].bdf)
             &&& !table.mapping_1g().dom().contains(spec_index2va((idx.0, idx.1, 0, 0)))
             &&& !table.mapping_2m().dom().contains(va)
@@ -307,7 +307,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
             let entry_u = kernel_k_to_kernel_u(*entry);
             let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr,
                 ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
-            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_cleared(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
+            &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
             &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
@@ -324,7 +324,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
         steps.view()[0] == before[0],
 {
     map_pci_bar_2m_l1_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va, Mmap2mDirectory::None, false);
-    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(unmap_4k_tlb_flush_step);
+    reveal(map_pci_bar_2m_trace_after_range); reveal(map_pci_bar_2m_range_step); reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container, from the step's
@@ -435,7 +435,7 @@ pub(super) proof fn map_pci_bar_2m_trace_exit_step(
         entry_k.thrd_mp.dom().contains(thrd_ptr),
         entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         slot < entry_k.pci_bars.view().len(),
-        entry_k.pci_bars.view()[slot as int].spec_chunk_2m(index) == Some(addr),
+        entry_k.pci_bars.view()[slot as int].spec_page_2m(index) == Some(addr),
         f == entry_k.pci_bars.view()[slot as int].bdf,
         entry == (MapEntry { is_io: true, addr, write: true, execute_disable: true, present: true, owning_container: Ghost(ctn_ptr) }),
     ensures map_pci_bar_2m_syscall_trace(steps.view(), cpu_id, slot, index, va),

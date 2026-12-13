@@ -31,14 +31,14 @@ pub proof fn kill_step_pre_implies_kill_holds(u: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_process_step_pre(u, d),
     ensures
         in_kill(u, d), kill_walking(u, d), kill_holds(u, d), kill_walk_holds(u, d), kill_ctn(u, d) ==> kc_holds(u, d),
-        kill_target(u, d) != kill_own(u, d), kill_killer(u, d) == u.cpu_array[d as int].current_thread->Some_0,
-        u.thread_map.dom().contains(kill_killer(u, d)), proc_wf_at(u, kill_target(u, d)), proc_wf_at(u, kill_own(u, d)),
+        kill_process_target(u, d) != kill_own(u, d), kill_killer(u, d) == u.cpu_array[d as int].current_thread->Some_0,
+        u.thread_map.dom().contains(kill_killer(u, d)), proc_wf_at(u, kill_process_target(u, d)), proc_wf_at(u, kill_own(u, d)),
 {
     reveal(kill_process_step_pre);
     assert(in_kill(u, d));
     assert(kill_walking(u, d));
     kill_holds_at(u, d);
-    proc_wf_at_of(u, kill_target(u, d));
+    proc_wf_at_of(u, kill_process_target(u, d));
     proc_wf_at_of(u, kill_own(u, d));
 }
 
@@ -46,13 +46,13 @@ pub proof fn kill_step_pre_implies_kill_holds(u: KernelU, d: CpuId)
 pub proof fn in_kill_implies_killer_at(u: KernelU, d: CpuId, p: RwLockProcessPtr, st: KillStage)
     requires in_kill(u, d), kill_walking(u, d),
     ensures
-        kill_killer_at(u, d, p, st).syscall_progress is Some,
-        kill_killer_at(u, d, p, st).syscall_progress->Some_0 is KillProcess || kill_killer_at(u, d, p, st).syscall_progress->Some_0 is KillContainer,
-        (kill_killer_at(u, d, p, st).syscall_progress->Some_0 is KillContainer) == kill_ctn(u, d),
-        kill_ctn(u, d) ==> kill_killer_at(u, d, p, st).syscall_progress == Some(SyscallProgress::KillContainer {
+        kill_process_killer_at(u, d, p, st).syscall_progress is Some,
+        kill_process_killer_at(u, d, p, st).syscall_progress->Some_0 is KillProcess || kill_process_killer_at(u, d, p, st).syscall_progress->Some_0 is KillContainer,
+        (kill_process_killer_at(u, d, p, st).syscall_progress->Some_0 is KillContainer) == kill_ctn(u, d),
+        kill_ctn(u, d) ==> kill_process_killer_at(u, d, p, st).syscall_progress == Some(SyscallProgress::KillContainer {
             container: kc_target(u, d), stage: ContainerKillStage::Process { process: p, stage: st } }),
-        !kill_ctn(u, d) ==> kill_killer_at(u, d, p, st).syscall_progress == kill_progress(p, st),
-        kill_killer_at(u, d, p, st) == (ThreadU { syscall_progress: kill_killer_at(u, d, p, st).syscall_progress, ..cur_thread(u, d) }),
+        !kill_ctn(u, d) ==> kill_process_killer_at(u, d, p, st).syscall_progress == kill_process_progress(p, st),
+        kill_process_killer_at(u, d, p, st) == (ThreadU { syscall_progress: kill_process_killer_at(u, d, p, st).syscall_progress, ..cur_thread(u, d) }),
 {}
 
 /// A step that keeps the killer's cpu, target, and the lock, mark, ancestors, and container of every process, and every
@@ -60,9 +60,9 @@ pub proof fn in_kill_implies_killer_at(u: KernelU, d: CpuId, p: RwLockProcessPtr
 /// every container it marked on its chain.
 proof fn kill_same_target_implies_holds(u: KernelU, u2: KernelU, d: CpuId)
     requires
-        kill_world_inv(u), in_kill(u, d), kill_walking(u, d), kill_holds(u, d), kill_target(u, d) != kill_own(u, d),
+        kill_world_inv(u), in_kill(u, d), kill_walking(u, d), kill_holds(u, d), kill_process_target(u, d) != kill_own(u, d),
         u2.cpu_array[d as int] == u.cpu_array[d as int], in_kill(u2, d), kill_walking(u2, d), cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state,
-        kill_target(u2, d) == kill_target(u, d), kill_stage_ok(u2, d), u2.process_map.dom() == u.process_map.dom(),
+        kill_process_target(u2, d) == kill_process_target(u, d), kill_stage_ok(u2, d), u2.process_map.dom() == u.process_map.dom(),
         kill_ctn(u2, d) == kill_ctn(u, d), kill_ctn(u, d) ==> kc_target(u2, d) == kc_target(u, d), ctns_shape_same(u, u2),
         forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) ==> u2.process_map[p].lock_state == u.process_map[p].lock_state
             && u2.process_map[p].killed == u.process_map[p].killed && u2.process_map[p].uppertree_seq == u.process_map[p].uppertree_seq
@@ -76,14 +76,14 @@ proof fn kill_same_target_implies_holds(u: KernelU, u2: KernelU, d: CpuId)
             u2.container_map.dom().contains(x) && u2.container_map[x].killed && u2.container_map[x].lock_state == (LockStateU::WriteLocked { writer: d })
                 ==> in_kill(u2, d) && kill_ctn(u2, d) && kc_on_chain(u2, d, x),
 {
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let pp = kill_own(u, d);
     assert(kill_walk_holds(u, d));
     assert(kill_own(u2, d) == pp);
     assert(u2.process_map[pp].lock_state == u.process_map[pp].lock_state && u2.process_map[pp].killed == u.process_map[pp].killed);
     assert(u2.process_map[tp].lock_state == u.process_map[tp].lock_state && u2.process_map[tp].uppertree_seq == u.process_map[tp].uppertree_seq);
-    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q)]
-        u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
+    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q)]
+        u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
         implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: d }) by {
         assert(u.process_map[tp].uppertree_seq.contains(q));
         assert(kill_ctn(u, d) || u.process_map[q].uppertree_seq.contains(pp));
@@ -170,9 +170,9 @@ proof fn kill_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId, child_index:
     assert(ch != pp) by { assert(u.process_map[ch].uppertree_seq.len() == u.process_map[pp].uppertree_seq.len() + 1); };
     assert(!in_kill(u, d));
     assert(in_kill(u2, d));
-    assert(kill_target(u2, d) == ch && kill_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
-    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q)]
-        u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q) && u2.process_map[q].uppertree_seq.contains(pp)
+    assert(kill_process_target(u2, d) == ch && kill_process_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
+    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q)]
+        u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q) && u2.process_map[q].uppertree_seq.contains(pp)
         implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: d }) by {
         push_contains_implies_contains_or_last(u.process_map[pp].uppertree_seq, pp, q);
         ancestors_acyclic(u, pp, q);
@@ -199,7 +199,7 @@ proof fn kill_mark_child_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); reveal(kernel_u_cpu_ownership_wf);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let pp = kill_own(u, d);
     let t = u.process_map[tp];
     let k = kill_killer(u, d);
@@ -216,9 +216,9 @@ proof fn kill_mark_child_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     }
     assert(ch != pp && ch != tp);
     assert(in_kill(u2, d) && kill_walking(u2, d));
-    assert(kill_target(u2, d) == ch && kill_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
-    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q)]
-        u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
+    assert(kill_process_target(u2, d) == ch && kill_process_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
+    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q)]
+        u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
         implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: d }) by {
         push_contains_implies_contains_or_last(t.uppertree_seq, tp, q);
     };
@@ -250,14 +250,14 @@ proof fn kill_dangling_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_dangling_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let t = u.process_map[tp];
     let k = kill_killer(u, d);
     let v = t.owned_threads[0];
     assert(t.owned_threads.contains(v));
     assert(thread_wf_at(u.thread_map[v]));
     assert(v != k);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
     kill_same_target_implies_holds(u, u2, d);
@@ -275,7 +275,7 @@ proof fn kill_mark_thread_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_mark_thread_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let t = u.process_map[tp];
     let k = kill_killer(u, d);
     let v = t.owned_threads[0];
@@ -283,7 +283,7 @@ proof fn kill_mark_thread_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(thread_wf_at(u.thread_map[v]));
     assert(v != k);
     in_kill_implies_killer_at(u, d, tp, KillStage::Thread { thread: v });
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == (KillStage::Thread { thread: v }));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == (KillStage::Thread { thread: v }));
     assert(kill_victim_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -299,13 +299,13 @@ proof fn kill_dequeue_scheduled_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessDequeueScheduled, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_dequeue_scheduled_step);
+    reveal(kill_process_kill_scheduled_victim_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let k = kill_killer(u, d);
-    let v = kill_stage(u, d)->Thread_thread;
+    let v = kill_process_stage(u, d)->Thread_thread;
     assert(v != k);
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_victim_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -321,13 +321,13 @@ proof fn kill_dequeue_endpoint_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessDequeueEndpoint, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_dequeue_endpoint_step);
+    reveal(kill_process_kill_waiting_victim_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let k = kill_killer(u, d);
-    let v = kill_stage(u, d)->Thread_thread;
+    let v = kill_process_stage(u, d)->Thread_thread;
     assert(v != k);
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_victim_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -343,15 +343,15 @@ proof fn kill_cpu_to_idle_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_cpu_to_idle_step);
+    reveal(kill_process_kill_running_victim_step);
     reveal(kernel_u_cpu_ownership_wf);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let k = kill_killer(u, d);
-    let v = kill_stage(u, d)->Thread_thread;
+    let v = kill_process_stage(u, d)->Thread_thread;
     assert(v != k);
     assert(u2.cpu_array[d as int] == u.cpu_array[d as int]);
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_victim_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -367,13 +367,13 @@ proof fn kill_zombie_victim_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessZombieVictim, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_zombie_victim_step);
+    reveal(kill_process_kill_zombie_victim_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let k = kill_killer(u, d);
-    let v = kill_stage(u, d)->Thread_thread;
+    let v = kill_process_stage(u, d)->Thread_thread;
     assert(v != k);
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_victim_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -392,12 +392,12 @@ proof fn kill_unlink_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_unlink_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
-    let v = kill_stage(u, d)->Thread_thread;
+    let v = kill_process_stage(u, d)->Thread_thread;
     assert(v != k);
     in_kill_implies_killer_at(u, d, tp, KillStage::Walk);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == KillStage::Walk);
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == KillStage::Walk);
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
     kill_same_target_implies_holds(u, u2, d);
@@ -415,10 +415,10 @@ proof fn kill_lock_table_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_lock_table_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
     in_kill_implies_killer_at(u, d, tp, KillStage::Reclaim { flushed: false });
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == (KillStage::Reclaim { flushed: false }));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == (KillStage::Reclaim { flushed: false }));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -435,11 +435,11 @@ proof fn kill_table_hidden_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessTableHidden, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_table_hidden_step); reveal(process_table_hidden_step);
+    reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == kill_stage(u, d));
+    let tp = kill_process_target(u, d);
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -453,7 +453,7 @@ proof fn kill_tlb_cleared_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessTlbCleared, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kernel_u_cpu_tlb_cleared);
+    reveal(kernel_u_cpu_tlb_pcid_flushed);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     assert(u2.process_map == u.process_map && u2.thread_map == u.thread_map && u2.cpu_array == u.cpu_array);
@@ -471,10 +471,10 @@ proof fn kill_flushed_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_flushed_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
     in_kill_implies_killer_at(u, d, tp, KillStage::Reclaim { flushed: true });
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == (KillStage::Reclaim { flushed: true }));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == (KillStage::Reclaim { flushed: true }));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -493,14 +493,14 @@ proof fn kill_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_iommu_leaf_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
     kill_same_target_implies_holds(u, u2, d);
     proc_shapes_same_implies_processes_wf(u, u2);
-    assert(table_killer(u2, d) && table_killer_proc(u2, d) == kill_target(u, d));
-    assert(kill_target_table_step(u, u2, d, kill_target(u, d)));
+    assert(table_killer(u2, d) && table_killer_proc(u2, d) == kill_process_target(u, d));
+    assert(kill_target_table_step(u, u2, d, kill_process_target(u, d)));
 }
 
 proof fn kill_refund_implies_post(u: KernelU, u2: KernelU, d: CpuId)
@@ -528,12 +528,12 @@ proof fn kill_quota_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_quota_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
-    let st = kill_stage(u, d);
+    let st = kill_process_stage(u, d);
     let size = kill_process_quota_stage_after(st)->Some_0->Quota_returned;
     in_kill_implies_killer_at(u, d, tp, KillStage::Quota { returned: size });
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == (KillStage::Quota { returned: size }));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == (KillStage::Quota { returned: size }));
     assert(kill_stage_flushed(st));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
@@ -553,10 +553,10 @@ proof fn kill_unlock_table_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_unlock_table_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
-    in_kill_implies_killer_at(u, d, tp, KillStage::Zombie);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == KillStage::Zombie);
+    in_kill_implies_killer_at(u, d, tp, KillStage::TablesEmptied);
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == KillStage::TablesEmptied);
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -576,10 +576,10 @@ proof fn kill_zombify_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_zombify_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
     in_kill_implies_killer_at(u, d, tp, KillStage::Retire);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == KillStage::Retire);
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == KillStage::Retire);
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -599,10 +599,10 @@ proof fn kill_zombie_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_zombie_retire_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let k = kill_killer(u, d);
     in_kill_implies_killer_at(u, d, tp, KillStage::Retire);
-    assert(in_kill(u2, d) && kill_target(u2, d) == tp && kill_stage(u2, d) == KillStage::Retire);
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == KillStage::Retire);
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -620,7 +620,7 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 {
     reveal(kill_process_retire_step); reveal(kernel_u_process_ownership_wf); reveal(kernel_u_cpu_ownership_wf);
     kill_step_pre_implies_kill_holds(u, d);
-    let tp = kill_target(u, d);
+    let tp = kill_process_target(u, d);
     let pp = kill_own(u, d);
     let t = u.process_map[tp];
     let k = kill_killer(u, d);
@@ -641,7 +641,7 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(u.process_map[par].killed || par == pp);
     assert(u.process_map[par].lock_state == (LockStateU::WriteLocked { writer: d }));
     in_kill_implies_killer_at(u, d, par, KillStage::Walk);
-    assert(in_kill(u2, d) && kill_walking(u2, d) && kill_target(u2, d) == par && kill_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
+    assert(in_kill(u2, d) && kill_walking(u2, d) && kill_process_target(u2, d) == par && kill_process_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
     assert(u2.process_map.dom() =~= u.process_map.dom().remove(tp));
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) implies {
         &&& u2.process_map[p].lock_state == u.process_map[p].lock_state && u2.process_map[p].killed == u.process_map[p].killed
@@ -655,8 +655,8 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d)
         implies u2.process_map.dom().contains(p) && proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p]) by {};
     // The killer's holds at the parent.
-    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q)]
-        u2.process_map.dom().contains(q) && u2.process_map[kill_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
+    assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q)]
+        u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.process_map[q].uppertree_seq.contains(pp))
         implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: d }) by {
         push_contains_implies_contains_or_last(u.process_map[par].uppertree_seq, par, q);
     };
@@ -712,7 +712,7 @@ proof fn kill_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     let k = cpu.current_thread->Some_0;
     assert(in_kill(u, d));
     kill_holds_at(u, d);
-    assert(kill_target(u, d) == pp);
+    assert(kill_process_target(u, d) == pp);
     proc_wf_at_of(u, pp);
     assert(!in_kill(u2, d));
     assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p].killed]
@@ -739,7 +739,7 @@ proof fn kill_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     reveal(kill_process_unown_functions_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
-    assert(in_kill(u2, d) && kill_target(u2, d) == kill_target(u, d) && kill_stage(u2, d) == kill_stage(u, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_stage_ok(u2, d));
     assert(u2.container_map.dom() =~= u.container_map.dom());
     assert(ctns_shape_same(u, u2));
@@ -753,10 +753,10 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     requires kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures
         kill_process_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
-        killed_thread_reclaim_within_container(u, u2, d, u.process_map[kill_target(u, d)].owning_container),
-        l is KillProcessDescriptorDropped ==> kernel_u_killed_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_caller_woken(u, u2, d),
-        l is KillProcessCallerTakenOver ==> kernel_u_killed_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
-        l is KillProcessEndpointReleased ==> kernel_u_killed_endpoint_released(u, u2, d),
+        killed_thread_reclaim_within_container(u, u2, d, u.process_map[kill_process_target(u, d)].owning_container),
+        l is KillProcessDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
+        l is KillProcessCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
+        l is KillProcessEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
 {
     match l {
         StepLabel::KillProcessDescriptorDropped => {},

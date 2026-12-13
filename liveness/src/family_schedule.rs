@@ -18,7 +18,7 @@ pub open spec fn schedule_call_trace_ok(call: ScheduleCall, t: Seq<KernelStep>, 
     t.len() == 0 || match call {
         ScheduleCall::Schedule { flushed_pcid } => schedule_syscall_trace(t, t[0].old_u, t[0].new_u, c, true, flushed_pcid),
         ScheduleCall::RebalancePull => rebalance_pull_syscall_trace(t, t[0].old_u, t[0].new_u, c, true),
-        ScheduleCall::OrphanPull { cursor } => orphan_pull_syscall_trace(t, t[0].old_u, t[0].new_u, c, cursor, true),
+        ScheduleCall::OrphanPull { cursor } => rebalance_orphan_pull_syscall_trace(t, t[0].old_u, t[0].new_u, c, cursor, true),
     }
 }
 
@@ -27,7 +27,7 @@ pub open spec fn schedule_call_bound(call: ScheduleCall) -> nat { 1 }
 pub proof fn schedule_call_trace_ok_implies_len_bounded(call: ScheduleCall, t: Seq<KernelStep>, c: CpuId)
     requires schedule_call_trace_ok(call, t, c),
     ensures t.len() <= schedule_call_bound(call),
-{ reveal(schedule_syscall_trace); reveal(rebalance_pull_syscall_trace); reveal(orphan_pull_syscall_trace); }
+{ reveal(schedule_syscall_trace); reveal(rebalance_pull_syscall_trace); reveal(rebalance_orphan_pull_syscall_trace); }
 
 /// A switch, pull, or orphan pull step of `d` keeps every other cpu, every lock, and every pagetable; `d` is unlocked before and after.
 pub proof fn schedule_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
@@ -38,7 +38,7 @@ pub proof fn schedule_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, 
     match l {
         StepLabel::Schedule { flushed_pcid } => { reveal(schedule_step_pre); reveal(kernel_u_context_switch_changed); },
         StepLabel::RebalancePull => { reveal(rebalance_pull_step_pre); reveal(kernel_u_rebalance_pull_changed); },
-        StepLabel::OrphanPull { cursor } => { reveal(orphan_pull_step_pre); reveal(kernel_u_orphan_pull_changed); },
+        StepLabel::OrphanPull { cursor } => { reveal(rebalance_orphan_pull_step_pre); reveal(kernel_u_rebalance_orphan_pull_changed); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {

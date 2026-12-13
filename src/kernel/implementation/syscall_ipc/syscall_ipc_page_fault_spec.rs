@@ -35,7 +35,7 @@ pub open spec fn page_fault_syscall_trace(
         &&& trace.len() == 0
         &&& post == pre
     } else {
-        ipc_call_syscall_trace(trace, pre, post, cpu_id, thread.pager_endpoint_index->Some_0, true, IPCPayLoad::PageFault { error_code, addr, rip }, flushed_default_pcid,
+        ipc_call_syscall_trace(trace, pre, post, cpu_id, thread.pager_endpoint_index->Some_0, true, IpcPayload::PageFault { error_code, addr, rip }, flushed_default_pcid,
             flushed_pcid, ret)
     }
 }

@@ -19,13 +19,13 @@ pub open spec fn reclaim_label(l: StepLabel) -> bool { kill_reclaim_label(l) || 
 
 /// `c` may take reclaim steps: it is inside a kill away from its own process, or inside an exit at its descriptor stage.
 pub open spec fn reclaimer(u: KernelU, c: CpuId) -> bool {
-    ||| in_kill(u, c) && kill_walking(u, c) && kill_target(u, c) != kill_own(u, c)
+    ||| in_kill(u, c) && kill_walking(u, c) && kill_process_target(u, c) != kill_own(u, c)
     ||| in_exit(u, c) && cur_thread(u, c).syscall_progress->Some_0 is ThreadExit
 }
 
 /// The container whose threads reclaimer `c` may change: its target's for a kill, its own for an exit.
 pub open spec fn reclaim_container(u: KernelU, c: CpuId) -> RwLockContainerPtr {
-    if in_kill(u, c) { u.process_map[kill_target(u, c)].owning_container } else { cur_thread(u, c).owning_container }
+    if in_kill(u, c) { u.process_map[kill_process_target(u, c)].owning_container } else { cur_thread(u, c).owning_container }
 }
 
 /// `t` is a killed thread of the reclaimed container that `c` write-holds and that no process lists any more (the kernel
@@ -67,9 +67,9 @@ proof fn descriptor_dropped_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr, i:
         u.endpoint_map.dom().contains(u.thread_map[t].endpoint_descriptors[i]->Some_0),
         u.endpoint_map[u.thread_map[t].endpoint_descriptors[i]->Some_0].lock_state is Unlocked,
         u.endpoint_map[u.thread_map[t].endpoint_descriptors[i]->Some_0].owning_threads.len() > 1,
-    ensures kernel_u_killed_descriptor_dropped(u, u2, c), reclaim_changes_only(u, u2, t, t),
+    ensures kernel_u_killed_thread_descriptor_dropped(u, u2, c), reclaim_changes_only(u, u2, t, t),
 {
-    reveal(kernel_u_killed_descriptor_dropped);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
     let th = u.thread_map[t];
     let e = th.endpoint_descriptors[i]->Some_0;
     let ep = u.endpoint_map[e];
@@ -97,9 +97,9 @@ proof fn endpoint_released_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr, i: 
         u.endpoint_map[u.thread_map[t].endpoint_descriptors[i]->Some_0].lock_state is Unlocked,
         u.endpoint_map[u.thread_map[t].endpoint_descriptors[i]->Some_0].owning_threads == set![(t, i as EndpointIdx)],
         u.endpoint_map[u.thread_map[t].endpoint_descriptors[i]->Some_0].queue == Seq::<RwLockThreadPtr>::empty(),
-    ensures kernel_u_killed_endpoint_released(u, u2, c), reclaim_changes_only(u, u2, t, t),
+    ensures kernel_u_killed_thread_last_descriptor_released(u, u2, c), reclaim_changes_only(u, u2, t, t),
 {
-    reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let th = u.thread_map[t];
     let e = th.endpoint_descriptors[i]->Some_0;
     let ep = u.endpoint_map[e];
@@ -127,9 +127,9 @@ proof fn caller_woken_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> (u2: 
         u.thread_map[t].caller is Some, u.thread_map.dom().contains(u.thread_map[t].caller->Some_0),
         u.thread_map[u.thread_map[t].caller->Some_0].state is WAITING_REPLY, u.thread_map[u.thread_map[t].caller->Some_0].lock_state is Unlocked,
         u.thread_map[u.thread_map[t].caller->Some_0].callee == Some(t),
-    ensures kernel_u_killed_caller_woken(u, u2, c), reclaim_changes_only(u, u2, t, u.thread_map[t].caller->Some_0),
+    ensures kernel_u_killed_thread_caller_woken(u, u2, c), reclaim_changes_only(u, u2, t, u.thread_map[t].caller->Some_0),
 {
-    reveal(kernel_u_killed_caller_woken);
+    reveal(kernel_u_killed_thread_caller_woken);
     let th = u.thread_map[t];
     let cl = th.caller->Some_0;
     let caller = u.thread_map[cl];
@@ -156,9 +156,9 @@ proof fn caller_taken_over_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> 
         u.thread_map[t].caller is Some, u.thread_map.dom().contains(u.thread_map[t].caller->Some_0),
         u.thread_map[u.thread_map[t].caller->Some_0].state is DANGLING, u.thread_map[u.thread_map[t].caller->Some_0].lock_state is Unlocked,
         u.thread_map[u.thread_map[t].caller->Some_0].callee == Some(t),
-    ensures kernel_u_killed_caller_taken_over(u, u2, c), reclaim_changes_only(u, u2, t, u.thread_map[t].caller->Some_0),
+    ensures kernel_u_killed_thread_dangling_caller_taken_over(u, u2, c), reclaim_changes_only(u, u2, t, u.thread_map[t].caller->Some_0),
 {
-    reveal(kernel_u_killed_caller_taken_over);
+    reveal(kernel_u_killed_thread_dangling_caller_taken_over);
     let th = u.thread_map[t];
     let cl = th.caller->Some_0;
     let caller = u.thread_map[cl];

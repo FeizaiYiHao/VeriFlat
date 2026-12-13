@@ -23,7 +23,7 @@ verus! {
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(steps).snapshot_k().inv(),
             typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
@@ -45,7 +45,7 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
             !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -59,8 +59,8 @@ verus! {
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             old(krnl).thrd_mp.dom().contains(caller_ptr),
@@ -70,8 +70,8 @@ verus! {
             old(krnl).thrd_mp.spec_index(caller_ptr).view().state is DANGLING,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
-            old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
             old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
             old(lctx).thread_lock_map().dom() =~= set![thrd_ptr, caller_ptr],
             old(lctx).page_lock_map().dom().is_empty(),
@@ -100,7 +100,7 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -112,16 +112,16 @@ verus! {
                 let last = trace.len() - 1;
                 &&& trace.len() >= n + 3
                 &&& trace[n].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())
-                &&& ipc_reply_wake_dangling_caller_step_pre(trace[n].old_u, cpu_id)
-                &&& ipc_reply_dangling_caller_taken_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
+                &&& ipc_reply_wake_take_over_step_pre(trace[n].old_u, cpu_id)
+                &&& ipc_reply_dangling_caller_take_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
                 &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(reclaim@.0), cpu_id, reclaim@.1, reclaim@.2,
                     reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container)
-                &&& ipc_reply_dangling_caller_held_step_pre(kernel_k_to_kernel_u(reclaim@.0), cpu_id)
+                &&& ipc_reply_dangling_caller_release_step_pre(kernel_k_to_kernel_u(reclaim@.0), cpu_id)
                 &&& reclaim@.0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr) && reclaim@.0.thrd_mp.dom().contains(thrd_ptr)
                 &&& reclaim@.0.thrd_mp.spec_index(thrd_ptr).view().owning_container == reclaim@.0.thrd_mp.spec_index(caller_ptr).view().owning_container
                 &&& reclaim@.0.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::ReplyDangling { .. })
-                &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
-                &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, trace[last].new_u, cpu_id)
+                &&& ipc_reply_dangling_caller_release_step_pre(trace[last].old_u, cpu_id)
+                &&& ipc_reply_dangling_caller_release_step(trace[last].old_u, trace[last].new_u, cpu_id)
                 &&& trace[last].new_u == kernel_k_to_kernel_u(*final(krnl))
             }),
     {
@@ -134,8 +134,8 @@ verus! {
             kernel_cpu_thread_lock_states_changed_implies_u_step(&pre_k, &held_k, &entry_lctx, cpu_id, thrd_ptr, None);
             kernel_dangling_caller_taken_over_implies_u_step(&held_k, &taken_k, thrd_ptr, caller_ptr, None, cpu_id);
             kernel_thread_syscall_progress_changed_implies_u_step(&taken_k, &*krnl, thrd_ptr);
-            ipc_reply_wake_dangling_caller_step_pre_from_k(&pre_k, cpu_id, prc_ptr, thrd_ptr, caller_ptr);
-            ipc_reply_wake_dangling_caller_taken_over_step_from_u(kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(held_k), kernel_k_to_kernel_u(taken_k), kernel_k_to_kernel_u(*krnl), cpu_id,
+            ipc_reply_wake_take_over_step_pre_from_k(&pre_k, cpu_id, prc_ptr, thrd_ptr, caller_ptr);
+            ipc_reply_wake_dangling_caller_take_over_step_from_u(kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(held_k), kernel_k_to_kernel_u(taken_k), kernel_k_to_kernel_u(*krnl), cpu_id,
                 thrd_ptr, caller_ptr);
             assert(kernel_thread_state_changed(&pre_k, &*krnl, caller_ptr)) by { reveal(kernel_thread_state_changed); };
             krnl.kernel_step_boundary_thread_state_changed(&mut *lctx, &mut *steps, caller_ptr, ThreadState::DANGLING, ThreadState::KILLED);
@@ -145,7 +145,7 @@ verus! {
         let ghost reclaim_before = steps.view();
         proof {
             process_cpu_wf_at(reclaim_k.prc_mp, reclaim_k.cpu_arr, cpu_id);
-            ipc_reply_dangling_caller_held_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr);
+            ipc_reply_dangling_caller_release_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, thrd_ptr);
         }
         reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_lock_perm));
         let ghost release_k = *krnl;
@@ -153,7 +153,7 @@ verus! {
         let ghost release_before = steps.view();
         proof {
             process_cpu_wf_at(release_k.prc_mp, release_k.cpu_arr, cpu_id);
-            ipc_reply_dangling_caller_held_step_pre_from_k(&release_k, &release_lctx, cpu_id, prc_ptr, thrd_ptr);
+            ipc_reply_dangling_caller_release_step_pre_from_k(&release_k, &release_lctx, cpu_id, prc_ptr, thrd_ptr);
         }
         krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_lock_perm));
         let ghost cleared_k = *krnl;
@@ -164,7 +164,7 @@ verus! {
             kernel_thread_syscall_progress_changed_implies_u_step(&release_k, &cleared_k, thrd_ptr);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&cleared_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             kernel_cpu_and_thread_unlocked_implies_u_step(&cleared_k, &*krnl, cpu_id, thrd_ptr);
-            ipc_reply_dangling_caller_released_step_from_u(kernel_k_to_kernel_u(release_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr,
+            ipc_reply_dangling_caller_release_step_from_u(kernel_k_to_kernel_u(release_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr,
                 krnl.cpu_op.view().view()[cpu_id as int]);
             assert(release_before[reclaim_before.len() - 1] == reclaim_before[reclaim_before.len() - 1]) by { kernel_steps_prefix_unchanged_index(reclaim_before, release_before, reclaim_before.len() - 1); };
             assert_seqs_equal!(steps.view().drop_last(), release_before);
@@ -176,7 +176,7 @@ verus! {
     /// caller `caller_ptr`: reject a killed caller, reclaim the dangling thread of a killed caller and fail with `ErrorIpcCallerKilled`,
     /// or schedule the live caller on shard `cpu_id` of its container's scheduler with the reply result of `payload` for it and keep running.
     fn ipc_reply_wake_entry_locked(
-        krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, payload: IPCPayLoad,
+        krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, payload: IpcPayload,
         prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, Ghost(entry_lctx): Ghost<LocalContext>,
         Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(thread_lock_perm): Tracked<LockPerm>,
     ) -> (ret: RetValueType)
@@ -185,7 +185,7 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             payload is Empty || payload is Usize,
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(steps).snapshot_k().inv(),
             typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
@@ -198,7 +198,7 @@ verus! {
             old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
             !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
             old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
             cpu_lock_perm.state() is WriteLock,
@@ -217,8 +217,8 @@ verus! {
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -250,7 +250,7 @@ verus! {
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -260,7 +260,7 @@ verus! {
             final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             ipc_reply_wake_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
                 kernel_k_to_kernel_u(*final(krnl)), cpu_id, payload, ret),
-            ipc_rejection(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
+            ipc_entry_result_of_ret(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
             ret is Success || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
     {
         hide(Set::is_empty);
@@ -305,9 +305,9 @@ verus! {
             return RetValueType::ErrorIpcCallerKilled;
         }
         let result = if caller_in_interrupt {
-            match payload { IPCPayLoad::Usize { .. } => RetValueType::EndThread, _ => RetValueType::ResumeUnchanged, }
+            match payload { IpcPayload::Usize { .. } => RetValueType::EndThread, _ => RetValueType::ResumeUnchanged, }
         } else {
-            match payload { IPCPayLoad::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, }
+            match payload { IpcPayload::Usize { value } => RetValueType::SuccessUsize { value }, _ => RetValueType::Success, }
         };
         wake_waiting_reply_caller(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, thrd_ptr, caller_ptr, result, Tracked(&thread_lock_perm), Tracked(caller_lock_perm));
         let ghost woken_k = *krnl;
@@ -331,21 +331,21 @@ verus! {
     /// `reply()` / `reply_usize(v)`: reply `payload` to the recorded caller by scheduling it on shard `cpu_id` of its container's
     /// scheduler and keep running; reclaim the dangling thread of a killed caller and fail with `ErrorIpcCallerKilled`; otherwise
     /// stutter with the rejection.
-    pub fn syscall_reply(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, payload: IPCPayLoad) -> (ret: RetValueType)
+    pub fn syscall_reply(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, payload: IpcPayload) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             payload is Empty || payload is Usize,
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -355,7 +355,7 @@ verus! {
             !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             ipc_reply_wake_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*final(krnl)), cpu_id, payload, ret),
-            ipc_rejection(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
+            ipc_entry_result_of_ret(ret) == ipc_reply_wake_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
             ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
     {
         let ghost entry_lctx = *lctx;

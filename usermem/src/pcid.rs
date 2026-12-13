@@ -55,7 +55,7 @@ pub proof fn hardware_step_implies_cpus_kept(l: StepLabel, u: KernelU, u2: Kerne
         StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step); },
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step); },
-        StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_changed_step); },
+        StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { .. } => { reveal(kernel_u_trap_return_values_written_step); },
         StepLabel::CpuTlbFilled { .. } => { reveal(kernel_u_cpu_tlb_filled_step); },
         StepLabel::IommuTlbFilled { .. } => { reveal(kernel_u_iommu_tlb_filled_step); },
@@ -69,26 +69,26 @@ pub proof fn killed_thread_reclaim_implies_process_map_kept(u: KernelU, u2: Kern
     requires kernel_u_killed_thread_reclaim_step(u, u2, d),
     ensures u2.process_map == u.process_map,
 {
-    reveal(kernel_u_killed_descriptor_dropped); reveal(kernel_u_killed_caller_woken); reveal(kernel_u_killed_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
-    reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_endpoint_released);
-    if kernel_u_killed_descriptor_dropped(u, u2, d) {
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
+    if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
         let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
         let t = changed.choose();
         assert(changed.contains(t));
         let thread = u.thread_map[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
         assert(dropped.contains(dropped.choose()));
-    } else if kernel_u_killed_endpoint_released(u, u2, d) {
+    } else if kernel_u_killed_thread_last_descriptor_released(u, u2, d) {
         let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
         let t = changed.choose();
         assert(changed.contains(t));
         let thread = u.thread_map[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
         assert(dropped.contains(dropped.choose()));
-    } else if kernel_u_killed_caller_woken(u, u2, d) {
+    } else if kernel_u_killed_thread_caller_woken(u, u2, d) {
         let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && u2.thread_map[t].state is SCHEDULED);
         assert(woken.contains(woken.choose()));
-    } else if kernel_u_killed_caller_taken_over(u, u2, d) {
+    } else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) {
         let taken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is DANGLING && u2.thread_map[t].state is KILLED);
         assert(taken.contains(taken.choose()));
     } else {
@@ -99,7 +99,7 @@ pub proof fn killed_thread_reclaim_implies_process_map_kept(u: KernelU, u2: Kern
 
 /// The labels of the `map_4k` family.
 pub open spec fn map_4k_label(l: StepLabel) -> bool {
-    ||| l is Mmap4kHold || l is Mmap4kEnter || l is Mmap4kDirectory || l is Mmap4kDowngrade || l is Mmap4kLeaf || l is Mmap4kExit || l is Mmap4kRelease || l is Unmap4kEnter || l is Unmap4kLeaf
+    ||| l is Mmap4kHold || l is Mmap4kEnter || l is Map4kDirectory || l is Mmap4kDowngrade || l is Mmap4kLeaf || l is Mmap4kExit || l is Mmap4kRelease || l is Unmap4kEnter || l is Unmap4kLeaf
     ||| l is Unmap4kTlbFlush || l is Unmap4kTlbVaFlush || l is Unmap4kFlushed || l is Unmap4kRefund || l is Unmap4kExit
 }
 
@@ -109,17 +109,17 @@ pub proof fn map_4k_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
     ensures process_pcids_kept(u, u2),
 {
     match l {
-        StepLabel::Mmap4kHold { .. } => { reveal(mmap_4k_hold_step); },
+        StepLabel::Mmap4kHold { .. } => { reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { .. } => { reveal(mmap_4k_enter_step); },
-        StepLabel::Mmap4kDirectory => { reveal(mmap_4k_directory_step); },
+        StepLabel::Map4kDirectory => { reveal(mmap_4k_directory_step); },
         StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step); },
         StepLabel::Mmap4kLeaf => { reveal(mmap_4k_leaf_step); },
         StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_4k_release_step); },
+        StepLabel::Mmap4kRelease => { reveal(mmap_release_step); },
         StepLabel::Unmap4kEnter { .. } => { reveal(unmap_4k_enter_step); },
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step); },
-        StepLabel::Unmap4kTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap4kTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
+        StepLabel::Unmap4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(current_process_tlb_va_flush_step); },
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flushed_step); },
         StepLabel::Unmap4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_exit_step); },
@@ -139,20 +139,20 @@ pub proof fn map_2m_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
     ensures process_pcids_kept(u, u2),
 {
     match l {
-        StepLabel::Mmap2mHold { .. } => { reveal(mmap_4k_hold_step); },
+        StepLabel::Mmap2mHold { .. } => { reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { .. } => { reveal(mmap_2m_enter_step); },
         StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step); },
-        StepLabel::Mmap2mFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::Mmap2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flushed_step); },
         StepLabel::Mmap2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step); },
         StepLabel::Mmap2mExit => { reveal(mmap_2m_exit_step); },
-        StepLabel::Mmap2mRelease => { reveal(mmap_4k_release_step); },
+        StepLabel::Mmap2mRelease => { reveal(mmap_release_step); },
         StepLabel::Unmap2mEnter { .. } => { reveal(unmap_2m_enter_step); },
         StepLabel::Unmap2mLeaf => { reveal(unmap_2m_leaf_step); },
-        StepLabel::Unmap2mTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
-        StepLabel::Unmap2mTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(unmap_4k_tlb_va_flush_step); },
+        StepLabel::Unmap2mTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
+        StepLabel::Unmap2mTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(current_process_tlb_va_flush_step); },
         StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flushed_step); },
         StepLabel::Unmap2mRefund => { reveal(kernel_u_container_quota_2m_increased); reveal(unmap_2m_refund_step); },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_exit_step); },
@@ -174,7 +174,7 @@ pub proof fn map_1g_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
     match l {
         StepLabel::Mmap1gEnter { .. } => { reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step); },
-        StepLabel::Mmap1gFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::Mmap1gFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flushed_step); },
         StepLabel::Mmap1gReclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step); },
@@ -182,7 +182,7 @@ pub proof fn map_1g_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
         StepLabel::Mmap1gExit => { reveal(mmap_1g_exit_step); },
         StepLabel::Unmap1gEnter { .. } => { reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step); },
-        StepLabel::Unmap1gTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::Unmap1gTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flushed_step); },
         StepLabel::Unmap1gRefund => { reveal(kernel_u_container_quota_1g_increased); reveal(unmap_1g_refund_step); },
         StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step); },
@@ -227,22 +227,22 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
     requires quota_cpu_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
-    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     match l {
-        StepLabel::AllocQuota4k { .. } => { reveal(kernel_u_only_process_quota_4k_changed); },
-        StepLabel::AllocThreadQuota4k { .. } => { reveal(kernel_u_only_process2thread_quota_4k_changed); },
-        StepLabel::AllocQuota2m { .. } => { reveal(kernel_u_only_process_quota_2m_changed); },
-        StepLabel::AllocThreadQuota2m { .. } => { reveal(kernel_u_only_process2thread_quota_2m_changed); },
-        StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_only_process_quota_1g_changed); },
-        StepLabel::AllocThreadQuota1g { .. } => { reveal(kernel_u_only_process2thread_quota_1g_changed); },
+        StepLabel::AllocQuota4k { .. } => { reveal(kernel_u_container2process_quota_4k_moved); },
+        StepLabel::AllocThreadQuota4k { .. } => { reveal(kernel_u_process2thread_quota_4k_moved); },
+        StepLabel::AllocQuota2m { .. } => { reveal(kernel_u_container2process_quota_2m_moved); },
+        StepLabel::AllocThreadQuota2m { .. } => { reveal(kernel_u_process2thread_quota_2m_moved); },
+        StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_container2process_quota_1g_moved); },
+        StepLabel::AllocThreadQuota1g { .. } => { reveal(kernel_u_process2thread_quota_1g_moved); },
         StepLabel::Schedule { .. } => { reveal(kernel_u_context_switch_changed); },
         StepLabel::Merge2m => {  },
         StepLabel::Split2m => {  },
         StepLabel::RebalancePull => { reveal(kernel_u_rebalance_pull_changed); },
-        StepLabel::OrphanPull { .. } => { reveal(kernel_u_orphan_pull_changed); },
+        StepLabel::OrphanPull { .. } => { reveal(kernel_u_rebalance_orphan_pull_changed); },
         StepLabel::CpuOfflineRequest { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step); },
-        StepLabel::CpuOfflineCheck { .. } => { reveal(kernel_u_cpu_went_off_changed); },
+        StepLabel::CpuOfflineCheck { .. } => { reveal(kernel_u_cpu_went_off); },
         StepLabel::CpuOfflineCheckRelease => { reveal(cpu_offline_check_release_step); },
         StepLabel::CpuOnline { .. } => { reveal(kernel_u_cpu_online_changed); },
         StepLabel::CpuOfflineRequestChild { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
@@ -271,16 +271,16 @@ pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u
         StepLabel::MapPciBar4kExit { .. } => { reveal(map_pci_bar_4k_exit_step); },
         StepLabel::MapPciBar2mEnter { .. } => { reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step); },
-        StepLabel::MapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::MapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_flushed_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { .. } => { reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { .. } => { reveal(unmap_pci_bar_4k_hide_step); },
-        StepLabel::UnmapPciBar4kFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::UnmapPciBar4kFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flushed_step); },
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { .. } => { reveal(unmap_pci_bar_2m_hide_step); },
-        StepLabel::UnmapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_4k_tlb_flush_step); },
+        StepLabel::UnmapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flushed_step); },
         StepLabel::UnmapPciBar2mExit { .. } => { reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
@@ -336,9 +336,9 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcCallHandoff { .. } => { reveal(kernel_u_ipc_call_handoff_changed); },
         StepLabel::IpcAcceptCall { .. } => { reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyHandoff { .. } => { reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_dangling_caller_taken_over_step); },
+        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_dangling_caller_take_over_step); },
         StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_process_map_kept(u, u2, d); },
-        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_released_step); },
+        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_finish_step); },
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
@@ -348,7 +348,7 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_taken_over_step); },
+        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_take_over_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
     }
@@ -374,8 +374,8 @@ pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2:
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step); },
         StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(unmap_caller_4k_tlb_flush_step); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(unmap_caller_4k_tlb_va_flush_step); },
+        StepLabel::UnmapCaller4kTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(caller_process_tlb_flush_step); },
+        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(caller_process_tlb_va_flush_step); },
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flushed_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_exit_step); },
@@ -399,11 +399,11 @@ pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: Ker
         StepLabel::KillContainerMarkChild => { reveal(kill_container_mark_child_step); },
         StepLabel::KillContainerMarkRoot => { reveal(kill_container_mark_root_step); },
         StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
-        StepLabel::KillContainerCpus => { reveal(kill_container_cpus_step); },
+        StepLabel::KillContainerCpus => { reveal(kill_container_mark_cpu_set_step); },
         StepLabel::KillContainerMoveCpu => { reveal(kill_container_move_cpu_step); },
-        StepLabel::KillContainerPages => { reveal(kill_container_pages_step); },
+        StepLabel::KillContainerPages => { reveal(kill_container_start_pages_step); },
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
-        StepLabel::KillContainerRetireStage => { reveal(kill_container_retire_stage_step); },
+        StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerRetire => { reveal(kill_container_retire_step); },
         StepLabel::KillContainerFinish => { reveal(kill_container_finish_step); },
         _ => {},
@@ -429,9 +429,9 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
         StepLabel::KillProcessDangling => { reveal(kill_process_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
-        StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_dequeue_scheduled_step); },
-        StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_dequeue_endpoint_step); },
-        StepLabel::KillProcessCpuToIdle => { reveal(kill_process_cpu_to_idle_step); },
+        StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
+        StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
+        StepLabel::KillProcessCpuToIdle => { reveal(kill_process_kill_running_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_process_map_kept(u, u2, d); },
         StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_process_map_kept(u, u2, d); },
@@ -439,8 +439,8 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_process_map_kept(u, u2, d); },
         StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_process_map_kept(u, u2, d); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
-        StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_table_hidden_step); },
-        StepLabel::KillProcessTlbCleared => { reveal(kernel_u_cpu_tlb_cleared); },
+        StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden); },
+        StepLabel::KillProcessTlbCleared => { reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::KillProcessFlushed => { reveal(kill_process_flushed_step); },
         StepLabel::KillProcessUnownFunctions => { reveal(kill_process_unown_functions_step); },
         StepLabel::KillProcessIommuLeaf => { reveal(kill_process_iommu_leaf_step); },
@@ -450,7 +450,7 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessQuota => { reveal(kill_process_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
-        StepLabel::KillProcessZombieVictim => { reveal(kill_process_zombie_victim_step); },
+        StepLabel::KillProcessZombieVictim => { reveal(kill_process_kill_zombie_victim_step); },
         StepLabel::KillProcessZombieRetire => { reveal(kill_process_zombie_retire_step); },
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
         StepLabel::KillProcessFinish => { reveal(kill_process_finish_step); },
@@ -481,10 +481,10 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step); },
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },
-        StepLabel::ThreadExitTableHidden => { reveal(process_table_hidden_step); },
-        StepLabel::ThreadExitTlbFlush => { reveal(kernel_u_cpu_tlb_cleared); reveal(thread_exit_tlb_flush_step); },
+        StepLabel::ThreadExitTableHidden => { reveal(process_pagetable_lowest_l4_hidden); },
+        StepLabel::ThreadExitTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(thread_exit_tlb_flush_step); },
         StepLabel::ThreadExitFlushed => { reveal(thread_exit_flushed_step); },
-        StepLabel::ThreadExitUnown => { reveal(thread_exit_unown_step); },
+        StepLabel::ThreadExitUnown => { reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_iommu_leaf_step); },
         StepLabel::ThreadExitRefund => {
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(thread_exit_refund_step);

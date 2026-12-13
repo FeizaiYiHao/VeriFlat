@@ -20,7 +20,7 @@ pub open spec fn iommu_unmap_4k_peer_objects_agree(label: StepLabel, u1: KernelU
 }
 
 /// Entering IOMMU unmap on a cpu of `a` locks only objects of `a`.
-pub proof fn iommu_unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn iommu_unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -32,7 +32,7 @@ pub proof fn iommu_unmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
 
 /// Equal views of `b` and the same IOMMU unmap entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn iommu_unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    iova_range: VaRange4K, b: RwLockContainerPtr)
+    iova_range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -66,7 +66,7 @@ pub proof fn iommu_unmap_4k_enter_steps_from_equal_views_implies_equal_views(u1:
 }
 
 /// The step of `iommu_unmap_4k_enter_step_lr` preserves isolation.
-pub proof fn iommu_unmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn iommu_unmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),

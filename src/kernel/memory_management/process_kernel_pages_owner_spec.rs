@@ -17,11 +17,11 @@ pub open spec fn process_object_pages_owner_wf(prc_mp: ProcessLockedMap, pt_mp: 
             let page = pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
             let alloc_state = page.state->Allocated4k_state;
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
                 ==> page.owning_container == prc_mp.spec_index(pg_ptr).view_rodata().view().owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
                 ==> page.owning_container == prc_mp.spec_index(pt_mp.spec_index(pg_ptr).view().higher.proc_ptr).view_rodata().view().owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
                 ==> page.owning_container == prc_mp.spec_index(it_mp.spec_index(pg_ptr).view().proc_ptr).view_rodata().view().owning_container
             &&& page.state is Allocated4k
                 && alloc_state is PageTable
@@ -43,11 +43,11 @@ pub proof fn process_object_pages_owner_wf_at(prc_mp: ProcessLockedMap, pt_mp: P
             let page = pg_arr.spec_index(pg_idx).view().view();
             let pg_ptr = page_index2page_ptr(pg_idx);
             let alloc_state = page.state->Allocated4k_state;
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
                 ==> page.owning_container == prc_mp.spec_index(pg_ptr).view_rodata().view().owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
                 ==> page.owning_container == prc_mp.spec_index(pt_mp.spec_index(pg_ptr).view().higher.proc_ptr).view_rodata().view().owning_container
-            &&& page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
                 ==> page.owning_container == prc_mp.spec_index(it_mp.spec_index(pg_ptr).view().proc_ptr).view_rodata().view().owning_container
             &&& page.state is Allocated4k
                 && alloc_state is PageTable

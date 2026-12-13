@@ -113,7 +113,7 @@ pub(super) proof fn iommu_map_4k_enter_step_from_k(
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IommuMap4k {
-            va_range: spec_va_range_4k(va, range), iova_range: spec_va_range_4k(iova, range), mapped: 0, directory: Mmap4kDirectory::None }),
+            va_range: spec_va_range_4k(va, range), iova_range: spec_va_range_4k(iova, range), mapped: 0, directory: Map4kDirectory::None }),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         !pre.pt_mp.spec_index(pagetable_ptr).wlocked(),
@@ -341,7 +341,7 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
             let progress = pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_mapped < progress->Some_0->IommuMap4k_iova_range.len
-            &&& mmap_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < mmap_4k_directory_rank(mmap_4k_installed_directory(level))
+            &&& map_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < map_4k_directory_rank(map_4k_installed_directory(level))
         }),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 1,
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
@@ -364,7 +364,7 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
 }
 
 /// The enter step recorded on an empty trace starts the IOMMU-map trace.
-pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         before.len() == 0,
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
@@ -377,7 +377,7 @@ pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq
 {}
 
 /// A directory or leaf step pushed after the enter step and earlier range steps keeps every later step a range step.
-pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         before.len() >= 1,
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
@@ -395,7 +395,7 @@ pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, b
 }
 
 /// The exit step pushed after the enter step and the range steps completes the IOMMU-map trace.
-pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         va_range == spec_va_range_4k(va_range.start, va_range.len) && iova_range == spec_va_range_4k(iova_range.start, iova_range.len),
         va_range.len + 1 <= before.len() <= 4 * va_range.len + 1,

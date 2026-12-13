@@ -18,8 +18,8 @@ verus! {
             old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf(),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) is None,
@@ -31,12 +31,12 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             thread_lock_perm.state() is WriteLock,
             thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
             endpoint_lock_perm.state() is WriteLock,
             endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-            endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
-            old(lctx).kernel_view_locking_state() is Release,
+            endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, thrd_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
@@ -61,7 +61,7 @@ verus! {
             final(krnl).ep_mp.unchanged_except(&old(krnl).ep_mp, ep_ptr),
             *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, ..*old(krnl) }),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).page_lock_map() == old(lctx).page_lock_map(),
             final(lctx).thread_lock_map() == old(lctx).thread_lock_map().remove(thrd_ptr),
             final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map().remove(ep_ptr),
@@ -86,7 +86,7 @@ verus! {
             assert({
                 &&& !krnl.ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, 0))
                 &&& krnl.ep_mp.spec_index(ep_ptr).view().rf_counter < usize::MAX
-            }) by { thread_endpoint_ref_counter_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, ep_ptr, thrd_ptr, 0); endpoint_ref_counter_bounded(&*krnl, ep_ptr); };
+            }) by { thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, ep_ptr, thrd_ptr, 0); endpoint_ref_counter_bounded(&*krnl, ep_ptr); };
         }
         proof {
             assert(krnl.thrd_mp.perms_wf()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); };

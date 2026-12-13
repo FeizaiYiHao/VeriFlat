@@ -13,13 +13,13 @@ pub open spec fn single_tlb_union(pre: SingleTLB, added: SingleTLB) -> SingleTLB
 
 /// What CPU `cpu_id` may cache under `pcid` in state `k`: present leaves and present non-leaf entries of the table it runs
 /// when `pcid` is its current PCID, nothing for another non-default PCID. The model does not track the default PCID.
-pub open spec fn cpu_tlb_within_may_cache(k: KernelK, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
+pub open spec fn cpu_tlb_subset_of_cacheable(k: KernelK, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
     if pcid == KERNEL_DEFAULT_PCID {
         true
     } else if cpu.current_pcid == pcid && cpu.current_pagetable is Some {
         let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), cpu.current_pagetable->Some_0);
-        single_cpu_single_pcid_tlb_subset_of_present_pagetable(tlb, table) && single_structure_cache_subset_of_present_pagetable(cache, table)
+        single_tlb_subset_of_present_pagetable(tlb, table) && single_structure_cache_subset_of_present_pagetable(cache, table)
     } else {
         tlb.is_empty() && cache.is_empty()
     }
@@ -28,12 +28,12 @@ pub open spec fn cpu_tlb_within_may_cache(k: KernelK, cpu_id: CpuId, pcid: Pcid,
 /// What the IOTLB may cache for domain `did` in state `k`: present leaves of the IOMMU table attached at the DID's anchor B/D/F
 /// when the anchor carries `did`, nothing otherwise. Managed IOMMU words satisfy W implies R, so hardware R-or-W reachability is
 /// exactly this present/R view.
-pub open spec fn iommu_tlb_within_may_cache(k: KernelK, did: VtdDomainId, tlb: SingleTLB) -> bool {
+pub open spec fn iommu_tlb_subset_of_cacheable(k: KernelK, did: VtdDomainId, tlb: SingleTLB) -> bool {
     let anchor = pci_bdf_of_did(did);
     let root_table = k.irt.view();
     if root_table.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
         let iommu_table = k.it_mp.spec_index(k.prc_mp.spec_index(root_table.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0);
-        single_tlb_subset_of_present_pagetable(tlb, iommu_table.view())
+        single_iotlb_subset_of_present_iommu_table(tlb, iommu_table.view())
     } else {
         tlb.is_empty()
     }
@@ -54,7 +54,7 @@ pub open spec fn single_structure_cache_subset_of_present_iommu_table(cache: Pag
 
 /// What the paging-structure caches may hold for domain `did` in state `k`: present non-leaf entries of the IOMMU table
 /// attached at the DID's anchor B/D/F when the anchor carries `did`, nothing otherwise.
-pub open spec fn iommu_structure_cache_within_may_cache(k: KernelK, did: VtdDomainId, cache: PagingStructureCache) -> bool {
+pub open spec fn iommu_structure_cache_subset_of_cacheable(k: KernelK, did: VtdDomainId, cache: PagingStructureCache) -> bool {
     let anchor = pci_bdf_of_did(did);
     let root_table = k.irt.view();
     if root_table.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
@@ -82,9 +82,9 @@ pub open spec fn single_tlb_subset_of_pagetable_u(tlb: SingleTLB, table: PageTab
         ==> table.mapping_1g.dom().contains(va) && spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g().spec_index(va), table.mapping_1g.spec_index(va))
 }
 
-/// U form of `cpu_tlb_within_may_cache`: the user view of the table of the process CPU `cpu_id` runs when `pcid` is
+/// U form of `cpu_tlb_subset_of_cacheable`: the user view of the table of the process CPU `cpu_id` runs when `pcid` is
 /// that process's PCID, nothing for another non-default PCID.
-pub open spec fn cpu_tlb_within_may_cache_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB) -> bool {
+pub open spec fn cpu_tlb_subset_of_cacheable_u(u: KernelU, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB) -> bool {
     let process = u.cpu_array[cpu_id as int].current_process;
     if pcid == KERNEL_DEFAULT_PCID {
         true
@@ -96,7 +96,7 @@ pub open spec fn cpu_tlb_within_may_cache_u(u: KernelU, cpu_id: CpuId, pcid: Pci
 }
 
 /// `entry` is the translation of the present 4K leaf at `va` of `table`: one entry of
-/// `single_cpu_single_pcid_tlb_subset_of_present_pagetable`.
+/// `single_tlb_subset_of_present_pagetable`.
 pub open spec fn tlb_4k_entry_present_in_pagetable(entry: TLBEntry, table: WholePageTable, va: VAddr) -> bool {
     let nonempty = table.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
     let leaf = table.spec_resolve_mapping_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -109,7 +109,7 @@ pub open spec fn tlb_4k_entry_present_in_pagetable(entry: TLBEntry, table: Whole
 }
 
 /// `entry` is the translation of the present 2M leaf at `va` of `table`: one entry of
-/// `single_cpu_single_pcid_tlb_subset_of_present_pagetable`.
+/// `single_tlb_subset_of_present_pagetable`.
 pub open spec fn tlb_2m_entry_present_in_pagetable(entry: TLBEntry, table: WholePageTable, va: VAddr) -> bool {
     let nonempty = table.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
     let leaf = table.spec_resolve_mapping_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
@@ -122,7 +122,7 @@ pub open spec fn tlb_2m_entry_present_in_pagetable(entry: TLBEntry, table: Whole
 }
 
 /// `entry` is the translation of the present 1G leaf at `va` of `table`: one entry of
-/// `single_cpu_single_pcid_tlb_subset_of_present_pagetable`.
+/// `single_tlb_subset_of_present_pagetable`.
 pub open spec fn tlb_1g_entry_present_in_pagetable(entry: TLBEntry, table: WholePageTable, va: VAddr) -> bool {
     let nonempty = table.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
     let leaf = table.spec_resolve_mapping_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
@@ -182,9 +182,9 @@ pub open spec fn cpu_tlb_va_range_flushed_u(u: KernelU, cpu_id: CpuId, pcid: Pci
     }
 }
 
-/// U form of `iommu_tlb_within_may_cache`: the user view of the IOMMU table of the owner of the DID's anchor B/D/F when
+/// U form of `iommu_tlb_subset_of_cacheable`: the user view of the IOMMU table of the owner of the DID's anchor B/D/F when
 /// the anchor is attached and that table carries `did`, nothing otherwise.
-pub open spec fn iommu_tlb_within_may_cache_u(u: KernelU, did: VtdDomainId, tlb: SingleTLB) -> bool {
+pub open spec fn iommu_tlb_subset_of_cacheable_u(u: KernelU, did: VtdDomainId, tlb: SingleTLB) -> bool {
     let anchor = pci_bdf_of_did(did);
     let owner = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int]->Some_0;
     if u.iommu_root_table.attached[anchor.0 as int][anchor.1 as int][anchor.2 as int] && u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int] is Some
@@ -201,7 +201,7 @@ pub open spec fn kernel_k_cpu_tlb_filled(pre: KernelK, post: KernelK, cpu_id: Cp
     let cache = pre.cpu_tlb.structure_cache((cpu_id, pcid));
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pcid_valid(pcid)
-    &&& cpu_tlb_within_may_cache(pre, cpu_id, pcid, added, added_cache)
+    &&& cpu_tlb_subset_of_cacheable(pre, cpu_id, pcid, added, added_cache)
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, ..pre })
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), single_tlb_union(pre.cpu_tlb.spec_index((cpu_id, pcid)), added))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), PagingStructureCache {
@@ -215,8 +215,8 @@ pub open spec fn kernel_k_cpu_tlb_filled(pre: KernelK, post: KernelK, cpu_id: Cp
 pub open spec fn kernel_k_iommu_tlb_filled(pre: KernelK, post: KernelK, did: VtdDomainId, added: SingleTLB, added_cache: PagingStructureCache) -> bool {
     let cache = pre.iommu_tlb.structure_cache(did);
     &&& vtd_domain_id_valid(did)
-    &&& iommu_tlb_within_may_cache(pre, did, added)
-    &&& iommu_structure_cache_within_may_cache(pre, did, added_cache)
+    &&& iommu_tlb_subset_of_cacheable(pre, did, added)
+    &&& iommu_structure_cache_subset_of_cacheable(pre, did, added_cache)
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, single_tlb_union(pre.iommu_tlb.spec_index(did), added))
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches().insert(did, PagingStructureCache {
@@ -355,7 +355,7 @@ pub open spec fn kernel_k_dma_completed(pre: KernelK, post: KernelK, r: PendingD
 pub open spec fn kernel_u_cpu_tlb_filled_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, pcid: Pcid, added: SingleTLB) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pcid_valid(pcid)
-    &&& cpu_tlb_within_may_cache_u(old_u, cpu_id, pcid, added)
+    &&& cpu_tlb_subset_of_cacheable_u(old_u, cpu_id, pcid, added)
     &&& new_u == (KernelU { cpu_tlb: old_u.cpu_tlb.insert((cpu_id, pcid), single_tlb_union(old_u.cpu_tlb[(cpu_id, pcid)], added)), ..old_u })
 }
 
@@ -363,7 +363,7 @@ pub open spec fn kernel_u_cpu_tlb_filled_step(old_u: KernelU, new_u: KernelU, cp
 #[verifier::opaque]
 pub open spec fn kernel_u_iommu_tlb_filled_step(old_u: KernelU, new_u: KernelU, did: VtdDomainId, added: SingleTLB) -> bool {
     &&& vtd_domain_id_valid(did)
-    &&& iommu_tlb_within_may_cache_u(old_u, did, added)
+    &&& iommu_tlb_subset_of_cacheable_u(old_u, did, added)
     &&& new_u == (KernelU { iommu_tlb: old_u.iommu_tlb.insert(did, single_tlb_union(old_u.iommu_tlb[did], added)), ..old_u })
 }
 
@@ -390,8 +390,8 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_inv_preserved(pre: KernelK, post: K
     assert(post.cpu_tlb.inv()) by { reveal(CpuTLB::inv); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
-        reveal(cpu_dirty_map_covers_nonempty_tlb); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+        reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
@@ -399,8 +399,8 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_inv_preserved(pre: KernelK, post: K
             && filled.tlb_2m() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m().union_prefer_right(added.tlb_2m())
             && filled.tlb_1g() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g().union_prefer_right(added.tlb_1g()));
     };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
-        reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id);
@@ -425,14 +425,14 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
         assert(cache.pml4e.dom() =~= pre.iommu_tlb.structure_cache(did).pml4e.dom() && cache.pdpte.dom() =~= pre.iommu_tlb.structure_cache(did).pdpte.dom()
             && cache.pde.dom() =~= pre.iommu_tlb.structure_cache(did).pde.dom());
     }
-    assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf); };
+    assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
-    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(iommu_root_table_process_wf); };
+    assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by {
-        reveal(iommu_root_table_process_wf); pre.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
     };
-    reveal(iommu_table_tlb_entries_present); reveal(iommu_root_table_process_wf); reveal(process_iommu_table_wf);
+    reveal(iommu_table_tlb_entries_present); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
 }
 
 pub proof fn kernel_k_iommu_context_cache_filled_implies_inv_preserved(pre: KernelK, post: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId))
@@ -441,7 +441,7 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_inv_preserved(pre: Kern
         kernel_k_iommu_context_cache_filled(pre, post, bdf, entry),
     ensures post.inv(),
 {
-    assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); reveal(iommu_root_table_process_wf); pre.irt.view().wf_context_entry_at(bdf.0, bdf.1, bdf.2); };
+    assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(bdf.0, bdf.1, bdf.2); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };

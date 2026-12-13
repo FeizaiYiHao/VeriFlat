@@ -14,7 +14,7 @@ pub(crate) fn kill_retire_lock_table_page(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         held_locks_order_below(old(krnl), old(lctx), PAGE_TABLE_LOCK_MAJOR),
         old(lctx).scheduler_lock_map().dom().is_empty(),
@@ -39,7 +39,7 @@ pub(crate) fn kill_retire_lock_table_page(
             &&& typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), table, TypedLockMode::Write)
             &&& old(krnl).it_mp.spec_index(table).view().structure_scan_wf(scan)
         },
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: table, table_type: if iommu { IOMMU_TYPE } else { PT_TYPE } } }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: table, table_type: if iommu { IOMMU_TYPE } else { PT_TYPE } } }),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
     ensures
@@ -51,7 +51,7 @@ pub(crate) fn kill_retire_lock_table_page(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         ret.4.view().thread_id() == old(lctx).thread_id(),
@@ -63,10 +63,10 @@ pub(crate) fn kill_retire_lock_table_page(
         typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (ret.3, cpu_id), TypedLockMode::Write),
         ret.0.view().state() is WriteLock,
         ret.0.view().thread_id() == final(lctx).thread_id(),
-        ret.0.view().lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        ret.0.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         ret.1.view().state() is WriteLock,
         ret.1.view().thread_id() == final(lctx).thread_id(),
-        ret.1.view().lock_id() == final(krnl).allc_4k_mp.spec_index(ret.3).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        ret.1.view().token() == final(krnl).allc_4k_mp.spec_index(ret.3).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view(),
         ret.2 == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container,
         final(krnl).ctn_mp.dom().contains(ret.2),

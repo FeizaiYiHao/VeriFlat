@@ -27,7 +27,7 @@ use crate::kill_container::*;
 use crate::family_new_process::*;
 use crate::family_new_container::*;
 use crate::family_reply_dangling::*;
-use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_dangling_caller_held_step_pre;
+use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_dangling_caller_release_step_pre;
 use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
@@ -309,7 +309,7 @@ proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
         tables_kept_implies_fill_quota_kept(u, u2, d);
         tables_kept_implies_fill_quota_2m_kept(u, u2, d);
     } else {
-        kill_target_table_step_implies_table_invariants_kept(u, u2, d, kill_target(u, d));
+        kill_target_table_step_implies_table_invariants_kept(u, u2, d, kill_process_target(u, d));
     }
     kill_d_frame_implies_iommu_tables_kept(u, u2, d);
     frame_implies_iommu_ops_hold_kept(u, u2, d);
@@ -838,7 +838,7 @@ pub proof fn world_quiescent_behavior_implies_new_container_never_blocked(b: Exe
 /// step enabled.
 pub proof fn world_quiescent_behavior_implies_reply_dangling_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
     requires world_behavior(b), world_quiescent(b(0).u), in_reply_dangling(b(k).u, c),
-    ensures ipc_reply_dangling_caller_held_step_pre(b(k).u, c),
+    ensures ipc_reply_dangling_caller_release_step_pre(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);
     world_behavior_implies_world_inv_kept(b, 0, k);

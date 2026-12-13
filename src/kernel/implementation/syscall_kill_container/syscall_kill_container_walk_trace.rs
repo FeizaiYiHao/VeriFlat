@@ -35,7 +35,7 @@ pub(crate) proof fn kill_container_result_pre_from_k(
         ({
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let children = container.view().children.view();
-            let owner = container.lock_process_owner_u();
+            let owner = container.write_owner_u();
             let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth);
             let live = !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && !krnl.thrd_mp.spec_index(thrd_ptr).being_killed();
             let result = kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_index);
@@ -198,7 +198,7 @@ pub(crate) proof fn kill_container_trace_enter_step(steps: &KernelSteps, before:
         kill_container_enter_step_pre(pre, cpu_id, child_index),
         kill_container_enter_step(pre, post, cpu_id, child_index),
     ensures
-        kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
+        kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Container { child_index }),
         kill_container_table_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
         kill_container_retire_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
         kill_container_own_count(steps.view().subrange(before.len() as int, steps.view().len() as int), cpu_id) == 0,
@@ -377,7 +377,7 @@ pub(crate) proof fn kill_container_trace_finish_step(
 )
     requires
         0 <= start <= before.len(),
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Container { child_index }),
         kill_container_table_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),

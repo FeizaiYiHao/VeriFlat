@@ -3,7 +3,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-pub proof fn container_allocator_4k_forward_wf_at(containers: ContainerLockedMap,
+pub proof fn container_allocator_4k_allocator2container_wf_at(containers: ContainerLockedMap,
     allocators_4k: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allocators_2m: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
     allocators_1g: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, allocator: RwLockPageAllocatorPtr)
     requires
@@ -14,7 +14,7 @@ pub proof fn container_allocator_4k_forward_wf_at(containers: ContainerLockedMap
         containers.spec_index(allocators_4k.spec_index(allocator).owning_container).view_rodata().view().allocator_ptr_4k == allocator,
 { reveal(container_allocator_wf); }
 
-pub proof fn container_allocator_2m_forward_wf_at(containers: ContainerLockedMap,
+pub proof fn container_allocator_2m_allocator2container_wf_at(containers: ContainerLockedMap,
     allocators_4k: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allocators_2m: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
     allocators_1g: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, allocator: RwLockPageAllocatorPtr)
     requires

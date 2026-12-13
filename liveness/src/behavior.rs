@@ -11,7 +11,7 @@ pub type Execution<T> = spec_fn(nat) -> T;
 /// The labels of the pilot syscalls `new_endpoint`, `mmap_4k`, and `alloc_quota_4k`.
 pub open spec fn pilot_label(l: StepLabel) -> bool {
     ||| l is NewEndpointEnter || l is NewEndpointFinish || l is AllocQuota4k
-    ||| l is Mmap4kHold || l is Mmap4kEnter || l is Mmap4kDirectory || l is Mmap4kDowngrade || l is Mmap4kLeaf || l is Mmap4kExit || l is Mmap4kRelease
+    ||| l is Mmap4kHold || l is Mmap4kEnter || l is Map4kDirectory || l is Mmap4kDowngrade || l is Mmap4kLeaf || l is Mmap4kExit || l is Mmap4kRelease
 }
 
 /// `s2` follows `s` by the pilot step `s` records, from a well-formed state.

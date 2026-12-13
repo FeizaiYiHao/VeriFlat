@@ -33,7 +33,7 @@ pub ghost struct OfflineCall { pub went_off: bool, pub flushed_default_pcid: boo
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it: nothing, or the hold step and the release or
 /// offline step.
 pub open spec fn offline_call_trace_ok(call: OfflineCall, t: Seq<KernelStep>, c: CpuId) -> bool {
-    t.len() == 0 || cpu_offline_check_entry_trace(t, t[0].old_u, t[t.len() - 1].new_u, c, call.went_off, call.flushed_default_pcid)
+    t.len() == 0 || cpu_offline_check_syscall_trace(t, t[0].old_u, t[t.len() - 1].new_u, c, call.went_off, call.flushed_default_pcid)
 }
 
 pub open spec fn offline_call_bound(call: OfflineCall) -> nat { 2 }
@@ -41,7 +41,7 @@ pub open spec fn offline_call_bound(call: OfflineCall) -> nat { 2 }
 pub proof fn offline_call_trace_ok_implies_len_bounded(call: OfflineCall, t: Seq<KernelStep>, c: CpuId)
     requires offline_call_trace_ok(call, t, c),
     ensures t.len() <= offline_call_bound(call),
-{ reveal(cpu_offline_check_entry_trace); }
+{ reveal(cpu_offline_check_syscall_trace); }
 
 /// Property (a) for the check: a cpu inside, running inside its kernel step, can release.
 pub proof fn in_offline_check_implies_release_enabled(u: KernelU, c: CpuId)
@@ -64,13 +64,13 @@ pub proof fn offline_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread || u2.cpu_array[d as int].current_thread is None,
         index_valid(NUM_CPUS, d), !cpu_outside(u2, d) ==> in_offline_check(u2, d),
 {
-    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_step);
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_array[d as int];
     match l {
         StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_hold_step); assert(u.cpu_array[d as int] == ud); },
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => {
-            reveal(cpu_offline_check_step_pre); reveal(kernel_u_cpu_went_off_changed);
+            reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off);
             assert(thread_wf_at(u.thread_map[ud.current_thread->Some_0]) || ud.current_thread is None);
         },
         StepLabel::CpuOfflineCheckRelease => {

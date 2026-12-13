@@ -3,14 +3,14 @@ verus! {
 use crate::*;
 use vstd::set_lib::*;
 
-/// A set of integers from 0 to N - 1. `closed_set` is the subset of members marked closed; for the owned cpus of a cpu
+/// A set of integers from 0 to N - 1. `off_set` is the subset of members marked off; for the owned cpus of a cpu
 /// set, the cpus that are Off.
 pub struct ArraySet<const N: usize> {
     pub data: Array<bool, N>,
-    pub closed: Array<bool, N>,
+    pub off: Array<bool, N>,
     pub len: usize,
     pub set: Ghost<Set<usize>>,
-    pub closed_set: Ghost<Set<usize>>,
+    pub off_set: Ghost<Set<usize>>,
 }
 
 impl<const N: usize> ArraySet<N> {
@@ -18,14 +18,14 @@ impl<const N: usize> ArraySet<N> {
         ensures
             ret.wf(),
             ret.view() == Set::<usize>::empty(),
-            ret.closed_view() == Set::<usize>::empty(),
+            ret.off_view() == Set::<usize>::empty(),
     {
-        let ret = Self { data: Array::new_with_init_value(false), closed: Array::new_with_init_value(false), len: 0, set: Ghost(Set::<usize>::empty()), closed_set: Ghost(Set::<usize>::empty()) };
+        let ret = Self { data: Array::new_with_init_value(false), off: Array::new_with_init_value(false), len: 0, set: Ghost(Set::<usize>::empty()), off_set: Ghost(Set::<usize>::empty()) };
         ret
     }
 
     pub closed spec fn view(&self) -> Set<usize> { self.set.view() }
-    pub closed spec fn closed_view(&self) -> Set<usize> { self.closed_set.view() }
+    pub closed spec fn off_view(&self) -> Set<usize> { self.off_set.view() }
 
     pub fn contains(&self, v: usize) -> (ret: bool)
         requires
@@ -37,14 +37,14 @@ impl<const N: usize> ArraySet<N> {
         *self.data.get(v)
     }
 
-    pub fn is_closed(&self, v: usize) -> (ret: bool)
+    pub fn is_off(&self, v: usize) -> (ret: bool)
         requires
             self.wf(),
             0 <= v < N,
         ensures
-            ret == self.closed_view().contains(v),
+            ret == self.off_view().contains(v),
     {
-        *self.closed.get(v)
+        *self.off.get(v)
     }
 
     #[verifier(when_used_as_spec(spec_len))]
@@ -59,11 +59,11 @@ impl<const N: usize> ArraySet<N> {
 
     pub closed spec fn spec_len(&self) -> usize { self.set.view().len() as usize }
 
-    /// Members lie in 0..N, the arrays match the ghost sets, and closed members are members.
+    /// Members lie in 0..N, the arrays match the ghost sets, and off members are members.
     pub open spec fn wf(&self) -> bool {
         &&& self.elements_in_range()
         &&& self.internal_wf()
-        &&& self.closed_view().subset_of(self.view())
+        &&& self.off_view().subset_of(self.view())
     }
 
     /// Every member lies in 0..N.
@@ -75,11 +75,11 @@ impl<const N: usize> ArraySet<N> {
                 0 <= i < N
     }
 
-    /// `data` and `closed` mark exactly the members of `set` and `closed_set`, closed members are members, and `len` counts
+    /// `data` and `off` mark exactly the members of `set` and `off_set`, off members are members, and `len` counts
     /// `set`.
     pub closed spec fn internal_wf(&self) -> bool {
         &&& self.data.wf()
-        &&& self.closed.wf()
+        &&& self.off.wf()
         &&& 0 <= self.len <= N
         // `data` marks exactly the members
         &&& forall|i: usize|
@@ -96,22 +96,22 @@ impl<const N: usize> ArraySet<N> {
                 ==>
                 0 <= i < N
                 && self.data.view().spec_index(i as int)
-        // `closed` marks exactly the closed members
+        // `off` marks exactly the off members
         &&& forall|i: usize|
-            #![trigger self.closed.view().spec_index(i as int)]
-            #![trigger self.closed_set.view().contains(i)]
+            #![trigger self.off.view().spec_index(i as int)]
+            #![trigger self.off_set.view().contains(i)]
             0 <= i < N
-                && self.closed.view().spec_index(i as int)
+                && self.off.view().spec_index(i as int)
                 ==>
-                self.closed_set.view().contains(i)
+                self.off_set.view().contains(i)
         &&& forall|i: usize|
-            #![trigger self.closed.view().spec_index(i as int)]
-            #![trigger self.closed_set.view().contains(i)]
-            self.closed_set.view().contains(i)
+            #![trigger self.off.view().spec_index(i as int)]
+            #![trigger self.off_set.view().contains(i)]
+            self.off_set.view().contains(i)
                 ==>
                 0 <= i < N
-                && self.closed.view().spec_index(i as int)
-        &&& self.closed_set.view().subset_of(self.set.view())
+                && self.off.view().spec_index(i as int)
+        &&& self.off_set.view().subset_of(self.set.view())
         &&& self.len == self.set.view().len()
     }
 
@@ -123,17 +123,17 @@ impl<const N: usize> ArraySet<N> {
         ensures
             final(self).wf(),
             final(self).view() == old(self).view().insert(v),
-            final(self).closed_view() == old(self).closed_view(),
+            final(self).off_view() == old(self).off_view(),
     {
         proof { Self::missing_element_below_bound_implies_set_len_lt_bound(self.set.view(), v, N); }
 
         self.data.set(v, true);
-        self.closed.set(v, false);
+        self.off.set(v, false);
         self.set = Ghost(self.set.view().insert(v));
         self.len = self.len + 1;
     }
 
-    pub fn insert_closed(&mut self, v: usize)
+    pub fn insert_off(&mut self, v: usize)
         requires
             old(self).wf(),
             old(self).view().contains(v) == false,
@@ -141,16 +141,16 @@ impl<const N: usize> ArraySet<N> {
         ensures
             final(self).wf(),
             final(self).view() == old(self).view().insert(v),
-            final(self).closed_view() == old(self).closed_view().insert(v),
+            final(self).off_view() == old(self).off_view().insert(v),
             final(self).data.view() == old(self).data.view().update(v as int, true),
-            final(self).closed.view() == old(self).closed.view().update(v as int, true),
+            final(self).off.view() == old(self).off.view().update(v as int, true),
             final(self).len as int == old(self).len as int + 1,
     {
         proof { Self::missing_element_below_bound_implies_set_len_lt_bound(self.set.view(), v, N); }
         self.data.set(v, true);
-        self.closed.set(v, true);
+        self.off.set(v, true);
         self.set = Ghost(self.set.view().insert(v));
-        self.closed_set = Ghost(self.closed_set.view().insert(v));
+        self.off_set = Ghost(self.off_set.view().insert(v));
         self.len = self.len + 1;
     }
 
@@ -161,43 +161,43 @@ impl<const N: usize> ArraySet<N> {
         ensures
             final(self).wf(),
             final(self).view() == old(self).view().remove(v),
-            final(self).closed_view() == old(self).closed_view().remove(v),
+            final(self).off_view() == old(self).off_view().remove(v),
             final(self).data.view() == old(self).data.view().update(v as int, false),
-            final(self).closed.view() == old(self).closed.view().update(v as int, false),
+            final(self).off.view() == old(self).off.view().update(v as int, false),
             final(self).len as int == old(self).len as int - 1,
     {
         self.data.set(v, false);
-        self.closed.set(v, false);
+        self.off.set(v, false);
         self.len = self.len - 1;
         self.set = Ghost(self.set.view().remove(v));
-        self.closed_set = Ghost(self.closed_set.view().remove(v));
+        self.off_set = Ghost(self.off_set.view().remove(v));
     }
 
-    pub fn mark_closed(&mut self, v: usize)
+    pub fn mark_off(&mut self, v: usize)
         requires
             old(self).wf(),
             old(self).view().contains(v),
-            !old(self).closed_view().contains(v),
+            !old(self).off_view().contains(v),
         ensures
             final(self).wf(),
             final(self).view() == old(self).view(),
-            final(self).closed_view() == old(self).closed_view().insert(v),
+            final(self).off_view() == old(self).off_view().insert(v),
     {
-        self.closed.set(v, true);
-        self.closed_set = Ghost(self.closed_set.view().insert(v));
+        self.off.set(v, true);
+        self.off_set = Ghost(self.off_set.view().insert(v));
     }
 
-    pub fn mark_open(&mut self, v: usize)
+    pub fn mark_on(&mut self, v: usize)
         requires
             old(self).wf(),
-            old(self).closed_view().contains(v),
+            old(self).off_view().contains(v),
         ensures
             final(self).wf(),
             final(self).view() == old(self).view(),
-            final(self).closed_view() == old(self).closed_view().remove(v),
+            final(self).off_view() == old(self).off_view().remove(v),
     {
-        self.closed.set(v, false);
-        self.closed_set = Ghost(self.closed_set.view().remove(v));
+        self.off.set(v, false);
+        self.off_set = Ghost(self.off_set.view().remove(v));
     }
 
     proof fn elements_below_bound_implies_set_len_le_bound(s: Set<usize>, m: usize)

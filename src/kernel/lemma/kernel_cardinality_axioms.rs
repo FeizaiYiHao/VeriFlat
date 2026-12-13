@@ -19,7 +19,7 @@ pub proof fn mapped_4k_page_ref_count_lt_usize_max(
         pagetable_pages_wf(pagetable_map, pt_lower, page_array),
         iommu_table_perms_wf(iommu_table_map),
         iommu_table_pages_wf(iommu_table_map, page_array),
-        page_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
+        page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
         index_valid(NUM_PAGES, pg_idx),
         page_array.spec_index(pg_idx).view().view().state is Mapped4k,
     ensures
@@ -27,7 +27,7 @@ pub proof fn mapped_4k_page_ref_count_lt_usize_max(
 {
     page_array_wf_at(page_array, pg_idx);
     mapped_4k_page_pagetable_wf_implies_mappings_len_le_2_56(pagetable_map, pt_lower, page_array, pg_idx);
-    page_iommu_table_wf_implies_iommu_mappings_len_le_2_56(page_array, pg_idx, container_map, process_map, iommu_table_map);
+    page_mappings_iommu_table_wf_implies_iommu_mappings_len_le_2_56(page_array, pg_idx, container_map, process_map, iommu_table_map);
 }
 
 /// A valid 4K IOVA (or user VA) is 4K aligned and below 2^48.
@@ -95,14 +95,14 @@ pub proof fn mapped_4k_page_pagetable_wf_implies_mappings_len_le_2_56(
 }
 
 /// A `Mapped4k` page's IOMMU reverse mappings name IOMMU table roots, which are valid pages, at valid 4K IOVAs.
-pub proof fn page_iommu_table_wf_implies_iommu_mappings_len_le_2_56(
+pub proof fn page_mappings_iommu_table_wf_implies_iommu_mappings_len_le_2_56(
     page_array: PageLockedArray, pg_idx: PageIndex, container_map: ContainerLockedMap, process_map: ProcessLockedMap,
     iommu_table_map: IommuTableLockedMap,
 )
     requires
         page_array_wf(page_array),
         iommu_table_pages_wf(iommu_table_map, page_array),
-        page_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
+        page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
         index_valid(NUM_PAGES, pg_idx),
         page_array.spec_index(pg_idx).view().view().state is Mapped4k,
     ensures
@@ -110,7 +110,7 @@ pub proof fn page_iommu_table_wf_implies_iommu_mappings_len_le_2_56(
 {
     page_array_wf_at(page_array, pg_idx);
     reveal(Page::mappings_va_valid);
-    reveal(page_iommu_table_wf);
+    reveal(page_mappings_iommu_table_wf);
     reveal(iommu_table_pages_wf);
     valid_root_and_4k_iova_pairs_implies_len_le_2_56(page_array.spec_index(pg_idx).view().view().iommu_mappings());
 }

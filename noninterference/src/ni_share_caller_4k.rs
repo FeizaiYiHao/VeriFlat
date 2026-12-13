@@ -21,7 +21,7 @@ pub open spec fn share_caller_4k_peer_objects_agree(label: StepLabel, u1: Kernel
 
 /// Holding a caller share on a cpu of `a` locks the cpu, its running thread, and the thread's recorded caller, which shares its
 /// container, so it leaves the view of `b` unchanged.
-pub proof fn share_caller_4k_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -32,7 +32,7 @@ pub proof fn share_caller_4k_hold_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
 { reveal(share_caller_4k_hold_step_pre); reveal(share_caller_4k_hold_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same caller-share hold, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
-pub proof fn share_caller_4k_hold_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, source_range: VaRange4K, target_range: VaRange4K, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_hold_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -58,7 +58,7 @@ pub proof fn share_caller_4k_hold_steps_from_equal_views_implies_equal_views(u1:
 }
 
 /// The step of `share_caller_4k_hold_step_lr` preserves isolation.
-pub proof fn share_caller_4k_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -73,7 +73,7 @@ pub proof fn share_caller_4k_hold_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
 
 /// Entering a caller share on a cpu of `a` locks the cpu, its running thread, the caller, and the page tables and range windows of
 /// their two processes, all of the cpu's container, so it leaves the view of `b` unchanged.
-pub proof fn share_caller_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -84,7 +84,7 @@ pub proof fn share_caller_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
 { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
 /// Equal views of `b` and the same caller-share entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
-pub proof fn share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, source_range: VaRange4K, target_range: VaRange4K, phase: Mmap4kPhase, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k, phase: Mmap4kPhase, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -105,7 +105,7 @@ pub proof fn share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1
         let tp = v.processes[caller.owning_proc];
         let st = sp.pagetable->Some_0;
         let tt = tp.pagetable->Some_0;
-        let progress = SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::ShareCaller4k };
+        let progress = SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::ShareCaller4k };
         let target_lock = if phase is Read { tt.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
         DomainView {
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread })
@@ -123,7 +123,7 @@ pub proof fn share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1
 }
 
 /// The step of `share_caller_4k_enter_step_lr` preserves isolation.
-pub proof fn share_caller_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn share_caller_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),

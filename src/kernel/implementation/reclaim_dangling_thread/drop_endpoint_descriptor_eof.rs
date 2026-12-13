@@ -33,7 +33,7 @@ pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: Ker
 }
 
 /// The cleared descriptor and the dropped endpoint reference keep the thread-endpoint reference relation.
-proof fn drop_endpoint_descriptor_eof_thread_endpoint_ref_counter(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+proof fn drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         pre.inv(),
         drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index),
@@ -43,10 +43,10 @@ proof fn drop_endpoint_descriptor_eof_thread_endpoint_ref_counter(pre: KernelK, 
         pre.ep_mp.dom().contains(ep_ptr),
         pre.ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, index)),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
-    ensures thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
+    ensures thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
 {
     reveal(drop_endpoint_descriptor_eof_transition_framing);
-    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_descriptors_wf); };
 }
 
 /// The cleared descriptor and the dropped endpoint reference keep the kernel invariant.
@@ -83,10 +83,10 @@ pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, th
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
-        drop_endpoint_descriptor_eof_thread_endpoint_ref_counter(pre, post, thrd_ptr, ep_ptr, index);
+        drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre, post, thrd_ptr, ep_ptr, index);
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_queue_fields(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_thread_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); };
-        assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); };
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };

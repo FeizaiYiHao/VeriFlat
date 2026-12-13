@@ -123,8 +123,8 @@ pub open spec fn kill_own(u: KernelU, c: CpuId) -> RwLockProcessPtr { u.cpu_arra
 pub open spec fn kill_on_path(u: KernelU, x: CpuId, p: RwLockProcessPtr) -> bool {
     &&& kill_walking(u, x)
     &&& {
-        ||| p == kill_target(u, x)
-        ||| u.process_map[kill_target(u, x)].uppertree_seq.contains(p) && (kill_ctn(u, x) || u.process_map[p].uppertree_seq.contains(kill_own(u, x)))
+        ||| p == kill_process_target(u, x)
+        ||| u.process_map[kill_process_target(u, x)].uppertree_seq.contains(p) && (kill_ctn(u, x) || u.process_map[p].uppertree_seq.contains(kill_own(u, x)))
     }
 }
 
@@ -140,12 +140,12 @@ pub open spec fn kill_stage_flushed(st: KillStage) -> bool { st == (KillStage::R
 /// The marked victim of killer `c`: write-held by `c`, killed, a thread of the target other than the killer, and in a
 /// state the kill can take it from.
 pub open spec fn kill_victim_ok(u: KernelU, c: CpuId) -> bool {
-    let v = kill_stage(u, c)->Thread_thread;
+    let v = kill_process_stage(u, c)->Thread_thread;
     let vt = u.thread_map[v];
     &&& u.thread_map.dom().contains(v)
     &&& vt.lock_state == (LockStateU::WriteLocked { writer: c })
     &&& vt.killed
-    &&& u.process_map[kill_target(u, c)].owned_threads.contains(v)
+    &&& u.process_map[kill_process_target(u, c)].owned_threads.contains(v)
     &&& v != u.cpu_array[c as int].current_thread->Some_0
     &&& !vt.state.is_reply_waiting()
     &&& !(vt.state is IPC_TRANSIT)
@@ -153,7 +153,7 @@ pub open spec fn kill_victim_ok(u: KernelU, c: CpuId) -> bool {
 
 /// The target's page table is write-held by `c`, and the target is no zombie.
 pub open spec fn kill_tables_held(u: KernelU, c: CpuId) -> bool {
-    let t = u.process_map[kill_target(u, c)];
+    let t = u.process_map[kill_process_target(u, c)];
     &&& !t.zombie
     &&& t.pagetable is Some
     &&& t.pagetable->Some_0.lock_state == (LockStateU::WriteLocked { writer: c })
@@ -161,7 +161,7 @@ pub open spec fn kill_tables_held(u: KernelU, c: CpuId) -> bool {
 
 /// The target's page table keeps no 4K, 2M or 1G mapping and no window lock.
 pub open spec fn kill_table_cleared(u: KernelU, c: CpuId) -> bool {
-    let pt = u.process_map[kill_target(u, c)].pagetable->Some_0;
+    let pt = u.process_map[kill_process_target(u, c)].pagetable->Some_0;
     &&& pt.mapping_4k == Map::<VAddr, MapEntry>::empty() && pt.mapping_2m == Map::<VAddr, MapEntry>::empty()
     &&& pt.mapping_1g == Map::<VAddr, MapEntry>::empty() && pt.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
 }
@@ -185,15 +185,15 @@ pub open spec fn kill_holds(u: KernelU, c: CpuId) -> bool {
 /// the facts of its stage.
 pub open spec fn kill_walk_holds(u: KernelU, c: CpuId) -> bool {
     let pp = kill_own(u, c);
-    let tp = kill_target(u, c);
-    let st = kill_stage(u, c);
+    let tp = kill_process_target(u, c);
+    let st = kill_process_stage(u, c);
     let t = u.process_map[tp];
     &&& u.process_map.dom().contains(tp)
     &&& t.lock_state == (LockStateU::WriteLocked { writer: c })
     &&& tp == pp ==> st is Walk && !kill_ctn(u, c)
     &&& tp != pp ==> t.killed && (kill_ctn(u, c) || t.uppertree_seq.contains(pp))
-    &&& forall|q: RwLockProcessPtr| #![trigger u.process_map[kill_target(u, c)].uppertree_seq.contains(q)]
-        u.process_map.dom().contains(q) && u.process_map[kill_target(u, c)].uppertree_seq.contains(q) && (kill_ctn(u, c) || u.process_map[q].uppertree_seq.contains(pp))
+    &&& forall|q: RwLockProcessPtr| #![trigger u.process_map[kill_process_target(u, c)].uppertree_seq.contains(q)]
+        u.process_map.dom().contains(q) && u.process_map[kill_process_target(u, c)].uppertree_seq.contains(q) && (kill_ctn(u, c) || u.process_map[q].uppertree_seq.contains(pp))
             ==> u.process_map[q].killed && u.process_map[q].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& kill_ctn(u, c) ==> t.owning_container == kc_target(u, c)
     &&& kill_stage_ok(u, c)
@@ -201,13 +201,13 @@ pub open spec fn kill_walk_holds(u: KernelU, c: CpuId) -> bool {
 
 /// The facts of the stage of killer `c`.
 pub open spec fn kill_stage_ok(u: KernelU, c: CpuId) -> bool {
-    let st = kill_stage(u, c);
-    let t = u.process_map[kill_target(u, c)];
+    let st = kill_process_stage(u, c);
+    let t = u.process_map[kill_process_target(u, c)];
     &&& st is Thread ==> kill_victim_ok(u, c)
     &&& kill_stage_emptied(st) ==> t.children.len() == 0 && t.owned_threads.len() == 0
     &&& kill_stage_reclaiming(st) ==> kill_tables_held(u, c)
     &&& kill_stage_flushed(st) ==> kill_table_cleared(u, c)
-    &&& st is Quota ==> (t.iommu_table is Some ==> process_iommu_4k_unmapped(t.iommu_table->Some_0) && t.iommu_table->Some_0.lock_state is WriteLocked)
+    &&& st is Quota ==> (t.iommu_table is Some ==> iommu_table_4k_empty(t.iommu_table->Some_0) && t.iommu_table->Some_0.lock_state is WriteLocked)
     &&& st is Quota ==> t.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
     &&& st is Zombie ==> !t.zombie
     &&& st is Retire ==> t.zombie
@@ -324,29 +324,29 @@ pub open spec fn kill_enter_wanted(u: KernelU, c: CpuId, child_index: usize) -> 
 
 /// Descending locks the target's first child.
 pub open spec fn kill_mark_child_wanted(u: KernelU, c: CpuId) -> bool {
-    u.process_map[u.process_map[kill_target(u, c)].children[0]].lock_state is Unlocked
+    u.process_map[u.process_map[kill_process_target(u, c)].children[0]].lock_state is Unlocked
 }
 
 /// Marking, or leaving dangling, the target's first thread locks it.
 pub open spec fn kill_thread_wanted(u: KernelU, c: CpuId) -> bool {
-    u.thread_map[u.process_map[kill_target(u, c)].owned_threads[0]].lock_state is Unlocked
+    u.thread_map[u.process_map[kill_process_target(u, c)].owned_threads[0]].lock_state is Unlocked
 }
 
 /// Dequeuing a victim that waits on an endpoint needs that endpoint unlocked; forcing the cpu running the victim to idle
 /// needs that cpu unlocked.
 pub open spec fn kill_victim_wanted(u: KernelU, c: CpuId) -> bool {
-    let vt = u.thread_map[kill_stage(u, c)->Thread_thread];
+    let vt = u.thread_map[kill_process_stage(u, c)->Thread_thread];
     &&& vt.state.is_endpoint_waiting() ==> u.endpoint_map[vt.blocking_endpoint_ptr->Some_0].lock_state is Unlocked
     &&& vt.state is RUNNING ==> u.cpu_array[vt.state->RUNNING_cpu_id as int].lock_state is Unlocked
 }
 
 /// Locking the empty target's page table needs it unlocked.
-pub open spec fn kill_lock_table_wanted(u: KernelU, c: CpuId) -> bool { u.process_map[kill_target(u, c)].pagetable->Some_0.lock_state is Unlocked }
+pub open spec fn kill_lock_table_wanted(u: KernelU, c: CpuId) -> bool { u.process_map[kill_process_target(u, c)].pagetable->Some_0.lock_state is Unlocked }
 
 /// The target of killer `c` has given up its PCI functions: its function array is empty and its IOMMU table, if any, is
 /// write-locked.
 pub open spec fn kill_unowned(u: KernelU, c: CpuId) -> bool {
-    let t = u.process_map[kill_target(u, c)];
+    let t = u.process_map[kill_process_target(u, c)];
     &&& t.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
     &&& t.iommu_table is Some ==> t.iommu_table->Some_0.lock_state is WriteLocked
 }
@@ -354,20 +354,20 @@ pub open spec fn kill_unowned(u: KernelU, c: CpuId) -> bool {
 /// Releasing the target's PCI functions write-locks its IOMMU table, so until the target has given them up it needs the
 /// table unlocked.
 pub open spec fn kill_unown_wanted(u: KernelU, c: CpuId) -> bool {
-    let t = u.process_map[kill_target(u, c)];
+    let t = u.process_map[kill_process_target(u, c)];
     !kill_unowned(u, c) ==> (t.iommu_table is Some ==> t.iommu_table->Some_0.lock_state is Unlocked)
 }
 
 /// Zombifying frees the target's PCID into its container under the container's PCID allocator lock.
 pub open spec fn kill_zombify_wanted(u: KernelU, c: CpuId) -> bool {
-    u.container_map[u.process_map[kill_target(u, c)].owning_container].pcid_allocator_lock is Unlocked
+    u.container_map[u.process_map[kill_process_target(u, c)].owning_container].pcid_allocator_lock is Unlocked
 }
 
 /// The objects the next step of killer `c` must lock are free.
 pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
-    let tp = kill_target(u, c);
+    let tp = kill_process_target(u, c);
     let t = u.process_map[tp];
-    let st = kill_stage(u, c);
+    let st = kill_process_stage(u, c);
     let away = tp != kill_own(u, c);
     &&& kill_walking(u, c) ==> {
         &&& away && st is Walk && t.children.len() > 0 ==> kill_mark_child_wanted(u, c)
@@ -417,11 +417,11 @@ pub open spec fn kill_enabled(u: KernelU, c: CpuId) -> bool {
 
 /// The kill step preconditions every middle step shares hold for a killer walking processes away from its own process.
 pub proof fn kill_holds_implies_step_pre(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_target(u, c) != kill_own(u, c),
+    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) != kill_own(u, c),
     ensures kill_process_step_pre(u, c),
 {
     reveal(kill_process_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
-    let tp = kill_target(u, c);
+    let tp = kill_process_target(u, c);
     let pp = kill_own(u, c);
     assert(kill_walk_holds(u, c));
     if !kill_ctn(u, c) {

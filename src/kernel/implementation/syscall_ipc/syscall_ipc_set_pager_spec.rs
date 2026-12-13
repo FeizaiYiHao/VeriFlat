@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// The result of `set_pager` from the state at entry: a cpu no longer Running or marked by a killer, a killed running
 /// thread, else Success.
-pub open spec fn set_pager_result(pre: KernelU, cpu_id: CpuId) -> RetValueType {
+pub open spec fn set_pager_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetValueType {
     let cpu = pre.cpu_array[cpu_id as int];
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if pre.thread_map[cpu.current_thread->Some_0].killed { RetValueType::ErrorThreadKilled }

@@ -9,13 +9,13 @@ verus! {
 /// running thread's quota; the section is one directory step.
 pub(super) fn iommu_map_4k_install_directory(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, level: MissingPageTableLevel, cpu_id: CpuId,
-    va_range: Ghost<VaRange4K>, iova_range: Ghost<VaRange4K>, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    va_range: Ghost<VaRange4k>, iova_range: Ghost<VaRange4k>, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index), Tracked(thread_lock_perm): Tracked<&LockPerm>,
     Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
@@ -34,14 +34,14 @@ pub(super) fn iommu_map_4k_install_directory(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 1,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
         old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
         iommu_table_lock_perm.state() is WriteLock && iommu_table_lock_perm.thread_id() == old(lctx).thread_id(),
-        iommu_table_lock_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         old(lctx).page_lock_map().dom().is_empty(),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         pei_valid(indices.0) && pei_valid(indices.1) && pei_valid(indices.2),
@@ -50,7 +50,7 @@ pub(super) fn iommu_map_4k_install_directory(
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_va_range == va_range.view() && progress->Some_0->IommuMap4k_iova_range == iova_range.view()
             &&& progress->Some_0->IommuMap4k_mapped < progress->Some_0->IommuMap4k_iova_range.len
-            &&& mmap_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < mmap_4k_directory_rank(mmap_4k_installed_directory(level))
+            &&& map_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < map_4k_directory_rank(map_4k_installed_directory(level))
         }),
         match level {
             MissingPageTableLevel::L4 => old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0) is None,
@@ -69,7 +69,7 @@ pub(super) fn iommu_map_4k_install_directory(
         forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
     ensures
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -94,11 +94,11 @@ pub(super) fn iommu_map_4k_install_directory(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 1,
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == iommu_map_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), level),
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.lock_id() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         final(krnl).it_mp.dom().contains(iommu_table_ptr),
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k() == old(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k(),
@@ -153,14 +153,14 @@ pub(super) fn iommu_map_4k_install_directory(
 /// Below a linked L4 entry of `indices`, the path of page `i` of `iova_range`: install the missing L3 directory when
 /// `!l3_present` and the missing L2 directory when `!l2_present`, recording at most two directory steps.
 fn iommu_map_4k_ensure_l1_below_l4(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4K, iova_range: &VaRange4K, i: usize,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4k, iova_range: &VaRange4k, i: usize,
     thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
     indices: (L4Index, L3Index, L2Index, L1Index), l3_present: bool, l2_present: bool,
     Ghost(k0): Ghost<KernelK>, Ghost(lctx0): Ghost<LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
@@ -187,7 +187,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         k0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         k0.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         k0.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        k0.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        k0.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         k0.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
         k0.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == lctx0.thread_id(),
@@ -214,15 +214,15 @@ fn iommu_map_4k_ensure_l1_below_l4(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k + 1 >= 3 * (va_range.len - i),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         ({
             let progress = old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_va_range == *va_range && progress->Some_0->IommuMap4k_iova_range == *iova_range && progress->Some_0->IommuMap4k_mapped == i
-            &&& mmap_4k_directory_rank(progress->Some_0->IommuMap4k_directory) <= 1
+            &&& map_4k_directory_rank(progress->Some_0->IommuMap4k_directory) <= 1
         }),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         old(krnl).it_mp.dom().contains(iommu_table_ptr),
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
@@ -233,7 +233,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         l3_present ==> l2_present == (old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is Some),
     ensures
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(&lctx0, final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -266,14 +266,14 @@ fn iommu_map_4k_ensure_l1_below_l4(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - (i + 1)),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         ({
             let progress = final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_va_range == *va_range && progress->Some_0->IommuMap4k_iova_range == *iova_range && progress->Some_0->IommuMap4k_mapped == i
         }),
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.lock_id() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         final(krnl).it_mp.dom().contains(iommu_table_ptr),
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
@@ -294,13 +294,13 @@ fn iommu_map_4k_ensure_l1_below_l4(
 /// Install every missing IOMMU directory level on the path of page `i` of `iova_range` so its L1 page is linked; `k0` and
 /// `lctx0` are the state and lock context at the start of the range. Records at most three directory steps.
 pub(super) fn iommu_map_4k_ensure_l1(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4K, iova_range: &VaRange4K, i: usize,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va_range: &VaRange4k, iova_range: &VaRange4k, i: usize,
     thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
     Ghost(k0): Ghost<KernelK>, Ghost(lctx0): Ghost<LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
@@ -327,7 +327,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
         k0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         k0.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         k0.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        k0.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
+        k0.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         k0.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
         k0.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == lctx0.thread_id(),
@@ -354,17 +354,17 @@ pub(super) fn iommu_map_4k_ensure_l1(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - i),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: i, directory: Mmap4kDirectory::None }),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+            == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: i, directory: Map4kDirectory::None }),
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         old(krnl).it_mp.dom().contains(iommu_table_ptr),
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
     ensures
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(&lctx0, final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -397,14 +397,14 @@ pub(super) fn iommu_map_4k_ensure_l1(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - (i + 1)),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         ({
             let progress = final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_va_range == *va_range && progress->Some_0->IommuMap4k_iova_range == *iova_range && progress->Some_0->IommuMap4k_mapped == i
         }),
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        iommu_table_lock_perm.lock_id() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         final(krnl).it_mp.dom().contains(iommu_table_ptr),
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),

@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_spec::{
-    kill_killer, kill_target, kill_stage, kill_process_target_empty, kill_process_middle_step, kill_process_table_phase_step, kill_process_retire_step,
+    kill_killer, kill_process_target, kill_process_stage, kill_process_target_empty, kill_process_middle_step, kill_process_table_phase_step, kill_process_retire_step,
     kill_process_dangling_step, kill_process_mark_thread_step,
 };
 
@@ -157,11 +157,11 @@ pub open spec fn kill_container_mark_root_step(old_u: KernelU, new_u: KernelU, c
 pub open spec fn kill_container_retire_root_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = kill_container_target(old_u, cpu_id);
     let container = old_u.container_map[ctn_ptr];
-    let prc_ptr = kill_target(old_u, cpu_id);
+    let prc_ptr = kill_process_target(old_u, cpu_id);
     let root = old_u.process_map[prc_ptr];
     let quota_4k = new_u.container_map[ctn_ptr].quota_4k;
     &&& kill_container_stage(old_u, cpu_id) is Process
-    &&& kill_stage(old_u, cpu_id) is Retire
+    &&& kill_process_stage(old_u, cpu_id) is Retire
     &&& old_u.process_map.dom().contains(prc_ptr)
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& root.zombie
@@ -179,7 +179,7 @@ pub open spec fn kill_container_retire_root_step(old_u: KernelU, new_u: KernelU,
 /// The target without child containers and processes marks and write-locks its unlocked cpu set and moves on to its
 /// cpus.
 #[verifier::opaque]
-pub open spec fn kill_container_cpus_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kill_container_mark_cpu_set_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = kill_container_target(old_u, cpu_id);
     let target = old_u.container_map[ctn_ptr];
     &&& kill_container_stage(old_u, cpu_id) is Walk
@@ -224,7 +224,7 @@ pub open spec fn kill_container_move_cpu_step(old_u: KernelU, new_u: KernelU, cp
 
 /// The target owning no cpu, whose cpu set the killer write-holds, moves on to its free pages.
 #[verifier::opaque]
-pub open spec fn kill_container_pages_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kill_container_start_pages_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = kill_container_target(old_u, cpu_id);
     &&& kill_container_stage(old_u, cpu_id) is Cpus
     &&& old_u.container_map[ctn_ptr].cpu_set_lock == (LockStateU::WriteLocked { writer: cpu_id })
@@ -267,7 +267,7 @@ pub open spec fn kill_container_move_page_step(old_u: KernelU, new_u: KernelU, c
 
 /// The target without free pages left starts retiring.
 #[verifier::opaque]
-pub open spec fn kill_container_retire_stage_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kill_container_start_retire_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = kill_container_target(old_u, cpu_id);
     let target = old_u.container_map[ctn_ptr];
     &&& kill_container_stage(old_u, cpu_id) is Pages
@@ -329,13 +329,13 @@ pub open spec fn kill_container_middle_step(step: KernelStep, cpu_id: CpuId) -> 
             ||| kill_container_mark_child_step(old_u, new_u, cpu_id)
             ||| kill_container_mark_root_step(old_u, new_u, cpu_id)
             ||| kill_container_retire_root_step(old_u, new_u, cpu_id)
-            ||| kill_container_cpus_step(old_u, new_u, cpu_id)
+            ||| kill_container_mark_cpu_set_step(old_u, new_u, cpu_id)
             ||| kill_container_move_cpu_step(old_u, new_u, cpu_id)
-            ||| kill_container_pages_step(old_u, new_u, cpu_id)
+            ||| kill_container_start_pages_step(old_u, new_u, cpu_id)
             ||| kill_container_move_page_step(old_u, new_u, cpu_id, PageSize::SZ4k)
             ||| kill_container_move_page_step(old_u, new_u, cpu_id, PageSize::SZ2m)
             ||| kill_container_move_page_step(old_u, new_u, cpu_id, PageSize::SZ1g)
-            ||| kill_container_retire_stage_step(old_u, new_u, cpu_id)
+            ||| kill_container_start_retire_step(old_u, new_u, cpu_id)
             ||| kill_container_retire_step(old_u, new_u, cpu_id)
         }
     }

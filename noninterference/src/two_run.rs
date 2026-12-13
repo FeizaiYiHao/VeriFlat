@@ -94,7 +94,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
         StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Mmap2mDirectory | StepLabel::Mmap2mDowngrade |
             StepLabel::Mmap2mFlush | StepLabel::Mmap2mFlushed | StepLabel::Mmap2mL1Reclaim | StepLabel::Mmap2mLeaf | StepLabel::Mmap2mExit |
             StepLabel::Mmap2mRelease => mmap_2m_step_choice(label, old_u, new_u, cpu_id, b),
-        StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Mmap4kDirectory | StepLabel::Mmap4kDowngrade |
+        StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
             StepLabel::Mmap4kLeaf | StepLabel::Mmap4kExit | StepLabel::Mmap4kRelease => mmap_4k_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish => new_container_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::NewEndpointEnter { .. } | StepLabel::NewEndpointFinish => new_endpoint_step_choice(label, old_u, new_u, cpu_id, b),
@@ -169,7 +169,7 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
         StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Mmap2mDirectory | StepLabel::Mmap2mDowngrade |
             StepLabel::Mmap2mFlush | StepLabel::Mmap2mFlushed | StepLabel::Mmap2mL1Reclaim | StepLabel::Mmap2mLeaf | StepLabel::Mmap2mExit |
             StepLabel::Mmap2mRelease => mmap_2m_peer_objects_agree(label, u1, u2, cpu_id),
-        StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Mmap4kDirectory | StepLabel::Mmap4kDowngrade |
+        StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
             StepLabel::Mmap4kLeaf | StepLabel::Mmap4kExit | StepLabel::Mmap4kRelease => mmap_4k_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish => new_container_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::NewEndpointEnter { .. } | StepLabel::NewEndpointFinish => new_endpoint_peer_objects_agree(label, u1, u2, cpu_id),
@@ -292,7 +292,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
     match label {
         StepLabel::Mmap4kHold { range } => mmap_4k_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, b),
         StepLabel::Mmap4kEnter { range, phase } => mmap_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, phase, b),
-        StepLabel::Mmap4kDirectory => mmap_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Map4kDirectory => mmap_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap4kDowngrade => mmap_4k_downgrade_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap4kLeaf => mmap_4k_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap4kExit => mmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),

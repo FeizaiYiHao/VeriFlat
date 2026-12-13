@@ -14,7 +14,7 @@ pub(super) enum Mmap4kPrecheck {
     /// read or write lock on the pagetable; under a read lock the caller holds the range's 2M windows. Only an interval known
     /// to hold a 4K leaf is scanned for its first leaf, which is returned as the witness, so every read entry lies in the
     /// interval. No krnl or LocalContext state changes.
-    pub(super) fn mmap_4k_precheck(krnl: &KernelK, range: &VaRange4K, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>)
+    pub(super) fn mmap_4k_precheck(krnl: &KernelK, range: &VaRange4k, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>)
         -> (ret: (Mmap4kPrecheck, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>))
         requires
             krnl.inv(),
@@ -25,9 +25,9 @@ pub(super) enum Mmap4kPrecheck {
             pagetable_lock_perm.thread_id() == lctx.thread_id(),
             pagetable_lock_perm.state() is WriteLock || pagetable_lock_perm.state() is ReadLock,
             pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
-            pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+            pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
-            pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.lock_id()),
+            pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.token()),
             pagetable_lock_perm.state() is ReadLock ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w))] va_range_2m_windows(*range).contains(w)
                 ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
         ensures
@@ -71,7 +71,7 @@ pub(super) enum Mmap4kPrecheck {
         let range_start = range.start;
         let end_index = range_len - 1;
         let end_va = range.index(end_index);
-        assert(end_va == spec_va_add_range(range_start, end_index)) by { range.wf_implies_view_index_is_start_plus_offset(); };
+        assert(end_va == spec_va_add_range_4k(range_start, end_index)) by { range.wf_implies_view_index_is_start_plus_offset(); };
         let start_indices = va2index(range_start);
         proof {
             assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(pagetable_ptr).inv()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); };

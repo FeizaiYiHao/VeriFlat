@@ -27,7 +27,7 @@ pub open spec fn new_container_peer_objects_agree(label: StepLabel, u1: KernelU,
 }
 
 /// Entering container creation on a cpu of `a` locks only objects of `a`.
-pub proof fn new_container_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn new_container_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -40,7 +40,7 @@ pub proof fn new_container_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
 /// Equal views of `b` and the same container creation entry, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards. The endpoint it locks is one the running thread holds, so the view of `b` holds it.
 pub proof fn new_container_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, b: RwLockContainerPtr)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -87,7 +87,7 @@ pub proof fn new_container_enter_steps_from_equal_views_implies_equal_views(u1: 
 }
 
 /// The step of `new_container_enter_step_lr` preserves isolation.
-pub proof fn new_container_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn new_container_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, ep_idx: Option<EndpointIdx>, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -136,7 +136,7 @@ pub open spec fn new_container_publish_post_view(v: DomainView, cpu_id: CpuId, c
     let (child, process, cpu_set, moved) = (choice->ContainerCreated_0, choice->ContainerCreated_1, choice->ContainerCreated_2, choice->ContainerCreated_3);
     let ancestors = v.containers[parent].uppertree_seq.push(parent);
     let origin = Share4kOrigin::NewContainer(NewContainerProgress { child_container: Some(child), ..record });
-    let sharing = SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Mmap4kDirectory::None, origin };
+    let sharing = SyscallProgress::Share4k { source_range: record.range, target_range: record.range, shared: 0, directory: Map4kDirectory::None, origin };
     let transfer = record.transfer_cpu;
     DomainView {
         containers: Map::new(v.containers.dom().insert(child), |c: RwLockContainerPtr| if c == child {
@@ -287,7 +287,7 @@ pub open spec fn new_container_finish_post_view(v: DomainView, cpu_id: CpuId, ch
         lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_container: child_ptr,
         owning_proc: root, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
         endpoint_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep } else { None }),
-        blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None, regs: record.regs,
+        blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, pager_endpoint_index: None, error_code: None, regs: record.regs,
         syscall_progress: None, killed: false,
     };
     DomainView {
