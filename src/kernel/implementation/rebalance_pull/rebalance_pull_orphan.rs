@@ -485,7 +485,7 @@ fn rebalance_orphan_pull_move_head(
 {
     let ghost before_move = *krnl;
     proof {
-        kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim_cpu_id);
+        scheduler_shards_of_implies_shard_queue_at(krnl.sched_mp.spec_index(sched_ptr), victim_cpu_id);
         scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp);
         scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
@@ -638,7 +638,7 @@ fn rebalance_orphan_pull_locked(
     let ghost snap = steps.snapshot_k();
     let (Tracked(own_perm), Tracked(victim_perm)) = rebalance_orphan_pull_lock_shards(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, victim_cpu_id);
     proof {
-        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim_cpu_id);
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); scheduler_shards_of_implies_shard_queue_at(krnl.sched_mp.spec_index(sched_ptr), victim_cpu_id);
         krnl.sched_mp.spec_index(sched_ptr).shard(victim_cpu_id).queue.wf_implies_view_len_eq_len();
     }
     let victim_len = krnl.sched_mp.borrow_shard_typed(sched_ptr, victim_cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&victim_perm)).queue.len();

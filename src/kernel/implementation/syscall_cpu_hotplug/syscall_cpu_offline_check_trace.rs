@@ -111,14 +111,28 @@ pub(super) proof fn cpu_offline_check_go_off_step_from_u(snap: &KernelK, post: K
         {
             let old_u = kernel_k_to_kernel_u(*snap);
             let cpu = old_u.cpu_arr[cpu_id as int];
+            &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is WriteLocked
+            &&& !(cpu.state is Off)
+            &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
             &&& old_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked
+            &&& old_u.ctn_mp[cpu.owning_ctn].cpu_offline_requests[cpu_id as int]
+            &&& cpu.current_prc is Some == cpu.current_thrd is Some
             &&& (cpu.current_thrd is Some ==> old_u.thrd_mp[cpu.current_thrd.unwrap()].lock_state is Unlocked && old_u.prc_mp[cpu.current_prc.unwrap()].lock_state is Unlocked)
+            &&& (cpu.current_thrd is Some ==> {
+                let prev = old_u.thrd_mp[cpu.current_thrd->Some_0];
+                &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+                &&& !prev.being_killed
+                &&& prev.state == (ThreadState::RUNNING { cpu_id })
+                &&& prev.owning_prc == cpu.current_prc->Some_0
+                &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
+                &&& !old_u.prc_mp[cpu.current_prc->Some_0].being_killed
+            })
         },
     ensures
         cpu_offline_check_go_off_step_pre(kernel_k_to_kernel_u(*snap), cpu_id),
         cpu_offline_check_go_off_step(kernel_k_to_kernel_u(*snap), post, cpu_id, flushed_default_pcid),
-{ reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off); reveal(cpu_offline_check_go_off_step); }
+{ reveal(cpu_offline_check_go_off_step_pre); reveal(cpu_offline_check_go_off_step); }
 
 /// The hold step recorded at the boundary after `before` is the one step pushed onto it and the partial trace after
 /// holding.

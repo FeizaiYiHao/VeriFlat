@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 use super::syscall_new_container_spec::*;
 #[cfg(feature = "split-crates")]
@@ -402,12 +402,12 @@ pub(super) proof fn new_container_syscall_trace_from_commit(trace: Seq<KernelSte
 { reveal(new_container_syscall_trace); }
 
 /// Publishing the staged container root from `staged` to `published`, where `staged` is `pre` with its transfer cpu write-locked
-/// and `post` is `published` with `progress` recorded and the child's PCID allocator released, is the root publication on the user
-/// views of `pre` and `post`.
-pub(super) proof fn new_container_root_published_from_k(
-    pre: &KernelK, staged: &KernelK, published: &KernelK, post: &KernelK, parent: RwLockContainerPtr, thread: RwLockThreadPtr, transfer_cpu_id: CpuId,
-    container_page: PagePtr, pcid_allocator_page: PagePtr, pages: Seq<PagePtr>, funding: usize, funding_pages: Seq<PagePtr>, allocator_quota_4k: usize,
-    process_quota_4k: usize, progress: Option<SyscallProgress>, cpu_id: CpuId,
+/// and `post` is `published` with `progress` recorded and the child's PCID allocator released, then moving the transfer cpu and the
+/// thread page `pages[7]` into the child from `post` to `created`, is the root creation on the user views of `pre` and `created`.
+pub(super) proof fn new_container_root_created_from_k(
+    pre: &KernelK, staged: &KernelK, published: &KernelK, post: &KernelK, created: &KernelK, parent: RwLockContainerPtr, thread: RwLockThreadPtr,
+    transfer_cpu_id: CpuId, container_page: PagePtr, pcid_allocator_page: PagePtr, pages: Seq<PagePtr>, funding: usize, funding_pages: Seq<PagePtr>,
+    allocator_quota_4k: usize, process_quota_4k: usize, progress: Option<SyscallProgress>, cpu_id: CpuId,
 )
     requires
         pre.inv(),
@@ -439,10 +439,41 @@ pub(super) proof fn new_container_root_published_from_k(
         post.prc_mp.spec_index(pages[4]).wlocked_by_thread(cpu_id),
         post.pt_mp.spec_index(pages[5]).wlocked_by_thread(cpu_id),
         post.cpu_set_mp.spec_index(pages[8]).wlocked_by_thread(cpu_id),
+        new_container_moved_pages(container_page, pcid_allocator_page, pages[0], pages[1], pages[2], pages[3], pages[8], pages[4], pages[5], pages[6])
+            .union(funding_pages.to_set()).len() == 2 * 512 + 8 + funding,
+        created.inv(),
+        *created == (KernelK { pg_arr: created.pg_arr, ctn_mp: created.ctn_mp, cpu_arr: created.cpu_arr, cpu_set_mp: created.cpu_set_mp, sched_mp: created.sched_mp, ..*post }),
+        created.cpu_arr.entries_unchanged_except(&post.cpu_arr, transfer_cpu_id),
+        created.cpu_arr.spec_index(transfer_cpu_id).value.view().view().owning_ctn == container_page,
+        created.cpu_arr.spec_index(transfer_cpu_id).value.view().view().state == post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().state,
+        created.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc == post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc,
+        created.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd == post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd,
+        created.cpu_arr.spec_index(transfer_cpu_id).value.locking_thread() is None,
+        created.cpu_arr.spec_index(transfer_cpu_id).value.being_killed() == post.cpu_arr.spec_index(transfer_cpu_id).value.being_killed(),
+        forall|s: RwLockSchedulerPtr| #![trigger created.sched_mp.spec_index(s)] post.sched_mp.dom().contains(s) ==>
+            scheduler_shards_of(created.sched_mp.spec_index(s)) == scheduler_shards_of(post.sched_mp.spec_index(s)),
+        parent != container_page,
+        created.cpu_set_mp.spec_index(post.ctn_mp.spec_index(parent).view_rodata().view().cpu_set).locking_thread() is None,
+        created.cpu_set_mp.spec_index(post.ctn_mp.spec_index(container_page).view_rodata().view().cpu_set).locking_thread() is None,
+        forall|p: RwLockCpuSetPtr| #![trigger created.cpu_set_mp.spec_index(p)] post.cpu_set_mp.dom().contains(p) && p != post.ctn_mp.spec_index(parent).view_rodata().view().cpu_set
+            && p != post.ctn_mp.spec_index(container_page).view_rodata().view().cpu_set ==> created.cpu_set_mp.spec_index(p).locking_thread() == post.cpu_set_mp.spec_index(p).locking_thread(),
+        forall|p: RwLockCpuSetPtr| #![trigger created.cpu_set_mp.spec_index(p)] post.cpu_set_mp.dom().contains(p) ==> created.cpu_set_mp.spec_index(p).being_killed() == post.cpu_set_mp.spec_index(p).being_killed(),
+        created.ctn_mp.dom() == post.ctn_mp.dom(),
+        forall|c: RwLockContainerPtr| #![trigger created.ctn_mp.spec_index(c)] post.ctn_mp.dom().contains(c) ==> {
+            &&& created.ctn_mp.spec_index(c).view_rodata() == post.ctn_mp.spec_index(c).view_rodata()
+            &&& created.ctn_mp.spec_index(c).view_ghost() == post.ctn_mp.spec_index(c).view_ghost()
+            &&& created.ctn_mp.spec_index(c).locking_thread() == post.ctn_mp.spec_index(c).locking_thread()
+            &&& created.ctn_mp.spec_index(c).write_owner_u() == post.ctn_mp.spec_index(c).write_owner_u()
+            &&& created.ctn_mp.spec_index(c).being_killed() == post.ctn_mp.spec_index(c).being_killed()
+            &&& created.ctn_mp.spec_index(c).view() == (Container { owned_pgs: created.ctn_mp.spec_index(c).view().owned_pgs, ..post.ctn_mp.spec_index(c).view() })
+            &&& created.ctn_mp.spec_index(c).view().owned_pgs.view() == if c == parent { post.ctn_mp.spec_index(c).view().owned_pgs.view().remove(pages[7]) }
+                else if c == container_page { post.ctn_mp.spec_index(c).view().owned_pgs.view().insert(pages[7]) } else { post.ctn_mp.spec_index(c).view().owned_pgs.view() }
+        },
     ensures
-        kernel_u_container_root_published(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), parent, container_page, pages[4], thread, transfer_cpu_id, funding,
-            process_quota_4k, new_container_moved_pages(container_page, pcid_allocator_page, pages[0], pages[1], pages[2], pages[3],
-                pages[8], pages[4], pages[5], pages[6]).union(funding_pages.to_set()), pages[7], progress, cpu_id),
+        kernel_u_container_root_created(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*created), parent, container_page, pages[4], thread, transfer_cpu_id, funding,
+            process_quota_4k, progress, cpu_id),
+        kernel_k_to_kernel_u(*created).ctn_mp[parent].children.last() == container_page,
+        kernel_k_to_kernel_u(*created).ctn_mp[container_page].root_prc == pages[4],
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions); reveal(container_cpu_offline_flags_wf); reveal(kernel_cpu_nonlock_fields_unchanged);
     assert(cpu_offline_requests_of(post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page))) == Seq::new(NUM_CPUS as nat, |i: int| false)) by {
@@ -459,30 +490,6 @@ pub(super) proof fn new_container_root_published_from_k(
         reveal(new_container_moved_pages); reveal(new_container_bootstrap_4k_pages); broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
         page_2m_all_ptrs_contains_head(page_ptr2page_index(container_page));
     };
-    kernel_container_root_published_implies_u_step(pre, post, parent, container_page, pages[4], thread, transfer_cpu_id, funding, process_quota_4k, moved, pages[7], pcid_allocator_page, progress, cpu_id);
-}
-
-pub(super) proof fn kernel_container_publication_composes(
-    pre: KernelU, published: KernelU, post: KernelU, parent: RwLockContainerPtr, child: RwLockContainerPtr, process: RwLockProcessPtr,
-    thread: RwLockThreadPtr, cpu: CpuId, funding: usize, process_quota: usize, moved: Set<PagePtr>, thread_page: PagePtr, progress: Option<SyscallProgress>, cpu_id: CpuId,
-)
-    requires
-        moved.len() == 2 * 512 + 8 + funding,
-    ensures
-        kernel_u_container_root_published(pre, published, parent, child, process, thread, cpu, funding, process_quota, moved, thread_page, progress, cpu_id)
-            && kernel_u_cpu_and_page_owner_changed(published, post, cpu, parent, child, thread_page)
-            ==> kernel_u_container_root_created(pre, post, parent, child, process, thread, cpu, funding, process_quota, progress, cpu_id)
-                && post.ctn_mp[parent].children.last() == child && post.ctn_mp[child].root_prc == process,
-{
-    if kernel_u_container_root_published(pre, published, parent, child, process, thread, cpu, funding, process_quota, moved, thread_page, progress, cpu_id)
-        && kernel_u_cpu_and_page_owner_changed(published, post, cpu, parent, child, thread_page) {
-        reveal(kernel_u_container_root_published); reveal(kernel_u_cpu_and_page_owner_changed); reveal(kernel_u_container_root_created);
-        let moved_all = pre.ctn_mp[parent].owned_pgs.difference(post.ctn_mp[parent].owned_pgs);
-        assert_sets_equal!(post.ctn_mp.dom(), pre.ctn_mp.dom().insert(child));
-        assert_sets_equal!(moved_all, moved.insert(thread_page));
-        assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu as int, CpuU {
-            lock_state: LockStateU::Unlocked, owning_ctn: child, ..pre.cpu_arr[cpu as int]
-        }));
-    }
+    kernel_container_root_created_implies_u_step(pre, post, created, parent, container_page, pages[4], thread, transfer_cpu_id, funding, process_quota_4k, moved, pages[7], pcid_allocator_page, progress, cpu_id);
 }
 } // verus!

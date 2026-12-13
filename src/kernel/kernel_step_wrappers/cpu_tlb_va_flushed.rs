@@ -93,7 +93,12 @@ impl KernelK {
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                 let old_u = final(steps).view()[j].old_u;
                 let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(old(lctx).cpu_id()), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
-                final(steps).view()[j].new_u == locked || kernel_u_cpu_tlb_va_flushed(locked, final(steps).view()[j].new_u, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr)
+                let new_u = final(steps).view()[j].new_u;
+                new_u == locked || ({
+                    &&& kernel_u_cpu_tlb_va_flushed(locked, new_u, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr)
+                    &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..locked })
+                    &&& new_u.cpu_tlb == locked.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb[(cpu_id, pcid)])
+                })
             },
             old(steps).snapshot_u().ctn_mp.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)) == (KernelU {
@@ -133,7 +138,8 @@ impl KernelK {
         assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: self.cpu_tlb.view(), ..locked })) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); kernel_cpu_tlb_updated_implies_u_step(&mid, &*self);
         };
-        if flushed { kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr); } else { kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); }
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap);
+        if flushed { kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr); }
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);
