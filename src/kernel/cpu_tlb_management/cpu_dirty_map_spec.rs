@@ -13,6 +13,15 @@ pub open spec fn cpu_dirty_map_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
     &&& cpu_dirty_map_pagetable_pcid_match(pt_mp, cpu_arr, pcid_needflush, cpu_tlb)
 }
 
+/// The dirty entry of user PCID `pcid` on the valid cpu `cpu_id` is live: current, or with a nonempty TLB or structure cache and no flush pending.
+pub open spec fn cpu_dirty_entry_live(cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, cpu_tlb: CpuTLB, cpu_id: CpuId, pcid: Pcid) -> bool {
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pcid_valid(pcid)
+    &&& pcid != KERNEL_DEFAULT_PCID
+    &&& (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
+        || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
+}
+
 /// The process of every live dirty entry belongs to the cpu's container.
 // Proof dependency: `container_cpu_wf`, which relates each cpu to its owning container.
 #[verifier::opaque]
@@ -21,17 +30,9 @@ pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedM
     recommends
         container_cpu_wf(ctn_mp, cpu_set_mp, cpu_arr),
 {
-    // Live dirty entry: `pcid` is current on the cpu, or its TLB or structure cache is nonempty with no flush pending.
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        index_valid(NUM_CPUS, cpu_id)
-            && pcid_valid(pcid)
-            && pcid != KERNEL_DEFAULT_PCID
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
-            && ((!pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-                && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
-                || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
-            ==> {
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
                 &&& ctn_mp.spec_index(cpu.owning_container).view_ghost().owned_processes.contains(dirty_entry.process_ptr)
@@ -43,17 +44,9 @@ pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedM
 pub open spec fn cpu_dirty_map_pagetable_pcid_match(pt_mp: PageTableLockedMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray,
     cpu_tlb: CpuTLB) -> bool
 {
-    // Live dirty entry: `pcid` is current on the cpu, or its TLB or structure cache is nonempty with no flush pending.
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        index_valid(NUM_CPUS, cpu_id)
-            && pcid_valid(pcid)
-            && pcid != KERNEL_DEFAULT_PCID
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
-            && ((!pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-                && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
-                || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
-            ==> {
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
                 &&& pt_mp.dom().contains(dirty_entry.pagetable_ptr)
                 &&& pt_mp.spec_index(dirty_entry.pagetable_ptr).view().higher.pcid_value() == pcid
@@ -88,17 +81,9 @@ pub open spec fn cpu_dirty_map_process_pcid_match(prc_mp: ProcessLockedMap, cpu_
     recommends
         process_cpu_wf(prc_mp, cpu_arr)
 {
-    // Live dirty entry: `pcid` is current on the cpu, or its TLB or structure cache is nonempty with no flush pending.
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![trigger cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)]
-        index_valid(NUM_CPUS, cpu_id)
-            && pcid_valid(pcid)
-            && pcid != KERNEL_DEFAULT_PCID
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some
-            && ((!pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-                && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
-                || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
-            ==> {
+        cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
                 &&& prc_mp.dom().contains(dirty_entry.process_ptr)
                 &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pcid == pcid

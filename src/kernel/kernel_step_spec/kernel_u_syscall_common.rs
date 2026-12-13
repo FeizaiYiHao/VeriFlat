@@ -106,6 +106,12 @@ pub open spec fn process_pagetable_lowest_l4_hidden(old_u: KernelU, new_u: Kerne
     })
 }
 
+/// `pt` maps nothing at 4K, 2M or 1G and holds no window lock.
+pub open spec fn pagetable_emptied(pt: PageTableU) -> bool {
+    &&& pt.mapping_4k == Map::<VAddr, MapEntry>::empty() && pt.mapping_2m == Map::<VAddr, MapEntry>::empty() && pt.mapping_1g == Map::<VAddr, MapEntry>::empty()
+    &&& pt.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
+}
+
 /// No IOVA has a 4K mapping in `iommu_table`.
 pub open spec fn iommu_table_4k_empty(iommu_table: PageTableU) -> bool {
     forall|iova: VAddr| #![trigger iommu_table.mapping_4k.dom().contains(iova)] !iommu_table.mapping_4k.dom().contains(iova)

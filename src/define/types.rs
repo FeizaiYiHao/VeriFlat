@@ -198,7 +198,6 @@ pub enum PageTableErrorCode {
 #[allow(inconsistent_fields)]
 pub enum RetValueType {
     SuccessUsize { value: usize },
-    SuccessSeqUsize { value: Ghost<Seq<usize>> },
     SuccessPairUsize { value1: usize, value2: usize },
     SuccessThreeUsize { value1: usize, value2: usize, value3: usize },
     Success,
@@ -206,9 +205,6 @@ pub enum RetValueType {
     ErrorVaInUse,
     CpuIdle,
     Error,
-    Else,
-    NoQuota,
-    VaInUse,
     // ---- syscall_alloc_quota_4k failure modes ----
     /// The owning container is being torn down (`being_killed()` set on
     /// the container's LockCell).

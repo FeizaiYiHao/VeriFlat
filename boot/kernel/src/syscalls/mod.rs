@@ -594,7 +594,6 @@ fn encode(regs: *mut Registers, ret: RetValueType) {
     use RetValueType::*;
     let (rax, rdx, rsi): (i64, u64, u64) = match ret {
         SuccessUsize { value } => (value as i64, 0, 0),
-        SuccessSeqUsize { .. } => (0, 0, 0),
         SuccessPairUsize { value1, value2 } => (value1 as i64, value2 as u64, 0),
         SuccessThreeUsize { value1, value2, value3 } => (value1 as i64, value2 as u64, value3 as u64),
         Success => (0, 0, 0),
@@ -622,12 +621,11 @@ fn deliver(frame: *mut Registers, ret: RetValueType) -> bool {
     }
 }
 
-/// The position of an error variant in `RetValueType`; `vsys::error_name` mirrors it.
+/// The fixed code of each `RetValueType` variant; codes 1, 9, 10 and 11 are unused. `vsys::error_name` mirrors it.
 fn error_index(ret: RetValueType) -> usize {
     use RetValueType::*;
     match ret {
         SuccessUsize { .. } => 0,
-        SuccessSeqUsize { .. } => 1,
         SuccessPairUsize { .. } => 2,
         SuccessThreeUsize { .. } => 3,
         Success => 4,
@@ -635,9 +633,6 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorVaInUse => 6,
         CpuIdle => 7,
         Error => 8,
-        Else => 9,
-        NoQuota => 10,
-        VaInUse => 11,
         ErrorContainerKilled => 12,
         ErrorContainerQuotaInsufficient => 13,
         ErrorProcessKilled => 14,

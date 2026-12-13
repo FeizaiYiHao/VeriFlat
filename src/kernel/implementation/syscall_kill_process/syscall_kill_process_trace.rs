@@ -1205,7 +1205,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
         kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
         kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace);
+    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_target_process_tlb_flush_step);
     if step_pre == step_post { assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int)); }
     else {
         let step = KernelStep { old_u: step_pre, new_u: step_post };

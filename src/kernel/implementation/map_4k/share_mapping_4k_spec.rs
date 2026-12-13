@@ -67,7 +67,7 @@ pub open spec fn share_4k_directory_at(
     &&& !(dir is None)
     &&& dir is L3 ==> !new_windows.dom().subset_of(old_windows.dom())
     &&& dir is L3 ==> forall|w: WindowVa| #![trigger new_windows.dom().contains(w)] new_windows.dom().contains(w) && !old_windows.dom().contains(w)
-        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, spec_v2l4index(w.va), spec_v2l3index(w.va), progress->Share4k_target_range, thread_id)
+        ==> new_windows == pagetable_window_locks_after_new_l2_page(old_windows, w.l4i(), w.l3i(), progress->Share4k_target_range, thread_id)
     &&& !(dir is L3) ==> new_windows == old_windows
     &&& new_u == (KernelU {
         thread_map: funded.insert(progress_thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..funded.spec_index(progress_thrd_ptr) }),
