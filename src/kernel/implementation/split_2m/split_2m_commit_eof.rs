@@ -26,11 +26,11 @@ pub proof fn split_2m_commit_eof_implies_container_owned_pages_wf(pre: KernelK, 
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -58,11 +58,11 @@ pub proof fn split_2m_commit_eof_implies_mapped_4k_page_pagetable_wf(pre: Kernel
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -90,11 +90,11 @@ pub proof fn split_2m_commit_eof_implies_mapped_2m_page_pagetable_wf(pre: Kernel
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -123,11 +123,11 @@ pub proof fn split_2m_commit_eof_implies_typed_lock_maps_aligned(pre: KernelK, p
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -155,11 +155,11 @@ pub proof fn split_2m_commit_eof_implies_process_management_inv(pre: KernelK, po
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -175,13 +175,13 @@ pub proof fn split_2m_commit_eof_implies_process_management_inv(pre: KernelK, po
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
         thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
-        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
-        thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);
+        thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);
         thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
         container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
         thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr);
-        container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp);
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     };
 }
@@ -195,11 +195,11 @@ pub proof fn split_2m_commit_eof_implies_page_object_owner_wf(pre: KernelK, post
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -225,11 +225,11 @@ proof fn split_2m_commit_eof_object_page_frame(pre: KernelK, post: KernelK, thre
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -240,7 +240,7 @@ proof fn split_2m_commit_eof_object_page_frame(pre: KernelK, post: KernelK, thre
         post.allc_2m_mp.spec_index(allocator_2m).wf(),
     ensures
         post.ctn_mp == pre.ctn_mp && post.prc_mp == pre.prc_mp && post.pt_mp == pre.pt_mp && post.pt_lower == pre.pt_lower && post.it_mp == pre.it_mp,
-        post.sched_mp == pre.sched_mp && post.cpu_set_mp == pre.cpu_set_mp && post.pcid_allc_mp == pre.pcid_allc_mp && post.ep_mp == pre.ep_mp,
+        post.sched_mp == pre.sched_mp && post.cpu_set_mp == pre.cpu_set_mp && post.pcid_allc_mp == pre.pcid_allc_mp && post.edp_mp == pre.edp_mp,
         forall|p_i: PageIndex| #![trigger post.pg_arr.spec_index(p_i)] index_valid(NUM_PAGES, p_i) ==> post.pg_arr.spec_index(p_i) == pre.pg_arr.spec_index(p_i)
             || (post.pg_arr.spec_index(p_i).view().view().state is Free4k && (pre.pg_arr.spec_index(p_i).view().view().state is Free2m || pre.pg_arr.spec_index(p_i).view().view().state is Merged2m)),
 { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); }
@@ -254,11 +254,11 @@ pub proof fn split_2m_commit_eof_implies_object_page_invariants(pre: KernelK, po
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -279,7 +279,7 @@ pub proof fn split_2m_commit_eof_implies_object_page_invariants(pre: KernelK, po
         thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr),
         thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr),
         thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
         process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
@@ -298,7 +298,7 @@ pub proof fn split_2m_commit_eof_implies_object_page_invariants(pre: KernelK, po
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_4k_pages_wf); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_2m_pages_wf); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_1g_pages_wf); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); };
     split_2m_commit_eof_implies_page_object_owner_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
@@ -327,11 +327,11 @@ pub proof fn split_2m_commit_eof_implies_hugepage_2m_wf(pre: KernelK, post: Kern
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -358,11 +358,11 @@ pub proof fn split_2m_commit_eof_implies_hugepage_1g_wf(pre: KernelK, post: Kern
         pre.thrd_mp.spec_index(thread).view().quota_2m > 0,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),
@@ -388,11 +388,11 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         pre.thrd_mp.spec_index(thread).view().quota_4k <= usize::MAX - 512,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         page_index_2m_valid(head),
         source <= NUM_CPUS,
-        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state:
+        pre.pg_arr.spec_index(head).view().view().state == (PageState::Free2m { allc_ptr: Ghost(allocator_2m), state:
             if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }),
         split_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, head, source),
         post.pg_arr.inv(),

@@ -24,7 +24,7 @@ pub fn install_io_4k_mapping(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-            == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == l2_ptr,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is Some,
@@ -71,12 +71,12 @@ pub fn install_io_4k_mapping(
             &&& new_c.higher.pci.mapping_counts() == old_c.higher.pci.mapping_counts().insert(f, (old_c.higher.pci.mapping_counts()[f] + 1) as nat)
             &&& new_c.mapping_4k() == old_c.mapping_4k().insert(va, *entry) && new_c.mapping_2m() == old_c.mapping_2m() && new_c.mapping_1g() == old_c.mapping_1g()
             &&& new_c.page_closure() == old_c.page_closure()
-            &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+            &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page_map(p).entry_lock(i).l1_table()]
                 pei_valid(i) && !old_c.lower.l2_entry_hides_l1(p, i) ==> !new_c.lower.l2_entry_hides_l1(p, i)
         }),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
 {
     let indices = va2index(va);
@@ -127,7 +127,7 @@ pub fn install_io_2m_mapping(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-            == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == l2_ptr,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(window_of(va)).l1_table is None,
@@ -174,12 +174,12 @@ pub fn install_io_2m_mapping(
             &&& new_c.higher.pci.mapping_counts() == old_c.higher.pci.mapping_counts().insert(f, (old_c.higher.pci.mapping_counts()[f] + 1) as nat)
             &&& new_c.mapping_2m() == old_c.mapping_2m().insert(va, *entry) && new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_1g() == old_c.mapping_1g()
             &&& new_c.page_closure() == old_c.page_closure()
-            &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+            &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
             &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page_map(p).entry_lock(i).l1_table()]
                 pei_valid(i) && !old_c.lower.l2_entry_hides_l1(p, i) ==> !new_c.lower.l2_entry_hides_l1(p, i)
         }),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
 {
     let indices = va2index(va);

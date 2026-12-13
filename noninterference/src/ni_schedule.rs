@@ -35,7 +35,7 @@ pub proof fn schedule_steps_from_equal_views_implies_equal_views(u1: KernelU, n1
     flushed_pcid: Option<Pcid>, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         schedule_step_pre(u1, cpu_id), schedule_step(u1, n1, cpu_id, flushed_pcid),
         schedule_step_pre(u2, cpu_id), schedule_step(u2, n2, cpu_id, flushed_pcid),
@@ -45,20 +45,20 @@ pub proof fn schedule_steps_from_equal_views_implies_equal_views(u1: KernelU, n1
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let c = v.containers[cpu.owning_container];
-        let queue = c.scheduler[cpu_id as int];
+        let c = v.containers[cpu.owning_ctn];
+        let queue = c.run_queues[cpu_id as int];
         let next = v.threads[queue[0]];
-        let requeued = match cpu.current_thread {
-            Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, error_code: None, ..v.threads[prev] }),
+        let requeued = match cpu.current_thrd {
+            Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, ..v.threads[prev] }),
             None => v.threads,
         };
         DomainView {
-            containers: v.containers.insert(cpu.owning_container, ContainerU {
-                scheduler: c.scheduler.update(cpu_id as int, match cpu.current_thread { Some(prev) => queue.skip(1).push(prev), None => queue.skip(1) }), ..c
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU {
+                run_queues: c.run_queues.update(cpu_id as int, match cpu.current_thrd { Some(prev) => queue.skip(1).push(prev), None => queue.skip(1) }), ..c
             }),
-            threads: requeued.insert(queue[0], ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, error_code: None, ..next }),
+            threads: requeued.insert(queue[0], ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, pending_ret: None, ..next }),
             cpus: v.cpus.update(cpu_id as int, Some(CpuU {
-                state: CpuState::Running, op: CpuOpState::Trap, current_process: Some(next.owning_proc), current_thread: Some(queue[0]), ..cpu
+                state: CpuState::Running, op: CpuOpState::Trap, current_prc: Some(next.owning_prc), current_thrd: Some(queue[0]), ..cpu
             })),
             ..v
         }
@@ -94,24 +94,24 @@ pub proof fn schedule_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId,
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let cpu = u1.cpu_array[cpu_id as int];
+        let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.containers.dom().contains(cpu.owning_container) && v1.containers[cpu.owning_container] == v2.containers[cpu.owning_container]
-        &&& cpu.current_process is Some ==> v1.processes.dom().contains(cpu.current_process->Some_0) && v1.processes[cpu.current_process->Some_0] == v2.processes[cpu.current_process->Some_0]
-        &&& cpu.current_process is Some ==> v1.threads.dom().contains(cpu.current_thread->Some_0) && v1.threads[cpu.current_thread->Some_0] == v2.threads[cpu.current_thread->Some_0]
+        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+        &&& cpu.current_prc is Some ==> v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+        &&& cpu.current_prc is Some ==> v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
     }) by { reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_cpu_current_pair_wf); };
     assert({
-        let queue = u1.container_map[u1.cpu_array[cpu_id as int].owning_container].scheduler[cpu_id as int];
+        let queue = u1.ctn_mp[u1.cpu_arr[cpu_id as int].owning_ctn].run_queues[cpu_id as int];
         queue.len() > 0 ==> queue.contains(queue[0])
     }) by { reveal(kernel_u_cpu_ownership_wf); };
     assert({
-        let queue = u1.container_map[u1.cpu_array[cpu_id as int].owning_container].scheduler[cpu_id as int];
-        queue.len() > 0 ==> u1.thread_map.dom().contains(queue[0]) && u1.thread_map[queue[0]].owning_container == u1.cpu_array[cpu_id as int].owning_container
+        let queue = u1.ctn_mp[u1.cpu_arr[cpu_id as int].owning_ctn].run_queues[cpu_id as int];
+        queue.len() > 0 ==> u1.thrd_mp.dom().contains(queue[0]) && u1.thrd_mp[queue[0]].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn
     }) by { reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); };
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let queue = u1.container_map[u1.cpu_array[cpu_id as int].owning_container].scheduler[cpu_id as int];
+        let queue = u1.ctn_mp[u1.cpu_arr[cpu_id as int].owning_ctn].run_queues[cpu_id as int];
         queue.len() > 0 ==> queue.contains(queue[0]) && v1.threads.dom().contains(queue[0]) && v1.threads[queue[0]] == v2.threads[queue[0]]
     }) by { reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); };
 }

@@ -35,16 +35,16 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
             let table = whole_pagetable(s.pt_mp, s.pt_lower.view(), pagetable);
             &&& cpu.view().view().state is Running
             &&& !cpu.being_killed()
-            &&& cpu.view().view().current_thread == Some(thrd_ptr)
-            &&& cpu.view().view().current_process == Some(prc_ptr)
+            &&& cpu.view().view().current_thrd == Some(thrd_ptr)
+            &&& cpu.view().view().current_prc == Some(prc_ptr)
             &&& s.thrd_mp.dom().contains(thrd_ptr)
             &&& !thread.being_killed()
-            &&& thread.view().owning_proc == prc_ptr
+            &&& thread.view().owning_prc == prc_ptr
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& s.ctn_mp.dom().contains(thread.view().owning_container)
+            &&& s.ctn_mp.dom().contains(thread.view().owning_ctn)
             &&& s.prc_mp.dom().contains(prc_ptr)
             &&& !s.prc_mp.spec_index(prc_ptr).view().zombie
-            &&& s.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
+            &&& s.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
             &&& s.pt_mp.dom().contains(pagetable)
             &&& table.mapping_4k().dom().contains(va) && table.mapping_4k()[va].present && table.mapping_4k()[va].is_io
             &&& table.mapping_4k()[va].addr == addr
@@ -59,7 +59,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& !pre.locked()
-            &&& post.locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
+            &&& post.locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_perm.token() })
             &&& post.view().view() == pre.view().view()
             &&& post.view().kernel_call_perm() is None
             &&& post.being_killed() == pre.being_killed()
@@ -69,7 +69,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
         }),
         wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), old(krnl).thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), old(lctx), thread_perm),
         !old(steps).snapshot_k().pt_mp.spec_index(pagetable).locked(),
-        old(krnl).pt_mp.spec_index(pagetable).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: pagetable_perm.token() }),
+        old(krnl).pt_mp.spec_index(pagetable).locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: pagetable_perm.token() }),
         old(krnl).pt_mp.spec_index(pagetable).view().higher == old(steps).snapshot_k().pt_mp.spec_index(pagetable).view().higher,
         old(krnl).pt_mp.spec_index(pagetable).being_killed() == old(steps).snapshot_k().pt_mp.spec_index(pagetable).being_killed(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
@@ -77,7 +77,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
+            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
                 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
         !(old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)
             ==> old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
@@ -85,20 +85,20 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
         pagetable_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
-        old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container),
+        old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
@@ -107,7 +107,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
-        old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().dom().contains(va),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k()[va].present,
@@ -153,7 +153,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
     assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
     };
-    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
+    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
     let indices = va2index(va);
     proof {
         spec_va_4k_index_roundtrip_at(va, indices.0, indices.1, indices.2, indices.3);
@@ -181,7 +181,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
         current_process_tlb_flush_steps_from_k(steps.view(), hidden_steps.len() as int, snaps, &flush_entry, &flush_lctx, cpu_id, thrd_ptr, pagetable, ctn_ptr, pcid, snaps.len() as int);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
     }
-    // flushed step
+    // record flush step
     let ghost flushed_steps = steps.view();
     let ghost flushed_snap = steps.snapshot_k();
     let ghost flushed_pre = *krnl;
@@ -210,7 +210,7 @@ pub(super) fn unmap_pci_bar_4k_unmap_and_finish(
     proof {
         broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
         let c = whole_pagetable(exit_start.pt_mp, exit_start.pt_lower.view(), pagetable);
-        assert_maps_equal!(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.pagetable_window_locks, c.lower.pagetable_window_locks);
+        assert_maps_equal!(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.pt_window_locks, c.lower.pt_window_locks);
         assert_maps_equal!(krnl.pt_lower.view(), exit_start.pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));

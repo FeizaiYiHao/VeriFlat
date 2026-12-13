@@ -57,11 +57,11 @@ impl PageTableHigher {
             pre.l3_links_l2_wf_at(l4_entry.addr, l3i);
             pre.wf_l2_at(l3_entry.addr, l2i);
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(l3_entry.addr);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(l3_entry.addr);
         let ret = l2_entry_lock(&PPtr::<L2PageMap>::from_usize(l3_entry.addr), Tracked(&mut l2_perm), l2i, Tracked(&mut *lctx), Ghost(window_lock_id(root, l4i, l3i, l2i)), Ghost(window_obj_id(root, l4i, l3i, l2i)));
         proof {
-            lower.l2_perms.tracked_insert(l3_entry.addr, l2_perm);
-            lower.pagetable_window_locks = lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: lctx.thread_id() });
+            lower.l2_tables.tracked_insert(l3_entry.addr, l2_perm);
+            lower.pt_window_locks = lower.pt_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: lctx.thread_id() });
             lock_window_eof(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
             lock_window_eof_hidden_l1_tables_in_locked_windows(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
             lock_window_eof_nonempty_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
@@ -82,7 +82,7 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(l4i, l3i, l2i, old(lctx).thread_id()),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
-            old(lower).l2_locking_thread((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i), l2i) == (RwLockState::Write { thread_id: lp.view().thread_id(), lock_id: lp.view().token() }),
+            old(lower).l2_locking_thread((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i), l2i) == (RwLockState::Write { thrd_id: lp.view().thread_id(), lock_id: lp.view().token() }),
             old(lctx).lock_entry_contains(window_lock_id(root, l4i, l3i, l2i), window_obj_id(root, l4i, l3i, l2i)),
         ensures
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
@@ -119,11 +119,11 @@ impl PageTableHigher {
             pre.l3_links_l2_wf_at(l4_entry.addr, l3i);
             pre.wf_l2_at(l3_entry.addr, l2i);
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(l3_entry.addr);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(l3_entry.addr);
         l2_entry_unlock(&PPtr::<L2PageMap>::from_usize(l3_entry.addr), Tracked(&mut l2_perm), l2i, Tracked(&mut *lctx), lp, Ghost(window_lock_id(root, l4i, l3i, l2i)), Ghost(window_obj_id(root, l4i, l3i, l2i)));
         proof {
-            lower.l2_perms.tracked_insert(l3_entry.addr, l2_perm);
-            lower.pagetable_window_locks = lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked);
+            lower.l2_tables.tracked_insert(l3_entry.addr, l2_perm);
+            lower.pt_window_locks = lower.pt_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked);
             unlock_window_eof(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i);
             unlock_window_eof_hidden_l1_tables_in_locked_windows(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i);
             unlock_window_eof_nonempty_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i);

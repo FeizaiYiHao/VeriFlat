@@ -3,7 +3,7 @@ use crate::*;
 use super::hide_user_l4_entries_eof::*;
 
 verus! {
-/// Hiding user root entry `l4i` of `pagetable` that changes what some table maps changes the user view: the owning process
+/// Hiding user L4 entry `l4i` of `pagetable` that changes what some table maps changes the user view: the owning process
 /// shows the table unless it is a zombie, and a zombie's table maps nothing.
 pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
@@ -16,7 +16,7 @@ pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &Ker
     ensures kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
     reveal(hide_user_l4_entry_eof_transition_framing);
-    let prc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
+    let prc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
     let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let new_c = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
     pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(*pre, *post, pagetable, l4i);
@@ -28,7 +28,7 @@ pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &Ker
         ==> kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view())) by { reveal(kernel_pagetable_nonlock_fields_unchanged); };
 }
 
-/// Hiding user root entry `l4i` of `pagetable` from `pre` to `post` drops every 4K, 2M and 1G mapping and every window lock under
+/// Hiding user L4 entry `l4i` of `pagetable` from `pre` to `post` drops every 4K, 2M and 1G mapping and every window lock under
 /// `l4i` from the table its owning process shows, if any, and keeps the rest of the user view.
 pub proof fn hide_user_l4_entries_hide_step_from_k(pre: &KernelK, post: &KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
@@ -38,23 +38,23 @@ pub proof fn hide_user_l4_entries_hide_step_from_k(pre: &KernelK, post: &KernelK
     ensures
         ({
             let old_u = kernel_k_to_kernel_u(*pre);
-            let prc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
-            let table = old_u.process_map[prc_ptr].pagetable->Some_0;
-            &&& old_u.process_map.dom().contains(prc_ptr)
+            let prc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
+            let table = old_u.prc_mp[prc_ptr].pt->Some_0;
+            &&& old_u.prc_mp.dom().contains(prc_ptr)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                process_map: old_u.process_map.insert(prc_ptr, ProcessU {
-                    pagetable: if old_u.process_map[prc_ptr].pagetable is Some {
+                prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU {
+                    pt: if old_u.prc_mp[prc_ptr].pt is Some {
                         Some(PageTableU {
                             mapping_4k: table.mapping_4k.remove_keys(table.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
                             mapping_2m: table.mapping_2m.remove_keys(table.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
                             mapping_1g: table.mapping_1g.remove_keys(table.mapping_1g.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
-                            pagetable_window_locks: table.pagetable_window_locks.remove_keys(table.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i)),
+                            pt_window_locks: table.pt_window_locks.remove_keys(table.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i)),
                             ..table
                         })
                     } else {
                         None
                     },
-                    ..old_u.process_map[prc_ptr]
+                    ..old_u.prc_mp[prc_ptr]
                 }),
                 ..old_u
             })
@@ -64,7 +64,7 @@ pub proof fn hide_user_l4_entries_hide_step_from_k(pre: &KernelK, post: &KernelK
     pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(*pre, *post, pagetable, l4i);
 }
 
-/// The steps `steps[start + k]`, each recorded across hiding user root entry `hidden[k].0` of `pagetable` from `hidden[k].1` to
+/// The steps `steps[start + k]`, each recorded across hiding user L4 entry `hidden[k].0` of `pagetable` from `hidden[k].1` to
 /// `hidden[k].2`, each drop the mappings and window locks under that entry from the table the owning process shows, if any,
 /// and keep the rest of the user view.
 pub proof fn hide_user_l4_entries_steps_from_k(steps: Seq<KernelStep>, start: int, hidden: Seq<(L4Index, KernelK, KernelK)>, pagetable: RwLockPageTableRoot, count: int)
@@ -81,23 +81,23 @@ pub proof fn hide_user_l4_entries_steps_from_k(steps: Seq<KernelStep>, start: in
     ensures
         forall|k: int| #![trigger hidden[k]] 0 <= k < count ==> {
             let step = steps[start + k];
-            let prc_ptr = hidden[k].1.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
-            let table = step.old_u.process_map[prc_ptr].pagetable->Some_0;
-            &&& step.old_u.process_map.dom().contains(prc_ptr)
+            let prc_ptr = hidden[k].1.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
+            let table = step.old_u.prc_mp[prc_ptr].pt->Some_0;
+            &&& step.old_u.prc_mp.dom().contains(prc_ptr)
             &&& step.new_u == (KernelU {
-                process_map: step.old_u.process_map.insert(prc_ptr, ProcessU {
-                    pagetable: if step.old_u.process_map[prc_ptr].pagetable is Some {
+                prc_mp: step.old_u.prc_mp.insert(prc_ptr, ProcessU {
+                    pt: if step.old_u.prc_mp[prc_ptr].pt is Some {
                         Some(PageTableU {
                             mapping_4k: table.mapping_4k.remove_keys(table.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == hidden[k].0)),
                             mapping_2m: table.mapping_2m.remove_keys(table.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == hidden[k].0)),
                             mapping_1g: table.mapping_1g.remove_keys(table.mapping_1g.dom().filter(|va: VAddr| spec_v2l4index(va) == hidden[k].0)),
-                            pagetable_window_locks: table.pagetable_window_locks.remove_keys(table.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == hidden[k].0)),
+                            pt_window_locks: table.pt_window_locks.remove_keys(table.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == hidden[k].0)),
                             ..table
                         })
                     } else {
                         None
                     },
-                    ..step.old_u.process_map[prc_ptr]
+                    ..step.old_u.prc_mp[prc_ptr]
                 }),
                 ..step.old_u
             })

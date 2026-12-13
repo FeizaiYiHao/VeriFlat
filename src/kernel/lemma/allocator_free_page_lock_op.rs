@@ -50,10 +50,10 @@ pub proof fn lock_op_implies_allocator_4k_free_lists_wf_preserved(pre: KernelK, 
         post.pg_arr == pre.pg_arr,
         post.allc_4k_mp.dom() == pre.allc_4k_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_4k_mp.spec_index(a).owning_container]
+            #![trigger post.allc_4k_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_4k_mp.spec_index(a).global_pool.view()]
             post.allc_4k_mp.dom().contains(a)
-                ==> post.allc_4k_mp.spec_index(a).owning_container == pre.allc_4k_mp.spec_index(a).owning_container && post.allc_4k_mp.spec_index(a).global_pool.view() == pre.allc_4k_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_4k_mp.spec_index(a).owning_ctn == pre.allc_4k_mp.spec_index(a).owning_ctn && post.allc_4k_mp.spec_index(a).global_pool.view() == pre.allc_4k_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_4k_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),
@@ -67,10 +67,10 @@ pub proof fn lock_op_implies_allocator_2m_free_lists_wf_preserved(pre: KernelK, 
         post.pg_arr == pre.pg_arr,
         post.allc_2m_mp.dom() == pre.allc_2m_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_2m_mp.spec_index(a).owning_container]
+            #![trigger post.allc_2m_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_2m_mp.spec_index(a).global_pool.view()]
             post.allc_2m_mp.dom().contains(a)
-                ==> post.allc_2m_mp.spec_index(a).owning_container == pre.allc_2m_mp.spec_index(a).owning_container && post.allc_2m_mp.spec_index(a).global_pool.view() == pre.allc_2m_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_2m_mp.spec_index(a).owning_ctn == pre.allc_2m_mp.spec_index(a).owning_ctn && post.allc_2m_mp.spec_index(a).global_pool.view() == pre.allc_2m_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_2m_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),
@@ -84,10 +84,10 @@ pub proof fn lock_op_implies_allocator_1g_free_lists_wf_preserved(pre: KernelK, 
         post.pg_arr == pre.pg_arr,
         post.allc_1g_mp.dom() == pre.allc_1g_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_1g_mp.spec_index(a).owning_container]
+            #![trigger post.allc_1g_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_1g_mp.spec_index(a).global_pool.view()]
             post.allc_1g_mp.dom().contains(a)
-                ==> post.allc_1g_mp.spec_index(a).owning_container == pre.allc_1g_mp.spec_index(a).owning_container && post.allc_1g_mp.spec_index(a).global_pool.view() == pre.allc_1g_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_1g_mp.spec_index(a).owning_ctn == pre.allc_1g_mp.spec_index(a).owning_ctn && post.allc_1g_mp.spec_index(a).global_pool.view() == pre.allc_1g_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),

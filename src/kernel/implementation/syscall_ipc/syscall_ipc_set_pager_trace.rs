@@ -11,7 +11,7 @@ pub(super) proof fn set_pager_syscall_result_from_k(krnl: &KernelK, cpu_id: CpuI
         index_valid(NUM_CPUS, cpu_id),
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
-            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             if !(cpu.view().view().state is Running) || cpu.being_killed() { ret is CpuIdle }
             else if !krnl.thrd_mp.dom().contains(thrd_ptr) { false }
             else if krnl.thrd_mp.spec_index(thrd_ptr).being_killed() { ret is ErrorThreadKilled }
@@ -20,7 +20,7 @@ pub(super) proof fn set_pager_syscall_result_from_k(krnl: &KernelK, cpu_id: CpuI
     ensures set_pager_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
 {
     kernel_cpu_projection_at(krnl, cpu_id);
-    let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0;
+    let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd->Some_0;
     if krnl.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(krnl, thrd_ptr); }
 }
 
@@ -37,25 +37,25 @@ pub(super) proof fn set_pager_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, prc
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value.view().view();
             &&& cpu.state is Running
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
         }),
         ({
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
             &&& !thread.being_killed()
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.view().owning_proc == prc_ptr
+            &&& thread.view().owning_prc == prc_ptr
             &&& thread.view().syscall_progress.view() is None
         }),
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
             &&& set_pager_step_pre(pre, cpu_id)
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre.cpu_array[cpu_id as int].op is Trap
-            &&& pre.thread_map.dom().contains(thrd_ptr)
-            &&& pre.thread_map[thrd_ptr].lock_state is Unlocked
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre.cpu_arr[cpu_id as int].op is Trap
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
+            &&& pre.thrd_mp[thrd_ptr].lock_state is Unlocked
         }),
 { reveal(set_pager_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); }
 
@@ -64,27 +64,27 @@ pub(super) proof fn set_pager_step_from_u(
     pre_u: KernelU, held_u: KernelU, set_u: KernelU, post_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, pager_endpoint: Option<EndpointIdx>,
 )
     requires
-        pre_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre_u.cpu_array[cpu_id as int].lock_state is Unlocked,
-        pre_u.cpu_array[cpu_id as int].op is Trap,
-        pre_u.thread_map.dom().contains(thrd_ptr),
-        pre_u.thread_map[thrd_ptr].lock_state is Unlocked,
+        pre_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked,
+        pre_u.cpu_arr[cpu_id as int].op is Trap,
+        pre_u.thrd_mp.dom().contains(thrd_ptr),
+        pre_u.thrd_mp[thrd_ptr].lock_state is Unlocked,
         held_u == (KernelU {
-            cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre_u.cpu_array[cpu_id as int] }),
-            thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thread_map.spec_index(thrd_ptr) }),
+            cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre_u.cpu_arr[cpu_id as int] }),
+            thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thrd_mp.spec_index(thrd_ptr) }),
             ..pre_u
         }),
-        set_u == (KernelU { thread_map: held_u.thread_map.insert(thrd_ptr, ThreadU { pager_endpoint_index: pager_endpoint, ..held_u.thread_map[thrd_ptr] }), ..held_u }),
+        set_u == (KernelU { thrd_mp: held_u.thrd_mp.insert(thrd_ptr, ThreadU { pager_edp_idx: pager_endpoint, ..held_u.thrd_mp[thrd_ptr] }), ..held_u }),
         post_u == (KernelU {
-            cpu_array: set_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..set_u.cpu_array[cpu_id as int] }),
-            thread_map: set_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..set_u.thread_map[thrd_ptr] }),
+            cpu_arr: set_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..set_u.cpu_arr[cpu_id as int] }),
+            thrd_mp: set_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..set_u.thrd_mp[thrd_ptr] }),
             ..set_u
         }),
     ensures set_pager_step(pre_u, post_u, cpu_id, pager_endpoint),
 {
     reveal(set_pager_step);
-    assert_seqs_equal!(post_u.cpu_array, pre_u.cpu_array);
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(thrd_ptr, ThreadU { pager_endpoint_index: pager_endpoint, ..pre_u.thread_map[thrd_ptr] }));
+    assert_seqs_equal!(post_u.cpu_arr, pre_u.cpu_arr);
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU { pager_edp_idx: pager_endpoint, ..pre_u.thrd_mp[thrd_ptr] }));
 }
 
 /// A rejected `set_pager` records no step.
@@ -100,13 +100,13 @@ pub(super) proof fn set_pager_trace_stutter(trace: Seq<KernelStep>, pre: KernelU
 pub(super) proof fn set_pager_trace_set_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, pager_endpoint: Option<EndpointIdx>)
     requires
         steps.view() == record_u_change(before, pre, post),
-        pre.thread_map.dom().contains(pre.cpu_array[cpu_id as int].current_thread->Some_0),
+        pre.thrd_mp.dom().contains(pre.cpu_arr[cpu_id as int].current_thrd->Some_0),
         set_pager_step_pre(pre, cpu_id),
         set_pager_step(pre, post, cpu_id, pager_endpoint),
     ensures set_pager_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, pager_endpoint, RetValueType::Success),
 {
     reveal(set_pager_syscall_trace); reveal(set_pager_step);
-    let thrd_ptr = pre.cpu_array[cpu_id as int].current_thread->Some_0;
-    if pre.thread_map[thrd_ptr].pager_endpoint_index == pager_endpoint { assert_maps_equal!(post.thread_map, pre.thread_map); }
+    let thrd_ptr = pre.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    if pre.thrd_mp[thrd_ptr].pager_edp_idx == pager_endpoint { assert_maps_equal!(post.thrd_mp, pre.thrd_mp); }
 }
 } // verus!

@@ -12,7 +12,7 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_objects_wf(pre: Thre
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
-            temp_alloc_cache_4k: post.spec_index(thrd_ptr).view().temp_alloc_cache_4k, ..pre.spec_index(thrd_ptr).view() }),
+            temp_allc_cache_4k: post.spec_index(thrd_ptr).view().temp_allc_cache_4k, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_objects_wf(post),
 {
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
@@ -181,8 +181,8 @@ pub(super) proof fn thread_map_consume_new_container_staging_eof_thread_objects_
         post.spec_index(thrd_ptr).locking_thread() is Write,
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
-        post.spec_index(thrd_ptr).view() == (Thread { temp_alloc_cache_4k: post.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
-            temp_alloc_cache_2m: post.spec_index(thrd_ptr).view().temp_alloc_cache_2m, quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
+        post.spec_index(thrd_ptr).view() == (Thread { temp_allc_cache_4k: post.spec_index(thrd_ptr).view().temp_allc_cache_4k,
+            temp_allc_cache_2m: post.spec_index(thrd_ptr).view().temp_allc_cache_2m, quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
             quota_2m: post.spec_index(thrd_ptr).view().quota_2m, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_objects_wf(post),
 {
@@ -199,7 +199,7 @@ pub(super) proof fn thread_map_set_endpoint_descriptor_eof_thread_objects_wf(pre
         post.spec_index(thrd_ptr).locking_thread() is Write,
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
-        post.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: post.spec_index(thrd_ptr).view().endpoint_descriptors, ..pre.spec_index(thrd_ptr).view() }),
+        post.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: post.spec_index(thrd_ptr).view().edp_descriptors, ..pre.spec_index(thrd_ptr).view() }),
     ensures thread_objects_wf(post),
 {
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
@@ -212,7 +212,7 @@ pub(super) proof fn process_map_add_owned_thread_eof_process_objects_wf(pre: Pro
         post.perms_wf(),
         post.unchanged_except(&pre, prc_ptr),
         post.spec_index(prc_ptr).inv(),
-        post.spec_index(prc_ptr).view() == (Process { owned_threads: post.spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..pre.spec_index(prc_ptr).view() }),
+        post.spec_index(prc_ptr).view() == (Process { owned_thrds: post.spec_index(prc_ptr).view().owned_thrds, state: Ghost(ProcessState::Running), ..pre.spec_index(prc_ptr).view() }),
         post.spec_index(prc_ptr).view_rodata() == pre.spec_index(prc_ptr).view_rodata(),
         post.spec_index(prc_ptr).view_ghost() == pre.spec_index(prc_ptr).view_ghost(),
     ensures process_objects_wf(post),
@@ -353,8 +353,8 @@ pub(super) proof fn container_map_unlink_child_eof_container_objects_wf(pre: Con
                 &&& post.spec_index(c).locking_thread() == pre.spec_index(c).locking_thread()
                 &&& post.spec_index(c).killer_info() == pre.spec_index(c).killer_info()
                 &&& post.spec_index(c).control() == pre.spec_index(c).control()
-                &&& post.spec_index(c).view().root_process_removed == pre.spec_index(c).view().root_process_removed
-                &&& post.spec_index(c).view_ghost().owned_processes == pre.spec_index(c).view_ghost().owned_processes
+                &&& post.spec_index(c).view().root_prc_removed == pre.spec_index(c).view().root_prc_removed
+                &&& post.spec_index(c).view_ghost().owned_prcs == pre.spec_index(c).view_ghost().owned_prcs
                 &&& c != parent_ptr ==> post.spec_index(c).view() == pre.spec_index(c).view()
             },
         post.spec_index(parent_ptr).inv(),
@@ -376,20 +376,20 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_process_thread
         process_objects_wf(post_process),
         pre_process.dom().contains(prc_ptr),
         !pre_process.spec_index(prc_ptr).view().zombie,
-        !pre_process.spec_index(prc_ptr).view().owned_threads.view().contains(pg_ptr),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.view().contains(pg_ptr),
         process_subsystem_create_scheduled_thread_eof_transition_framing(pre_process, post_process, pre_thread, post_thread, pre_scheduler, post_scheduler, pre_lctx, post_lctx,
             pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, thread_value, process_node_addr, sched_node_addr),
         !pre_thread.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
-        !pre_process.spec_index(prc_ptr).view().owned_threads.dom().contains(process_node_addr),
-        !pre_process.spec_index(prc_ptr).view().owned_threads.map().dom().contains(process_node_addr),
-        thread_value.owning_proc == prc_ptr,
-        thread_value.process_depth == pre_process.spec_index(prc_ptr).view_rodata().view().depth,
-        thread_value.owning_container == pre_process.spec_index(prc_ptr).view_rodata().view().owning_container,
-        thread_value.container_depth == pre_process.spec_index(prc_ptr).view_rodata().view().container_depth,
-        thread_value.proc_pagetable_ptr == pre_process.spec_index(prc_ptr).view().pagetable,
-        thread_value.proc_linkedlist_node.addr() == process_node_addr,
-        !thread_value.proc_linkedlist_node.is_init(),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.dom().contains(process_node_addr),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.map().dom().contains(process_node_addr),
+        thread_value.owning_prc == prc_ptr,
+        thread_value.prc_depth == pre_process.spec_index(prc_ptr).view_rodata().view().depth,
+        thread_value.owning_ctn == pre_process.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        thread_value.ctn_depth == pre_process.spec_index(prc_ptr).view_rodata().view().ctn_depth,
+        thread_value.prc_pt_ptr == pre_process.spec_index(prc_ptr).view().pt_ptr,
+        thread_value.prc_linkedlist_node.addr() == process_node_addr,
+        !thread_value.prc_linkedlist_node.is_init(),
     ensures
         process_thread_wf(post_process, post_thread),
 {
@@ -417,16 +417,16 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
             pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, thread_value, process_node_addr, sched_node_addr),
         !pre_thread.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
-        ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         !pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.dom().contains(sched_node_addr),
         !pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.map().dom().contains(sched_node_addr),
         thread_value.state == (ThreadState::SCHEDULED { cpu_id }),
-        thread_value.owning_container == ctn_ptr,
-        thread_value.scheduler_linkedlist_node.addr() == sched_node_addr,
+        thread_value.owning_ctn == ctn_ptr,
+        thread_value.sched_linkedlist_node.addr() == sched_node_addr,
     ensures
         thread_scheduler_wf(ctn_mp, post_thread, post_scheduler),
-        forall|t_ptr: RwLockThreadPtr| #![trigger post_thread.dom().contains(t_ptr)] post_thread.dom().contains(t_ptr) ==> ctn_mp.dom().contains(post_thread.spec_index(t_ptr).view().owning_container),
-        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().scheduler),
+        forall|t_ptr: RwLockThreadPtr| #![trigger post_thread.dom().contains(t_ptr)] post_thread.dom().contains(t_ptr) ==> ctn_mp.dom().contains(post_thread.spec_index(t_ptr).view().owning_ctn),
+        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().sched_ptr),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
     reveal(thread_scheduler_wf);

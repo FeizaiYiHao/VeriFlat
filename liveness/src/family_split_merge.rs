@@ -45,11 +45,11 @@ pub proof fn split_merge_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabe
         !crate::family_iommu::in_iommu(u2, d), !crate::family_ipc_endpoint::in_ipc_endpoint(u2, d), !crate::family_ipc_pages::in_ipc_pages(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
-    assert(u.thread_map[ud.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: d }));
+    let ud = u.cpu_arr[d as int];
+    assert(u.thrd_mp[ud.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: d }));
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
 }
 } // verus!

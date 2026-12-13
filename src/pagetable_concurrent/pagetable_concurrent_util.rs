@@ -27,15 +27,15 @@ impl PageTableHigher {
             ret.l4_table.view() == Map::<PageMapPtr, PointsTo<PageMap>>::empty().insert(page_map_ptr, page_map_perm),
             ret.l3_tables.view().dom() == Set::<PageMapPtr>::empty(),
             ret.mapping_1g.view() == Map::<VAddr, MapEntry>::empty(),
-            ret.proc_ptr == proc_ptr,
+            ret.prc_ptr == proc_ptr,
             ret.table_stale_cpus.view() == Set::<CpuId>::empty(),
             ret.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
     {
         let mut ret = Self {
             cr3: page_map_ptr, pcid, kernel_l4_end: mem_end_l4_index, l4_table: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l3_rev_map: Ghost(Map::<PageMapPtr, (L4Index)>::empty()), l3_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l2_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()), mapping_1g: Ghost(Map::<VAddr, MapEntry>::empty()), kernel_entries: kernel_entries_ghost,
-            proc_ptr, table_stale_cpus: Ghost(Set::<CpuId>::empty()), pci: PciFunctionArray::new_empty(),
+            l3_rev_mp: Ghost(Map::<PageMapPtr, (L4Index)>::empty()), l3_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
+            l2_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()), mapping_1g: Ghost(Map::<VAddr, MapEntry>::empty()), kernel_entries: kernel_entries_ghost,
+            prc_ptr: proc_ptr, table_stale_cpus: Ghost(Set::<CpuId>::empty()), pci: PciFunctionArray::new_empty(),
         };
         proof {
             ret.l4_table.borrow_mut().tracked_insert(page_map_ptr, page_map_perm);
@@ -115,7 +115,7 @@ impl PageTableHigher {
             c.l3_links_l2_wf_at(self.spec_resolve_mapping_l4(target_l4i)->0.addr, target_l3i);
             c.wf_l2_at(l3_entry.addr, target_l2i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         let l2_entry = l2_tbl.borrow_entry_lock(target_l2i).get();
         if l2_entry.perm.present && !l2_entry.perm.ps { Some(l2_entry) } else { None }
@@ -140,7 +140,7 @@ impl PageTableHigher {
             c.l3_links_l2_wf_at(self.spec_resolve_mapping_l4(target_l4i)->0.addr, target_l3i);
             c.wf_l2_at(l3_entry.addr, target_l2i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         let l2_entry = l2_tbl.borrow_entry_lock(target_l2i).get();
         if l2_entry.perm.kernel_present && l2_entry.perm.ps { Some(l2_entry) } else { None }
@@ -163,7 +163,7 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *lower }).spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) =~= ret,
             lower.mapping_4k.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == ret is Some,
             ret is Some ==> lower.mapping_4k.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i)))
-                == page_entry_to_map_entry(&ret.unwrap(), Ghost(lower.mapping_4k.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))).owning_container.view())),
+                == page_entry_to_map_entry(&ret.unwrap(), Ghost(lower.mapping_4k.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))).owning_ctn.view())),
     {
         proof {
             let c = WholePageTable { higher: *self, lower: *lower };
@@ -173,7 +173,7 @@ impl PageTableHigher {
             c.wf_l1_at(l3_entry.addr, target_l2i);
             c.wf_mapping_4k_at(target_l4i, target_l3i, target_l2i, target_l1i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         let l1_slot = l2_tbl.borrow_entry_lock(target_l2i).borrow_l1();
         let tracked l1_perm = l1_slot.borrow().tracked_borrow();
@@ -182,7 +182,7 @@ impl PageTableHigher {
         if l1_entry.perm.kernel_present { Some(l1_entry) } else { None }
     }
 
-    /// User root entry `target_l4i` while it holds an L3 page, present or as a placeholder.
+    /// User L4 entry `target_l4i` while it holds an L3 page, present or as a placeholder.
     pub fn get_nonempty_entry_l4(&self, target_l4i: L4Index) -> (ret: Option<PageEntry>)
         requires
             self.inv(),
@@ -197,7 +197,7 @@ impl PageTableHigher {
         if l4_entry.perm.present || l4_entry.perm.kernel_present { Some(l4_entry) } else { None }
     }
 
-    /// Non-huge L3 entry `(target_l4i, target_l3i)` under the non-empty root entry `l4_entry` while it holds an L2 page, present or as a
+    /// Non-huge L3 entry `(target_l4i, target_l3i)` under the non-empty L4 entry `l4_entry` while it holds an L2 page, present or as a
     /// placeholder.
     pub fn get_nonempty_entry_l3(&self, target_l4i: L4Index, target_l3i: L3Index, l4_entry: &PageEntry) -> (ret: Option<PageEntry>)
         requires
@@ -218,8 +218,8 @@ impl PageTableHigher {
         if (l3_entry.perm.present || l3_entry.perm.kernel_present) && !l3_entry.perm.ps { Some(l3_entry) } else { None }
     }
 
-    /// Word of entry `target_l3i` of the L3 page that the non-empty root entry `l4_entry` links: a non-empty L3 link when present or kernel-present
-    /// and not huge, a non-empty 1G leaf when kernel-present and huge; under a present root entry it resolves the same way.
+    /// Word of entry `target_l3i` of the L3 page that the non-empty L4 entry `l4_entry` links: a non-empty L3 link when present or kernel-present
+    /// and not huge, a non-empty 1G leaf when kernel-present and huge; under a present L4 entry it resolves the same way.
     pub fn get_l3_entry_word(&self, target_l4i: L4Index, target_l3i: L3Index, l4_entry: &PageEntry) -> (ret: PageEntry)
         requires
             self.inv(),
@@ -267,7 +267,7 @@ impl PageTableHigher {
             c.l3_links_l2_wf_at(self.spec_nonempty_l4(target_l4i)->0.addr, target_l3i);
             c.wf_l2_at(l3_entry.addr, target_l2i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         l2_tbl.borrow_entry_lock(target_l2i).get()
     }
@@ -301,7 +301,7 @@ impl PageTableHigher {
             c.l3_links_l2_wf_at(self.spec_nonempty_l4(target_l4i)->0.addr, target_l3i);
             c.wf_l2_at(l3_entry.addr, target_l2i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         l2_tbl.borrow_entry_lock(target_l2i).get()
     }
@@ -330,7 +330,7 @@ impl PageTableHigher {
             c.wf_l2_at(l3_entry.addr, target_l2i);
             c.wf_l1_at(l3_entry.addr, target_l2i);
         }
-        let tracked l2_perm = lower.l2_perms.tracked_borrow(l3_entry.addr);
+        let tracked l2_perm = lower.l2_tables.tracked_borrow(l3_entry.addr);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(l3_entry.addr).borrow(Tracked(l2_perm));
         let l1_slot = l2_tbl.borrow_entry_lock(target_l2i).borrow_l1();
         let tracked l1_perm = l1_slot.borrow().tracked_borrow();
@@ -344,7 +344,7 @@ impl PageTableLower {
     /// The window half of a table without L2 pages: every map is empty.
     pub open spec fn spec_empty() -> Self {
         PageTableLower {
-            l2_perms: Map::empty(), l1_rev_map: Map::empty(), mapping_4k: Map::empty(), mapping_2m: Map::empty(), pagetable_window_locks: Map::empty(),
+            l2_tables: Map::empty(), l1_rev_mp: Map::empty(), mapping_4k: Map::empty(), mapping_2m: Map::empty(), pt_window_locks: Map::empty(),
             window_stale_cpus: Map::empty(),
         }
     }
@@ -356,16 +356,16 @@ impl PageTableLower {
             higher.l3_tables.view().dom() == Set::<PageMapPtr>::empty(),
         ensures
             ret == Self::spec_empty(),
-            ret.l2_perms.dom() == Set::<PageMapPtr>::empty(),
-            ret.l1_rev_map.dom() == Set::<PageMapPtr>::empty(),
+            ret.l2_tables.dom() == Set::<PageMapPtr>::empty(),
+            ret.l1_rev_mp.dom() == Set::<PageMapPtr>::empty(),
             ret.mapping_4k == Map::<VAddr, MapEntry>::empty(),
             ret.mapping_2m == Map::<VAddr, MapEntry>::empty(),
-            ret.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty(),
+            ret.pt_window_locks == Map::<WindowVa, LockStateU>::empty(),
             ret == Self::spec_empty(),
             (WholePageTable { higher, lower: ret }).wf(),
     {
         let tracked ret = PageTableLower {
-            l2_perms: Map::tracked_empty(), l1_rev_map: Map::empty(), mapping_4k: Map::empty(), mapping_2m: Map::empty(), pagetable_window_locks: Map::empty(),
+            l2_tables: Map::tracked_empty(), l1_rev_mp: Map::empty(), mapping_4k: Map::empty(), mapping_2m: Map::empty(), pt_window_locks: Map::empty(),
             window_stale_cpus: Map::empty(),
         };
         let c = WholePageTable { higher, lower: ret };
@@ -509,7 +509,7 @@ impl PageTableHigher {
                         Some(l2_entry) => match self.get_entry_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i, &l3_entry, &l2_entry) {
                             None => { (None, PageTableErrorCode::L1EntryNotExist, None) },
                             Some(l1_entry) => {
-                                let map_entry = page_entry_to_map_entry(&l1_entry, Ghost(lower.mapping_4k.spec_index(spec_index2va((l4i, l3i, l2i, l1i))).owning_container.view()));
+                                let map_entry = page_entry_to_map_entry(&l1_entry, Ghost(lower.mapping_4k.spec_index(spec_index2va((l4i, l3i, l2i, l1i))).owning_ctn.view()));
                                 (Some(l1_entry), PageTableErrorCode::NoError, Some(map_entry))
                             },
                         },

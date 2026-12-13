@@ -210,10 +210,10 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
 /// The choice of a refund that raises the quota of one container on the stepping thread's container chain or the thread's own
 /// quota: the quotas of `b`'s containers afterwards and, when the thread lies in `b`, the thread afterwards.
 pub open spec fn container_quota_refund_choice(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
-    let in_b = new_u.container_map.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
-    let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.container_map[c].quota_4k, new_u.container_map[c].quota_2m, new_u.container_map[c].quota_1g));
-    StepChoice::Quotas(quotas, if in_domain(new_u, b, old_u.thread_map[thrd_ptr].owning_container) { Some(new_u.thread_map[thrd_ptr]) } else { None })
+    let thrd_ptr = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    let in_b = new_u.ctn_mp.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
+    let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.ctn_mp[c].quota_4k, new_u.ctn_mp[c].quota_2m, new_u.ctn_mp[c].quota_1g));
+    StepChoice::Quotas(quotas, if in_domain(new_u, b, old_u.thrd_mp[thrd_ptr].owning_ctn) { Some(new_u.thrd_mp[thrd_ptr]) } else { None })
 }
 
 /// A trace of the pairwise isolated domains `domains`: the hypotheses of
@@ -226,36 +226,36 @@ pub open spec fn isolated_domains_trace(us: Seq<KernelU>, labels: Seq<StepLabel>
     &&& forall|i: int| #![trigger labels[i]] 0 <= i < labels.len() ==> {
         let u = us[i];
         let x = steppers[i];
-        let progress = u.thread_map[u.cpu_array[cpus[i] as int].current_thread->Some_0].syscall_progress->Some_0;
+        let progress = u.thrd_mp[u.cpu_arr[cpus[i] as int].current_thrd->Some_0].syscall_progress->Some_0;
         let peer = progress->IpcEndpoint_peer;
-        let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-        let source = u.thread_map[share_4k_objects(u, cpus[i]).source_thread].owning_proc;
+        let payload = u.thrd_mp[peer].edp_descriptors[u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+        let source = u.thrd_mp[share_4k_objects(u, cpus[i]).source_thrd].owning_prc;
         &&& domains.contains(x)
         &&& kernel_u_ownership_wf(u)
         &&& kernel_u_ownership_wf(us[i + 1])
         &&& steps_in_domain(u, cpus[i], x)
         &&& labeled_step(labels[i], u, us[i + 1], cpus[i])
         &&& forall|y: RwLockContainerPtr| #![trigger domains.contains(y)] domains.contains(y) && y != x ==> {
-            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
-                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
-                    u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
-                &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
-                    0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thrd_mp[peer].owning_ctn) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.edp_mp[payload].owning_thrds.contains((t, j))]
+                    u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(u, y, u.thrd_mp[t].owning_ctn)
+                &&& forall|j: int| #![trigger u.edp_mp[payload].queue[j]]
+                    0 <= j < u.edp_mp[payload].queue.len() ==> !in_domain(u, y, u.thrd_mp[u.edp_mp[payload].queue[j]].owning_ctn)
             }
-            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
-                let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                        ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                        ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                        ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                        ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.prc_mp[source].owning_ctn) ==> {
+                let shared = u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].it->Some_0.mapping_4k[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].it is Some && u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
             }
         }
     }
@@ -282,7 +282,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2), kernel_u_ownership_wf(n1), kernel_u_ownership_wf(n2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         labeled_step(label, u1, n1, cpu_id), labeled_step(label, u2, n2, cpu_id),
         step_choice(label, u1, n1, cpu_id, b) == step_choice(label, u2, n2, cpu_id, b),

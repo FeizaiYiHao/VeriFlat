@@ -121,7 +121,7 @@ impl PageTableHigher {
         None
     }
 
-    /// The first non-empty 4K, 2M or 1G leaf under the non-empty root entry `l4_entry` at or after `start` in (L3, L2, L1) order; a 1G leaf sits at
+    /// The first non-empty 4K, 2M or 1G leaf under the non-empty L4 entry `l4_entry` at or after `start` in (L3, L2, L1) order; a 1G leaf sits at
     /// L2 and L1 index 0.
     fn next_nonempty_leaf_l3_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index,
         l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index))
@@ -135,7 +135,7 @@ impl PageTableHigher {
             start.2 <= 512,
             self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
             lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_tables.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
         ensures
             ret is Some ==> {
                 let (found, kind, entry) = ret->Some_0;
@@ -168,7 +168,7 @@ impl PageTableHigher {
                 start.0 <= l3i <= 512,
                 self.spec_nonempty_l4(l4i) =~= Some(*l4_entry),
                 lower.hidden_l1_tables_in_locked_windows(),
-                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
+                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_tables.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
                 forall|done_l3i: L3Index, done_l2i: L2Index, done_l1i: L1Index| #![trigger c.spec_nonempty_4k_l1(l4i, done_l3i, done_l2i, done_l1i)]
                     pei_valid(done_l3i) && pei_valid(done_l2i) && pei_valid(done_l1i) && spec_l3_index_path_le(start, (done_l3i, done_l2i, done_l1i)) && done_l3i < l3i ==> c.spec_nonempty_4k_l1(l4i, done_l3i, done_l2i, done_l1i) is None,
                 forall|done_l3i: L3Index, done_l2i: L2Index| #![trigger c.spec_nonempty_2m_l2(l4i, done_l3i, done_l2i)]
@@ -212,7 +212,7 @@ impl PageTableHigher {
             pei_valid(cursor.2),
             cursor.3 <= 512,
             lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_tables.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
         ensures
             ret is Some ==> {
                 let (found, kind, entry) = ret->Some_0;
@@ -249,7 +249,7 @@ impl PageTableHigher {
                 pei_valid(cursor.2),
                 cursor.3 <= 512,
                 lower.hidden_l1_tables_in_locked_windows(),
-                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_perms.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
+                forall|p: PageMapPtr, i: L2Index| #![trigger lower.l2_locking_thread(p, i)] lower.l2_tables.dom().contains(p) && pei_valid(i) ==> lower.l2_locking_thread(p, i) is None,
                 forall|done_l4i: L4Index, done_l3i: L3Index, done_l2i: L2Index, done_l1i: L1Index| #![trigger c.spec_nonempty_4k_l1(done_l4i, done_l3i, done_l2i, done_l1i)]
                     pei_valid(done_l4i) && pei_valid(done_l3i) && pei_valid(done_l2i) && pei_valid(done_l1i) && spec_l4_index_path_le(cursor, (done_l4i, done_l3i, done_l2i, done_l1i)) && done_l4i < l4i ==> c.spec_nonempty_4k_l1(done_l4i, done_l3i, done_l2i, done_l1i) is None,
                 forall|done_l4i: L4Index, done_l3i: L3Index, done_l2i: L2Index| #![trigger c.spec_nonempty_2m_l2(done_l4i, done_l3i, done_l2i)]

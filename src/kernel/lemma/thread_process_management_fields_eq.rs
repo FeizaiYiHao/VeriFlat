@@ -12,18 +12,18 @@ pub open spec fn thread_process_management_fields_unchanged(pre: ThreadLockedMap
             &&& post.spec_index(t_ptr).view().caller == pre.spec_index(t_ptr).view().caller
             &&& post.spec_index(t_ptr).view().callee == pre.spec_index(t_ptr).view().callee
             &&& post.spec_index(t_ptr).view().call_depth == pre.spec_index(t_ptr).view().call_depth
-            &&& post.spec_index(t_ptr).view().owning_container == pre.spec_index(t_ptr).view().owning_container
-            &&& post.spec_index(t_ptr).view().container_depth == pre.spec_index(t_ptr).view().container_depth
-            &&& post.spec_index(t_ptr).view().scheduler_linkedlist_node.addr() == pre.spec_index(t_ptr).view().scheduler_linkedlist_node.addr()
-            &&& post.spec_index(t_ptr).view().owning_proc == pre.spec_index(t_ptr).view().owning_proc
-            &&& post.spec_index(t_ptr).view().process_depth == pre.spec_index(t_ptr).view().process_depth
-            &&& post.spec_index(t_ptr).view().proc_pagetable_ptr == pre.spec_index(t_ptr).view().proc_pagetable_ptr
-            &&& post.spec_index(t_ptr).view().proc_linkedlist_node.addr() == pre.spec_index(t_ptr).view().proc_linkedlist_node.addr()
-            &&& post.spec_index(t_ptr).view().proc_linkedlist_node.is_init() == pre.spec_index(t_ptr).view().proc_linkedlist_node.is_init()
-            &&& post.spec_index(t_ptr).view().endpoint_descriptors == pre.spec_index(t_ptr).view().endpoint_descriptors
-            &&& post.spec_index(t_ptr).view().blocking_endpoint_ptr == pre.spec_index(t_ptr).view().blocking_endpoint_ptr
-            &&& post.spec_index(t_ptr).view().endpoint_linkedlist_node.addr() == pre.spec_index(t_ptr).view().endpoint_linkedlist_node.addr()
-            &&& post.spec_index(t_ptr).view().upper_container_seq == pre.spec_index(t_ptr).view().upper_container_seq
+            &&& post.spec_index(t_ptr).view().owning_ctn == pre.spec_index(t_ptr).view().owning_ctn
+            &&& post.spec_index(t_ptr).view().ctn_depth == pre.spec_index(t_ptr).view().ctn_depth
+            &&& post.spec_index(t_ptr).view().sched_linkedlist_node.addr() == pre.spec_index(t_ptr).view().sched_linkedlist_node.addr()
+            &&& post.spec_index(t_ptr).view().owning_prc == pre.spec_index(t_ptr).view().owning_prc
+            &&& post.spec_index(t_ptr).view().prc_depth == pre.spec_index(t_ptr).view().prc_depth
+            &&& post.spec_index(t_ptr).view().prc_pt_ptr == pre.spec_index(t_ptr).view().prc_pt_ptr
+            &&& post.spec_index(t_ptr).view().prc_linkedlist_node.addr() == pre.spec_index(t_ptr).view().prc_linkedlist_node.addr()
+            &&& post.spec_index(t_ptr).view().prc_linkedlist_node.is_init() == pre.spec_index(t_ptr).view().prc_linkedlist_node.is_init()
+            &&& post.spec_index(t_ptr).view().edp_descriptors == pre.spec_index(t_ptr).view().edp_descriptors
+            &&& post.spec_index(t_ptr).view().blocking_edp_ptr == pre.spec_index(t_ptr).view().blocking_edp_ptr
+            &&& post.spec_index(t_ptr).view().edp_linkedlist_node.addr() == pre.spec_index(t_ptr).view().edp_linkedlist_node.addr()
+            &&& post.spec_index(t_ptr).view().upper_ctn_seq == pre.spec_index(t_ptr).view().upper_ctn_seq
         }
 }
 

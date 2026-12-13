@@ -50,7 +50,7 @@ proof fn pagetable_map_update_pci_mapping_eof_higher_inv(pre: PageTableHigher, p
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
 }
 
-/// EOF closure of `pagetable_map_update_pci_mapping` for the root entries and the root and 1G walks, which do not read the PCI
+/// EOF closure of `pagetable_map_update_pci_mapping` for the L4 entries and the root and 1G walks, which do not read the PCI
 /// function array: each reads as before.
 proof fn pagetable_map_update_pci_mapping_eof_entries(pre: PageTableHigher, post: PageTableHigher)
     requires

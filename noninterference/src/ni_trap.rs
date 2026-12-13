@@ -33,7 +33,7 @@ pub proof fn trap_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, 
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_trap_enter_step_pre(u1, cpu_id), kernel_u_trap_enter_step(u1, n1, cpu_id),
         kernel_u_trap_enter_step_pre(u2, cpu_id), kernel_u_trap_enter_step(u2, n2, cpu_id),
@@ -77,7 +77,7 @@ pub proof fn trap_return_steps_from_equal_views_implies_equal_views(u1: KernelU,
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_trap_return_step_pre(u1, cpu_id), kernel_u_trap_return_step(u1, n1, cpu_id),
         kernel_u_trap_return_step_pre(u2, cpu_id), kernel_u_trap_return_step(u2, n2, cpu_id),
@@ -121,7 +121,7 @@ pub proof fn trap_divert_steps_from_equal_views_implies_equal_views(u1: KernelU,
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_trap_divert_step_pre(u1, cpu_id), kernel_u_trap_divert_step(u1, n1, cpu_id),
         kernel_u_trap_divert_step_pre(u2, cpu_id), kernel_u_trap_divert_step(u2, n2, cpu_id),
@@ -166,7 +166,7 @@ pub proof fn regs_changed_steps_from_equal_views_implies_equal_views(u1: KernelU
     regs: Registers, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_regs_written_step_pre(u1, cpu_id), kernel_u_regs_written_step(u1, n1, cpu_id, regs),
         kernel_u_regs_written_step_pre(u2, cpu_id), kernel_u_regs_written_step(u2, n2, cpu_id, regs),
@@ -175,7 +175,7 @@ pub proof fn regs_changed_steps_from_equal_views_implies_equal_views(u1: KernelU
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         DomainView { threads: v.threads.insert(thrd_ptr, ThreadU { regs, ..v.threads[thrd_ptr] }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
@@ -218,7 +218,7 @@ pub proof fn trap_return_values_written_steps_from_equal_views_implies_equal_vie
     cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_trap_return_values_written_step_pre(u1, cpu_id), kernel_u_trap_return_values_written_step(u1, n1, cpu_id, rax, rdx, rsi),
         kernel_u_trap_return_values_written_step_pre(u2, cpu_id), kernel_u_trap_return_values_written_step(u2, n2, cpu_id, rax, rdx, rsi),
@@ -228,7 +228,7 @@ pub proof fn trap_return_values_written_steps_from_equal_views_implies_equal_vie
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
         DomainView { threads: v.threads.insert(thrd_ptr, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), ..v }
     };

@@ -12,9 +12,9 @@ pub struct PageAllocator<const SIZE: usize> {
     pub cpu_caches: LockedArray<AllocatorCache<SIZE>, (), (), NUM_CPUS, NO_KILL_STATE>,
     pub global_pool: LockCell<GlobalPool<SIZE>, (), (), NO_KILL_STATE>,
     pub quota: LockCell<AllocatorQuota<SIZE>, (), (), NO_KILL_STATE>,
-    pub total_free_pages: Ghost<usize>,
+    pub total_free_pgs: Ghost<usize>,
 
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
 }
 
 impl<const SIZE: usize> LockInvTrait for PageAllocator<SIZE> {
@@ -29,14 +29,14 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
     pub fn new_with_global_pool(owning_container: RwLockContainerPtr, container_depth: usize, linked_list: LinkedList<PagePtr, 233>, quota_value: usize) -> (ret: Self)
         requires
             linked_list.wf(),
-            linked_list.container_depth.view() == Some(container_depth),
+            linked_list.ctn_depth.view() == Some(container_depth),
             linked_list.minor.view() == Some(owning_container),
         ensures
             ret.inv(),
-            ret.owning_container == owning_container,
-            ret.total_free_pages.view() == linked_list.view().len(),
+            ret.owning_ctn == owning_container,
+            ret.total_free_pgs.view() == linked_list.view().len(),
             ret.quota.view().view() == quota_value,
-            ret.quota.view().container_depth == container_depth,
+            ret.quota.view().ctn_depth == container_depth,
             ret.quota.view().lock_minor() == seq![owning_container],
             !ret.quota.locked(),
             ret.global_pool.view().view() == linked_list.view(),
@@ -73,8 +73,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
         let total_free_pages = linked_list.length;
         let cpu_caches = LockedArray::from_array(cache_array.finish());
         let global_pool = LockCell::new_unlocked(GlobalPool { linked_list, line_pad: [0usize; 2] }, (), Ghost(()));
-        let quota = LockCell::new_unlocked(AllocatorQuota { value: quota_value, minor: Ghost(owning_container), container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
-        let ret = Self { cpu_caches, global_pool, quota, total_free_pages: Ghost(total_free_pages), owning_container };
+        let quota = LockCell::new_unlocked(AllocatorQuota { value: quota_value, minor: Ghost(owning_container), ctn_depth: container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
+        let ret = Self { cpu_caches, global_pool, quota, total_free_pgs: Ghost(total_free_pages), owning_ctn: owning_container };
         proof { empty_caches_implies_cache_len_fold_zero(ret.cpu_caches.view()); ret.global_pool.view().wf_implies_view_len_eq_len(); }
         ret
     }
@@ -82,10 +82,10 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
     pub fn new_empty(owning_container: RwLockContainerPtr, container_depth: usize) -> (ret: Self)
         ensures
             ret.inv(),
-            ret.owning_container == owning_container,
-            ret.total_free_pages.view() == 0,
+            ret.owning_ctn == owning_container,
+            ret.total_free_pgs.view() == 0,
             ret.quota.view().view() == 0,
-            ret.quota.view().container_depth == container_depth,
+            ret.quota.view().ctn_depth == container_depth,
             ret.quota.view().lock_minor() == seq![owning_container],
             !ret.quota.locked(),
             ret.global_pool.view().view() == Seq::<PagePtr>::empty(),
@@ -121,8 +121,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
         }
         let cpu_caches = LockedArray::from_array(cache_array.finish());
         let global_pool = LockCell::new_unlocked(GlobalPool { linked_list: LinkedList::new(Some(container_depth), Some(owning_container)), line_pad: [0usize; 2] }, (), Ghost(()));
-        let quota = LockCell::new_unlocked(AllocatorQuota { value: 0, minor: Ghost(owning_container), container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
-        let ret = Self { cpu_caches, global_pool, quota, total_free_pages: Ghost(0), owning_container };
+        let quota = LockCell::new_unlocked(AllocatorQuota { value: 0, minor: Ghost(owning_container), ctn_depth: container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
+        let ret = Self { cpu_caches, global_pool, quota, total_free_pgs: Ghost(0), owning_ctn: owning_container };
         proof { empty_caches_implies_cache_len_fold_zero(ret.cpu_caches.view()); }
         ret
     }
@@ -146,16 +146,16 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
     }
 
     /// The quota lock's minor is the owning container.
-    pub open spec fn quota_minor_wf(&self) -> bool { self.quota.view().lock_minor() == seq![self.owning_container] }
+    pub open spec fn quota_minor_wf(&self) -> bool { self.quota.view().lock_minor() == seq![self.owning_ctn] }
 
     /// The global pool lock's minor is the owning container.
-    pub open spec fn global_pool_minor_wf(&self) -> bool { self.global_pool.view().lock_minor() == seq![self.owning_container] }
+    pub open spec fn global_pool_minor_wf(&self) -> bool { self.global_pool.view().lock_minor() == seq![self.owning_ctn] }
 
     /// Free pages = global pool + every cpu cache.
     pub open spec fn total_free_pages_wf(&self) -> bool {
         let cache_pages = self.cpu_caches.view().fold_left(0int,
             |sum: int, cache_lock: LockCell<AllocatorCache<SIZE>, (), (), NO_KILL_STATE>| { sum + cache_lock.view().linked_list.len() });
-        self.global_pool.view().len() + cache_pages == self.total_free_pages.view()
+        self.global_pool.view().len() + cache_pages == self.total_free_pgs.view()
     }
 }
 
@@ -177,8 +177,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             lock_ensures(old(lctx), final(lctx), old(perm).value().quota.lock_id(), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr.view())),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().global_pool == old(perm).value().global_pool,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         let lock_id = Ghost(old(perm).value().quota.lock_id());
         wlock_quota::<SIZE>(pptr, Tracked(perm), Tracked(lctx), lock_id, Ghost(KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr.view())))
@@ -206,8 +206,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr.view()), old(perm).value().quota.lock_id()),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().global_pool == old(perm).value().global_pool,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         wunlock_quota::<SIZE>(pptr, Tracked(perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr.view())))
     }
@@ -231,8 +231,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().cpu_caches.unchanged_except(&old(perm).value().cpu_caches, cpu_id),
             final(perm).value().global_pool == old(perm).value().global_pool,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         let ghost old_caches = perm.value().cpu_caches;
         let ret = wlock_cache::<SIZE>(pptr, Tracked(&mut *perm), cpu_id, Tracked(lctx), Ghost(KernelObjId::AllocatorCache(page_size.view(), alloc_ptr.view(), cpu_id)));
@@ -264,8 +264,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().cpu_caches.unchanged_except(&old(perm).value().cpu_caches, cpu_id),
             final(perm).value().global_pool == old(perm).value().global_pool,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         let ghost old_caches = perm.value().cpu_caches;
         wunlock_cache::<SIZE>(pptr, Tracked(&mut *perm), cpu_id, Tracked(lctx), lock_perm, Ghost(KernelObjId::AllocatorCache(page_size.view(), alloc_ptr.view(), cpu_id)));
@@ -289,8 +289,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             lock_ensures(old(lctx), final(lctx), old(perm).value().global_pool.lock_id(), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr.view())),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         let lock_id = Ghost(old(perm).value().global_pool.lock_id());
         wlock_global_pool::<SIZE>(pptr, Tracked(perm), Tracked(lctx), lock_id, Ghost(KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr.view())))
@@ -318,8 +318,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr.view()), old(perm).value().global_pool.lock_id()),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
-            final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+            final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
     {
         wunlock_global_pool::<SIZE>(pptr, Tracked(perm), Tracked(lctx), lock_perm, Ghost(KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr.view())))
     }
@@ -340,7 +340,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             node_perm.view().is_init(),
             !old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().contains(node_perm.view().value().view()),
             node_perm.view().addr() == node_addr,
-            old(perm).value().total_free_pages.view() < usize::MAX,
+            old(perm).value().total_free_pgs.view() < usize::MAX,
         ensures
             final(perm).addr() == old(perm).addr(),
             final(perm).is_init(),
@@ -348,7 +348,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().cpu_caches.spec_index(cpu_id).view().view().view() == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().insert(0, node_perm.view().value().view()),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().view().map() == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, node_perm.view().value().view()),
             !old(perm).value().cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-            final(perm).value().total_free_pages.view() == old(perm).value().total_free_pages.view() + 1,
+            final(perm).value().total_free_pgs.view() == old(perm).value().total_free_pgs.view() + 1,
             final(perm).value().cpu_caches.entries_unchanged_except(&old(perm).value().cpu_caches, cpu_id),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().is_init(),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().wlocked_by(lctx),
@@ -358,14 +358,14 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed() == old(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed(),
             final(perm).value().global_pool == old(perm).value().global_pool,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
     {
         {
             let cache = borrow_mut_cache(pptr, Tracked(&mut *perm), cpu_id, Tracked(lctx), lock_perm);
             assert(cache.linked_list.length != usize::MAX) by { cache.linked_list.wf_implies_view_len_eq_len(); };
             cache.linked_list.push_head(node_addr, node_perm);
         }
-        proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pages.view() + 1) as usize); }
+        proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pgs.view() + 1) as usize); }
         assert(perm.value().wf()) by { one_array_cache_one_longer_implies_cache_len_fold_one_larger(perm.value().cpu_caches, old(perm).value().cpu_caches, cpu_id); };
     }
 
@@ -396,7 +396,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
                 final(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().contains(page) == (old(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().contains(page) && page != ret.1.view().value().view()),
             !final(perm).value().cpu_caches.spec_index(cpu_id).view().view().view().contains(ret.1.view().value().view()),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().view().map() == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().map().remove(ret.0),
-            final(perm).value().total_free_pages.view() == old(perm).value().total_free_pages.view() - 1,
+            final(perm).value().total_free_pgs.view() == old(perm).value().total_free_pgs.view() - 1,
             final(perm).value().cpu_caches.entries_unchanged_except(&old(perm).value().cpu_caches, cpu_id),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().is_init(),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().wlocked_by(lctx),
@@ -409,11 +409,11 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().cpu_caches.spec_index(cpu_id).view().killer_info() == old(perm).value().cpu_caches.spec_index(cpu_id).view().killer_info(),
             final(perm).value().cpu_caches.spec_index(cpu_id).view().view().line_pad == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().line_pad,
             final(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.minor == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.minor,
-            final(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.container_depth == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.container_depth,
+            final(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.ctn_depth == old(perm).value().cpu_caches.spec_index(cpu_id).view().view().linked_list.ctn_depth,
             final(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed() == old(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed(),
             final(perm).value().global_pool == old(perm).value().global_pool,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
     {
         proof { cache_len_fold_implies_ge_cache_len_at_index(old(perm).value().cpu_caches.view(), cpu_id as int); }
         let (node_addr, node_perm) = {
@@ -422,7 +422,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             (node_addr, Tracked(node_perm))
         };
         proof {
-            set_total_free_pages_ghost(perm, (perm.value().total_free_pages.view() - 1) as usize);
+            set_total_free_pages_ghost(perm, (perm.value().total_free_pgs.view() - 1) as usize);
             one_array_cache_one_longer_implies_cache_len_fold_one_larger(old(perm).value().cpu_caches, perm.value().cpu_caches, cpu_id);
         }
         (node_addr, node_perm)
@@ -442,7 +442,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             node_perm.view().is_init(),
             node_perm.view().addr() == node_addr,
             !old(perm).value().global_pool.view().view().contains(node_perm.view().value().view()),
-            old(perm).value().total_free_pages.view() < usize::MAX,
+            old(perm).value().total_free_pgs.view() < usize::MAX,
         ensures
             final(perm).addr() == old(perm).addr(),
             final(perm).is_init(),
@@ -453,7 +453,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
                     || page == final(perm).value().global_pool.view().map().spec_index(node_addr)),
             final(perm).value().global_pool.view().map() == old(perm).value().global_pool.view().map().insert(node_addr, node_perm.view().value().view()),
             !old(perm).value().global_pool.view().map().dom().contains(node_addr),
-            final(perm).value().total_free_pages.view() == old(perm).value().total_free_pages.view() + 1,
+            final(perm).value().total_free_pgs.view() == old(perm).value().total_free_pgs.view() + 1,
             final(perm).value().global_pool.is_init(),
             final(perm).value().global_pool.wlocked_by(lctx),
             final(perm).value().global_pool.write_lock_perm_match(lock_perm.view()),
@@ -465,18 +465,18 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().global_pool.killer_info() == old(perm).value().global_pool.killer_info(),
             final(perm).value().global_pool.view().line_pad == old(perm).value().global_pool.view().line_pad,
             final(perm).value().global_pool.view().linked_list.minor == old(perm).value().global_pool.view().linked_list.minor,
-            final(perm).value().global_pool.view().linked_list.container_depth == old(perm).value().global_pool.view().linked_list.container_depth,
+            final(perm).value().global_pool.view().linked_list.ctn_depth == old(perm).value().global_pool.view().linked_list.ctn_depth,
             final(perm).value().global_pool.being_killed() == old(perm).value().global_pool.being_killed(),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
     {
         assert(perm.value().global_pool.view().linked_list.length != usize::MAX) by { cache_len_fold_implies_nonneg(perm.value().cpu_caches.view()); perm.value().global_pool.view().linked_list.wf_implies_view_len_eq_len(); };
         {
             let pool = borrow_mut_global_pool(pptr, Tracked(&mut *perm), Tracked(lctx), lock_perm);
             pool.linked_list.push_head(node_addr, node_perm);
         }
-        proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pages.view() + 1) as usize); }
+        proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pgs.view() + 1) as usize); }
         assert(perm.value().wf()) by { perm.value().global_pool.view().wf_implies_view_len_eq_len(); old(perm).value().global_pool.view().wf_implies_view_len_eq_len(); };
     }
 
@@ -506,7 +506,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
                 final(perm).value().global_pool.view().view().contains(page) == (old(perm).value().global_pool.view().view().contains(page) && page != ret.1.view().value().view()),
             !final(perm).value().global_pool.view().view().contains(ret.1.view().value().view()),
             final(perm).value().global_pool.view().map() == old(perm).value().global_pool.view().map().remove(ret.0),
-            final(perm).value().total_free_pages.view() == old(perm).value().total_free_pages.view() - 1,
+            final(perm).value().total_free_pgs.view() == old(perm).value().total_free_pgs.view() - 1,
             final(perm).value().global_pool.is_init(),
             final(perm).value().global_pool.wlocked_by(lctx),
             final(perm).value().global_pool.write_lock_perm_match(lock_perm.view()),
@@ -518,11 +518,11 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             final(perm).value().global_pool.killer_info() == old(perm).value().global_pool.killer_info(),
             final(perm).value().global_pool.view().line_pad == old(perm).value().global_pool.view().line_pad,
             final(perm).value().global_pool.view().linked_list.minor == old(perm).value().global_pool.view().linked_list.minor,
-            final(perm).value().global_pool.view().linked_list.container_depth == old(perm).value().global_pool.view().linked_list.container_depth,
+            final(perm).value().global_pool.view().linked_list.ctn_depth == old(perm).value().global_pool.view().linked_list.ctn_depth,
             final(perm).value().global_pool.being_killed() == old(perm).value().global_pool.being_killed(),
             final(perm).value().cpu_caches == old(perm).value().cpu_caches,
             final(perm).value().quota == old(perm).value().quota,
-            final(perm).value().owning_container == old(perm).value().owning_container,
+            final(perm).value().owning_ctn == old(perm).value().owning_ctn,
     {
         proof { cache_len_fold_implies_nonneg(old(perm).value().cpu_caches.view()); }
         let (node_addr, node_perm) = {
@@ -531,7 +531,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             (node_addr, Tracked(node_perm))
         };
         proof {
-            set_total_free_pages_ghost(perm, (perm.value().total_free_pages.view() - 1) as usize);
+            set_total_free_pages_ghost(perm, (perm.value().total_free_pgs.view() - 1) as usize);
             perm.value().global_pool.view().wf_implies_view_len_eq_len();
             old(perm).value().global_pool.view().wf_implies_view_len_eq_len();
         }

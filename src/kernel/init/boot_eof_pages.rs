@@ -20,7 +20,7 @@ pub(super) proof fn boot_memory_management_inv_eof_container_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -32,8 +32,8 @@ pub(super) proof fn boot_memory_management_inv_eof_container_pages(
     ensures container_pages_wf(krnl.ctn_mp, krnl.pg_arr),
 {
     hide(Seq::no_duplicates);
-    assert(page_ptr_valid(layout.root_container) && index_valid(NUM_PAGES, page_ptr2page_index(layout.root_container)) && page_index2page_ptr(page_ptr2page_index(layout.root_container)) == layout.root_container) by {
-        page_ptr_2m_valid_implies_page_index_2m_valid(layout.root_container); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+    assert(page_ptr_valid(layout.root_ctn) && index_valid(NUM_PAGES, page_ptr2page_index(layout.root_ctn)) && page_index2page_ptr(page_ptr2page_index(layout.root_ctn)) == layout.root_ctn) by {
+        page_ptr_2m_valid_implies_page_index_2m_valid(layout.root_ctn); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     };
     reveal(container_pages_wf); reveal(boot_page_array_ready);
 }
@@ -54,7 +54,7 @@ pub(super) proof fn boot_memory_management_inv_eof_process_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -85,7 +85,7 @@ pub(super) proof fn boot_memory_management_inv_eof_pagetable_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -115,7 +115,7 @@ pub(super) proof fn boot_memory_management_inv_eof_thread_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -146,7 +146,7 @@ pub(super) proof fn boot_memory_management_inv_eof_scheduler_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -177,7 +177,7 @@ pub(super) proof fn boot_memory_management_inv_eof_cpu_set_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -208,7 +208,7 @@ pub(super) proof fn boot_memory_management_inv_eof_pcid_allocator_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -220,7 +220,7 @@ pub(super) proof fn boot_memory_management_inv_eof_pcid_allocator_pages(
     ensures pcid_allocator_pages_wf(krnl.pcid_allc_mp, krnl.pg_arr),
 {
     hide(Seq::no_duplicates);
-    assert(page_ptr_valid(layout.pcid_allocator) && index_valid(NUM_PAGES, page_ptr2page_index(layout.pcid_allocator)) && page_index2page_ptr(page_ptr2page_index(layout.pcid_allocator)) == layout.pcid_allocator) by {
+    assert(page_ptr_valid(layout.pcid_allc_ptr) && index_valid(NUM_PAGES, page_ptr2page_index(layout.pcid_allc_ptr)) && page_index2page_ptr(page_ptr2page_index(layout.pcid_allc_ptr)) == layout.pcid_allc_ptr) by {
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     };
     reveal(pcid_allocator_pages_wf); reveal(boot_page_array_ready);
@@ -242,7 +242,7 @@ pub(super) proof fn boot_memory_management_inv_eof_thread_staged_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -273,7 +273,7 @@ pub(super) proof fn boot_memory_management_inv_eof_endpoint_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -282,7 +282,7 @@ pub(super) proof fn boot_memory_management_inv_eof_endpoint_pages(
         forall|pg_ptr: PagePtr| #![trigger owned_pages.contains(pg_ptr)] owned_pages.contains(pg_ptr) <==> page_ptr_valid(pg_ptr),
         boot_kernel_state(krnl, layout, kernel_l4_end, initial_regs, kernel_entries, manifest_4k, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             cpu_page_closure, free_4k_pool, free_2m_pool, free_1g_pool, owned_pages, scheduler_node_addr, process_node_addr),
-    ensures endpoint_pages_wf(krnl.ep_mp, krnl.pg_arr),
+    ensures endpoint_pages_wf(krnl.edp_mp, krnl.pg_arr),
 {
     hide(Seq::no_duplicates);
     reveal(endpoint_pages_wf); reveal(boot_page_array_ready);

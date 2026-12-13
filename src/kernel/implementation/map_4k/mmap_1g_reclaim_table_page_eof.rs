@@ -14,7 +14,7 @@ pub(super) open spec fn mmap_1g_reclaim_table_page_to_cache_eof_transition_frami
     let new_page = post.pg_arr.spec_index(pg_idx).view();
     let old_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let new_allocator = post.allc_4k_mp.spec_index(allc_ptr);
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let old_table = pre.pt_mp.spec_index(table);
     let new_table = post.pt_mp.spec_index(table);
     let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table);
@@ -32,10 +32,10 @@ pub(super) open spec fn mmap_1g_reclaim_table_page_to_cache_eof_transition_frami
     &&& new_table.view().higher.kernel_l4_end == old_table.view().higher.kernel_l4_end
     &&& new_table.view().higher.cr3 == old_table.view().higher.cr3
     &&& new_table.view().higher.pcid == old_table.view().higher.pcid
-    &&& new_table.view().higher.proc_ptr == old_table.view().higher.proc_ptr
+    &&& new_table.view().higher.prc_ptr == old_table.view().higher.prc_ptr
     &&& new_table.view().higher.pci == old_table.view().higher.pci
-    &&& forall|pt: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(pt).view().higher.proc_ptr]
-        post.pt_mp.dom().contains(pt) ==> post.pt_mp.spec_index(pt).view().higher.proc_ptr == pre.pt_mp.spec_index(pt).view().higher.proc_ptr
+    &&& forall|pt: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(pt).view().higher.prc_ptr]
+        post.pt_mp.dom().contains(pt) ==> post.pt_mp.spec_index(pt).view().higher.prc_ptr == pre.pt_mp.spec_index(pt).view().higher.prc_ptr
     &&& forall|pt: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(pt).view().higher.pci]
         post.pt_mp.dom().contains(pt) ==> post.pt_mp.spec_index(pt).view().higher.pci == pre.pt_mp.spec_index(pt).view().higher.pci
     &&& new_table.view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
@@ -43,10 +43,10 @@ pub(super) open spec fn mmap_1g_reclaim_table_page_to_cache_eof_transition_frami
     &&& new_c.mapping_4k() == old_c.mapping_4k()
     &&& new_c.mapping_2m() == old_c.mapping_2m()
     &&& new_c.mapping_1g() == old_c.mapping_1g()
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks
     &&& new_c.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
     &&& new_c.lower.hidden_l1_tables_in_locked_windows()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_perms.dom().contains(p) ==> old_c.lower.l2_perms.dom().contains(p) && new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_tables.dom().contains(p) ==> old_c.lower.l2_tables.dom().contains(p) && new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
     &&& forall|i4: L4Index| #![trigger new_c.spec_resolve_mapping_l4(i4)] #![trigger old_c.spec_resolve_mapping_l4(i4)]
         old_c.kernel_l4_end() <= i4 && pei_valid(i4) ==> new_c.spec_resolve_mapping_l4(i4) == old_c.spec_resolve_mapping_l4(i4)
     &&& forall|i4: L4Index| #![trigger new_c.spec_nonempty_l4(i4)] #![trigger old_c.spec_nonempty_l4(i4)] old_c.kernel_l4_end() <= i4 && pei_valid(i4) ==> new_c.spec_nonempty_l4(i4) == old_c.spec_nonempty_l4(i4)
@@ -66,7 +66,7 @@ pub(super) open spec fn mmap_1g_reclaim_table_page_to_cache_eof_transition_frami
     &&& forall|i: PageIndex| #![trigger pre.pg_arr.spec_index(i).view().view().state] #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { free_state } else { pre.pg_arr.spec_index(i).view().view().state }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings()
         }
     &&& new_page.is_init() == old_page.is_init()
@@ -78,8 +78,8 @@ pub(super) open spec fn mmap_1g_reclaim_table_page_to_cache_eof_transition_frami
     &&& new_page.view() == (Page { state: free_state, free_list_node_storage: new_page.view().free_list_node_storage, perm_4k: new_page.view().perm_4k, ..old_page.view() })
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
-    &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, total_free_pages: new_allocator.total_free_pages, quota: new_allocator.quota, ..old_allocator })
-    &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
+    &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, total_free_pgs: new_allocator.total_free_pgs, quota: new_allocator.quota, ..old_allocator })
+    &&& new_allocator.total_free_pgs.view() == old_allocator.total_free_pgs.view() + 1
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().view() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().map() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, pg_ptr)
     &&& new_allocator.cpu_caches.entries_unchanged_except(&old_allocator.cpu_caches, cpu_id)
@@ -126,7 +126,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_table_pages(
         pre.inv(),
         mmap_1g_reclaim_table_page_to_cache_eof_transition_framing(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr),
         page_ptr_valid(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: table, table_type: PT_TYPE } }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: table, table_type: PT_TYPE } }),
         pre.pt_mp.dom().contains(table),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).page_closure().contains(pg_ptr),
         post.subsystems_inv(),
@@ -160,10 +160,10 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_page_relations(
         mmap_1g_reclaim_table_page_to_cache_eof_transition_framing(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr),
         page_ptr_valid(pg_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: table, table_type: PT_TYPE } }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == owner,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: table, table_type: PT_TYPE } }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == owner,
         pre.ctn_mp.dom().contains(owner),
-        pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pt_mp.dom().contains(table),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).page_closure().contains(pg_ptr),
@@ -186,7 +186,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_page_relations(
         cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
         pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
         allocator_free_page_ptrs_wf(post.allc_1g_mp),
@@ -221,10 +221,10 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_page_relations(
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-        let proc_ptr = pre.pt_mp.spec_index(table).view().higher.proc_ptr;
+        let proc_ptr = pre.pt_mp.spec_index(table).view().higher.prc_ptr;
         process_object_pages_owner_wf_at(pre.prc_mp, pre.pt_mp, pre.it_mp, pre.pg_arr, pg_idx);
         reveal(process_pagetable_wf); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, proc_ptr);
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
@@ -439,10 +439,10 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
         mmap_1g_reclaim_table_page_to_cache_eof_transition_framing(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr),
         page_ptr_valid(pg_ptr),
         index_valid(NUM_CPUS, cpu_id),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pagetable_root: table, table_type: PT_TYPE } }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == owner,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: table, table_type: PT_TYPE } }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == owner,
         pre.ctn_mp.dom().contains(owner),
-        pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pt_mp.dom().contains(table),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).page_closure().contains(pg_ptr),
@@ -468,7 +468,7 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
     ensures
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     mmap_1g_reclaim_table_page_to_cache_eof_subsystems_inv(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     mmap_1g_reclaim_table_page_to_cache_eof_table_pages(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
@@ -485,7 +485,7 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr);
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
-    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp);
     mmap_1g_reclaim_table_page_to_cache_eof_pci(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
 }
 }

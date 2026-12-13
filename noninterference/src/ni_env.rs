@@ -28,7 +28,7 @@ pub proof fn cpu_tlb_filled_steps_from_equal_views_implies_equal_views(u1: Kerne
     filled_cpu: CpuId, pcid: Pcid, added: SingleTLB, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_cpu_tlb_filled_step(u1, n1, filled_cpu, pcid, added),
         kernel_u_cpu_tlb_filled_step(u2, n2, filled_cpu, pcid, added),
@@ -61,7 +61,7 @@ pub proof fn iommu_tlb_filled_steps_from_equal_views_implies_equal_views(u1: Ker
     did: VtdDomainId, added: SingleTLB, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_iommu_tlb_filled_step(u1, n1, did, added),
         kernel_u_iommu_tlb_filled_step(u2, n2, did, added),
@@ -94,7 +94,7 @@ pub proof fn iommu_context_cache_filled_steps_from_equal_views_implies_equal_vie
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kernel_u_iommu_context_cache_filled_step(u1, n1),
         kernel_u_iommu_context_cache_filled_step(u2, n2),

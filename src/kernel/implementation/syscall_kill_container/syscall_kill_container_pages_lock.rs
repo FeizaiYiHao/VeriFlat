@@ -40,7 +40,7 @@ pub(crate) fn kill_container_pages_lock(
         final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         kill_container_pages_killer_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm,
             *owner_perm),
@@ -53,15 +53,15 @@ pub(crate) fn kill_container_pages_lock(
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner_ptr);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_objects_wf_at(krnl.ctn_mp, owner_ptr);
     }
-    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
-    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
-    let o4 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allocator_ptr_4k;
-    let o2 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allocator_ptr_2m;
-    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
-    let o1 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allocator_ptr_1g;
+    let a4 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_4k;
+    let a2 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_2m;
+    let o4 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allc_ptr_4k;
+    let o2 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allc_ptr_2m;
+    let a1 = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_1g;
+    let o1 = krnl.ctn_mp.borrow_rodata(owner_ptr).borrow().allc_ptr_1g;
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_for_equal; };
     }
     let mut c: usize = 0;
@@ -76,23 +76,23 @@ pub(crate) fn kill_container_pages_lock(
             lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
             old(krnl).ctn_mp.dom().contains(owner_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2,
-            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k == o4,
-            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m == o2,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2,
+            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k == o4,
+            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m == o2,
             krnl.allc_4k_mp.dom().contains(a4),
             krnl.allc_4k_mp.dom().contains(o4),
             krnl.allc_2m_mp.dom().contains(a2),
             krnl.allc_2m_mp.dom().contains(o2),
-            krnl.allc_4k_mp.spec_index(a4).owning_container == ctn_ptr,
-            krnl.allc_4k_mp.spec_index(o4).owning_container == owner_ptr,
-            krnl.allc_2m_mp.spec_index(a2).owning_container == ctn_ptr,
-            krnl.allc_2m_mp.spec_index(o2).owning_container == owner_ptr,
+            krnl.allc_4k_mp.spec_index(a4).owning_ctn == ctn_ptr,
+            krnl.allc_4k_mp.spec_index(o4).owning_ctn == owner_ptr,
+            krnl.allc_2m_mp.spec_index(a2).owning_ctn == ctn_ptr,
+            krnl.allc_2m_mp.spec_index(o2).owning_ctn == owner_ptr,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm, *owner_perm),
             lctx.allocator_quota_4k_lock_map().dom().is_empty(),
             lctx.allocator_global_pool_4k_lock_map().dom().is_empty(),
@@ -112,7 +112,7 @@ pub(crate) fn kill_container_pages_lock(
         proof {
             caches_4k.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -131,24 +131,24 @@ pub(crate) fn kill_container_pages_lock(
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, ..*old(krnl) }),
             krnl.allc_4k_mp == cached_4k.allc_4k_mp,
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
             krnl.allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom(),
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
             old(krnl).ctn_mp.dom().contains(owner_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4,
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2,
-            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k == o4,
-            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m == o2,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2,
+            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k == o4,
+            old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m == o2,
             krnl.allc_4k_mp.dom().contains(a4),
             krnl.allc_4k_mp.dom().contains(o4),
             krnl.allc_2m_mp.dom().contains(a2),
             krnl.allc_2m_mp.dom().contains(o2),
-            krnl.allc_4k_mp.spec_index(a4).owning_container == ctn_ptr,
-            krnl.allc_4k_mp.spec_index(o4).owning_container == owner_ptr,
-            krnl.allc_2m_mp.spec_index(a2).owning_container == ctn_ptr,
-            krnl.allc_2m_mp.spec_index(o2).owning_container == owner_ptr,
+            krnl.allc_4k_mp.spec_index(a4).owning_ctn == ctn_ptr,
+            krnl.allc_4k_mp.spec_index(o4).owning_ctn == owner_ptr,
+            krnl.allc_2m_mp.spec_index(a2).owning_ctn == ctn_ptr,
+            krnl.allc_2m_mp.spec_index(o2).owning_ctn == owner_ptr,
             kill_container_pages_killer_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, *cpu_perm, *process_perm, *thread_perm, *container_perm, *owner_perm),
             lctx.allocator_quota_4k_lock_map().dom().is_empty(),
             lctx.allocator_global_pool_4k_lock_map().dom().is_empty(),
@@ -177,7 +177,7 @@ pub(crate) fn kill_container_pages_lock(
         proof {
             caches_2m.tracked_insert(c, perm);
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;
@@ -188,7 +188,7 @@ pub(crate) fn kill_container_pages_lock(
     kill_container_wlock_quota_pair_1g(krnl, Tracked(&mut *lctx), ctn_ptr, owner_ptr, a1, o1, Tracked(&mut *quotas_1g));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
     (a4, o4, a2, o2, a1, o1)
@@ -216,7 +216,7 @@ pub(crate) fn kill_container_pages_unlock(
         final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -271,7 +271,7 @@ pub(crate) fn kill_container_pages_unlock(
     krnl.wunlock_allocator_global_pool_4k(o4, Tracked(&mut *lctx), Tracked(pool));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
     let mut c: usize = 0;
@@ -285,7 +285,7 @@ pub(crate) fn kill_container_pages_unlock(
             lctx.lock_phase() is Release,
             *krnl == (KernelK { allc_4k_mp: krnl.allc_4k_mp, allc_2m_mp: krnl.allc_2m_mp, allc_1g_mp: krnl.allc_1g_mp, ..*old(krnl) }),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl),
             krnl.allc_4k_mp.dom().contains(a4),
             krnl.allc_2m_mp.dom().contains(a2),
@@ -333,7 +333,7 @@ pub(crate) fn kill_container_pages_unlock(
         krnl.wunlock_allocator_cache_2m(a2, c, Tracked(&mut *lctx), Tracked(perm));
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         c = c + 1;

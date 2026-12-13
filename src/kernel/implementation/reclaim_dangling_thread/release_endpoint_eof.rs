@@ -15,7 +15,7 @@ proof fn release_endpoint_eof_subsystems_inv(
         container_objects_wf(post.ctn_mp),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
-        post.ep_mp.perms_wf(),
+        post.edp_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.subsystems_inv(),
@@ -25,7 +25,7 @@ proof fn release_endpoint_eof_subsystems_inv(
         reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(endpoint_objects_wf(post.ep_mp)) by { reveal(endpoint_objects_wf); };
+    assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     reveal(KernelK::default_pagetable_wf);
 }
@@ -39,11 +39,11 @@ proof fn release_endpoint_eof_page_relations(
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr),
         page_ptr_valid(edp_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.ep_mp.dom().contains(edp_ptr),
+        pre.edp_mp.dom().contains(edp_ptr),
         pre.ctn_mp.dom().contains(owner),
-        pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_container == owner,
+        pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == owner,
         pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }),
-        pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(edp_ptr),
@@ -68,7 +68,7 @@ proof fn release_endpoint_eof_page_relations(
         cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
         pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
         allocator_free_page_ptrs_wf(post.allc_1g_mp),
@@ -107,7 +107,7 @@ proof fn release_endpoint_eof_page_relations(
         thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp);
@@ -155,29 +155,29 @@ proof fn release_endpoint_eof_process_relations(
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
-        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
-        pre.ep_mp.dom().contains(edp_ptr),
-        pre.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
-        pre.ep_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
+        pre.edp_mp.dom().contains(edp_ptr),
+        pre.edp_mp.spec_index(edp_ptr).view().owning_thrds.view() == set![(thrd_ptr, index)],
+        pre.edp_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
     reveal(release_endpoint_eof_transition_framing);
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process)) by { reveal(container_root_wf); };
+    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_tree_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { reveal(container_endpoint_wf); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { container_cpu_wf_preserved_for_container_cpu_fields_eq(pre.ctn_mp, post.ctn_mp, post.cpu_set_mp, post.cpu_arr); };
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_objects_wf_at(pre.thrd_mp, thrd_ptr); reveal(thread_endpoint_descriptors_wf); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_objects_wf_at(pre.thrd_mp, thrd_ptr); reveal(thread_endpoint_descriptors_wf); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { thread_objects_wf_at(pre.thrd_mp, thrd_ptr); reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { thread_objects_wf_at(pre.thrd_mp, thrd_ptr); reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); };
     assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
@@ -202,14 +202,14 @@ pub(super) proof fn release_endpoint_eof(
         page_ptr_valid(edp_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
-        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
-        pre.ep_mp.dom().contains(edp_ptr),
-        pre.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
-        pre.ep_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
+        pre.edp_mp.dom().contains(edp_ptr),
+        pre.edp_mp.spec_index(edp_ptr).view().owning_thrds.view() == set![(thrd_ptr, index)],
+        pre.edp_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
         pre.ctn_mp.dom().contains(owner),
-        pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_container == owner,
+        pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == owner,
         pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }),
-        pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(edp_ptr),
@@ -217,7 +217,7 @@ pub(super) proof fn release_endpoint_eof(
         container_objects_wf(post.ctn_mp),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
-        post.ep_mp.perms_wf(),
+        post.edp_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.inv(),
@@ -228,7 +228,7 @@ pub(super) proof fn release_endpoint_eof(
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         reveal(release_endpoint_eof_transition_framing); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
         page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, page_ptr2page_index(edp_ptr));
-        container_thread_endpoint_wf_at(pre.ctn_mp, pre.thrd_mp, pre.ep_mp, thrd_ptr, index); container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
+        container_thread_endpoint_wf_at(pre.ctn_mp, pre.thrd_mp, pre.edp_mp, thrd_ptr, index); container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
         reveal(container_endpoint_wf); reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
     release_endpoint_eof_process_relations(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr);
@@ -253,20 +253,20 @@ pub(super) proof fn release_endpoint_eof_fields(
         release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, edp_ptr, index, allc_ptr, node_addr),
         page_ptr_valid(edp_ptr),
         entry.ctn_mp.dom().contains(owner),
-        entry.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_container == owner,
+        entry.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == owner,
         !entry.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().is_merged(),
-        entry.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        entry.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..mid }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &post),
     ensures
-        post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..start }),
+        post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..start }),
         post.thrd_mp.unchanged_except(&start.thrd_mp, thrd_ptr),
-        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors, ..start.thrd_mp.spec_index(thrd_ptr).view() }),
-        post.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == start.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(index as int, None),
+        post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors, ..start.thrd_mp.spec_index(thrd_ptr).view() }),
+        post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view() == start.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().update(index as int, None),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == start.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == start.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        post.ep_mp.dom() == start.ep_mp.dom().remove(edp_ptr),
-        forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)] post.ep_mp.dom().contains(e) ==> post.ep_mp.spec_index(e) == start.ep_mp.spec_index(e),
+        post.edp_mp.dom() == start.edp_mp.dom().remove(edp_ptr),
+        forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)] post.edp_mp.dom().contains(e) ==> post.edp_mp.spec_index(e) == start.edp_mp.spec_index(e),
         post.ctn_mp.dom() == start.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
             start.ctn_mp.dom().contains(c) ==> {
@@ -276,11 +276,11 @@ pub(super) proof fn release_endpoint_eof_fields(
                 &&& b.view_rodata() == a.view_rodata()
                 &&& b.locking_thread() == a.locking_thread()
                 &&& b.control() == a.control()
-                &&& b.view_ghost() == if c == start.ep_mp.spec_index(edp_ptr).view().owning_container {
-                        ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(edp_ptr)), ..a.view_ghost() }
+                &&& b.view_ghost() == if c == start.edp_mp.spec_index(edp_ptr).view().owning_ctn {
+                        ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
-                &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allocator_ptr_4k).quota.view().view() as int + if a.view().owned_pages.view().contains(edp_ptr) { 1int } else { 0int }
+                &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) { 1int } else { 0int }
             },
 {
     reveal(release_endpoint_eof_transition_framing); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);

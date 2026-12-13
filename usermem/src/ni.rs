@@ -38,7 +38,7 @@ pub ghost struct MemDomainView { pub base: DomainView, pub bufs: Seq<Option<Seq<
 pub open spec fn mem_domain_view(st: MemState, root: RwLockContainerPtr) -> MemDomainView {
     MemDomainView {
         base: domain_view(st.u, root),
-        bufs: Seq::new(NUM_CPUS as nat, |i: int| if in_domain(st.u, root, st.u.cpu_array[i].owning_container) { Some(st.bufs[i]) } else { None }),
+        bufs: Seq::new(NUM_CPUS as nat, |i: int| if in_domain(st.u, root, st.u.cpu_arr[i].owning_ctn) { Some(st.bufs[i]) } else { None }),
         bytes: IMap::new(|a: PAddr| domain_maps_byte(st.u, root, a), |a: PAddr| st.mem[a]),
     }
 }
@@ -47,7 +47,7 @@ pub open spec fn mem_domain_view(st: MemState, root: RwLockContainerPtr) -> MemD
 pub open spec fn did_in_domain(u: KernelU, did: VtdDomainId, root: RwLockContainerPtr) -> bool {
     let anchor = pci_bdf_of_did(did);
     let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
-    q is Some && u.process_map.dom().contains(q->Some_0) && in_domain(u, root, u.process_map[q->Some_0].owning_container)
+    q is Some && u.prc_mp.dom().contains(q->Some_0) && in_domain(u, root, u.prc_mp[q->Some_0].owning_ctn)
 }
 
 /// A translation of the current key of a cpu of `x`, at a VA where that cpu's current process has no leaf of that size, and a
@@ -55,19 +55,19 @@ pub open spec fn did_in_domain(u: KernelU, did: VtdDomainId, root: RwLockContain
 /// that `y` maps. These are the hidden leaves of an unmap, kill, or exit not yet flushed.
 pub open spec fn hidden_translations_outside(u: KernelU, x: RwLockContainerPtr, y: RwLockContainerPtr) -> bool {
     &&& forall|c: CpuId, size: PageSize, va: VAddr, a: PAddr|
-        #![trigger tlb_of_size(u.cpu_tlb[(c, u.process_map[u.cpu_array[c as int].current_process->Some_0].pcid)], size)[va], domain_maps_byte(u, y, a)]
-        index_valid(NUM_CPUS, c) && in_domain(u, x, u.cpu_array[c as int].owning_container) && u.cpu_array[c as int].current_process is Some && ({
-            let p = u.process_map[u.cpu_array[c as int].current_process->Some_0];
+        #![trigger tlb_of_size(u.cpu_tlb[(c, u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid)], size)[va], domain_maps_byte(u, y, a)]
+        index_valid(NUM_CPUS, c) && in_domain(u, x, u.cpu_arr[c as int].owning_ctn) && u.cpu_arr[c as int].current_prc is Some && ({
+            let p = u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0];
             let tlb = tlb_of_size(u.cpu_tlb[(c, p.pcid)], size);
             &&& tlb.dom().contains(va)
-            &&& !(p.pagetable is Some && table_of_size(p.pagetable->Some_0, size).dom().contains(va))
+            &&& !(p.pt is Some && table_of_size(p.pt->Some_0, size).dom().contains(va))
             &&& tlb[va].addr <= a < tlb[va].addr + page_size_bytes(size)
         }) ==> !domain_maps_byte(u, y, a)
     &&& forall|did: VtdDomainId, iova: VAddr, a: PAddr| #![trigger u.iommu_tlb[did].tlb_4k[iova], domain_maps_byte(u, y, a)]
         u.iommu_tlb.dom().contains(did) && did_in_domain(u, did, x) && u.iommu_tlb[did].tlb_4k.dom().contains(iova) && ({
             let anchor = pci_bdf_of_did(did);
-            let q = u.process_map[u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int]->Some_0];
-            &&& !(q.iommu_table is Some && q.iommu_table->Some_0.mapping_4k.dom().contains(iova))
+            let q = u.prc_mp[u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int]->Some_0];
+            &&& !(q.it is Some && q.it->Some_0.mapping_4k.dom().contains(iova))
             &&& u.iommu_tlb[did].tlb_4k[iova].addr <= a < u.iommu_tlb[did].tlb_4k[iova].addr + 0x1000
         }) ==> !domain_maps_byte(u, y, a)
 }
@@ -76,7 +76,7 @@ pub open spec fn hidden_translations_outside(u: KernelU, x: RwLockContainerPtr, 
 /// kernel label (`kernel_step_implies_remote_cpu_views_within_domain`, `remote_cpu_views_within_domain_implies_drains_within_domain`).
 pub open spec fn drains_within_domain(old: MemState, new_u: KernelU, l: StepLabel, d: CpuId, x: RwLockContainerPtr) -> bool {
     forall|c: CpuId| #![trigger old.bufs[c as int]] index_valid(NUM_CPUS, c) && c != d && drained(l, old.u, new_u, d, c) && old.bufs[c as int].len() > 0
-        ==> in_domain(old.u, x, old.u.cpu_array[c as int].owning_container)
+        ==> in_domain(old.u, x, old.u.cpu_arr[c as int].owning_ctn)
 }
 
 /// The step `label` of cpu `c` from `st` is a step of the domain rooted at `root`: a fill of any domain, a device write of a
@@ -93,30 +93,30 @@ pub open spec fn mem_step_in_domain(label: MemLabel, st: MemState, c: CpuId, roo
 /// peer outside `x` is neither held nor waited on by `y`, and a page shared from a source outside `x` is mapped and covered by
 /// no leaf of `y`.
 pub open spec fn ni_honest_peer(u: KernelU, l: StepLabel, c: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr) -> bool {
-    let progress = u.thread_map[u.cpu_array[c as int].current_thread->Some_0].syscall_progress->Some_0;
+    let progress = u.thrd_mp[u.cpu_arr[c as int].current_thrd->Some_0].syscall_progress->Some_0;
     let peer = progress->IpcEndpoint_peer;
-    let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-    let source = u.thread_map[share_4k_objects(u, c).source_thread].owning_proc;
-    &&& l is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
-        &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
-            u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
-        &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
-            0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+    let payload = u.thrd_mp[peer].edp_descriptors[u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+    let source = u.thrd_mp[share_4k_objects(u, c).source_thrd].owning_prc;
+    &&& l is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thrd_mp[peer].owning_ctn) ==> {
+        &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.edp_mp[payload].owning_thrds.contains((t, j))]
+            u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(u, y, u.thrd_mp[t].owning_ctn)
+        &&& forall|j: int| #![trigger u.edp_mp[payload].queue[j]]
+            0 <= j < u.edp_mp[payload].queue.len() ==> !in_domain(u, y, u.thrd_mp[u.edp_mp[payload].queue[j]].owning_ctn)
     }
-    &&& l is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
-        let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-            u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-            u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-            u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-            u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+    &&& l is Share4kLeaf && !in_domain(u, x, u.prc_mp[source].owning_ctn) ==> {
+        let shared = u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+            u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                ==> u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].it->Some_0.mapping_4k[v]]
+            u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].it is Some && u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                ==> u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+            u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                ==> !(u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+        &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+            u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                ==> !(u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
     }
 }
 
@@ -182,10 +182,10 @@ pub proof fn leaf_addr_aligned_wf_implies_view_leaf_aligned(u: KernelU, root: Rw
 {
     reveal(kernel_u_leaf_addr_aligned_wf);
     let v = memory_view(u, root);
-    if kind == 0 { assert(v.pt_4k[k] == u.process_map[k.0].pagetable->Some_0.mapping_4k[k.1].addr); }
-    else if kind == 1 { assert(v.iommu_4k[k] == u.process_map[k.0].iommu_table->Some_0.mapping_4k[k.1].addr); }
-    else if kind == 2 { assert(v.pt_2m[k] == u.process_map[k.0].pagetable->Some_0.mapping_2m[k.1].addr); }
-    else { assert(v.pt_1g[k] == u.process_map[k.0].pagetable->Some_0.mapping_1g[k.1].addr); }
+    if kind == 0 { assert(v.pt_4k[k] == u.prc_mp[k.0].pt->Some_0.mapping_4k[k.1].addr); }
+    else if kind == 1 { assert(v.iommu_4k[k] == u.prc_mp[k.0].it->Some_0.mapping_4k[k.1].addr); }
+    else if kind == 2 { assert(v.pt_2m[k] == u.prc_mp[k.0].pt->Some_0.mapping_2m[k.1].addr); }
+    else { assert(v.pt_1g[k] == u.prc_mp[k.0].pt->Some_0.mapping_1g[k.1].addr); }
 }
 
 /// A byte the domain rooted at `root` maps lies in the frame of some entry of its memory view, aligned to its size.
@@ -233,18 +233,18 @@ pub proof fn memory_iso_implies_no_shared_byte(u: KernelU, x: RwLockContainerPtr
 
 /// Equal domain views of `root` give equal memory views.
 pub proof fn domain_view_eq_implies_memory_view_eq(u: KernelU, u2: KernelU, root: RwLockContainerPtr)
-    requires domain_view(u2, root) == domain_view(u, root), u.container_map.dom().contains(root),
+    requires domain_view(u2, root) == domain_view(u, root), u.ctn_mp.dom().contains(root),
     ensures memory_view(u2, root) == memory_view(u, root),
 {
     assert(domain_view(u, root).containers.dom().contains(root) && domain_view(u2, root).containers.dom().contains(root));
-    assert(domain_view(u2, root).containers[root] == u2.container_map[root] && domain_view(u, root).containers[root] == u.container_map[root]);
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) && in_domain(u2, root, u2.process_map[p].owning_container)
-        implies u.process_map.dom().contains(p) && u.process_map[p] == u2.process_map[p] by {
+    assert(domain_view(u2, root).containers[root] == u2.ctn_mp[root] && domain_view(u, root).containers[root] == u.ctn_mp[root]);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u2.prc_mp.dom().contains(p) && in_domain(u2, root, u2.prc_mp[p].owning_ctn)
+        implies u.prc_mp.dom().contains(p) && u.prc_mp[p] == u2.prc_mp[p] by {
         assert(domain_view(u2, root).processes.dom().contains(p));
-        assert(domain_view(u2, root).processes[p] == u2.process_map[p] && domain_view(u, root).processes[p] == u.process_map[p]);
+        assert(domain_view(u2, root).processes[p] == u2.prc_mp[p] && domain_view(u, root).processes[p] == u.prc_mp[p]);
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u.process_map[p]] u.process_map.dom().contains(p) && in_domain(u, root, u.process_map[p].owning_container)
-        implies u2.process_map.dom().contains(p) && u2.process_map[p] == u.process_map[p] by { assert(domain_view(u, root).processes.dom().contains(p)); };
+    assert forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p]] u.prc_mp.dom().contains(p) && in_domain(u, root, u.prc_mp[p].owning_ctn)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p] == u.prc_mp[p] by { assert(domain_view(u, root).processes.dom().contains(p)); };
     assert(memory_view(u2, root) =~~= memory_view(u, root));
 }
 
@@ -275,19 +275,19 @@ pub proof fn mapped_bytes_kept_implies_bytes_view_eq(st: MemState, st2: MemState
 pub proof fn store_covered_in_domain_implies_bytes_outside(u: KernelU, c: CpuId, s: PendingStore, x: RwLockContainerPtr, y: RwLockContainerPtr, a: PAddr)
     requires
         kernel_u_ownership_wf(u), kernel_u_current_tlb_matches_present_wf(u), isolated(u, x, y), hidden_translations_outside(u, x, y), index_valid(NUM_CPUS, c),
-        in_domain(u, x, u.cpu_array[c as int].owning_container), store_covered(u, c, s), store_covers(s, a),
+        in_domain(u, x, u.cpu_arr[c as int].owning_ctn), store_covered(u, c, s), store_covers(s, a),
     ensures !domain_maps_byte(u, y, a),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let p = u.cpu_array[c as int].current_process->Some_0;
-    let table = u.process_map[p].pagetable->Some_0;
+    let p = u.cpu_arr[c as int].current_prc->Some_0;
+    let table = u.prc_mp[p].pt->Some_0;
     let tlb = tlb_of_size(u.cpu_tlb[(c, s.pcid)], s.size);
     let e = tlb[s.base_va];
-    assert(u.cpu_array[c as int].owning_container == u.cpu_array[c as int].owning_container);
+    assert(u.cpu_arr[c as int].owning_ctn == u.cpu_arr[c as int].owning_ctn);
     assert(e.addr <= a < e.addr + page_size_bytes(s.size));
     if table_of_size(table, s.size).dom().contains(s.base_va) {
         reveal(kernel_u_current_tlb_matches_present_wf);
-        assert(u.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process);
+        assert(u.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc);
         kernel_u_io_leaf_wf_implies_leaf_addr_aligned_wf(u);
         let v = memory_view(u, x);
         match s.size {
@@ -297,7 +297,7 @@ pub proof fn store_covered_in_domain_implies_bytes_outside(u: KernelU, c: CpuId,
         }
         assert(domain_maps_byte(u, x, a));
         memory_iso_implies_no_shared_byte(u, x, y, a);
-    } else { assert(tlb_of_size(u.cpu_tlb[(c, u.process_map[p].pcid)], s.size)[s.base_va] == e); }
+    } else { assert(tlb_of_size(u.cpu_tlb[(c, u.prc_mp[p].pcid)], s.size)[s.base_va] == e); }
 }
 
 /// A device write of a DID of `x` writes no byte that `y` maps: through a leaf of the anchor owner's IOMMU table the frame
@@ -311,7 +311,7 @@ pub proof fn dma_in_domain_implies_bytes_outside(u: KernelU, did: VtdDomainId, i
 {
     let anchor = pci_bdf_of_did(did);
     let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int]->Some_0;
-    let t = u.process_map[q].iommu_table;
+    let t = u.prc_mp[q].it;
     assert(u.iommu_tlb[did].tlb_4k.dom().contains(iova) && u.iommu_tlb[did].tlb_4k[iova].addr == frame);
     if t is Some && t->Some_0.mapping_4k.dom().contains(iova) {
         reveal(kernel_u_iotlb_matches_present_wf);
@@ -331,9 +331,9 @@ pub proof fn mmap_leaf_step_implies_zeroed_bytes_outside(old_u: KernelU, new_u: 
     ensures !domain_maps_byte(new_u, y, a),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let thread = old_u.thread_map[old_u.cpu_array[d as int].current_thread->Some_0];
+    let thread = old_u.thrd_mp[old_u.cpu_arr[d as int].current_thrd->Some_0];
     let progress = thread.syscall_progress->Some_0;
-    let p = thread.owning_proc;
+    let p = thread.owning_prc;
     let v = memory_view(new_u, x);
     let frame = mmap_leaf_frame(l, old_u, new_u, d)->Some_0.0;
     kernel_u_io_leaf_wf_implies_leaf_addr_aligned_wf(new_u);
@@ -379,10 +379,10 @@ pub proof fn kernel_mem_step_implies_view_kept_and_isolated(old: MemState, new: 
     assert forall|i: int| #![trigger vn.bufs[i]] 0 <= i < NUM_CPUS implies vn.bufs[i] == vo.bufs[i] by {
         assert(domain_view(new.u, y).cpus[i] == domain_view(old.u, y).cpus[i]);
         let c = i as CpuId;
-        if in_domain(old.u, y, old.u.cpu_array[i].owning_container) && drained(l, old.u, new.u, d, c) {
+        if in_domain(old.u, y, old.u.cpu_arr[i].owning_ctn) && drained(l, old.u, new.u, d, c) {
             if old.bufs[i].len() > 0 {
-                if c == d { isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_array[i].owning_container); }
-                else { assert(old.bufs[c as int].len() > 0); isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_array[i].owning_container); }
+                if c == d { isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_arr[i].owning_ctn); }
+                else { assert(old.bufs[c as int].len() > 0); isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_arr[i].owning_ctn); }
             }
             assert(old.bufs[i] =~= Seq::<PendingStore>::empty());
         }
@@ -412,8 +412,8 @@ pub proof fn user_mem_step_implies_view_kept(old: MemState, new: MemState, label
     reveal(mem_ni_step);
     let (vn, vo) = (mem_domain_view(new, y), mem_domain_view(old, y));
     assert forall|i: int| #![trigger vn.bufs[i]] 0 <= i < NUM_CPUS implies vn.bufs[i] == vo.bufs[i] by {
-        if i == c as int && in_domain(old.u, y, old.u.cpu_array[i].owning_container) && !(label is DmaWritten) && !(label is Load) {
-            isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_array[i].owning_container);
+        if i == c as int && in_domain(old.u, y, old.u.cpu_arr[i].owning_ctn) && !(label is DmaWritten) && !(label is Load) {
+            isolated_container_in_both_implies_false(old.u, x, y, old.u.cpu_arr[i].owning_ctn);
         }
     };
     assert(vn.bufs =~= vo.bufs);
@@ -539,8 +539,8 @@ pub proof fn equal_mem_views_implies_equal_load_value(st1: MemState, st2: MemSta
         mem_domain_view(st1, root) == mem_domain_view(st2, root), steps_in_domain(st1.u, c, root), load_pre(st1.u, c, size, f1, va, offset, len),
         load_pre(st2.u, c, size, f2, va, offset, len),
         ({
-            let p = st1.u.process_map[st1.u.cpu_array[c as int].current_process->Some_0];
-            p.pcid != KERNEL_DEFAULT_PCID && table_of_size(p.pagetable->Some_0, size).dom().contains(va)
+            let p = st1.u.prc_mp[st1.u.cpu_arr[c as int].current_prc->Some_0];
+            p.pcid != KERNEL_DEFAULT_PCID && table_of_size(p.pt->Some_0, size).dom().contains(va)
         }),
     ensures
         f1 == f2,
@@ -550,16 +550,16 @@ pub proof fn equal_mem_views_implies_equal_load_value(st1: MemState, st2: MemSta
     reveal(kernel_u_cpu_ownership_wf);
     reveal(kernel_u_current_tlb_matches_present_wf);
     let (v1, v2) = (mem_domain_view(st1, root), mem_domain_view(st2, root));
-    let pp = st1.u.cpu_array[c as int].current_process->Some_0;
+    let pp = st1.u.cpu_arr[c as int].current_prc->Some_0;
     assert(v1.base.cpus[c as int] == v2.base.cpus[c as int]);
-    assert(st2.u.cpu_array[c as int] == st1.u.cpu_array[c as int]);
+    assert(st2.u.cpu_arr[c as int] == st1.u.cpu_arr[c as int]);
     assert(v1.base.processes.dom().contains(pp));
     assert(v1.base.processes[pp] == v2.base.processes[pp]);
-    let p = st1.u.process_map[pp];
-    assert(st2.u.process_map[pp] == p);
-    let entry = table_of_size(p.pagetable->Some_0, size)[va];
-    assert(st1.u.cpu_array[c as int].current_process == st1.u.cpu_array[c as int].current_process);
-    assert(st2.u.cpu_array[c as int].current_process == st2.u.cpu_array[c as int].current_process);
+    let p = st1.u.prc_mp[pp];
+    assert(st2.u.prc_mp[pp] == p);
+    let entry = table_of_size(p.pt->Some_0, size)[va];
+    assert(st1.u.cpu_arr[c as int].current_prc == st1.u.cpu_arr[c as int].current_prc);
+    assert(st2.u.cpu_arr[c as int].current_prc == st2.u.cpu_arr[c as int].current_prc);
     let mv = memory_view(st1.u, root);
     kernel_u_io_leaf_wf_implies_leaf_addr_aligned_wf(st1.u);
     match size {

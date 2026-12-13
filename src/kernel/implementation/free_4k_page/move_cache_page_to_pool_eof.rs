@@ -13,7 +13,7 @@ pub(super) open spec fn move_cache_page_to_pool_eof_transition_framing(pre: Kern
     let new_cache = new_allocator.cpu_caches.spec_index(cpu_id).view();
     &&& post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
     &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, index)
-    &&& new_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList }, ..old_page.view() })
+    &&& new_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList }, ..old_page.view() })
     &&& new_page.view_rodata() == old_page.view_rodata()
     &&& new_page.view_ghost() == old_page.view_ghost()
     &&& new_page.locking_thread() == old_page.locking_thread()
@@ -54,7 +54,7 @@ proof fn move_cache_page_to_pool_eof_free_4k_pages(pre: KernelK, post: KernelK, 
             &&& pre.allc_4k_mp.spec_index(allocator).wf()
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().len() > 0
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().spec_index(0) == pg_ptr
-            &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
+            &&& old_page.state == (PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
             &&& !old_allocator.global_pool.view().view().contains(pg_ptr)
             &&& node == old_page.free_list_node_storage.addr()
         }),
@@ -87,7 +87,7 @@ pub(super) proof fn move_cache_page_to_pool_eof(pre: KernelK, post: KernelK, all
             &&& pre.allc_4k_mp.spec_index(allocator).wf()
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().len() > 0
             &&& old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().spec_index(0) == pg_ptr
-            &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
+            &&& old_page.state == (PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
             &&& !old_allocator.global_pool.view().view().contains(pg_ptr)
             &&& node == old_page.free_list_node_storage.addr()
         }),
@@ -134,7 +134,7 @@ pub(super) proof fn move_cache_page_to_pool_eof(pre: KernelK, post: KernelK, all
             thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
             thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         };
-        assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+        assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
         assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
         assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
             container_allocator_quota_sum_4k_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, post.prc_mp, post.thrd_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp);

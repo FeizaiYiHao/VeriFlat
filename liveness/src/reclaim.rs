@@ -18,12 +18,12 @@ verus! {
 /// descriptors and caller; or `t`, unlocked and waiting for its reply, is scheduled on shard `d` without a callee; or `t`,
 /// unlocked and dangling, becomes a killed thread `d` write-holds, without a callee.
 pub open spec fn reclaim_thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLockThreadPtr) -> bool {
-    let a = u.thread_map[t];
-    let b = u2.thread_map[t];
+    let a = u.thrd_mp[t];
+    let b = u2.thrd_mp[t];
     ||| b == a
-    ||| a.state is KILLED && a.lock_state == (LockStateU::WriteLocked { writer: d }) && b == (ThreadU { endpoint_descriptors: b.endpoint_descriptors, caller: b.caller, ..a })
-        && (a.endpoint_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS ==> b.endpoint_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS)
-    ||| a.state is WAITING_REPLY && a.lock_state is Unlocked && b == (ThreadU { state: ThreadState::SCHEDULED { cpu_id: d }, callee: None, error_code: b.error_code, ..a })
+    ||| a.state is KILLED && a.lock_state == (LockStateU::WriteLocked { writer: d }) && b == (ThreadU { edp_descriptors: b.edp_descriptors, caller: b.caller, ..a })
+        && (a.edp_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS ==> b.edp_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS)
+    ||| a.state is WAITING_REPLY && a.lock_state is Unlocked && b == (ThreadU { state: ThreadState::SCHEDULED { cpu_id: d }, callee: None, pending_ret: b.pending_ret, ..a })
     ||| a.state is DANGLING && a.lock_state is Unlocked
         && b == (ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: d }, ..a })
 }
@@ -33,27 +33,27 @@ pub open spec fn reclaim_thread_kept(u: KernelU, u2: KernelU, d: CpuId, t: RwLoc
 /// changes only its run queues, thread and endpoint sets, and 4K quota; an endpoint changes only its holders, or, unlocked,
 /// is removed.
 pub open spec fn reclaim_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& u2 == (KernelU { thread_map: u2.thread_map, endpoint_map: u2.endpoint_map, container_map: u2.container_map, ..u })
-    &&& u2.thread_map.dom().subset_of(u.thread_map.dom())
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) ==> reclaim_thread_kept(u, u2, d, t)
-    &&& forall|t: RwLockThreadPtr| #![trigger u.thread_map[t]] u.thread_map.dom().contains(t) && !u2.thread_map.dom().contains(t)
-        ==> u.thread_map[t].state is KILLED && u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d })
-            && forall|p: RwLockProcessPtr| #![trigger u.process_map[p].owned_threads.contains(t)] u.process_map.dom().contains(p) ==> !u.process_map[p].owned_threads.contains(t)
-    &&& u2.container_map.dom() == u.container_map.dom()
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c] == (ContainerU {
-        scheduler: u2.container_map[c].scheduler, owned_threads: u2.container_map[c].owned_threads, owned_endpoints: u2.container_map[c].owned_endpoints,
-        quota_4k: u2.container_map[c].quota_4k, ..u.container_map[c]
+    &&& u2 == (KernelU { thrd_mp: u2.thrd_mp, edp_mp: u2.edp_mp, ctn_mp: u2.ctn_mp, ..u })
+    &&& u2.thrd_mp.dom().subset_of(u.thrd_mp.dom())
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) ==> reclaim_thread_kept(u, u2, d, t)
+    &&& forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && !u2.thrd_mp.dom().contains(t)
+        ==> u.thrd_mp[t].state is KILLED && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })
+            && forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p].owned_thrds.contains(t)] u.prc_mp.dom().contains(p) ==> !u.prc_mp[p].owned_thrds.contains(t)
+    &&& u2.ctn_mp.dom() == u.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c] == (ContainerU {
+        run_queues: u2.ctn_mp[c].run_queues, owned_thrds: u2.ctn_mp[c].owned_thrds, owned_edps: u2.ctn_mp[c].owned_edps,
+        quota_4k: u2.ctn_mp[c].quota_4k, ..u.ctn_mp[c]
     })
-    &&& u2.endpoint_map.dom().subset_of(u.endpoint_map.dom())
-    &&& forall|e: RwLockEndpointPtr| #![trigger u2.endpoint_map[e]] u.endpoint_map.dom().contains(e)
-        ==> u2.endpoint_map.dom().contains(e) && u2.endpoint_map[e] == (EndpointU { owning_threads: u2.endpoint_map[e].owning_threads, ..u.endpoint_map[e] })
-            || !u2.endpoint_map.dom().contains(e) && u.endpoint_map[e].lock_state is Unlocked
+    &&& u2.edp_mp.dom().subset_of(u.edp_mp.dom())
+    &&& forall|e: RwLockEndpointPtr| #![trigger u2.edp_mp[e]] u.edp_mp.dom().contains(e)
+        ==> u2.edp_mp.dom().contains(e) && u2.edp_mp[e] == (EndpointU { owning_thrds: u2.edp_mp[e].owning_thrds, ..u.edp_mp[e] })
+            || !u2.edp_mp.dom().contains(e) && u.edp_mp[e].lock_state is Unlocked
 }
 
 /// No thread becomes scheduled and no run queue changes.
 pub open spec fn reclaim_wakes_none(u: KernelU, u2: KernelU) -> bool {
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) && u2.thread_map[t].state is SCHEDULED ==> u2.thread_map[t] == u.thread_map[t]
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].scheduler == u.container_map[c].scheduler
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].state is SCHEDULED ==> u2.thrd_mp[t] == u.thrd_mp[t]
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues
 }
 
 proof fn descriptor_dropped_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
@@ -61,20 +61,20 @@ proof fn descriptor_dropped_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cp
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
     reveal(kernel_u_killed_thread_descriptor_dropped);
-    let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
+    let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
     if changed =~= Set::<RwLockThreadPtr>::empty() { assert(changed.len() == 0); }
     let t = choose|t: RwLockThreadPtr| changed.contains(t);
     assert(changed.contains(t));
-    let thread = u.thread_map[t];
-    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+    let thread = u.thrd_mp[t];
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
     if dropped =~= Set::<int>::empty() { assert(dropped.len() == 0); }
     let i = choose|i: int| dropped.contains(i);
     assert(dropped.contains(i));
-    let ep = thread.endpoint_descriptors[i]->Some_0;
-    assert(u.thread_map.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS);
-    assert(u2.thread_map.dom() =~= u.thread_map.dom() && u2.endpoint_map.dom() =~= u.endpoint_map.dom());
-    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
-        if x == t { assert(u2.thread_map[t] == (ThreadU { endpoint_descriptors: u2.thread_map[t].endpoint_descriptors, caller: u2.thread_map[t].caller, ..thread })); }
+    let ep = thread.edp_descriptors[i]->Some_0;
+    assert(u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS);
+    assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom() && u2.edp_mp.dom() =~= u.edp_mp.dom());
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
+        if x == t { assert(u2.thrd_mp[t] == (ThreadU { edp_descriptors: u2.thrd_mp[t].edp_descriptors, caller: u2.thrd_mp[t].caller, ..thread })); }
     };
 }
 
@@ -83,25 +83,25 @@ proof fn endpoint_released_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cpu
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
-    let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
+    let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
     if changed =~= Set::<RwLockThreadPtr>::empty() { assert(changed.len() == 0); }
     let t = choose|t: RwLockThreadPtr| changed.contains(t);
     assert(changed.contains(t));
-    let thread = u.thread_map[t];
-    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+    let thread = u.thrd_mp[t];
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
     if dropped =~= Set::<int>::empty() { assert(dropped.len() == 0); }
     let i = choose|i: int| dropped.contains(i);
     assert(dropped.contains(i));
-    let ep = thread.endpoint_descriptors[i]->Some_0;
-    assert(u.thread_map.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS);
-    assert(u2.thread_map.dom() =~= u.thread_map.dom());
-    assert(u2.container_map.dom() =~= u.container_map.dom());
-    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
-        if x == t { assert(u2.thread_map[t] == (ThreadU { endpoint_descriptors: u2.thread_map[t].endpoint_descriptors, caller: u2.thread_map[t].caller, ..thread })); }
+    let ep = thread.edp_descriptors[i]->Some_0;
+    assert(u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS);
+    assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom());
+    assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
+        if x == t { assert(u2.thrd_mp[t] == (ThreadU { edp_descriptors: u2.thrd_mp[t].edp_descriptors, caller: u2.thrd_mp[t].caller, ..thread })); }
     };
-    assert forall|e: RwLockEndpointPtr| #![trigger u2.endpoint_map[e]] u.endpoint_map.dom().contains(e)
-        implies u2.endpoint_map.dom().contains(e) && u2.endpoint_map[e] == (EndpointU { owning_threads: u2.endpoint_map[e].owning_threads, ..u.endpoint_map[e] })
-            || !u2.endpoint_map.dom().contains(e) && u.endpoint_map[e].lock_state is Unlocked by {};
+    assert forall|e: RwLockEndpointPtr| #![trigger u2.edp_mp[e]] u.edp_mp.dom().contains(e)
+        implies u2.edp_mp.dom().contains(e) && u2.edp_mp[e] == (EndpointU { owning_thrds: u2.edp_mp[e].owning_thrds, ..u.edp_mp[e] })
+            || !u2.edp_mp.dom().contains(e) && u.edp_mp[e].lock_state is Unlocked by {};
 }
 
 proof fn caller_woken_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
@@ -109,17 +109,17 @@ proof fn caller_woken_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuId)
     ensures reclaim_frame(u, u2, d),
 {
     reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_thread_ownership_wf);
-    let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && u2.thread_map[t].state is SCHEDULED);
+    let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && u2.thrd_mp[t].state is SCHEDULED);
     if woken =~= Set::<RwLockThreadPtr>::empty() { assert(woken.len() == 0); }
     let c = choose|c: RwLockThreadPtr| woken.contains(c);
     assert(woken.contains(c));
-    let caller = u.thread_map[c];
+    let caller = u.thrd_mp[c];
     let k = caller.callee->Some_0;
     assert(k != c);
-    assert(u.container_map.dom().contains(caller.owning_container));
-    assert(u2.thread_map.dom() =~= u.thread_map.dom() && u2.container_map.dom() =~= u.container_map.dom());
-    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
-        if x == k { assert(u2.thread_map[k] == (ThreadU { endpoint_descriptors: u2.thread_map[k].endpoint_descriptors, caller: u2.thread_map[k].caller, ..u.thread_map[k] })); }
+    assert(u.ctn_mp.dom().contains(caller.owning_ctn));
+    assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom() && u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
+        if x == k { assert(u2.thrd_mp[k] == (ThreadU { edp_descriptors: u2.thrd_mp[k].edp_descriptors, caller: u2.thrd_mp[k].caller, ..u.thrd_mp[k] })); }
     };
 }
 
@@ -128,16 +128,16 @@ proof fn caller_taken_over_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cpu
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
     reveal(kernel_u_killed_thread_dangling_caller_taken_over);
-    let taken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is DANGLING && u2.thread_map[t].state is KILLED);
+    let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && u2.thrd_mp[t].state is KILLED);
     if taken =~= Set::<RwLockThreadPtr>::empty() { assert(taken.len() == 0); }
     let c = choose|c: RwLockThreadPtr| taken.contains(c);
     assert(taken.contains(c));
-    let caller = u.thread_map[c];
+    let caller = u.thrd_mp[c];
     let k = caller.callee->Some_0;
     assert(k != c);
-    assert(u2.thread_map.dom() =~= u.thread_map.dom());
-    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
-        if x == k { assert(u2.thread_map[k] == (ThreadU { endpoint_descriptors: u2.thread_map[k].endpoint_descriptors, caller: u2.thread_map[k].caller, ..u.thread_map[k] })); }
+    assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom());
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) implies reclaim_thread_kept(u, u2, d, x) by {
+        if x == k { assert(u2.thrd_mp[k] == (ThreadU { edp_descriptors: u2.thrd_mp[k].edp_descriptors, caller: u2.thrd_mp[k].caller, ..u.thrd_mp[k] })); }
     };
 }
 
@@ -146,12 +146,12 @@ proof fn dangling_reclaimed_implies_reclaim_frame(u: KernelU, u2: KernelU, d: Cp
     ensures reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
 {
     reveal(kernel_u_dangling_thread_reclaimed);
-    let removed = u.thread_map.dom().difference(u2.thread_map.dom());
+    let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
     if removed =~= Set::<RwLockThreadPtr>::empty() { assert(removed.len() == 0); }
     let t = choose|t: RwLockThreadPtr| removed.contains(t);
     assert(removed.contains(t));
-    assert(u2.thread_map.dom() =~= u.thread_map.dom().remove(t));
-    assert(u2.container_map.dom() =~= u.container_map.dom());
+    assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom().remove(t));
+    assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
 }
 
 /// A reclaim step of `d` has the reclaim frame; one that wakes no caller changes no run queue.
@@ -185,33 +185,33 @@ pub proof fn reclaim_frame_implies_kill_d_frame(u: KernelU, u2: KernelU, d: CpuI
     requires reclaim_frame(u, u2, d),
     ensures
         kill_d_frame(u, u2, d), tables_kept(u, u2),
-        forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
-            ==> u2.thread_map.dom().contains(t) && u2.thread_map[t] == u.thread_map[t],
-        forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].lock_state == u.container_map[c].lock_state
-            && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids
-            && u2.container_map[c].cpu_set_lock == u.container_map[c].cpu_set_lock && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed,
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING
+            ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t] == u.thrd_mp[t],
+        forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+            && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids
+            && u2.ctn_mp[c].cpu_set_lock == u.ctn_mp[c].cpu_set_lock && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed,
 {
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
-        implies u2.thread_map.dom().contains(t) && u2.thread_map[t] == u.thread_map[t] by {
-        if !u2.thread_map.dom().contains(t) { assert(u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d })); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && held_by_other(u.thrd_mp[t].lock_state, d)
+        implies u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t] == u.thrd_mp[t] by {
+        if !u2.thrd_mp.dom().contains(t) { assert(u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })); }
         assert(reclaim_thread_kept(u, u2, d, t));
     };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
-        implies u2.thread_map.dom().contains(t) && u2.thread_map[t] == u.thread_map[t] by {
-        if !u2.thread_map.dom().contains(t) { assert(u.thread_map[t].state is KILLED); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING
+        implies u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t] == u.thrd_mp[t] by {
+        if !u2.thrd_mp.dom().contains(t) { assert(u.thrd_mp[t].state is KILLED); }
         assert(reclaim_thread_kept(u, u2, d, t));
     };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && (u.thread_map[t].state is ZOMBIE || u.thread_map[t].state is KILLED)
-        implies u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u2.thread_map[t].state is KILLED
-            || u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u.thread_map[t].state is ZOMBIE && u2.thread_map[t].state is ZOMBIE
-            || !u2.thread_map.dom().contains(t) && u.thread_map[t].state is KILLED && u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d }) by {
-        if u2.thread_map.dom().contains(t) { assert(reclaim_thread_kept(u, u2, d, t)); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && (u.thrd_mp[t].state is ZOMBIE || u.thrd_mp[t].state is KILLED)
+        implies u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && u2.thrd_mp[t].state is KILLED
+            || u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && u.thrd_mp[t].state is ZOMBIE && u2.thrd_mp[t].state is ZOMBIE
+            || !u2.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is KILLED && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d }) by {
+        if u2.thrd_mp.dom().contains(t) { assert(reclaim_thread_kept(u, u2, d, t)); }
     };
-    assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-        && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids
-        && u2.container_map[c].cpu_set_lock == u.container_map[c].cpu_set_lock && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {};
-    assert forall|e: RwLockEndpointPtr| #![trigger u2.endpoint_map[e]] u.endpoint_map.dom().contains(e) && held_by_other(u.endpoint_map[e].lock_state, d)
-        implies u2.endpoint_map.dom().contains(e) && u2.endpoint_map[e].lock_state == u.endpoint_map[e].lock_state by {};
+    assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+        && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids
+        && u2.ctn_mp[c].cpu_set_lock == u.ctn_mp[c].cpu_set_lock && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {};
+    assert forall|e: RwLockEndpointPtr| #![trigger u2.edp_mp[e]] u.edp_mp.dom().contains(e) && held_by_other(u.edp_mp[e].lock_state, d)
+        implies u2.edp_mp.dom().contains(e) && u2.edp_mp[e].lock_state == u.edp_mp[e].lock_state by {};
 }
 
 /// The reclaim frame keeps every thread well formed.
@@ -219,8 +219,8 @@ pub proof fn reclaim_frame_implies_threads_wf(u: KernelU, u2: KernelU, d: CpuId)
     requires threads_wf(u), reclaim_frame(u, u2, d),
     ensures threads_wf(u2),
 {
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_wf_at(u2.thread_map[t]) by {
-        assert(thread_wf_at(u.thread_map[t]));
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_wf_at(u2.thrd_mp[t]) by {
+        assert(thread_wf_at(u.thrd_mp[t]));
         assert(reclaim_thread_kept(u, u2, d, t));
     };
 }
@@ -231,13 +231,13 @@ pub proof fn reclaim_frame_implies_processes_wf(u: KernelU, u2: KernelU, d: CpuI
     ensures processes_wf(u2),
 {
     reveal(kernel_u_process_threads_wf);
-    assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.process_map.dom().contains(p) implies proc_wf_at(u2, p) by {
+    assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.prc_mp.dom().contains(p) implies proc_wf_at(u2, p) by {
         proc_wf_at_of(u, p);
-        let b = u2.process_map[p];
-        assert forall|t: RwLockThreadPtr| #![trigger b.owned_threads.contains(t)] b.owned_threads.contains(t)
-            implies !(u2.thread_map[t].state is DANGLING) && u2.thread_map[t].owning_proc == p by {
-            assert(u.thread_map.dom().contains(t) && u.process_map[p].owned_threads.contains(t));
-            assert(u2.thread_map.dom().contains(t));
+        let b = u2.prc_mp[p];
+        assert forall|t: RwLockThreadPtr| #![trigger b.owned_thrds.contains(t)] b.owned_thrds.contains(t)
+            implies !(u2.thrd_mp[t].state is DANGLING) && u2.thrd_mp[t].owning_prc == p by {
+            assert(u.thrd_mp.dom().contains(t) && u.prc_mp[p].owned_thrds.contains(t));
+            assert(u2.thrd_mp.dom().contains(t));
             assert(reclaim_thread_kept(u, u2, d, t));
         };
     };
@@ -252,21 +252,21 @@ pub proof fn reclaim_frame_implies_kill_holds_kept(u: KernelU, u2: KernelU, d: C
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
     reclaim_frame_implies_kill_d_frame(u, u2, d);
     kill_holds_at(u, d);
-    let k = u.cpu_array[d as int].current_thread->Some_0;
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
-    assert(u.thread_map.dom().contains(k) && u.thread_map[k].state is RUNNING);
+    let k = u.cpu_arr[d as int].current_thrd->Some_0;
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+    assert(u.thrd_mp.dom().contains(k) && u.thrd_mp[k].state is RUNNING);
     assert(cur_thread(u2, d) == cur_thread(u, d));
     assert(kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d) && kill_own(u2, d) == kill_own(u, d));
     if kill_process_stage(u, d) is Thread {
-        let v = kill_process_stage(u, d)->Thread_thread;
+        let v = kill_process_stage(u, d)->Thread_thrd_ptr;
         let tp = kill_process_target(u, d);
-        assert(u.process_map.dom().contains(tp) && u.process_map[tp].owned_threads.contains(v));
-        assert(u2.thread_map.dom().contains(v));
+        assert(u.prc_mp.dom().contains(tp) && u.prc_mp[tp].owned_thrds.contains(v));
+        assert(u2.thrd_mp.dom().contains(v));
         proc_wf_at_of(u, tp);
         assert(reclaim_thread_kept(u, u2, d, v));
         assert(kill_victim_ok(u2, d));
     }
-    assert(u2.container_map.dom() =~= u.container_map.dom());
+    assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
     assert(ctns_shape_same(u, u2));
     if kill_ctn(u, d) { ctns_shape_same_implies_kc_holds_kept(u, u2, d); }
     assert(kill_walk_holds(u2, d));

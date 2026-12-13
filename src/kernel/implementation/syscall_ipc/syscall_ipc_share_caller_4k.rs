@@ -66,14 +66,14 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     let ghost held_k = locked.held_k.view();
     let ghost locked_k = *krnl;
     let ghost locked_lctx = *lctx;
-    let ghost prc_ptr = locked.process_ptr;
-    let thrd_ptr = locked.thread_ptr;
-    let source_pagetable = locked.pagetable;
+    let ghost prc_ptr = locked.prc_ptr;
+    let thrd_ptr = locked.thrd_ptr;
+    let source_pagetable = locked.pt_ptr;
     let caller_ptr = locked.caller_ptr;
-    let caller_process = locked.caller_process_ptr;
-    let target_pagetable = locked.caller_pagetable;
+    let caller_process = locked.caller_prc_ptr;
+    let target_pagetable = locked.caller_pt;
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
     let Tracked(caller_perm) = locked.caller_lock_perm;
     proof {
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
@@ -83,7 +83,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
             pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         };
     }
-    let ctn_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).owning_container;
+    let ctn_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).owning_ctn;
     let source_range = VaRange4k::new(source_va, len);
     let target_range = VaRange4k::new(target_va, len);
     let (source_user, target_user, Tracked(source_perm), Tracked(target_perm), Tracked(source_windows), Tracked(target_windows)) =
@@ -136,13 +136,13 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
     }
     proof {
         if locked_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
-            let readers = locked_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
+            let readers = locked_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp;
             assert(readers.insert(lctx.thread_id(), source_perm.token()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), source_pagetable);
             };
         }
         if locked_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
-            let readers = locked_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
+            let readers = locked_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp;
             assert(readers.insert(lctx.thread_id(), target_perm.token()).remove(lctx.thread_id()) =~= readers) by {
                 locked_k.pt_mp.typed_lock_map_aligned_locked_at(locked_lctx.pagetable_lock_map(), locked_lctx.thread_id(), target_pagetable);
             };
@@ -157,9 +157,9 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&locked_k, krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl)) by {
             broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
         };
-        assert(kernel_endpoint_nonlock_fields_unchanged(locked_k.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), source_pagetable).lower.pagetable_window_locks);
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), target_pagetable).lower.pagetable_window_locks);
+        assert(kernel_endpoint_nonlock_fields_unchanged(locked_k.edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pt_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), source_pagetable).lower.pt_window_locks);
+        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pt_window_locks =~= whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), target_pagetable).lower.pt_window_locks);
     }
     if passed {
         let ghost hold_k = *krnl;

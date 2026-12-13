@@ -41,8 +41,8 @@ pub open spec fn pci_bar_progress(p: SyscallProgress) -> bool { p is MapPciBar4k
 /// `c` is inside a BAR call: its cpu is write-locked and its running thread records the call's progress.
 pub open spec fn in_pci_bar(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& pci_bar_progress(cur_thread(u, c).syscall_progress->Some_0)
 }
@@ -103,8 +103,8 @@ pub proof fn pci_bar_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let ud = u.cpu_arr[d as int];
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); },
         StepLabel::MapPciBar4kDirectory => { reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); },
@@ -115,9 +115,9 @@ pub proof fn pci_bar_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => {
             reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
@@ -131,12 +131,12 @@ pub proof fn pci_bar_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
-    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
 /// A BAR step keeps the kill frame: it changes only its own cpu, thread, and process's page table, and the quotas and cpu set
@@ -147,7 +147,7 @@ pub proof fn pci_bar_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLab
 {
     reveal(kernel_u_cpu_ownership_wf);
     pci_bar_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     match l {
         StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); },
         StepLabel::MapPciBar4kDirectory => { reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); },
@@ -168,8 +168,8 @@ pub proof fn pci_bar_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
 }
 
@@ -179,7 +179,7 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => { reveal(map_pci_bar_4k_enter_step_pre); reveal(map_pci_bar_4k_enter_step); },
         StepLabel::MapPciBar4kDirectory => { reveal(map_pci_bar_4k_directory_step_pre); reveal(map_pci_bar_4k_directory_step); },
@@ -190,9 +190,9 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => {
             reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-                implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+                implies u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
@@ -266,7 +266,7 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
     pci_bar_step_implies_kill_frame(u, u2, l, d);
     kill_frames_implies_holder_refs_kept(u, u2, d);
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let p0 = cur_thread(u, d).owning_proc;
+    let p0 = cur_thread(u, d).owning_prc;
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && op_holds_range_windows(u, d)); }
     match l {
         StepLabel::MapPciBar4kEnter { bar_slot, page_index, va } => {
@@ -330,8 +330,8 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
     writer_step_implies_vas_kept(u, u2, d, p0);
     writer_step_implies_fill_quota_kept(u, u2, d, p0);
     views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
-        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
 }
 
 /// Never blocked inside a BAR call: a map call can always exit, and an unmap call can flush until it records the flush and
@@ -344,6 +344,6 @@ pub proof fn table_invariants_implies_pci_bar_never_blocked(u: KernelU, c: CpuId
     reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_exit_step_pre);
     reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_exit_step_pre);
     assert(table_op(u, c)); assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
 }
 } // verus!

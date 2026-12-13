@@ -60,7 +60,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         &&& (forall|key: usize|
             #![trigger held_locks.index(key).lock_id]
             held_locks.dom().contains(key) ==> held_locks.index(key).lock_id == LockId {
-                container: self.spec_index(key).container_depth(), process: self.spec_index(key).process_depth(),
+                ctn_owner: self.spec_index(key).container_depth(), prc_owner: self.spec_index(key).process_depth(),
                 major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: seq![key] })
         &&& (forall|key: usize|
             #![trigger typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read)]
@@ -191,7 +191,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(key).locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(key).view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(key).write_lock_perm_match(lock_perm.view()),
@@ -344,7 +344,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view_ghost() == perm.value().view_ghost(),
             final(self).spec_index(key).control() == perm.value().control(),
             final(self).spec_index(key).locking_thread() == perm.value().locking_thread(),
-            final(self).lock_id_by_key(key) == (LockId { container: perm.value().container_depth(), process: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { ctn_owner: perm.value().container_depth(), prc_owner: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
     {
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
     }
@@ -373,14 +373,14 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
             wlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = wlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), obj_id);
@@ -425,14 +425,14 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
             rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
             rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = rlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), obj_id);
@@ -505,14 +505,14 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             !old(self).spec_index(key).being_killed(),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
             rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
             rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = has_kill_state_rlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), obj_id);
@@ -556,7 +556,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> old(lctx).lock_id_acyclic(LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+                ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -568,10 +568,10 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             ret is Some ==> {
                 &&& !old(self).spec_index(key).being_killed()
                 &&& rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                    container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(),
+                    ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(),
                     minor: seq![key] }, final(lctx), ret->Some_0.view())
                 &&& rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                    container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view())
+                    ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view())
             },
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
@@ -639,12 +639,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
                 &&& final(lctx).lock_phase() is Release
@@ -677,7 +677,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view() == old(self).spec_index(key).view(),
             final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata(),
             final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost(),
-            final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         mark_kill(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), Ghost(killer_info));
@@ -723,7 +723,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             !(old(self).spec_index(key).view_rodata().container_source() is Dynamic),
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { container: old(self).spec_index(key).container_depth(), process: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures
@@ -775,7 +775,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { container: old(self).spec_index(key).container_depth(), process: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures
@@ -793,12 +793,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
                 &&& final(lctx).lock_phase() is Release

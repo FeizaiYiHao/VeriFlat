@@ -44,7 +44,7 @@ pub fn retype_page_to_whole_pagetable_and_insert(pt_mp: &mut PageTableHigherLock
         ret.view().state() is WriteLock,
         ret.view().thread_id() == final(lctx).thread_id(),
         ret.view().lock_id() == final(pt_mp).lock_id_by_key(pg_ptr),
-        final(pt_mp).lock_id_by_key(pg_ptr) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_LOCK_MAJOR, minor: seq![pg_ptr] }),
+        final(pt_mp).lock_id_by_key(pg_ptr) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: PAGE_TABLE_LOCK_MAJOR, minor: seq![pg_ptr] }),
         final(pt_mp).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PageTable(pg_ptr), TypedHeldLock { lock_id: final(pt_mp).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
         final(pt_mp).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
@@ -61,7 +61,7 @@ pub fn retype_page_to_whole_pagetable_and_insert(pt_mp: &mut PageTableHigherLock
 }
 
 impl PageTableHigher {
-    /// Copy this table's kernel-half root entries into an unpublished root page.
+    /// Copy this table's kernel-half L4 entries into an unpublished root page.
     pub fn copy_kernel_entries_to_unpublished_root(&self, target_ptr: PageMapPtr, Tracked(target_perm): Tracked<&mut PointsTo<PageMap>>)
         requires
             self.inv(),

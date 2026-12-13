@@ -36,7 +36,7 @@ pub fn merge_2m_sort_sources(krnl: &mut KernelK, allocator: RwLockPageAllocatorP
         forall|source: usize| #![trigger final(krnl).allc_4k_mp.spec_index(allocator).merge_2m_source_list(source)] source <= NUM_CPUS ==>
             LinkedList::<PagePtr, 233>::values_sorted(final(krnl).allc_4k_mp.spec_index(allocator).merge_2m_source_list(source).view()),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
 {
     proof {

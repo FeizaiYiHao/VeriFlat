@@ -9,15 +9,15 @@ use veriflat_syscall_alloc_quota::syscall_alloc_quota::syscall_alloc_quota_spec:
 verus! {
 /// No cpu is inside endpoint creation and every container is unlocked without owner, as after boot.
 pub open spec fn pilot_quiescent(u: KernelU) -> bool {
-    &&& forall|x: CpuId| #![trigger u.cpu_array[x as int]] !in_new_endpoint(u, x)
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u.container_map[ctn]] container_unlocked(u, ctn)
+    &&& forall|x: CpuId| #![trigger u.cpu_arr[x as int]] !in_new_endpoint(u, x)
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] container_unlocked(u, ctn)
 }
 
 /// Container `ctn` is unlocked without owner, or write-held with an owner by the cpu that is inside endpoint creation in it.
 pub open spec fn container_lock_held(u: KernelU, ctn: RwLockContainerPtr) -> bool {
-    let x = u.container_map[ctn].lock_state->WriteLocked_writer;
+    let x = u.ctn_mp[ctn].lock_state->WriteLocked_writer;
     ||| container_unlocked(u, ctn)
-    ||| u.container_map[ctn].lock_state is WriteLocked && u.container_map[ctn].lock_process_owner is Some && in_new_endpoint(u, x) && u.cpu_array[x as int].owning_container == ctn
+    ||| u.ctn_mp[ctn].lock_state is WriteLocked && u.ctn_mp[ctn].write_owner is Some && in_new_endpoint(u, x) && u.cpu_arr[x as int].owning_ctn == ctn
 }
 
 /// A quiescent state satisfies both lock invariants.
@@ -33,7 +33,7 @@ pub proof fn pilot_step_implies_container_lock_held(u: KernelU, u2: KernelU, l: 
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);
     pilot_step_implies_container_lock_frame(u, u2, l, d, ctn);
-    let x = u.container_map[ctn].lock_state->WriteLocked_writer;
+    let x = u.ctn_mp[ctn].lock_state->WriteLocked_writer;
     if !container_unlocked(u, ctn) && x != d { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x); }
 }
 
@@ -53,7 +53,7 @@ pub proof fn pilot_behavior_implies_container_lock_held_kept(b: Execution<Snap>,
 
 /// Index `k` is an entry into endpoint creation in container `ctn`.
 pub open spec fn container_entry(b: Execution<Snap>, ctn: RwLockContainerPtr, k: nat) -> bool {
-    b(k).label is NewEndpointEnter && b(k).u.cpu_array[b(k).cpu as int].owning_container == ctn
+    b(k).label is NewEndpointEnter && b(k).u.cpu_arr[b(k).cpu as int].owning_ctn == ctn
 }
 
 /// The number of entries into endpoint creation in `ctn` at the indices `i..j`.
@@ -97,7 +97,7 @@ proof fn no_entry_implies_container_unlocked_kept(b: Execution<Snap>, ctn: RwLoc
         pilot_step_implies_container_lock_frame(b(p).u, b(k).u, b(p).label, b(p).cpu, ctn);
         if b(p).label is NewEndpointFinish {
             reveal(new_endpoint_exit_step_pre);
-            assert(in_new_endpoint(b(p).u, b(p).cpu) && b(p).u.cpu_array[b(p).cpu as int] == b(p).u.cpu_array[b(p).cpu as int]);
+            assert(in_new_endpoint(b(p).u, b(p).cpu) && b(p).u.cpu_arr[b(p).cpu as int] == b(p).u.cpu_arr[b(p).cpu as int]);
         }
     }
 }
@@ -120,7 +120,7 @@ proof fn bounded_contention_implies_unlocked_forever_from(b: Execution<Snap>, ct
 {
     assert(container_entries(b, ctn, i, t) <= bound);
     let t1 = if container_unlocked(b(t).u, ctn) { t } else {
-        let x = b(t).u.container_map[ctn].lock_state->WriteLocked_writer;
+        let x = b(t).u.ctn_mp[ctn].lock_state->WriteLocked_writer;
         assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_exit_step_pre(b(k).u, x) by {
             new_endpoint_locks_held_implies_never_blocked(b, i, k, x);
         };
@@ -178,7 +178,7 @@ pub proof fn waiter_enabled_forever_and_bounded_contention_implies_false(b: Exec
         forall|x: CpuId| #![trigger fair(x)] index_valid(NUM_CPUS, x) ==> weakly_fair_witness(b, x, pilot_enabled(x), any_label(), fair(x)),
         forall|k: nat| #![trigger b(k)] i <= k && container_unlocked(b(k).u, ctn) ==> new_endpoint_enter_step_pre(b(k).u, w, ep_idx),
         weakly_fair_witness(b, w, new_endpoint_enter_enabled(w, ep_idx), new_endpoint_enter_taken(ep_idx), fair_w),
-        forall|k: nat| #![trigger b(k)] i <= k ==> b(k).u.cpu_array[w as int].owning_container == ctn,
+        forall|k: nat| #![trigger b(k)] i <= k ==> b(k).u.cpu_arr[w as int].owning_ctn == ctn,
     ensures false,
 {
     let j = bounded_contention_and_fairness_implies_container_unlocked_forever(b, ctn, bound, fair, i);
@@ -232,7 +232,7 @@ proof fn locked_container_implies_released_or_waiter_steps(b: Execution<Snap>, c
         t <= r.0, forall|m: nat| #![trigger b(m)] t <= m < r.0 ==> b(m).cpu != w,
         r.1 ==> b(r.0).cpu == w, !r.1 ==> t < r.0 && container_unlocked(b(r.0).u, ctn),
 {
-    let x = b(t).u.container_map[ctn].lock_state->WriteLocked_writer;
+    let x = b(t).u.ctn_mp[ctn].lock_state->WriteLocked_writer;
     assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_exit_step_pre(b(k).u, x) by {
         new_endpoint_locks_held_implies_never_blocked(b, i, k, x);
     };
@@ -358,8 +358,8 @@ pub proof fn bounded_contention_and_fair_waiter_implies_new_endpoint_entered_and
 pub proof fn new_endpoint_finish_implies_enter_disabled(u: KernelU, u2: KernelU, w: CpuId)
     requires
         kernel_u_ownership_wf(u), labeled_step(StepLabel::NewEndpointFinish, u, u2, w),
-        cur_thread(u, w).endpoint_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
-    ensures !new_endpoint_enter_step_pre(u2, w, cur_thread(u, w).syscall_progress->Some_0->NewEndpoint_slot),
+        cur_thread(u, w).edp_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
+    ensures !new_endpoint_enter_step_pre(u2, w, cur_thread(u, w).syscall_progress->Some_0->NewEndpoint_edp_idx),
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_enter_step_pre);

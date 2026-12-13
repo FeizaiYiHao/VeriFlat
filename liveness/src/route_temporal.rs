@@ -14,9 +14,9 @@ pub open spec fn snap_enabled(c: CpuId) -> StatePred<Snap> { |s: Snap| pilot_ena
 /// The step is taken by cpu `c`.
 pub open spec fn cpu_steps(c: CpuId) -> ActionPred<Snap> { |s: Snap, s2: Snap| s.cpu == c }
 /// Cpu `h` is inside endpoint creation in container `ctn`.
-pub open spec fn holds_container(h: CpuId, ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, h) && s.u.cpu_array[h as int].owning_container == ctn }
+pub open spec fn holds_container(h: CpuId, ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, h) && s.u.cpu_arr[h as int].owning_ctn == ctn }
 pub open spec fn holder_case(ctn: RwLockContainerPtr) -> spec_fn(CpuId) -> StatePred<Snap> { |x: CpuId| holds_container(x, ctn) }
-pub open spec fn container_writer(ctn: RwLockContainerPtr) -> spec_fn(Snap) -> CpuId { |s: Snap| s.u.container_map[ctn].lock_state->WriteLocked_writer }
+pub open spec fn container_writer(ctn: RwLockContainerPtr) -> spec_fn(Snap) -> CpuId { |s: Snap| s.u.ctn_mp[ctn].lock_state->WriteLocked_writer }
 pub open spec fn snap_container_unlocked(ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| container_unlocked(s.u, ctn) }
 pub open spec fn snap_no_conflict(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| !lock_order_conflict(s.u, ctn, depth) }
 pub open spec fn conflict_held(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| lock_order_conflict(s.u, ctn, depth) && container_owner_held(s.u, ctn) }
@@ -24,7 +24,7 @@ pub open spec fn snap_locks_held() -> StatePred<Snap> { |s: Snap| new_endpoint_l
 pub open spec fn snap_in_new_endpoint(c: CpuId) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, c) }
 /// No process shallower than `depth` enters endpoint creation in `ctn`.
 pub open spec fn no_shallower_entrant(ctn: RwLockContainerPtr, depth: usize) -> ActionPred<Snap> {
-    |s: Snap, s2: Snap| s.label is NewEndpointEnter && s.u.cpu_array[s.cpu as int].owning_container == ctn ==> s.u.process_map[s.u.cpu_array[s.cpu as int].current_process->Some_0].depth >= depth
+    |s: Snap, s2: Snap| s.label is NewEndpointEnter && s.u.cpu_arr[s.cpu as int].owning_ctn == ctn ==> s.u.prc_mp[s.u.cpu_arr[s.cpu as int].current_prc->Some_0].depth >= depth
 }
 
 /// Theorem (a): a cpu `c` that is never blocked inside a pilot syscall and is weakly fair leaves every pilot syscall it

@@ -14,7 +14,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
         &&& run.view().to_set().disjoint(post.view().to_set())
         &&& run.view().to_set().union(post.view().to_set()) == pre.view().to_set()
         &&& run.map().union_prefer_right(post.map()) == pre.map()
-        &&& post.container_depth == pre.container_depth
+        &&& post.ctn_depth == pre.ctn_depth
         &&& post.minor == pre.minor
     }
 
@@ -28,7 +28,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
         &&& post.map() == pre.map().union_prefer_right(input.map())
         &&& post.dom() == pre.dom().union(input.dom())
         &&& post.view().to_set() == pre.view().to_set().union(input.view().to_set())
-        &&& post.container_depth == pre.container_depth
+        &&& post.ctn_depth == pre.ctn_depth
         &&& post.minor == pre.minor
     }
 
@@ -37,7 +37,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
         &&& post.map() == pre.map()
         &&& post.dom() == pre.dom()
         &&& post.view().to_set() == pre.view().to_set()
-        &&& post.container_depth == pre.container_depth
+        &&& post.ctn_depth == pre.ctn_depth
         &&& post.minor == pre.minor
         &&& post.view().len() == post.length
         &&& Self::runs_sorted(post.view(), width)

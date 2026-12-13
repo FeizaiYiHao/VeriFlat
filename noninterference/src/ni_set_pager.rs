@@ -35,7 +35,7 @@ pub proof fn set_pager_steps_from_equal_views_implies_equal_views(u1: KernelU, n
     pager_endpoint: Option<EndpointIdx>, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         set_pager_step_pre(u1, cpu_id), set_pager_step(u1, n1, cpu_id, pager_endpoint),
         set_pager_step_pre(u2, cpu_id), set_pager_step(u2, n2, cpu_id, pager_endpoint),
@@ -44,8 +44,8 @@ pub proof fn set_pager_steps_from_equal_views_implies_equal_views(u1: KernelU, n
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
-        DomainView { threads: v.threads.insert(thrd_ptr, ThreadU { pager_endpoint_index: pager_endpoint, ..v.threads[thrd_ptr] }), ..v }
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+        DomainView { threads: v.threads.insert(thrd_ptr, ThreadU { pager_edp_idx: pager_endpoint, ..v.threads[thrd_ptr] }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(set_pager_step_pre); reveal(set_pager_step); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(set_pager_step_pre); reveal(set_pager_step); reveal(kernel_u_cpu_ownership_wf); };

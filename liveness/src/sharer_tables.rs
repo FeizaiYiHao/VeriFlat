@@ -103,8 +103,8 @@ pub proof fn sharer_publish_implies_locks_consistent_kept(u: KernelU, u2: Kernel
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), table_sharer(u, d), table_sharer(u2, d), creation_sharer(u, d), creation_sharer(u2, d),
         !table_op(u2, d), !table_killer(u2, d), table_proc(u2, d) == table_proc(u, d), table_range(u2, d) == table_range(u, d),
         sharer_target_range(u2, d) == table_range(u, d), table_windowed(u2, d) == table_windowed(u, d), cpu_refs_held(u2, d),
-        sharer_child(u, d) is None, sharer_child(u2, d) == Some(ch), !u.process_map.dom().contains(ch), u2.process_map.dom() == u.process_map.dom().insert(ch),
-        forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != ch && u.process_map.dom().contains(p) ==> table_view(u2, p) == table_view(u, p),
+        sharer_child(u, d) is None, sharer_child(u2, d) == Some(ch), !u.prc_mp.dom().contains(ch), u2.prc_mp.dom() == u.prc_mp.dom().insert(ch),
+        forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != ch && u.prc_mp.dom().contains(p) ==> table_view(u2, p) == table_view(u, p),
         table_present(u2, ch), table_lock(u2, ch) == (LockStateU::WriteLocked { writer: d }), table_windows(u2, ch).dom() == Set::<WindowVa>::empty(),
     ensures pagetable_locks_consistent(u2),
 {
@@ -251,22 +251,22 @@ pub proof fn sharer_publish_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
     requires
         pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), table_sharer(u, d), table_sharer(u2, d),
         creation_sharer(u, d), !table_op(u2, d), !(table_progress(u, d) is Share4k), table_progress(u2, d) is Share4k, sharer_child(u2, d) == Some(ch),
-        !u.process_map.dom().contains(ch), table_proc(u2, d) == table_proc(u, d), table_range(u2, d) == table_range(u, d), sharer_target_range(u2, d) == table_range(u, d),
+        !u.prc_mp.dom().contains(ch), table_proc(u2, d) == table_proc(u, d), table_range(u2, d) == table_range(u, d), sharer_target_range(u2, d) == table_range(u, d),
         sharer_shared(u2, d) == 0,
-        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] u.process_map.dom().contains(p) ==> table_maps(u2, p) == table_maps(u, p),
-        u2.process_map[ch].pagetable->Some_0.mapping_4k.dom() == Set::<VAddr>::empty(),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] u.prc_mp.dom().contains(p) ==> table_maps(u2, p) == table_maps(u, p),
+        u2.prc_mp[ch].pt->Some_0.mapping_4k.dom() == Set::<VAddr>::empty(),
     ensures table_ops_vas(u2),
 {
     assert(sharer_holds_tables(u, d) && sharer_vas(u, d));
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_op(u, c) && table_op_vas(u, c) && table_op_holds_locks(u, c));
         assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c)));
     };
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_sharer(u, c));
             assert(sharer_vas(u, c) && sharer_holds_tables(u, c));
@@ -277,7 +277,7 @@ pub proof fn sharer_publish_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
         } else {
             assert(sharer_shared(u, d) == 0 && table_present(u, table_proc(u, d)));
             assert forall|k: int| #![trigger sharer_target_range(u2, d).view()[k]] 0 <= k < table_range(u2, d).len
-                implies !u2.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(sharer_target_range(u2, d).view()[k]) by {};
+                implies !u2.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(sharer_target_range(u2, d).view()[k]) by {};
         }
         assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c)));
     };
@@ -292,8 +292,8 @@ pub proof fn sharer_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId)
         table_range(u2, d) == table_range(u, d), sharer_target_range(u2, d) == table_range(u, d), sharer_target_range(u, d) == table_range(u, d),
         0 <= sharer_shared(u, d) < table_range(u, d).len, sharer_shared(u2, d) == sharer_shared(u, d) + 1,
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != sharer_child(u, d)->Some_0 ==> table_maps(u2, p) == table_maps(u, p),
-        u2.process_map[sharer_child(u, d)->Some_0].pagetable->Some_0.mapping_4k.dom()
-            == u.process_map[sharer_child(u, d)->Some_0].pagetable->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[sharer_shared(u, d)]),
+        u2.prc_mp[sharer_child(u, d)->Some_0].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[sharer_child(u, d)->Some_0].pt->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[sharer_shared(u, d)]),
     ensures table_ops_vas(u2),
 {
     let ch = sharer_child(u, d)->Some_0;
@@ -302,14 +302,14 @@ pub proof fn sharer_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId)
     assert(sharer_holds_tables(u, d) && sharer_vas(u, d));
     assert(table_lock(u, ch) == (LockStateU::WriteLocked { writer: d }));
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_op(u, c) && table_op_vas(u, c) && table_op_holds_locks(u, c));
         assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c)));
     };
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_sharer(u, c));
             assert(sharer_vas(u, c) && sharer_holds_tables(u, c));
@@ -320,7 +320,7 @@ pub proof fn sharer_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId)
             }
         } else {
             assert(table_maps(u2, table_proc(u, d)) == table_maps(u, table_proc(u, d)));
-            assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len implies !u2.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rd.view()[k]) by {
+            assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len implies !u2.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rd.view()[k]) by {
                 assert(rd.view()[k] != rd.view()[m]);
             };
         }

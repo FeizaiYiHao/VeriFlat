@@ -12,13 +12,13 @@ pub(super) open spec fn create_initial_thread_and_finish_new_process_eof_transit
 ) -> bool {
     &&& kernel_new_thread_fields(&pre, &mid, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, None,
         pre.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view())
-    &&& post == (KernelK { it_mp: post.it_mp, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp,
+    &&& post == (KernelK { it_mp: post.it_mp, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp,
         cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..mid })
     &&& post.pt_mp.dom() == mid.pt_mp.dom()
     &&& kernel_pagetable_nonlock_fields_unchanged(mid.pt_mp, mid.pt_lower.view(), post.pt_mp, post.pt_lower.view())
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
-        pre.pt_mp.dom().contains(p) && p != pre.prc_mp.spec_index(child_ptr).view().pagetable && p != pre.prc_mp.spec_index(pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc).view().pagetable
-        ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), p).lower.pagetable_window_locks
+        pre.pt_mp.dom().contains(p) && p != pre.prc_mp.spec_index(child_ptr).view().pt_ptr && p != pre.prc_mp.spec_index(pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc).view().pt_ptr
+        ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), p).lower.pt_window_locks
     &&& post.it_mp.dom() == mid.it_mp.dom()
     &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)] mid.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).view() == mid.it_mp.spec_index(p).view()
     &&& kernel_cpu_nonlock_fields_unchanged(mid.cpu_arr, post.cpu_arr)
@@ -34,20 +34,20 @@ pub(super) open spec fn create_initial_thread_and_finish_new_process_eof_transit
         }
     &&& post.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread { syscall_progress: post.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress, ..mid.thrd_mp.spec_index(current_thrd_ptr).view() })
     &&& post.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None
-    &&& post.thrd_mp.spec_index(new_thrd_ptr).view() == (Thread { endpoint_descriptors: post.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors, ..mid.thrd_mp.spec_index(new_thrd_ptr).view() })
-    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view() == if endpoint is Some {
-            mid.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view().update(0, endpoint)
-        } else { mid.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view() }
-    &&& post.ep_mp.dom() == mid.ep_mp.dom()
-    &&& endpoint is Some ==> post.ep_mp.dom().contains(endpoint->Some_0)
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        mid.ep_mp.dom().contains(e) ==> {
-            let a = mid.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view() == (Thread { edp_descriptors: post.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors, ..mid.thrd_mp.spec_index(new_thrd_ptr).view() })
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view() == if endpoint is Some {
+            mid.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view().update(0, endpoint)
+        } else { mid.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view() }
+    &&& post.edp_mp.dom() == mid.edp_mp.dom()
+    &&& endpoint is Some ==> post.edp_mp.dom().contains(endpoint->Some_0)
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        mid.edp_mp.dom().contains(e) ==> {
+            let a = mid.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == a.view().queue.view()
             &&& b.view().queue_state == a.view().queue_state
-            &&& b.view().owning_threads.view() == if endpoint == Some(e) { a.view().owning_threads.view().insert((new_thrd_ptr, 0usize)) } else { a.view().owning_threads.view() }
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == if endpoint == Some(e) { a.view().owning_thrds.view().insert((new_thrd_ptr, 0usize)) } else { a.view().owning_thrds.view() }
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }
@@ -59,12 +59,12 @@ pub(super) proof fn create_initial_thread_and_finish_new_process_eof(
 )
     requires
         create_initial_thread_and_finish_new_process_eof_transition_framing(pre, mid, post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, endpoint),
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc != child_ptr,
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc != child_ptr,
     ensures kernel_new_thread_fields(&pre, &post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, endpoint, None),
 {
     reveal(create_initial_thread_and_finish_new_process_eof_transition_framing); reveal(kernel_new_thread_fields);
     reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
     kernel_pagetable_nonlock_fields_unchanged_transitive(pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view(), post.pt_mp, post.pt_lower.view());
-    assert_seqs_equal!(post.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { endpoint } else { None }), i => {});
+    assert_seqs_equal!(post.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { endpoint } else { None }), i => {});
 }
 }

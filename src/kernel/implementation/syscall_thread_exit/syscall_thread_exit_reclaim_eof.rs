@@ -10,8 +10,8 @@ proof fn thread_exit_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc
         thread_exit_tables_emptied_eof_transition_framing(pre, post, prc_ptr, thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(thrd_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(thrd_ptr),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -68,12 +68,12 @@ pub(super) proof fn thread_exit_tables_emptied_eof(
         thread_exit_tables_emptied_eof_transition_framing(pre, post, prc_ptr, thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(thrd_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
         forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
@@ -84,7 +84,7 @@ pub(super) proof fn thread_exit_tables_emptied_eof(
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_2m_l2(l4i, l3i, l2i) is None,
         forall|l4i: L4Index, l3i: L3Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i)]
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i) is None,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table is Some ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty(),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr is Some ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty(),
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty(),
     ensures post.inv(),
 {
@@ -135,7 +135,7 @@ proof fn thread_exit_detach_process_functions_eof_memory(pre: KernelK, post: Ker
         &&& post.it_mp.spec_index(iommu_table).view() == (IommuTable { did: None, ..pre.it_mp.spec_index(iommu_table).view() })
         &&& post.it_mp.spec_index(iommu_table).view().mapping_4k() == pre.it_mp.spec_index(iommu_table).view().mapping_4k()
         &&& post.it_mp.spec_index(iommu_table).view().page_closure() == pre.it_mp.spec_index(iommu_table).view().page_closure()
-        &&& post.it_mp.spec_index(iommu_table).view().proc_ptr == pre.it_mp.spec_index(iommu_table).view().proc_ptr
+        &&& post.it_mp.spec_index(iommu_table).view().prc_ptr == pre.it_mp.spec_index(iommu_table).view().prc_ptr
         &&& post.pci_bars.view() == pre.pci_bars.view()
     }) by { reveal(thread_exit_detach_process_functions_eof_transition_framing); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
@@ -155,8 +155,8 @@ pub(super) proof fn thread_exit_detach_process_functions_eof(pre: KernelK, post:
         thread_exit_detach_process_functions_eof_transition_framing(pre, post, pagetable, iommu_table),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table),
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table),
         pre.it_mp.dom().contains(iommu_table),
         post.irt.inv(),
         post.iommu_tlb.inv(),

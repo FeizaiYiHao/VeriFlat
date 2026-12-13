@@ -70,17 +70,17 @@ verus! {
                 ThreadState::SENDING, IpcPayload::Empty, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread,
-            !(ret is CpuIdle) ==> final(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().state == (ThreadState::RUNNING { cpu_id }),
+            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd,
+            !(ret is CpuIdle) ==> final(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().state == (ThreadState::RUNNING { cpu_id }),
             ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection ==> {
-                let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-                let edp_descriptor = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view().spec_index(edp_idx as int);
+                let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+                let edp_descriptor = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view().spec_index(edp_idx as int);
                 let edp_ptr = edp_descriptor->Some_0;
-                let endpoint = old(krnl).ep_mp.spec_index(edp_ptr).view();
+                let endpoint = old(krnl).edp_mp.spec_index(edp_ptr).view();
                 &&& edp_descriptor is Some
-                &&& old(krnl).ep_mp.dom().contains(edp_ptr)
-                &&& final(krnl).ep_mp.dom().contains(edp_ptr)
-                &&& final(krnl).ep_mp.spec_index(edp_ptr).view().queue == endpoint.queue
+                &&& old(krnl).edp_mp.dom().contains(edp_ptr)
+                &&& final(krnl).edp_mp.dom().contains(edp_ptr)
+                &&& final(krnl).edp_mp.spec_index(edp_ptr).view().queue == endpoint.queue
                 &&& if ret is ErrorIpcNoPeer {
                     endpoint.queue.len() == 0
                 } else {
@@ -92,7 +92,7 @@ verus! {
             ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::SENDING, false),
     {
         let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Empty, false);
-        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
+        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
 
@@ -155,17 +155,17 @@ verus! {
                 ThreadState::RECEIVING, IpcPayload::Empty, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread,
-            !(ret is CpuIdle) ==> final(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().state == (ThreadState::RUNNING { cpu_id }),
+            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd,
+            !(ret is CpuIdle) ==> final(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().state == (ThreadState::RUNNING { cpu_id }),
             ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection ==> {
-                let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-                let edp_descriptor = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view().spec_index(edp_idx as int);
+                let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+                let edp_descriptor = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view().spec_index(edp_idx as int);
                 let edp_ptr = edp_descriptor->Some_0;
-                let endpoint = old(krnl).ep_mp.spec_index(edp_ptr).view();
+                let endpoint = old(krnl).edp_mp.spec_index(edp_ptr).view();
                 &&& edp_descriptor is Some
-                &&& old(krnl).ep_mp.dom().contains(edp_ptr)
-                &&& final(krnl).ep_mp.dom().contains(edp_ptr)
-                &&& final(krnl).ep_mp.spec_index(edp_ptr).view().queue == endpoint.queue
+                &&& old(krnl).edp_mp.dom().contains(edp_ptr)
+                &&& final(krnl).edp_mp.dom().contains(edp_ptr)
+                &&& final(krnl).edp_mp.spec_index(edp_ptr).view().queue == endpoint.queue
                 &&& if ret is ErrorIpcNoPeer {
                     endpoint.queue.len() == 0
                 } else {
@@ -177,7 +177,7 @@ verus! {
             ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::RECEIVING, false),
     {
         let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Empty, false);
-        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
+        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
 
@@ -211,7 +211,7 @@ verus! {
                     ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             typed_lock_maps_aligned(final(krnl), final(lctx)),
-            ret is Success ==> final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off && final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container != old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
+            ret is Success ==> final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off && final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn != old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
             ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff,
             ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::SENDING, true),
     {
@@ -233,7 +233,7 @@ verus! {
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             ret is SuccessUsize ==> index_valid(NUM_CPUS, ret->SuccessUsize_value),
             ret is SuccessUsize ==> final(krnl).cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().state is Off
-                && final(krnl).cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
+                && final(krnl).cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().owning_ctn == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
             final(krnl).inv(),
             final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
@@ -360,14 +360,14 @@ verus! {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::SENDING)
                 &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx,
-                    ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_edp_idx }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
+                    ThreadState::SENDING, IpcPayload::Endpoint { edp_idx: source_edp_idx }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
                 || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch,
             ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::SENDING, true),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_edp_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Endpoint { edp_idx: source_edp_idx }, true)
     }
 
     pub fn syscall_receive_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, target_edp_idx: EndpointIdx) -> (ret: RetValueType)
@@ -397,14 +397,14 @@ verus! {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::RECEIVING)
                 &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx,
-                    ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_edp_idx }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
+                    ThreadState::RECEIVING, IpcPayload::Endpoint { edp_idx: target_edp_idx }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
                 || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch,
             ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, ThreadState::RECEIVING, true),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_edp_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Endpoint { edp_idx: target_edp_idx }, true)
     }
 
     pub fn syscall_send_pages(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, va: VAddr, len: usize) -> (ret: RetValueType)

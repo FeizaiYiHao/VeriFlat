@@ -27,7 +27,7 @@ pub open spec fn merge_2m_commit_eol_loop_framing(pre: KernelK, cur: KernelK, al
         LinkedList::<PagePtr, 233>::values_sorted(cur.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).view())
     &&& cur.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& cur.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota
-    &&& cur.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.allc_4k_mp.spec_index(allocator_4k).owning_container
+    &&& cur.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn
     &&& forall|source: usize| #![trigger cur.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source)]
         #![trigger cur.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(source)] source <= NUM_CPUS ==> {
         let original = pre.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source);
@@ -53,7 +53,7 @@ pub open spec fn merge_2m_commit_eol_loop_framing(pre: KernelK, cur: KernelK, al
     &&& cur.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info()
     &&& cur.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad
     &&& cur.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor
-    &&& cur.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth
+    &&& cur.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth
     &&& forall|cpu: CpuId| #![trigger cur.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu)] cpu < NUM_CPUS ==> {
         let old_cache = pre.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
         let new_cache = cur.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
@@ -67,7 +67,7 @@ pub open spec fn merge_2m_commit_eol_loop_framing(pre: KernelK, cur: KernelK, al
         &&& new_cache.view().view().len() <= old_cache.view().view().len()
         &&& new_cache.view().line_pad == old_cache.view().line_pad
         &&& new_cache.view().linked_list.minor == old_cache.view().linked_list.minor
-        &&& new_cache.view().linked_list.container_depth == old_cache.view().linked_list.container_depth
+        &&& new_cache.view().linked_list.ctn_depth == old_cache.view().linked_list.ctn_depth
     }
     &&& cur == (KernelK { pg_arr: cur.pg_arr, allc_4k_mp: cur.allc_4k_mp, ..pre })
     &&& tail_perms.dom() == Set::<usize>::range(1, if offset == 0 { 1usize } else { offset })
@@ -98,7 +98,7 @@ pub open spec fn merge_2m_commit_eol_loop_framing(pre: KernelK, cur: KernelK, al
         &&& cur.pg_arr.spec_index(index).view().killer_info() == pre.pg_arr.spec_index(index).view().killer_info()
         &&& cur.pg_arr.lock_id_by_index(index) == pre.pg_arr.lock_id_by_index(index)
     }
-    &&& cur.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + offset == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view()
+    &&& cur.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + offset == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view()
 }
 
 /// The loop state before `offset` gives what removing the region page `candidate.head + offset` from its source list needs at `cur`:
@@ -114,7 +114,7 @@ pub proof fn merge_2m_commit_eol_iteration_pre(pre: KernelK, cur: KernelK, alloc
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         cur.allc_4k_mp.spec_index(allocator_4k).wf(),
@@ -159,7 +159,7 @@ pub proof fn merge_2m_commit_eol_step_source_lists(pre: KernelK, cur: KernelK, m
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
@@ -208,7 +208,7 @@ pub proof fn merge_2m_commit_eol_step_source_lists(pre: KernelK, cur: KernelK, m
                     && pointer == spec_page_index2page_ptr((pointer / 4096) as usize)
                     && candidate.sources.view().spec_index((pointer / 4096) as int - candidate.head as int) as usize == source))
         },
-        mid.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + (offset + 1) as usize == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view(),
+        mid.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + (offset + 1) as usize == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view(),
 {
     let index = (candidate.head + offset) as usize;
     reveal(merge_2m_commit_eol_loop_framing);
@@ -256,7 +256,7 @@ pub proof fn merge_2m_commit_eol_step_caches(pre: KernelK, cur: KernelK, mid: Ke
     ensures
         mid.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k),
         mid.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota,
-        mid.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.allc_4k_mp.spec_index(allocator_4k).owning_container,
+        mid.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn,
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread(),
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init(),
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata(),
@@ -265,7 +265,7 @@ pub proof fn merge_2m_commit_eol_step_caches(pre: KernelK, cur: KernelK, mid: Ke
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info(),
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad,
         mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor,
-        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth,
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth,
         forall|cpu: CpuId| #![trigger mid.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu)] cpu < NUM_CPUS ==> {
             let old_cache = pre.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
             let new_cache = mid.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
@@ -279,7 +279,7 @@ pub proof fn merge_2m_commit_eol_step_caches(pre: KernelK, cur: KernelK, mid: Ke
             &&& new_cache.view().view().len() <= old_cache.view().view().len()
             &&& new_cache.view().line_pad == old_cache.view().line_pad
             &&& new_cache.view().linked_list.minor == old_cache.view().linked_list.minor
-            &&& new_cache.view().linked_list.container_depth == old_cache.view().linked_list.container_depth
+            &&& new_cache.view().linked_list.ctn_depth == old_cache.view().linked_list.ctn_depth
         },
 {
     reveal(merge_2m_commit_eol_loop_framing);
@@ -301,7 +301,7 @@ pub proof fn merge_2m_commit_eol_step_pages(pre: KernelK, cur: KernelK, mid: Ker
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
@@ -406,7 +406,7 @@ pub proof fn merge_2m_commit_eol_step(pre: KernelK, cur: KernelK, mid: KernelK, 
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
@@ -477,7 +477,7 @@ pub proof fn merge_2m_commit_eol_exit(pre: KernelK, cur: KernelK, allocator_4k: 
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, 512, head_node_addr, head_node_perm, tail_perms),

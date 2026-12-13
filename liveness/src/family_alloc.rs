@@ -52,10 +52,10 @@ pub proof fn alloc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
         StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_process2thread_quota_1g_moved); },
         _ => {},
     }
-    let ud = u.cpu_array[d as int];
+    let ud = u.cpu_arr[d as int];
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
 }
 } // verus!

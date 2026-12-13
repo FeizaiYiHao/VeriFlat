@@ -18,7 +18,7 @@ pub broadcast proof fn kernel_inv_implies_pending_store_target_mapped_or_bar_pag
             ||| pci_bar_page(k.pci_bars.view(), s.frame)
         }),
 {
-    let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(s.pcid).unwrap().pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(s.pcid).unwrap().pt_ptr;
     let va = s.base_va;
     store_buffers_empty_in_step_or_off_at(k.cpu_op.view(), c);
     pending_stores_covered_by_tlb_at(k.cpu_op.view(), k.cpu_hw_cr3_pcid, k.cpu_tlb, c, s);
@@ -50,7 +50,7 @@ pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k
 {
     let did_bdf = pci_bdf_of_did(r.did);
     let owner = k.irt.view().spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0;
-    let it = k.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+    let it = k.prc_mp.spec_index(owner).view().it_ptr->Some_0;
     pending_dma_covered_by_iotlb_at(k.iommu_tlb, r);
     assert(k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
     assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(r.iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(r.iova).addr == r.frame) by {

@@ -9,10 +9,10 @@ impl WholePageTable {
     pub open spec fn hide_l1_page_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
         target_l1_p: PageMapPtr) -> bool {
         &&& post.higher == pre.higher
-        &&& post.lower == (PageTableLower { l2_perms: post.lower.l2_perms, ..pre.lower })
-        &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
-        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != target_l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
-        &&& post.lower.l2_perms.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_perms.spec_index(target_l2_p).is_init()
+        &&& post.lower == (PageTableLower { l2_tables: post.lower.l2_tables, ..pre.lower })
+        &&& post.lower.l2_tables.dom() == pre.lower.l2_tables.dom()
+        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_tables.spec_index(p)] p != target_l2_p ==> post.lower.l2_tables.spec_index(p) == pre.lower.l2_tables.spec_index(p)
+        &&& post.lower.l2_tables.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_tables.spec_index(target_l2_p).is_init()
         &&& post.lower.l2_page_map(target_l2_p).addr() == target_l2_p
         &&& post.lower.l2_page_map(target_l2_p).wf()
         &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
@@ -37,7 +37,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
             forall|l1i: L1Index| #![trigger pre.lower.mapping_4k.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, l1i)))]
                 pei_valid(l1i) ==> !pre.lower.mapping_4k.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, l1i))),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_locking_thread(target_l2_p, target_l2i) is Write,
             Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
@@ -77,7 +77,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.l3_links_l2_wf(),
@@ -111,7 +111,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i)->0.addr == target_l1_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.tables_reachable_wf(),
@@ -160,11 +160,11 @@ impl WholePageTable {
     pub open spec fn unlink_hidden_l1_page_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr,
         target_l1_p: PageMapPtr) -> bool {
         &&& post.higher == pre.higher
-        &&& post.lower == (PageTableLower { l2_perms: post.lower.l2_perms, l1_rev_map: post.lower.l1_rev_map, ..pre.lower })
-        &&& post.lower.l1_rev_map == pre.lower.l1_rev_map.remove(target_l1_p)
-        &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
-        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != target_l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
-        &&& post.lower.l2_perms.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_perms.spec_index(target_l2_p).is_init()
+        &&& post.lower == (PageTableLower { l2_tables: post.lower.l2_tables, l1_rev_mp: post.lower.l1_rev_mp, ..pre.lower })
+        &&& post.lower.l1_rev_mp == pre.lower.l1_rev_mp.remove(target_l1_p)
+        &&& post.lower.l2_tables.dom() == pre.lower.l2_tables.dom()
+        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_tables.spec_index(p)] p != target_l2_p ==> post.lower.l2_tables.spec_index(p) == pre.lower.l2_tables.spec_index(p)
+        &&& post.lower.l2_tables.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_tables.spec_index(target_l2_p).is_init()
         &&& post.lower.l2_page_map(target_l2_p).addr() == target_l2_p
         &&& post.lower.l2_page_map(target_l2_p).wf()
         &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
@@ -188,8 +188,8 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
             pre.lower.l2_entry_hides_l1(target_l2_p, target_l2i),
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.wf(),
@@ -211,8 +211,8 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.higher.inv(),
@@ -243,11 +243,11 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
-            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)] post.lower.l2_perms.dom().contains(p) && pei_valid(l2i) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)] post.lower.l2_tables.dom().contains(p) && pei_valid(l2i) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
                 ==> post.lower.l1_page_map(p, l2i).spec_index(l1i) == pre.lower.l1_page_map(p, l2i).spec_index(l1i),
     { reveal(WholePageTable::unlink_hidden_l1_page_eof_transition_framing); }
 
@@ -258,7 +258,7 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_entry_hides_l1(target_l2_p, target_l2i),
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
             Self::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
@@ -362,7 +362,7 @@ impl WholePageTable {
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
             pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger post.spec_nonempty_l2(l4i, l3i, l2i)]
@@ -410,11 +410,11 @@ impl WholePageTable {
     #[verifier::opaque]
     pub open spec fn unlink_unresolvable_l1_page_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, target_l1_p: PageMapPtr) -> bool {
         &&& post.higher == pre.higher
-        &&& post.lower == (PageTableLower { l2_perms: post.lower.l2_perms, l1_rev_map: post.lower.l1_rev_map, ..pre.lower })
-        &&& post.lower.l1_rev_map == pre.lower.l1_rev_map.remove(target_l1_p)
-        &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
-        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != target_l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
-        &&& post.lower.l2_perms.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_perms.spec_index(target_l2_p).is_init()
+        &&& post.lower == (PageTableLower { l2_tables: post.lower.l2_tables, l1_rev_mp: post.lower.l1_rev_mp, ..pre.lower })
+        &&& post.lower.l1_rev_mp == pre.lower.l1_rev_mp.remove(target_l1_p)
+        &&& post.lower.l2_tables.dom() == pre.lower.l2_tables.dom()
+        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_tables.spec_index(p)] p != target_l2_p ==> post.lower.l2_tables.spec_index(p) == pre.lower.l2_tables.spec_index(p)
+        &&& post.lower.l2_tables.spec_index(target_l2_p).addr() == target_l2_p && post.lower.l2_tables.spec_index(target_l2_p).is_init()
         &&& post.lower.l2_page_map(target_l2_p).addr() == target_l2_p
         &&& post.lower.l2_page_map(target_l2_p).wf()
         &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
@@ -435,10 +435,10 @@ impl WholePageTable {
             pei_valid(target_l2i),
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
@@ -459,10 +459,10 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.higher.inv(),
@@ -493,13 +493,13 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
-            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)] post.lower.l2_perms.dom().contains(p) && pei_valid(l2i) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+            forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)] post.lower.l2_tables.dom().contains(p) && pei_valid(l2i) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
                 ==> post.lower.l1_page_map(p, l2i).spec_index(l1i) == pre.lower.l1_page_map(p, l2i).spec_index(l1i),
     { reveal(WholePageTable::unlink_unresolvable_l1_page_eof_transition_framing); }
 
@@ -508,10 +508,10 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.wf_l2(),
@@ -529,10 +529,10 @@ impl WholePageTable {
             pei_valid(target_l2i),
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
@@ -553,10 +553,10 @@ impl WholePageTable {
             pei_valid(target_l2i),
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
@@ -578,10 +578,10 @@ impl WholePageTable {
             pei_valid(target_l2i),
             pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
             pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
@@ -597,10 +597,10 @@ impl WholePageTable {
         requires
             pre.wf(),
             pei_valid(target_l2i),
-            pre.lower.l2_perms.dom().contains(target_l2_p),
+            pre.lower.l2_tables.dom().contains(target_l2_p),
             pre.lower.l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is Some,
             pre.lower.l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            pre.lower.l1_rev_map.dom().contains(target_l1_p),
+            pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
         ensures
             post.tables_reachable_wf(),

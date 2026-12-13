@@ -113,7 +113,7 @@ pub proof fn kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(steps: &Ke
     requires steps.snapshot_k() == *krnl,
     ensures
         kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
-        kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), krnl),
 {
     broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, group_kernel_endpoint_nonlock_fields_unchanged_transitive;

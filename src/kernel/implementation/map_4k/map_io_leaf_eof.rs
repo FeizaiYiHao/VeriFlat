@@ -39,7 +39,7 @@ pub(super) open spec fn install_io_4k_mapping_eof_transition_framing(pre: Kernel
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)] pre.pt_mp.dom().contains(r) ==> {
         &&& post.pt_mp.spec_index(r).view().higher.cr3 == pre.pt_mp.spec_index(r).view().higher.cr3
         &&& post.pt_mp.spec_index(r).view().higher.pcid == pre.pt_mp.spec_index(r).view().higher.pcid
-        &&& post.pt_mp.spec_index(r).view().higher.proc_ptr == pre.pt_mp.spec_index(r).view().higher.proc_ptr
+        &&& post.pt_mp.spec_index(r).view().higher.prc_ptr == pre.pt_mp.spec_index(r).view().higher.prc_ptr
         &&& post.pt_mp.spec_index(r).view().higher.pci.view().dom() == pre.pt_mp.spec_index(r).view().higher.pci.view().dom()
     }
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
@@ -180,7 +180,7 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
         post.inv(),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_4k_mapping_eof_transition_framing);
@@ -191,7 +191,7 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 
@@ -233,7 +233,7 @@ pub(super) open spec fn install_io_2m_mapping_eof_transition_framing(pre: Kernel
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)] pre.pt_mp.dom().contains(r) ==> {
         &&& post.pt_mp.spec_index(r).view().higher.cr3 == pre.pt_mp.spec_index(r).view().higher.cr3
         &&& post.pt_mp.spec_index(r).view().higher.pcid == pre.pt_mp.spec_index(r).view().higher.pcid
-        &&& post.pt_mp.spec_index(r).view().higher.proc_ptr == pre.pt_mp.spec_index(r).view().higher.proc_ptr
+        &&& post.pt_mp.spec_index(r).view().higher.prc_ptr == pre.pt_mp.spec_index(r).view().higher.prc_ptr
         &&& post.pt_mp.spec_index(r).view().higher.pci.view().dom() == pre.pt_mp.spec_index(r).view().higher.pci.view().dom()
     }
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
@@ -357,7 +357,7 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
     ensures
         post.inv(),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
@@ -375,7 +375,7 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m);
     };
     install_io_2m_mapping_eof_structure_cache(pre, mid, post, pagetable, va, f, entry);
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 }

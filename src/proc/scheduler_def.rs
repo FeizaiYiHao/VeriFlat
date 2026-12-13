@@ -18,7 +18,7 @@ pub type SchedulerShardArray = LockedArray<SchedulerShard, (), (), NUM_CPUS, NO_
 #[repr(C, align(64))]
 pub struct Scheduler {
     pub shards: SchedulerShardArray,
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
 }
 
 pub type SchedulerUnLockedMap = UnLockedMap<RwLockSchedulerPtr, Scheduler>;
@@ -71,7 +71,7 @@ impl Scheduler {
     pub fn new_empty(owning_container: RwLockContainerPtr) -> (ret: Self)
         ensures
             ret.inv(),
-            ret.owning_container == owning_container,
+            ret.owning_ctn == owning_container,
             forall|cpu_id: CpuId| #![trigger ret.shards.spec_index(cpu_id)] index_valid(NUM_CPUS, cpu_id) ==> {
                 &&& !ret.shards.spec_index(cpu_id).view().locked()
                 &&& ret.shard(cpu_id).queue.view() == Seq::<RwLockThreadPtr>::empty()
@@ -96,7 +96,7 @@ impl Scheduler {
             shard_array.push(LockCell::new_unlocked(SchedulerShard { queue: LinkedList::new(None, None), line_pad: [0usize; 2] }, (), Ghost(())));
             cpu_id = cpu_id + 1;
         }
-        let ret = Self { shards: LockedArray::from_array(shard_array.finish()), owning_container };
+        let ret = Self { shards: LockedArray::from_array(shard_array.finish()), owning_ctn: owning_container };
         assert(scheduler_shards_of(ret) =~= Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty())) by { reveal(scheduler_shards_of); };
         ret
     }
@@ -108,7 +108,7 @@ impl Scheduler {
             thread_node_perm.view().value().view() == root_thread,
         ensures
             ret.inv(),
-            ret.owning_container == owning_container,
+            ret.owning_ctn == owning_container,
             forall|cpu_id: CpuId| #![trigger ret.shards.spec_index(cpu_id)] index_valid(NUM_CPUS, cpu_id) ==> {
                 &&& !ret.shards.spec_index(cpu_id).view().locked()
                 &&& ret.shard(cpu_id).queue.view() == if cpu_id == 0 { seq![root_thread] } else { Seq::<RwLockThreadPtr>::empty() }
@@ -135,7 +135,7 @@ impl Scheduler {
             shard_array.push(LockCell::new_unlocked(SchedulerShard { queue: LinkedList::new(None, None), line_pad: [0usize; 2] }, (), Ghost(())));
             cpu_id = cpu_id + 1;
         }
-        Self { shards: LockedArray::from_array(shard_array.finish()), owning_container }
+        Self { shards: LockedArray::from_array(shard_array.finish()), owning_ctn: owning_container }
     }
 }
 }

@@ -130,7 +130,7 @@ verus! {
             #![trigger cpu_tlb.spec_index((cpu_id, pcid))]
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr == pt_ptr
+            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr == pt_ptr
                 ==> single_tlb_subset_of_present_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), pagetable)
     }
 
@@ -142,9 +142,9 @@ verus! {
             #![trigger cpu_tlb.spec_index((cpu_id, pcid))]
             cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pagetable_ptr);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
                 &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry->Some_0.pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry->Some_0.pt_ptr)
                 &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
                 &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
             }
@@ -157,9 +157,9 @@ verus! {
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid)
             && pcid != KERNEL_DEFAULT_PCID && cpu_tlb.spec_index((cpu_id, pcid)).is_empty() == false && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pagetable_ptr);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pt_ptr);
                 &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry.unwrap().pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry.unwrap().pt_ptr)
                 &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
                 &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
             },

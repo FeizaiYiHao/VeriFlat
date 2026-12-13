@@ -34,7 +34,7 @@ use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
 verus! {
 /// Every process in both `u` and `u2` has the same PCID in both.
 pub open spec fn process_pcids_kept(u: KernelU, u2: KernelU) -> bool {
-    forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && u2.process_map.dom().contains(p) ==> u2.process_map[p].pcid == u.process_map[p].pcid
+    forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && u2.prc_mp.dom().contains(p) ==> u2.prc_mp[p].pcid == u.prc_mp[p].pcid
 }
 
 /// A hardware step of cpu `d` changes no process and no current process, moves no cpu into a kernel step or off, and
@@ -42,11 +42,11 @@ pub open spec fn process_pcids_kept(u: KernelU, u2: KernelU) -> bool {
 pub proof fn hardware_step_implies_cpus_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
     requires hardware_label(l), labeled_step(l, u, u2, d),
     ensures
-        u2.process_map == u.process_map,
-        u2.cpu_array.len() == u.cpu_array.len(),
-        forall|c: int| #![trigger u2.cpu_array[c]] 0 <= c < u.cpu_array.len() ==> u2.cpu_array[c].current_process == u.cpu_array[c].current_process,
-        forall|c: int| #![trigger u2.cpu_array[c]] 0 <= c < u.cpu_array.len() && (u2.cpu_array[c].op is InStep || u2.cpu_array[c].op is Off)
-            ==> u2.cpu_array[c].op == u.cpu_array[c].op,
+        u2.prc_mp == u.prc_mp,
+        u2.cpu_arr.len() == u.cpu_arr.len(),
+        forall|c: int| #![trigger u2.cpu_arr[c]] 0 <= c < u.cpu_arr.len() ==> u2.cpu_arr[c].current_prc == u.cpu_arr[c].current_prc,
+        forall|c: int| #![trigger u2.cpu_arr[c]] 0 <= c < u.cpu_arr.len() && (u2.cpu_arr[c].op is InStep || u2.cpu_arr[c].op is Off)
+            ==> u2.cpu_arr[c].op == u.cpu_arr[c].op,
         !(l is CpuTlbFilled) ==> u2.cpu_tlb == u.cpu_tlb,
         l is CpuTlbFilled ==> u2.cpu_tlb == u.cpu_tlb.insert((l->CpuTlbFilled_cpu_id, l->CpuTlbFilled_pcid),
             single_tlb_union(u.cpu_tlb[(l->CpuTlbFilled_cpu_id, l->CpuTlbFilled_pcid)], l->CpuTlbFilled_added)),
@@ -67,32 +67,32 @@ pub proof fn hardware_step_implies_cpus_kept(l: StepLabel, u: KernelU, u2: Kerne
 /// A killed-thread reclaim step changes no process.
 pub proof fn killed_thread_reclaim_implies_process_map_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_killed_thread_reclaim_step(u, u2, d),
-    ensures u2.process_map == u.process_map,
+    ensures u2.prc_mp == u.prc_mp,
 {
     reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
-        let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
+        let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
         let t = changed.choose();
         assert(changed.contains(t));
-        let thread = u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert(dropped.contains(dropped.choose()));
     } else if kernel_u_killed_thread_last_descriptor_released(u, u2, d) {
-        let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t] != u.thread_map[t]);
+        let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
         let t = changed.choose();
         assert(changed.contains(t));
-        let thread = u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert(dropped.contains(dropped.choose()));
     } else if kernel_u_killed_thread_caller_woken(u, u2, d) {
-        let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && u2.thread_map[t].state is SCHEDULED);
+        let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && u2.thrd_mp[t].state is SCHEDULED);
         assert(woken.contains(woken.choose()));
     } else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) {
-        let taken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is DANGLING && u2.thread_map[t].state is KILLED);
+        let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && u2.thrd_mp[t].state is KILLED);
         assert(taken.contains(taken.choose()));
     } else {
-        let removed = u.thread_map.dom().difference(u2.thread_map.dom());
+        let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
         assert(removed.contains(removed.choose()));
     }
 }

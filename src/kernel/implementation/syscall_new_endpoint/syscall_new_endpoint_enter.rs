@@ -27,14 +27,14 @@ pub(super) fn enter_new_endpoint_commit(
         old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
         old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state == CpuState::Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() == false,
@@ -50,11 +50,11 @@ pub(super) fn enter_new_endpoint_commit(
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 1,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) is None,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(edp_idx) is None,
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom() =~= set![ctn_ptr],
         old(lctx).process_lock_map().dom() =~= set![prc_ptr],
@@ -67,7 +67,7 @@ pub(super) fn enter_new_endpoint_commit(
             cpu_id, edp_idx),
         final(steps).snapshot_k() == *final(krnl),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(krnl)),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -95,12 +95,12 @@ pub(super) fn enter_new_endpoint_commit(
         final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control(),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            syscall_progress: Ghost(Some(SyscallProgress::NewEndpoint { slot: edp_idx })), ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
+            syscall_progress: Ghost(Some(SyscallProgress::NewEndpoint { edp_idx })), ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
 {
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::NewEndpoint { slot: edp_idx })), Tracked(&*lctx), Tracked(thread_lock_perm));
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::NewEndpoint { edp_idx })), Tracked(&*lctx), Tracked(thread_lock_perm));
     proof {
         assert(steps.snapshot_k().thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); };
         let ghost entered_k = *krnl;

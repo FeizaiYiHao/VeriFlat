@@ -19,7 +19,7 @@ pub(super) open spec fn map_shared_page_into_iommu_4k_eof_transition_framing(
     &&& new_it.view().mapping_4k() == old_it.view().mapping_4k().insert(iova, whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va))
     &&& new_it.view().page_closure() == old_it.view().page_closure()
     &&& new_it.view().cr3 == old_it.view().cr3
-    &&& new_it.view().proc_ptr == old_it.view().proc_ptr
+    &&& new_it.view().prc_ptr == old_it.view().prc_ptr
     &&& new_it.view().did == old_it.view().did
     &&& forall|i: L4Index| #![trigger new_it.view().spec_resolve_mapping_l4(i)] pei_valid(i) && old_it.view().spec_resolve_mapping_l4(i) is Some ==> new_it.view().spec_resolve_mapping_l4(i) == old_it.view().spec_resolve_mapping_l4(i)
     &&& forall|i: L4Index, j: L3Index| #![trigger new_it.view().spec_resolve_mapping_l3(i, j)] pei_valid(i) && pei_valid(j) && old_it.view().spec_resolve_mapping_l3(i, j) is Some
@@ -34,7 +34,7 @@ pub(super) open spec fn map_shared_page_into_iommu_4k_eof_transition_framing(
     &&& new_page.view().ref_count == old_page.view().ref_count + 1
     &&& new_page.view().addr == old_page.view().addr
     &&& new_page.view().state == old_page.view().state
-    &&& new_page.view().owning_container == old_page.view().owning_container
+    &&& new_page.view().owning_ctn == old_page.view().owning_ctn
 }
 
 /// A `(it_ptr, iova)` record on the mapped page `p_i` names a 4K leaf of IOMMU table `it_ptr`.
@@ -58,7 +58,7 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
         pre.inv(),
         map_shared_page_into_iommu_4k_eof_transition_framing(pre, post, pg_idx, source_pagetable, va, iommu_table_ptr, iova),
         pre.pt_mp.dom().contains(source_pagetable),
-        pre.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == prc_ptr,
+        pre.pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == prc_ptr,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(va),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).is_io,
         page_ptr_valid(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).addr),
@@ -66,12 +66,12 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
         index_valid(NUM_PAGES, pg_idx),
         pre.pg_arr.spec_index(pg_idx).view().view().state is Mapped4k,
         pre.it_mp.dom().contains(iommu_table_ptr),
-        pre.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == prc_ptr,
+        pre.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == prc_ptr,
         pre.it_mp.spec_index(iommu_table_ptr).locking_thread() is Write,
         !pre.it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         iommu_table_objects_wf(post.it_mp),
@@ -106,7 +106,7 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
             thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
             thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         };
-        assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+        assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
         map_shared_page_into_iommu_4k_eof_page_pagetable(pre, post, pg_idx, prc_ptr, thrd_ptr, source_pagetable, va, iommu_table_ptr, iova);
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         map_shared_page_into_iommu_4k_eof_page_iommu_table(pre, post, pg_idx, prc_ptr, thrd_ptr, source_pagetable, va, iommu_table_ptr, iova);
@@ -133,7 +133,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         pre.inv(),
         map_shared_page_into_iommu_4k_eof_transition_framing(pre, post, pg_idx, source_pagetable, va, iommu_table_ptr, iova),
         pre.pt_mp.dom().contains(source_pagetable),
-        pre.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == prc_ptr,
+        pre.pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == prc_ptr,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(va),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).is_io,
         page_ptr_valid(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).addr),
@@ -141,12 +141,12 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         index_valid(NUM_PAGES, pg_idx),
         pre.pg_arr.spec_index(pg_idx).view().view().state is Mapped4k,
         pre.it_mp.dom().contains(iommu_table_ptr),
-        pre.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == prc_ptr,
+        pre.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == prc_ptr,
         pre.it_mp.spec_index(iommu_table_ptr).locking_thread() is Write,
         !pre.it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         iommu_table_objects_wf(post.it_mp),
@@ -159,14 +159,14 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
     let entry = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va);
     assert({
         &&& entry.addr == page_index2page_ptr(pg_idx)
-        &&& entry.owning_container.view() == pre.pg_arr.spec_index(pg_idx).view().view().owning_container
+        &&& entry.owning_ctn.view() == pre.pg_arr.spec_index(pg_idx).view().view().owning_ctn
         &&& pre.pg_arr.spec_index(pg_idx).view().view().mappings().contains((source_pagetable, va))
     }) by { reveal(mapped_4k_page_pagetable_wf); page_ptr_roundtrip(); };
     assert({
-        let owner = pre.pg_arr.spec_index(pg_idx).view().view().owning_container;
+        let owner = pre.pg_arr.spec_index(pg_idx).view().view().owning_ctn;
         &&& pre.ctn_mp.dom().contains(owner)
-        &&& (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == owner
-            || pre.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container))
+        &&& (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == owner
+            || pre.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn))
     }) by { reveal(container_process_page_pagetable_wf); };
     reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf);
 }
@@ -180,7 +180,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_pagetable(
         pre.inv(),
         map_shared_page_into_iommu_4k_eof_transition_framing(pre, post, pg_idx, source_pagetable, va, iommu_table_ptr, iova),
         pre.pt_mp.dom().contains(source_pagetable),
-        pre.pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == prc_ptr,
+        pre.pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == prc_ptr,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().dom().contains(va),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).is_io,
         page_ptr_valid(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va).addr),
@@ -188,12 +188,12 @@ proof fn map_shared_page_into_iommu_4k_eof_page_pagetable(
         index_valid(NUM_PAGES, pg_idx),
         pre.pg_arr.spec_index(pg_idx).view().view().state is Mapped4k,
         pre.it_mp.dom().contains(iommu_table_ptr),
-        pre.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == prc_ptr,
+        pre.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == prc_ptr,
         pre.it_mp.spec_index(iommu_table_ptr).locking_thread() is Write,
         !pre.it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         iommu_table_objects_wf(post.it_mp),

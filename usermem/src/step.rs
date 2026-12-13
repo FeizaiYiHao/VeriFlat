@@ -20,8 +20,8 @@ pub open spec fn cpu_tlbs_kept(u: KernelU, u2: KernelU, c: CpuId) -> bool {
 /// Cpu `c` keeps its TLBs, its mode, and its current process across the step.
 pub open spec fn cpu_view_kept(u: KernelU, u2: KernelU, c: CpuId) -> bool {
     &&& cpu_tlbs_kept(u, u2, c)
-    &&& u2.cpu_array[c as int].op == u.cpu_array[c as int].op
-    &&& u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process
+    &&& u2.cpu_arr[c as int].op == u.cpu_arr[c as int].op
+    &&& u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc
 }
 
 /// Cpu `c` is in the drain set of the step `l` of cpu `d` from `u` to `u2`: `l` is no hardware label, and `c` is `d` or
@@ -69,9 +69,9 @@ pub open spec fn increasing_cpu_drain_order(bufs: Seq<Seq<PendingStore>>, l: Ste
 /// The frame and byte size of the leaf an mmap leaf step of cpu `d` installs: the entry of `u2` at the VA the progress
 /// of `d`'s thread in `u` names, in the table of that thread's process. `None` for every other label.
 pub open spec fn mmap_leaf_frame(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId) -> Option<(PAddr, nat)> {
-    let thread = u.thread_map[u.cpu_array[d as int].current_thread->Some_0];
+    let thread = u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0];
     let progress = thread.syscall_progress->Some_0;
-    let table = u2.process_map[thread.owning_proc].pagetable->Some_0;
+    let table = u2.prc_mp[thread.owning_prc].pt->Some_0;
     match l {
         StepLabel::Mmap4kLeaf => Some((table.mapping_4k[progress->Mmap4k_range.view()[progress->Mmap4k_mapped as int]].addr, 0x1000nat)),
         StepLabel::Mmap2mLeaf => Some((table.mapping_2m[progress->Mmap2m_range.view()[progress->Mmap2m_mapped as int]].addr, 0x200000nat)),
@@ -103,10 +103,10 @@ pub open spec fn kernel_mem_step(old: MemState, new: MemState, l: StepLabel, d: 
 /// Cpu `c` runs in user mode and `s` goes through a writable translation of its current process's PCID, which is not the
 /// default PCID and keys a TLB of `c`, and lies inside its page.
 pub open spec fn store_issued_pre(u: KernelU, c: CpuId, s: PendingStore) -> bool {
-    let cpu = u.cpu_array[c as int];
+    let cpu = u.cpu_arr[c as int];
     &&& index_valid(NUM_CPUS, c)
     &&& cpu.op is User
-    &&& cpu.current_process is Some && u.process_map.dom().contains(cpu.current_process->Some_0) && u.process_map[cpu.current_process->Some_0].pcid == s.pcid
+    &&& cpu.current_prc is Some && u.prc_mp.dom().contains(cpu.current_prc->Some_0) && u.prc_mp[cpu.current_prc->Some_0].pcid == s.pcid
     &&& s.pcid != KERNEL_DEFAULT_PCID
     &&& u.cpu_tlb.dom().contains((c, s.pcid)) && tlb_writable_at(u.cpu_tlb[(c, s.pcid)], s.size, s.base_va, s.frame)
     &&& 0 < s.bytes.len() && s.offset + s.bytes.len() <= page_size_bytes(s.size)
@@ -115,11 +115,11 @@ pub open spec fn store_issued_pre(u: KernelU, c: CpuId, s: PendingStore) -> bool
 /// Cpu `c` runs in user mode and reads `len` bytes from byte `offset` of the page of size `size` that a translation of its
 /// current process's PCID at `va` names, whose frame is `frame`.
 pub open spec fn load_pre(u: KernelU, c: CpuId, size: PageSize, frame: PAddr, va: VAddr, offset: nat, len: nat) -> bool {
-    let cpu = u.cpu_array[c as int];
-    let tlb = tlb_of_size(u.cpu_tlb[(c, u.process_map[cpu.current_process->Some_0].pcid)], size);
+    let cpu = u.cpu_arr[c as int];
+    let tlb = tlb_of_size(u.cpu_tlb[(c, u.prc_mp[cpu.current_prc->Some_0].pcid)], size);
     &&& index_valid(NUM_CPUS, c)
     &&& cpu.op is User
-    &&& cpu.current_process is Some && u.process_map.dom().contains(cpu.current_process->Some_0)
+    &&& cpu.current_prc is Some && u.prc_mp.dom().contains(cpu.current_prc->Some_0)
     &&& tlb.dom().contains(va) && tlb[va].addr == frame
     &&& 0 < len && offset + len <= page_size_bytes(size)
 }

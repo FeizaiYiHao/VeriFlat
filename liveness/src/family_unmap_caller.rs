@@ -33,20 +33,20 @@ pub open spec fn unmap_caller_label(l: StepLabel) -> bool {
 /// `c` is inside `unmap_caller_4k`: its cpu is write-locked and its running thread records the call's progress.
 pub open spec fn in_unmap_caller(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& cur_thread(u, c).syscall_progress->Some_0 is UnmapCaller4k
 }
 
 /// The recorded caller of pager `c` belongs to the pager's container and records no progress.
 pub open spec fn unmap_caller_holds(u: KernelU, c: CpuId) -> bool {
-    let f = u.thread_map[cur_thread(u, c).caller->Some_0];
-    f.owning_container == cur_thread(u, c).owning_container && f.syscall_progress is None
+    let f = u.thrd_mp[cur_thread(u, c).caller->Some_0];
+    f.owning_ctn == cur_thread(u, c).owning_ctn && f.syscall_progress is None
 }
 
 /// Every cpu inside `unmap_caller_4k` has what `unmap_caller_holds` says.
-pub open spec fn unmap_callers_hold(u: KernelU) -> bool { forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_unmap_caller(u, c) ==> unmap_caller_holds(u, c) }
+pub open spec fn unmap_callers_hold(u: KernelU) -> bool { forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_unmap_caller(u, c) ==> unmap_caller_holds(u, c) }
 
 /// Some step of `c` inside `unmap_caller_4k` is enabled.
 pub open spec fn unmap_caller_next_pre(u: KernelU, c: CpuId) -> bool {
@@ -79,9 +79,9 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
+    let ud = u.cpu_arr[d as int];
     let f = cur_thread(u, d).caller->Some_0;
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
@@ -90,22 +90,22 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
         _ => {},
     }
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && (ux.current_thread == ud.current_thread || ux.current_thread == Some(f)) {
-            assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x }));
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && (ux.current_thrd == ud.current_thrd || ux.current_thrd == Some(f)) {
+            assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x }));
         }
     };
-    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
 /// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
@@ -117,7 +117,7 @@ pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
 {
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); assert(table_op(u, d)); assert(table_op_holds_locks(u, d)); }
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
@@ -129,10 +129,10 @@ pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
         _ => {},
     }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
 }
 
 /// An `unmap_caller_4k` step keeps what the status of every other cpu reads beyond its own entry: the threads other cpus
@@ -142,12 +142,12 @@ pub proof fn unmap_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU,
     ensures holder_refs_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if in_unmap_caller(u, d) {
         assert(table_op(u, d));
         assert(table_op_holds_locks(u, d));
     }
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
@@ -156,8 +156,8 @@ pub proof fn unmap_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU,
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].root_process == u.container_map[c].root_process by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].root_prc == u.ctn_mp[c].root_prc by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
@@ -171,7 +171,7 @@ pub proof fn unmap_caller_step_implies_sched_frame(u: KernelU, u2: KernelU, l: S
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
@@ -180,9 +180,9 @@ pub proof fn unmap_caller_step_implies_sched_frame(u: KernelU, u2: KernelU, l: S
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step); },
         StepLabel::UnmapCaller4kRefund => {
             reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-                implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+                implies u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
@@ -205,20 +205,20 @@ pub proof fn unmap_caller_step_implies_run_step(u: KernelU, u2: KernelU, l: Step
 pub proof fn frame_implies_unmap_callers_hold_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
         pagetable_locks_consistent(u), unmap_callers_hold(u), others_kept(u, u2, d),
-        forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
-            ==> u2.thread_map[t].owning_container == u.thread_map[t].owning_container && u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress,
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && held_by_other(u.thrd_mp[t].lock_state, d)
+            ==> u2.thrd_mp[t].owning_ctn == u.thrd_mp[t].owning_ctn && u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress,
         in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d),
     ensures unmap_callers_hold(u2),
 {
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by {
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by {
         if c != d {
             assert(cpu_kept(u, u2, c));
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int] && cur_thread(u2, c) == cur_thread(u, c));
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int] && cur_thread(u2, c) == cur_thread(u, c));
             assert(in_unmap_caller(u, c) && unmap_caller_holds(u, c));
             assert(table_op(u, c));
             assert(table_op_holds_locks(u, c));
             let f = cur_thread(u, c).caller->Some_0;
-            assert(u2.thread_map[f].owning_container == u.thread_map[f].owning_container);
+            assert(u2.thrd_mp[f].owning_ctn == u.thrd_mp[f].owning_ctn);
         }
     };
 }
@@ -228,12 +228,12 @@ pub proof fn frame_implies_unmap_callers_hold_kept(u: KernelU, u2: KernelU, d: C
 pub proof fn kill_frames_implies_held_threads_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires kill_frame(u, u2, d) || kill_d_frame(u, u2, d),
     ensures
-        forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
-            ==> u2.thread_map[t].owning_container == u.thread_map[t].owning_container && u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress,
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && held_by_other(u.thrd_mp[t].lock_state, d)
+            ==> u2.thrd_mp[t].owning_ctn == u.thrd_mp[t].owning_ctn && u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress,
 {
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
-        implies u2.thread_map[t].owning_container == u.thread_map[t].owning_container && u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress by {
-        if !kill_d_frame(u, u2, d) { assert(u2.thread_map.dom().contains(t) && thread_kept(u, u2, d, t)); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && held_by_other(u.thrd_mp[t].lock_state, d)
+        implies u2.thrd_mp[t].owning_ctn == u.thrd_mp[t].owning_ctn && u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress by {
+        if !kill_d_frame(u, u2, d) { assert(u2.thrd_mp.dom().contains(t) && thread_kept(u, u2, d, t)); }
     };
 }
 
@@ -244,12 +244,12 @@ pub proof fn unmap_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: Ste
     ensures in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); }
     match l {
         StepLabel::UnmapCaller4kEnter { range } => {
             reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step);
-            assert(thread_wf_at(u.thread_map[cur_thread(u, d).caller->Some_0]));
+            assert(thread_wf_at(u.thrd_mp[cur_thread(u, d).caller->Some_0]));
         },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
         StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
@@ -271,10 +271,10 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
         v == table_progress(u, d)->UnmapCaller4k_range.view()[table_progress(u, d)->UnmapCaller4k_unmapped as int],
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != table_proc(u, d) ==> table_maps(u2, p) == table_maps(u, p),
         table_pagetable(u2, d).mapping_2m == table_pagetable(u, d).mapping_2m, table_pagetable(u2, d).mapping_1g == table_pagetable(u, d).mapping_1g,
-        u2.process_map[table_proc(u, d)].iommu_table == u.process_map[table_proc(u, d)].iommu_table, table_proc(u2, d) == table_proc(u, d),
+        u2.prc_mp[table_proc(u, d)].it == u.prc_mp[table_proc(u, d)].it, table_proc(u2, d) == table_proc(u, d),
         table_pagetable(u2, d).mapping_4k.dom() == table_pagetable(u, d).mapping_4k.dom().remove(v),
-        forall|va: VAddr| #![trigger u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va]] va != v
-            ==> u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va] == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va],
+        forall|va: VAddr| #![trigger u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va]] va != v
+            ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va] == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va],
         table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
     ensures table_ops_vas(u2),
 {
@@ -286,7 +286,7 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
     assert(table_windows(u, p0)[window_of(v)] == (LockStateU::WriteLocked { writer: d }));
     assert(table_lock(u, p0).read_held_by(d));
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c));
         assert(sharer_vas(u, c) && sharer_holds_tables(u, c) && table_progress(u2, c) == table_progress(u, c));
@@ -306,14 +306,14 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
             let rt = sharer_target_range(u, c);
             if ch != p0 { assert(table_maps(u2, ch) == table_maps(u, ch)); }
             assert forall|k: int| #![trigger rt.view()[k]] sharer_shared(u2, c) <= k < rc.len && !(table_progress(u2, c) is IpcPages)
-                implies !u2.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
-                assert(!u.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]));
+                implies !u2.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
+                assert(!u.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]));
             };
         }
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_op(u, c) && table_op_vas(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c));
             if table_proc(u, c) != p0 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
@@ -344,15 +344,15 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
     unmap_caller_step_implies_frame(u, u2, l, d);
     unmap_caller_step_implies_holder_refs_kept(u, u2, l, d);
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
-    let q = u.thread_map[cur_thread(u, d).caller->Some_0].owning_proc;
+    let q = u.thrd_mp[cur_thread(u, d).caller->Some_0].owning_prc;
     match l {
         StepLabel::UnmapCaller4kEnter { range } => {
             reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step);
             let pt = table_pagetable(u2, d);
             assert forall|k: int| #![trigger range.view()[k]] 0 <= k < range.len implies pt.mapping_4k.dom().contains(range.view()[k]) && !pt.mapping_4k[range.view()[k]].is_io by {
-                assert(u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(range.view()[k]));
+                assert(u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(range.view()[k]));
             };
             table_enter_implies_locks_consistent_kept(u, u2, d, q, range, false);
             table_mappings_same_implies_vas_kept(u, u2, d);
@@ -402,8 +402,8 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
         assert(table_view(u2, p).0 == table_present(u2, p));
     };
     windows_grown_implies_fill_quotas_kept(u, u2, d);
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
-        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
 }
 
 /// Never blocked inside `unmap_caller_4k`: the leaf step while pages remain, the flush steps once every page is cleared, and
@@ -414,12 +414,12 @@ pub proof fn invariants_implies_unmap_caller_never_blocked(u: KernelU, c: CpuId)
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_refund_step_pre);
-    assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
     assert(unmap_caller_holds(u, c));
     assert(table_op(u, c));
     assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
     assert(table_op_vas(u, c));
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog->UnmapCaller4k_unmapped < prog->UnmapCaller4k_range.len {
         assert(table_mapping(u, c).dom().contains(prog->UnmapCaller4k_range.view()[prog->UnmapCaller4k_unmapped as int]));

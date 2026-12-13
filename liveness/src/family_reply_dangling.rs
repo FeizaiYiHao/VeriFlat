@@ -27,7 +27,7 @@ pub open spec fn reply_dangling_label(l: StepLabel) -> bool {
 
 /// `c` is inside the dangling-caller reply path: its cpu is write-locked and its running thread records the reply.
 pub open spec fn in_reply_dangling(u: KernelU, c: CpuId) -> bool {
-    &&& index_valid(NUM_CPUS, c) && u.cpu_array[c as int].lock_state is WriteLocked && u.cpu_array[c as int].current_thread is Some
+    &&& index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].lock_state is WriteLocked && u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some && cur_thread(u, c).syscall_progress->Some_0 is ReplyDangling
 }
 
@@ -36,13 +36,13 @@ pub open spec fn in_reply_dangling(u: KernelU, c: CpuId) -> bool {
 pub open spec fn reply_dangling_own_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& kill_d_frame(u, u2, d)
     &&& threads_wf(u2) && processes_wf(u2)
-    &&& cpu_outside(u2, d) ==> !(u2.cpu_array[d as int].op is InStep)
+    &&& cpu_outside(u2, d) ==> !(u2.cpu_arr[d as int].op is InStep)
     &&& !cpu_outside(u2, d) ==> in_reply_dangling(u2, d) && cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
     &&& op_in_step_kept(u, u2, d)
     &&& cpu_outside(u, d) || in_reply_dangling(u, d)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p].killed] u2.process_map.dom().contains(p) && u2.process_map[p].killed
-        ==> u2.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d })
-    &&& tables_kept(u, u2) && u2.process_map == u.process_map
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p].being_killed] u2.prc_mp.dom().contains(p) && u2.prc_mp[p].being_killed
+        ==> u2.prc_mp[p].lock_state != (LockStateU::WriteLocked { writer: d })
+    &&& tables_kept(u, u2) && u2.prc_mp == u.prc_mp
 }
 
 /// The reclaim step of the path is a killed-thread reclaim step of a cpu inside it.
@@ -58,7 +58,7 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
     ensures reply_dangling_own_post(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    let td = u.cpu_array[d as int].current_thread->Some_0;
+    let td = u.cpu_arr[d as int].current_thrd->Some_0;
     match l {
         StepLabel::IpcReplyDanglingReclaimed => {
             reply_dangling_reclaimed_implies_reclaim_step(u, u2, d);
@@ -66,18 +66,18 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
             reclaim_frame_implies_kill_d_frame(u, u2, d);
             reclaim_frame_implies_threads_wf(u, u2, d);
             reclaim_frame_implies_processes_wf(u, u2, d);
-            assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+            assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
             assert(!in_kill(u, d));
-            assert(u.thread_map[td].state is RUNNING);
+            assert(u.thrd_mp[td].state is RUNNING);
             assert(cur_thread(u2, d) == cur_thread(u, d));
         },
         StepLabel::IpcReplyDanglingCallerReleased => {
             reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step);
-            assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+            assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
             assert(!in_kill(u, d));
-            assert(u2.thread_map.dom() =~= u.thread_map.dom());
-            assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_wf_at(u2.thread_map[t]) by {
-                if t != td { assert(thread_wf_at(u.thread_map[t])); }
+            assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom());
+            assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_wf_at(u2.thrd_mp[t]) by {
+                if t != td { assert(thread_wf_at(u.thrd_mp[t])); }
             };
             proc_shapes_same_implies_processes_wf(u, u2);
         },
@@ -89,11 +89,11 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
             }
             reveal(ipc_reply_dangling_caller_take_over_step);
             assert(!in_kill(u, d));
-            let dp = u.thread_map[td].caller->Some_0;
-            assert(u2.thread_map.dom() =~= u.thread_map.dom());
-            assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_wf_at(u2.thread_map[t]) by {
-                if t != td && t != dp { assert(thread_wf_at(u.thread_map[t])); }
-                if t == dp { assert(thread_wf_at(u.thread_map[dp])); }
+            let dp = u.thrd_mp[td].caller->Some_0;
+            assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom());
+            assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_wf_at(u2.thrd_mp[t]) by {
+                if t != td && t != dp { assert(thread_wf_at(u.thrd_mp[t])); }
+                if t == dp { assert(thread_wf_at(u.thrd_mp[dp])); }
             };
             proc_shapes_same_implies_processes_wf(u, u2);
         },
@@ -118,6 +118,6 @@ pub proof fn in_reply_dangling_implies_release_enabled(u: KernelU, c: CpuId)
     ensures ipc_reply_dangling_caller_release_step_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(ipc_reply_dangling_caller_release_step_pre);
-    assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
 }
 } // verus!

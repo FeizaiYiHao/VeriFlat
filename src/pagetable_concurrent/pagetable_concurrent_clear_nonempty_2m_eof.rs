@@ -9,10 +9,10 @@ impl WholePageTable {
     pub open spec fn clear_nonempty_2m_leaf_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index) -> bool {
         let l2_p = pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr;
         &&& post.higher == pre.higher
-        &&& post.lower == (PageTableLower { l2_perms: post.lower.l2_perms, ..pre.lower })
-        &&& post.lower.l2_perms.dom() == pre.lower.l2_perms.dom()
-        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(p)] p != l2_p ==> post.lower.l2_perms.spec_index(p) == pre.lower.l2_perms.spec_index(p)
-        &&& post.lower.l2_perms.spec_index(l2_p).addr() == l2_p && post.lower.l2_perms.spec_index(l2_p).is_init()
+        &&& post.lower == (PageTableLower { l2_tables: post.lower.l2_tables, ..pre.lower })
+        &&& post.lower.l2_tables.dom() == pre.lower.l2_tables.dom()
+        &&& forall|p: PageMapPtr| #![trigger post.lower.l2_tables.spec_index(p)] p != l2_p ==> post.lower.l2_tables.spec_index(p) == pre.lower.l2_tables.spec_index(p)
+        &&& post.lower.l2_tables.spec_index(l2_p).addr() == l2_p && post.lower.l2_tables.spec_index(l2_p).is_init()
         &&& post.lower.l2_page_map(l2_p).addr() == l2_p
         &&& forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(i)]
             p == l2_p && i != target_l2i ==> post.lower.l2_page_map(p).entry_lock(i) == pre.lower.l2_page_map(p).entry_lock(i)
@@ -90,8 +90,8 @@ impl WholePageTable {
             pre.lower.l2_page_map(pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr).entry_lock(target_l2i).l1_table() is None,
         ensures
             forall|p: PageMapPtr, l2i: L2Index, l1i: L1Index| #![trigger post.lower.l1_page_map(p, l2i).spec_index(l1i)]
-                post.lower.l2_perms.dom().contains(p) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
-                    ==> pre.lower.l2_perms.dom().contains(p) && pre.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                post.lower.l2_tables.dom().contains(p) && post.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                    ==> pre.lower.l2_tables.dom().contains(p) && pre.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
                     && post.lower.l1_page_map(p, l2i).spec_index(l1i) == pre.lower.l1_page_map(p, l2i).spec_index(l1i),
     { reveal(WholePageTable::clear_nonempty_2m_leaf_eof_transition_framing); }
 

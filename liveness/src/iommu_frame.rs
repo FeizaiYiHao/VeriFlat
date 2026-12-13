@@ -43,12 +43,12 @@ pub proof fn kill_d_frame_implies_iommu_tables_kept(u: KernelU, u2: KernelU, d: 
     requires kill_d_frame(u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
 {
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && u.process_map[p].iommu_table is Some
-        && held_by_other(u.process_map[p].lock_state, d) && u.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].lock_state
-        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table is Some
-            && u2.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].iommu_table->Some_0.lock_state
-            && u2.process_map[p].iommu_table->Some_0.mapping_4k == u.process_map[p].iommu_table->Some_0.mapping_4k by {
-        assert(proc_kview(u2.process_map[p]).iommu_table == proc_kview(u.process_map[p]).iommu_table);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && u.prc_mp[p].it is Some
+        && held_by_other(u.prc_mp[p].lock_state, d) && u.prc_mp[p].it->Some_0.lock_state == u.prc_mp[p].lock_state
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it is Some
+            && u2.prc_mp[p].it->Some_0.lock_state == u.prc_mp[p].it->Some_0.lock_state
+            && u2.prc_mp[p].it->Some_0.mapping_4k == u.prc_mp[p].it->Some_0.mapping_4k by {
+        assert(proc_kview(u2.prc_mp[p]).it == proc_kview(u.prc_mp[p]).it);
     };
 }
 
@@ -127,7 +127,7 @@ pub proof fn new_process_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU,
     ensures iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
         StepLabel::NewProcessPublish => {

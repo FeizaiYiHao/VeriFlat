@@ -89,7 +89,7 @@ pub open spec fn pagetable_window_stale_cpus_only_when_locked(pt_mp: PageTableLo
             forall|p: PageMapPtr, l2i: L2Index|
                 #![trigger whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, l2i))]
                 whole_pagetable(pt_mp, pt_lower, pt).lower.window_stale_cpus.dom().contains((p, l2i)) ==> {
-                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_perms.dom().contains(p)
+                    &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_tables.dom().contains(p)
                     &&& pei_valid(l2i)
                     &&& whole_pagetable(pt_mp, pt_lower, pt).lower.l2_locking_thread(p, l2i) is Write
                 }
@@ -103,7 +103,7 @@ pub proof fn pagetable_window_stale_cpus_only_when_locked_at(pt_mp: PageTableLoc
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write)
             && whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.window_stale_cpus.dom().contains((p, i))
             ==> {
-                &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_perms.dom().contains(p)
+                &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_tables.dom().contains(p)
                 &&& pei_valid(i)
                 &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).lower.l2_locking_thread(p, i) is Write
             },
@@ -136,8 +136,8 @@ pub proof fn pagetable_table_stale_cpus_only_when_wlocked_at(pt_mp: PageTableLoc
 pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {
     forall|pt: RwLockPageTableRoot| #![trigger pt_mp.spec_index(pt).locking_thread()]
         pt_mp.dom().contains(pt) && !(pt_mp.spec_index(pt).locking_thread() is Write)
-            && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.proc_ptr).view().state.view() is Zombie)
+            && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.prc_ptr).view().state.view() is Zombie)
             ==> pt_mp.spec_index(pt).view().higher.no_hidden_user_l4_l3_entries()
 }
 
@@ -147,8 +147,8 @@ pub proof fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied_at(pt_m
         pt_mp.dom().contains(pt_ptr),
     ensures
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write)
-            && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr).view().state.view() is Zombie)
+            && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(prc_mp.spec_index(pt_mp.spec_index(pt_ptr).view().higher.prc_ptr).view().state.view() is Zombie)
             ==> pt_mp.spec_index(pt_ptr).view().higher.no_hidden_user_l4_l3_entries(),
 { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); }
 

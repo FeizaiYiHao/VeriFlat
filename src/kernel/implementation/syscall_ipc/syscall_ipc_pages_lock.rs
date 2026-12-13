@@ -53,7 +53,7 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ..*old(krnl) }),
         final(krnl).pt_mp.dom() == old(krnl).pt_mp.dom(),
@@ -77,14 +77,14 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus,
         (target_pagetable_lock_perm.state() is WriteLock) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.hidden_l1_tables_in_locked_windows(),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range, final(lctx).thread_id()),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range, final(lctx).thread_id()),
-        pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range),
-        pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range),
-        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks,
-        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks,
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range, final(lctx).thread_id()),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range, final(lctx).thread_id()),
+        pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range),
+        pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range),
+        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks,
+        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks,
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -115,7 +115,7 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
                 &&& ret.0.view().index(w).state() is WriteLock
                 &&& ret.0.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.0.view().index(w).thread_id(), lock_id: ret.0.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.0.view().index(w).thread_id(), lock_id: ret.0.view().index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -128,7 +128,7 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
                 &&& ret.1.view().index(w).state() is WriteLock
                 &&& ret.1.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.1.view().index(w).thread_id(), lock_id: ret.1.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.1.view().index(w).thread_id(), lock_id: ret.1.view().index(w).token() })
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -141,7 +141,7 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         }
         (Tracked(source_windows), Tracked(target_windows))
     } else {
@@ -150,7 +150,7 @@ fn ipc_pages_lock_pair_windows<const WRITE: bool>(
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         }
         (Tracked(source_windows), Tracked(target_windows))
     }
@@ -172,7 +172,7 @@ fn ipc_pages_unlock_windows_keeping<const WRITE: bool>(
         big.state() is WriteLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
         big.state() is WriteLock ==> big.token() == old(krnl).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
         big.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Read),
-        big.state() is ReadLock ==> old(krnl).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.token()),
+        big.state() is ReadLock ==> old(krnl).pt_mp.spec_index(root).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), big.token()),
         forall|w: WindowVa|
             #![trigger va_range_2m_windows(*range).contains(w)]
             va_range_2m_windows(*range).contains(w) && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> perms.dom().contains(w),
@@ -185,7 +185,7 @@ fn ipc_pages_unlock_windows_keeping<const WRITE: bool>(
                 &&& perms.index(w).state() is WriteLock
                 &&& perms.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: perms.index(w).thread_id(), lock_id: perms.index(w).token() })
+                    == (RwLockState::Write { thrd_id: perms.index(w).thread_id(), lock_id: perms.index(w).token() })
                 &&& !(big.state() is WriteLock) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).window_leaves_present(w)
                 &&& !(big.state() is WriteLock) ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -200,7 +200,7 @@ fn ipc_pages_unlock_windows_keeping<const WRITE: bool>(
         final(lctx).lock_phase() is Release || final(lctx).lock_phase() == old(lctx).lock_phase(),
         final(krnl).inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ..*old(krnl) }),
@@ -217,9 +217,9 @@ fn ipc_pages_unlock_windows_keeping<const WRITE: bool>(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_2m() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).mapping_2m(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).mapping_1g(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).higher == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).higher,
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.l2_perms.dom(),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.pagetable_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.pagetable_window_locks, *range),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.l1_rev_map,
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.l2_tables.dom(),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.pt_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.pt_window_locks, *range),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).lower.window_stale_cpus,
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).page_closure() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), root).page_closure(),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
@@ -292,7 +292,7 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -305,7 +305,7 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -318,7 +318,7 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ..*old(krnl) }),
         final(krnl).pt_mp.dom() == old(krnl).pt_mp.dom(),
@@ -342,8 +342,8 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g(),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus,
         (target_pagetable_lock_perm.state() is WriteLock) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.hidden_l1_tables_in_locked_windows(),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -371,7 +371,7 @@ pub(super) fn ipc_pages_unlock_pair_windows<const WRITE: bool>(
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
     }
 }
 
@@ -506,7 +506,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, ..*old(krnl) }),
         final(krnl).pt_mp.dom() == old(krnl).pt_mp.dom(),
@@ -526,10 +526,10 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
         !(old(krnl).pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         WRITE ==> old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is None,
         !WRITE ==> !(old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is Write),
-        final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (RwLockState::Read { reader_map: (if old(krnl).pt_mp.spec_index(source_pagetable).locking_thread() is Read
-            { old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map } else { Map::empty() }).insert(final(lctx).thread_id(), ret.2.view().token()) }),
-        !WRITE ==> final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (RwLockState::Read { reader_map: (if old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is Read
-            { old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map } else { Map::empty() }).insert(final(lctx).thread_id(), ret.3.view().token()) }),
+        final(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (RwLockState::Read { reader_mp: (if old(krnl).pt_mp.spec_index(source_pagetable).locking_thread() is Read
+            { old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp } else { Map::empty() }).insert(final(lctx).thread_id(), ret.2.view().token()) }),
+        !WRITE ==> final(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (RwLockState::Read { reader_mp: (if old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() is Read
+            { old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp } else { Map::empty() }).insert(final(lctx).thread_id(), ret.3.view().token()) }),
         final(krnl).pt_mp.spec_index(source_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().with_reader(cpu_id),
         final(krnl).pt_mp.spec_index(target_pagetable).lock_state_u()
             == if WRITE { LockStateU::WriteLocked { writer: cpu_id } } else { old(krnl).pt_mp.spec_index(target_pagetable).lock_state_u().with_reader(cpu_id) },
@@ -565,23 +565,23 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
         WRITE ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.hidden_l1_tables_in_locked_windows(),
         WRITE ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         WRITE ==> final(krnl).pt_mp.spec_index(target_pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        WRITE ==> !(final(krnl).prc_mp.spec_index(final(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(final(krnl).prc_mp.spec_index(final(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr).view().state.view() is Zombie)
+        WRITE ==> !(final(krnl).prc_mp.spec_index(final(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(final(krnl).prc_mp.spec_index(final(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr).view().state.view() is Zombie)
             ==> final(krnl).pt_mp.spec_index(target_pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         ret.0 == (whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(source_range.start).0),
         ret.1 == (whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks == if ret.0 && ret.1 {
-            pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range, cpu_id)
-        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks },
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks == if ret.0 && ret.1 {
-            pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range, cpu_id)
-        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks },
-        ret.0 && ret.1 ==> pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range),
-        ret.0 && ret.1 ==> pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range),
-        ret.0 && ret.1 ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range)
-            == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks,
-        ret.0 && ret.1 ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range)
-            == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks,
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks == if ret.0 && ret.1 {
+            pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range, cpu_id)
+        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks },
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks == if ret.0 && ret.1 {
+            pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range, cpu_id)
+        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks },
+        ret.0 && ret.1 ==> pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range),
+        ret.0 && ret.1 ==> pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range),
+        ret.0 && ret.1 ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range)
+            == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks,
+        ret.0 && ret.1 ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range)
+            == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks,
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && ret.4.view().dom().contains(w) || p == target_pagetable && ret.5.view().dom().contains(w)),
         ret.0 && ret.1 ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
@@ -595,7 +595,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
                 &&& ret.4.view().index(w).state() is WriteLock
                 &&& ret.4.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.4.view().index(w).thread_id(), lock_id: ret.4.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.4.view().index(w).thread_id(), lock_id: ret.4.view().index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -608,7 +608,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
                 &&& ret.5.view().index(w).state() is WriteLock
                 &&& ret.5.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
                 &&& !WRITE ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !WRITE ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -649,7 +649,7 @@ pub(super) fn ipc_pages_lock_tables_and_windows<const WRITE: bool>(
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
     }
     (true, true, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows))
 }
@@ -696,7 +696,7 @@ fn ipc_pages_unlock_tables_and_windows(
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -709,7 +709,7 @@ fn ipc_pages_unlock_tables_and_windows(
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !(target_pagetable_lock_perm.state() is WriteLock) ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -732,7 +732,7 @@ fn ipc_pages_unlock_tables_and_windows(
         !(old(steps).snapshot_k().pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(old(steps).snapshot_k().pt_mp.spec_index(target_pagetable).locking_thread() is Write),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         *old(krnl) == (KernelK { pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, ..old(steps).snapshot_k() }),
         old(krnl).pt_mp.dom() == old(steps).snapshot_k().pt_mp.dom(),
@@ -748,18 +748,18 @@ fn ipc_pages_unlock_tables_and_windows(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_4k() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).mapping_4k(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_2m() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).mapping_2m(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).mapping_1g(),
-        old(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (RwLockState::Read { reader_map: (if old(steps).snapshot_k().pt_mp.spec_index(source_pagetable).locking_thread() is Read
-            { old(steps).snapshot_k().pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), source_pagetable_lock_perm.token()) }),
-        old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (RwLockState::Read { reader_map: (if old(steps).snapshot_k().pt_mp.spec_index(target_pagetable).locking_thread() is Read
-            { old(steps).snapshot_k().pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), target_pagetable_lock_perm.token()) }),
-        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range, cpu_id),
-        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range, cpu_id),
-        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range)
-            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks,
-        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range)
-            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks,
+        old(krnl).pt_mp.spec_index(source_pagetable).locking_thread() == (RwLockState::Read { reader_mp: (if old(steps).snapshot_k().pt_mp.spec_index(source_pagetable).locking_thread() is Read
+            { old(steps).snapshot_k().pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp } else { Map::empty() }).insert(old(lctx).thread_id(), source_pagetable_lock_perm.token()) }),
+        old(krnl).pt_mp.spec_index(target_pagetable).locking_thread() == (RwLockState::Read { reader_mp: (if old(steps).snapshot_k().pt_mp.spec_index(target_pagetable).locking_thread() is Read
+            { old(steps).snapshot_k().pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp } else { Map::empty() }).insert(old(lctx).thread_id(), target_pagetable_lock_perm.token()) }),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range, cpu_id),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range, cpu_id),
+        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range)
+            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks,
+        pagetable_window_locks_after_unlocking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range)
+            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -791,8 +791,8 @@ fn ipc_pages_unlock_tables_and_windows(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.dom().contains(edp_ptr),
-        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
+        final(krnl).edp_mp.dom().contains(edp_ptr),
+        final(krnl).edp_mp.spec_index(edp_ptr) == old(krnl).edp_mp.spec_index(edp_ptr),
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread(),
@@ -809,11 +809,11 @@ fn ipc_pages_unlock_tables_and_windows(
     );
     proof {
         if entry_k.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
-            let readers = entry_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map;
+            let readers = entry_k.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp;
             assert(readers.insert(lctx.thread_id(), source_pagetable_lock_perm.token()).remove(lctx.thread_id()) =~= readers);
         }
         if entry_k.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
-            let readers = entry_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map;
+            let readers = entry_k.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp;
             assert(readers.insert(lctx.thread_id(), target_pagetable_lock_perm.token()).remove(lctx.thread_id()) =~= readers);
         }
     }
@@ -822,9 +822,9 @@ fn ipc_pages_unlock_tables_and_windows(
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&entry_k, krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&entry_k, krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(entry_k.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(entry_k.pt_mp, entry_k.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range));
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(entry_k.pt_mp, entry_k.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range));
+        assert(kernel_endpoint_nonlock_fields_unchanged(entry_k.edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pt_window_locks =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(entry_k.pt_mp, entry_k.pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range));
+        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pt_window_locks =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(entry_k.pt_mp, entry_k.pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range));
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&entry_k, &*krnl);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
     }
@@ -854,15 +854,15 @@ fn ipc_pages_lock_tables_attempt(
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: None }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: None }),
         old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if source_thread == current_thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
@@ -872,32 +872,32 @@ fn ipc_pages_lock_tables_attempt(
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        old(krnl).ep_mp.dom().contains(edp_ptr),
+        old(krnl).edp_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        old(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
-        old(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
+        old(krnl).thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        old(krnl).thrd_mp.spec_index(source_thread).view().owning_ctn == source_container,
+        old(krnl).thrd_mp.spec_index(source_thread).view().prc_pt_ptr == source_pagetable,
         !old(krnl).thrd_mp.spec_index(target_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        old(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
-        old(krnl).thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable,
+        old(krnl).thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        old(krnl).thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
+        old(krnl).thrd_mp.spec_index(target_thread).view().prc_pt_ptr == target_pagetable,
         source_process != target_process,
         old(krnl).prc_mp.dom().contains(source_process),
         old(krnl).prc_mp.dom().contains(target_process),
         !old(krnl).prc_mp.spec_index(source_process).view().zombie,
         !old(krnl).prc_mp.spec_index(target_process).view().zombie,
-        old(krnl).prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        old(krnl).prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        old(krnl).prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        old(krnl).prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         source_pagetable != target_pagetable,
         old(krnl).pt_mp.dom().contains(source_pagetable),
         old(krnl).pt_mp.dom().contains(target_pagetable),
-        old(krnl).pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == source_process,
-        old(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == target_process,
+        old(krnl).pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == source_process,
+        old(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr == target_process,
         source_range.wf(),
         target_range.wf(),
         source_range.len == target_range.len,
@@ -961,15 +961,15 @@ fn ipc_pages_lock_tables_attempt(
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         current_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: None }),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: None }),
         final(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if source_thread == current_thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
@@ -979,32 +979,32 @@ fn ipc_pages_lock_tables_attempt(
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        final(krnl).ep_mp.dom().contains(edp_ptr),
+        final(krnl).edp_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        final(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
-        final(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
+        final(krnl).thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        final(krnl).thrd_mp.spec_index(source_thread).view().owning_ctn == source_container,
+        final(krnl).thrd_mp.spec_index(source_thread).view().prc_pt_ptr == source_pagetable,
         !final(krnl).thrd_mp.spec_index(target_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        final(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
-        final(krnl).thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable,
+        final(krnl).thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        final(krnl).thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
+        final(krnl).thrd_mp.spec_index(target_thread).view().prc_pt_ptr == target_pagetable,
         source_process != target_process,
         final(krnl).prc_mp.dom().contains(source_process),
         final(krnl).prc_mp.dom().contains(target_process),
         !final(krnl).prc_mp.spec_index(source_process).view().zombie,
         !final(krnl).prc_mp.spec_index(target_process).view().zombie,
-        final(krnl).prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        final(krnl).prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        final(krnl).prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        final(krnl).prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         source_pagetable != target_pagetable,
         final(krnl).pt_mp.dom().contains(source_pagetable),
         final(krnl).pt_mp.dom().contains(target_pagetable),
-        final(krnl).pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == source_process,
-        final(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == target_process,
+        final(krnl).pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == source_process,
+        final(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr == target_process,
         source_range.wf(),
         target_range.wf(),
         source_range.len == target_range.len,
@@ -1043,14 +1043,14 @@ fn ipc_pages_lock_tables_attempt(
         ret.0 ==> final(krnl).pt_mp.spec_index(target_pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         ret.1 == (whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(source_range.start).0),
         ret.2 == (whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks == if ret.1 && ret.2 {
-            pagetable_window_locks_after_locking_range(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range, cpu_id)
-        } else { whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks },
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks == if ret.1 && ret.2 {
-            pagetable_window_locks_after_locking_range(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range, cpu_id)
-        } else { whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks },
-        ret.1 && ret.2 ==> pagetable_range_windows_unlocked(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range),
-        ret.1 && ret.2 ==> pagetable_range_windows_unlocked(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range),
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks == if ret.1 && ret.2 {
+            pagetable_window_locks_after_locking_range(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range, cpu_id)
+        } else { whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks },
+        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks == if ret.1 && ret.2 {
+            pagetable_window_locks_after_locking_range(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range, cpu_id)
+        } else { whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks },
+        ret.1 && ret.2 ==> pagetable_range_windows_unlocked(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range),
+        ret.1 && ret.2 ==> pagetable_range_windows_unlocked(whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range),
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == source_pagetable && ret.5.view().dom().contains(w) || p == target_pagetable && ret.6.view().dom().contains(w)),
         ret.1 && ret.2 ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)]
@@ -1064,7 +1064,7 @@ fn ipc_pages_lock_tables_attempt(
                 &&& ret.5.view().index(w).state() is WriteLock
                 &&& ret.5.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1077,7 +1077,7 @@ fn ipc_pages_lock_tables_attempt(
                 &&& ret.6.view().index(w).state() is WriteLock
                 &&& ret.6.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.6.view().index(w).thread_id(), lock_id: ret.6.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.6.view().index(w).thread_id(), lock_id: ret.6.view().index(w).token() })
                 &&& !ret.0 ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !ret.0 ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1094,11 +1094,11 @@ fn ipc_pages_lock_tables_attempt(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
+        final(krnl).edp_mp.spec_index(edp_ptr) == old(krnl).edp_mp.spec_index(edp_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view(),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_descriptors.view(),
+        final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view(),
 {
     let ghost entry_lctx = *lctx;
     proof {
@@ -1159,15 +1159,15 @@ pub(super) fn ipc_pages_lock_tables(
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: None }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: None }),
         old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if source_thread == current_thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
@@ -1175,36 +1175,36 @@ pub(super) fn ipc_pages_lock_tables(
         peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         edp_idx_valid(channel_index),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(edp_ptr),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view()[channel_index as int] == Some(edp_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        old(krnl).ep_mp.dom().contains(edp_ptr),
+        old(krnl).edp_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        old(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
-        old(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
+        old(krnl).thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        old(krnl).thrd_mp.spec_index(source_thread).view().owning_ctn == source_container,
+        old(krnl).thrd_mp.spec_index(source_thread).view().prc_pt_ptr == source_pagetable,
         !old(krnl).thrd_mp.spec_index(target_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        old(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
-        old(krnl).thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable,
+        old(krnl).thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        old(krnl).thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
+        old(krnl).thrd_mp.spec_index(target_thread).view().prc_pt_ptr == target_pagetable,
         source_process != target_process,
         old(krnl).prc_mp.dom().contains(source_process),
         old(krnl).prc_mp.dom().contains(target_process),
         !old(krnl).prc_mp.spec_index(source_process).view().zombie,
         !old(krnl).prc_mp.spec_index(target_process).view().zombie,
-        old(krnl).prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        old(krnl).prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        old(krnl).prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        old(krnl).prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         source_pagetable != target_pagetable,
         old(krnl).pt_mp.dom().contains(source_pagetable),
         old(krnl).pt_mp.dom().contains(target_pagetable),
-        old(krnl).pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == source_process,
-        old(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == target_process,
+        old(krnl).pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == source_process,
+        old(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr == target_process,
         source_range.wf(),
         target_range.wf(),
         source_range.len == target_range.len,
@@ -1248,8 +1248,8 @@ pub(super) fn ipc_pages_lock_tables(
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
@@ -1257,43 +1257,43 @@ pub(super) fn ipc_pages_lock_tables(
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         current_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if ret.0 { IpcPagesPhase::Fill } else { IpcPagesPhase::Read }, released: None }),
+            == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: if ret.0 { IpcPagesPhase::Fill } else { IpcPagesPhase::Read }, result: None }),
         final(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if source_thread == current_thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         peer_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(edp_ptr),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view()[channel_index as int] == Some(edp_ptr),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        final(krnl).ep_mp.dom().contains(edp_ptr),
+        final(krnl).edp_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        final(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
-        final(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
+        final(krnl).thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        final(krnl).thrd_mp.spec_index(source_thread).view().owning_ctn == source_container,
+        final(krnl).thrd_mp.spec_index(source_thread).view().prc_pt_ptr == source_pagetable,
         !final(krnl).thrd_mp.spec_index(target_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        final(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
-        final(krnl).thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable,
+        final(krnl).thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        final(krnl).thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
+        final(krnl).thrd_mp.spec_index(target_thread).view().prc_pt_ptr == target_pagetable,
         source_process != target_process,
         final(krnl).prc_mp.dom().contains(source_process),
         final(krnl).prc_mp.dom().contains(target_process),
         !final(krnl).prc_mp.spec_index(source_process).view().zombie,
         !final(krnl).prc_mp.spec_index(target_process).view().zombie,
-        final(krnl).prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        final(krnl).prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        final(krnl).prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        final(krnl).prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         source_pagetable != target_pagetable,
         final(krnl).pt_mp.dom().contains(source_pagetable),
         final(krnl).pt_mp.dom().contains(target_pagetable),
-        final(krnl).pt_mp.spec_index(source_pagetable).view().higher.proc_ptr == source_process,
-        final(krnl).pt_mp.spec_index(target_pagetable).view().higher.proc_ptr == target_process,
+        final(krnl).pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == source_process,
+        final(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr == target_process,
         source_range.wf(),
         target_range.wf(),
         source_range.len == target_range.len,
@@ -1345,7 +1345,7 @@ pub(super) fn ipc_pages_lock_tables(
                 &&& ret.5.view().index(w).state() is WriteLock
                 &&& ret.5.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.5.view().index(w).thread_id(), lock_id: ret.5.view().index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1358,7 +1358,7 @@ pub(super) fn ipc_pages_lock_tables(
                 &&& ret.6.view().index(w).state() is WriteLock
                 &&& ret.6.view().index(w).thread_id() == final(lctx).thread_id()
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret.6.view().index(w).thread_id(), lock_id: ret.6.view().index(w).token() })
+                    == (RwLockState::Write { thrd_id: ret.6.view().index(w).thread_id(), lock_id: ret.6.view().index(w).token() })
                 &&& !ret.0 ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !ret.0 ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1375,11 +1375,11 @@ pub(super) fn ipc_pages_lock_tables(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
+        final(krnl).edp_mp.spec_index(edp_ptr) == old(krnl).edp_mp.spec_index(edp_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view(),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_descriptors.view(),
+        final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view(),
 {
     let ghost range = if waiting_state is SENDING { *source_range } else { *target_range };
     let (fill, source_user, target_user, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows),
@@ -1389,7 +1389,7 @@ pub(super) fn ipc_pages_lock_tables(
     );
     let ghost phase = if fill { IpcPagesPhase::Fill } else { IpcPagesPhase::Read };
     let ghost lock_pre_k = steps.snapshot_k();
-    krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: phase, released: None })),
+    krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase, result: None })),
         Tracked(&*lctx), Tracked(current_thread_lock_perm));
     proof {
         va_range_2m_windows_contains_window_of_first_n_pages(*target_range, target_range.len as int);
@@ -1399,8 +1399,8 @@ pub(super) fn ipc_pages_lock_tables(
             kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(&lock_pre_k, &*krnl, cpu_id, fill, source_process, target_process, source_pagetable, target_pagetable,
                 current_thrd_ptr);
             ipc_pages_lock_tables_step_from_u(kernel_k_to_kernel_u(lock_pre_k), kernel_k_to_kernel_u(*krnl), &lock_pre_k, cpu_id, current_thrd_ptr, *source_range, *target_range,
-                peer_thrd_ptr, source_process, target_process, source_pagetable, target_pagetable, phase, whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pagetable_window_locks,
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pagetable_window_locks);
+                peer_thrd_ptr, source_process, target_process, source_pagetable, target_pagetable, phase, whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).lower.pt_window_locks,
+                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).lower.pt_window_locks);
         };
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         let ghost lock_before = steps.view();
@@ -1441,7 +1441,7 @@ pub(super) fn ipc_pages_release_tables_and_progress(
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         progress_peer_of(old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()) == Some(peer_thrd_ptr),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() != Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: Some(result) }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() != Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: Some(result) }),
         source_pagetable != target_pagetable,
         old(krnl).pt_mp.dom().contains(source_pagetable),
         old(krnl).pt_mp.dom().contains(target_pagetable),
@@ -1480,7 +1480,7 @@ pub(super) fn ipc_pages_release_tables_and_progress(
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1493,7 +1493,7 @@ pub(super) fn ipc_pages_release_tables_and_progress(
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == old(lctx).thread_id()
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
+                    == (RwLockState::Write { thrd_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !target_write ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !target_write ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -1542,19 +1542,19 @@ pub(super) fn ipc_pages_release_tables_and_progress(
         whole_pagetable(ret.view().pt_mp, ret.view().pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).mapping_1g(),
         ret.view().pt_mp.spec_index(source_pagetable).view().higher.pci.mapping_counts() == old(krnl).pt_mp.spec_index(source_pagetable).view().higher.pci.mapping_counts(),
         ret.view().pt_mp.spec_index(target_pagetable).view().higher.pci.mapping_counts() == old(krnl).pt_mp.spec_index(target_pagetable).view().higher.pci.mapping_counts(),
-        whole_pagetable(ret.view().pt_mp, ret.view().pt_lower.view(), source_pagetable).lower.pagetable_window_locks == if user {
-            pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks, *source_range)
-        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pagetable_window_locks },
-        whole_pagetable(ret.view().pt_mp, ret.view().pt_lower.view(), target_pagetable).lower.pagetable_window_locks == if user {
-            pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks, *target_range)
-        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pagetable_window_locks },
+        whole_pagetable(ret.view().pt_mp, ret.view().pt_lower.view(), source_pagetable).lower.pt_window_locks == if user {
+            pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks, *source_range)
+        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.pt_window_locks },
+        whole_pagetable(ret.view().pt_mp, ret.view().pt_lower.view(), target_pagetable).lower.pt_window_locks == if user {
+            pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range)
+        } else { whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks },
         !(ret.view().pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(ret.view().pt_mp.spec_index(target_pagetable).locking_thread() is Write),
         ret.view().pt_mp.spec_index(source_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(source_pagetable).lock_state_u().without_reader(cpu_id),
         ret.view().pt_mp.spec_index(target_pagetable).lock_state_u() == old(krnl).pt_mp.spec_index(target_pagetable).lock_state_u().without_reader(cpu_id),
         ret.view().thrd_mp.unchanged_except(&old(krnl).thrd_mp, current_thrd_ptr),
         ret.view().thrd_mp.spec_index(current_thrd_ptr).view() == (Thread { syscall_progress: ret.view().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view() }),
-        ret.view().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: Some(result) }),
+        ret.view().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: Some(result) }),
         ret.view().thrd_mp.spec_index(current_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view_ghost(),
         ret.view().thrd_mp.spec_index(current_thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread(),
         ret.view().thrd_mp.spec_index(current_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
@@ -1570,8 +1570,8 @@ pub(super) fn ipc_pages_release_tables_and_progress(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
-        final(krnl).ep_mp.dom().contains(edp_ptr),
-        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
+        final(krnl).edp_mp.dom().contains(edp_ptr),
+        final(krnl).edp_mp.spec_index(edp_ptr) == old(krnl).edp_mp.spec_index(edp_ptr),
 {
     hide(Set::is_empty);
     proof {
@@ -1593,7 +1593,7 @@ pub(super) fn ipc_pages_release_tables_and_progress(
         krnl.runlock_pagetable(cpu_id, source_pagetable, Tracked(&mut *lctx), Tracked(source_pagetable_lock_perm));
         krnl.runlock_pagetable(cpu_id, target_pagetable, Tracked(&mut *lctx), Tracked(target_pagetable_lock_perm));
     }
-    krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: IpcPagesPhase::Unlocked, released: Some(result) })), Tracked(&*lctx),
+    krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: Some(result) })), Tracked(&*lctx),
         Tracked(current_thread_lock_perm));
     let ghost released_k = *krnl;
     proof {

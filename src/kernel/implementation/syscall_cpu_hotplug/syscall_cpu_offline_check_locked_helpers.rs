@@ -35,13 +35,13 @@ pub(super) fn cpu_offline_check_continue(
             } else { old(krnl).thrd_mp.spec_index(t).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(t).locking_thread() },
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).cpu_offline_mp.dom().contains(flags_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         ({
-            let ct = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+            let ct = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
             &&& ct is Some && old(steps).snapshot_k().thrd_mp.dom().contains(ct->Some_0) ==> !old(steps).snapshot_k().thrd_mp.spec_index(ct->Some_0).wlocked_by_thread(cpu_id)
         }),
         cpu_lock_perm.state() is WriteLock,
@@ -158,7 +158,7 @@ pub(super) fn cpu_offline_check_recheck(
         0 <= start <= old(steps).view().len(),
         cpu_offline_check_trace_after_hold(old(steps).view().subrange(start, old(steps).view().len() as int), kernel_k_to_kernel_u(entry_k), cpu_id),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -183,9 +183,9 @@ pub(super) fn cpu_offline_check_recheck(
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.owning_container == ctn_ptr
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
             &&& old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
         },
     ensures
@@ -214,25 +214,25 @@ pub(super) fn cpu_offline_check_recheck(
         assert({
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(ctn_ptr))
-            &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).container_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
+            &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).ctn_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
         }) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr); };
         assert(page_ptr_2m_valid(ctn_ptr)) by { container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr); };
         assert({
             &&& (current_process is Some ==> krnl.prc_mp.dom().contains(current_process.unwrap()) && krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running)
             &&& (current_process is Some == current_thread is Some)
-            &&& (current_process is Some ==> krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().owning_container == ctn_ptr)
+            &&& (current_process is Some ==> krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().owning_ctn == ctn_ptr)
             &&& (current_process is Some ==> {
-                &&& krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().container_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
-                &&& krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
+                &&& krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
+                &&& krnl.prc_mp.spec_index(current_process.unwrap()).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
             })
             &&& (current_thread is Some ==> {
                 let ptr = current_thread.unwrap();
                 &&& krnl.thrd_mp.dom().contains(ptr)
-                &&& krnl.thrd_mp.spec_index(ptr).view().container_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
-                &&& krnl.thrd_mp.spec_index(ptr).view().process_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
+                &&& krnl.thrd_mp.spec_index(ptr).view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
+                &&& krnl.thrd_mp.spec_index(ptr).view().prc_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
                 &&& krnl.thrd_mp.spec_index(ptr).view().state == (ThreadState::RUNNING { cpu_id })
-                &&& krnl.thrd_mp.spec_index(ptr).view().owning_proc == current_process.unwrap()
-                &&& krnl.thrd_mp.spec_index(ptr).view().owning_container == ctn_ptr
+                &&& krnl.thrd_mp.spec_index(ptr).view().owning_prc == current_process.unwrap()
+                &&& krnl.thrd_mp.spec_index(ptr).view().owning_ctn == ctn_ptr
             })
         }) by {
             thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
@@ -288,9 +288,9 @@ pub(super) fn cpu_offline_check_lock_and_commit(
     requires
         old(krnl).inv(),
         *old(krnl) == (KernelK { prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
         ({
-            let ct = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().current_thread;
+            let ct = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
             &&& ct is Some && old(steps).snapshot_k().thrd_mp.dom().contains(ct->Some_0) ==> !old(steps).snapshot_k().thrd_mp.spec_index(ct->Some_0).wlocked_by_thread(cpu_id)
         }),
         old(krnl).prc_mp.dom() == old(steps).snapshot_k().prc_mp.dom(),
@@ -312,7 +312,7 @@ pub(super) fn cpu_offline_check_lock_and_commit(
         cpu_offline_check_trace_after_hold(old(steps).view().subrange(start, old(steps).view().len() as int), kernel_k_to_kernel_u(entry_k), cpu_id),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -345,12 +345,12 @@ pub(super) fn cpu_offline_check_lock_and_commit(
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
             &&& current_process is Some ==> cpu.state is Running
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& cpu.owning_container == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
             &&& old(krnl).ctn_mp.dom().contains(ctn_ptr)
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
-            &&& old(krnl).cpu_offline_mp.spec_index(flags_ptr).container_depth.view() == cpu.container_depth
+            &&& old(krnl).cpu_offline_mp.spec_index(flags_ptr).ctn_depth.view() == cpu.ctn_depth
             &&& old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
         },
         current_process is Some == current_thread is Some,
@@ -374,8 +374,8 @@ pub(super) fn cpu_offline_check_lock_and_commit(
             &&& old(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == current_process.unwrap()
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == current_process.unwrap()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
@@ -427,7 +427,7 @@ pub(super) fn cpu_offline_check_lock_and_commit(
         }) by { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
     }
     let container_ro = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow();
-    let sched_ptr = container_ro.scheduler;
+    let sched_ptr = container_ro.sched_ptr;
     let cpu_set_ptr = container_ro.cpu_set;
     proof { assert(krnl.sched_mp.dom().contains(sched_ptr)) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); }; assert(krnl.cpu_set_mp.dom().contains(cpu_set_ptr)) by { container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); }; }
     let cpu_set_res = krnl.wlock_cpu_set_unless_killed(cpu_set_ptr, Tracked(&mut *lctx));

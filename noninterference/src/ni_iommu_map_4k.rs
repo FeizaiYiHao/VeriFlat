@@ -6,9 +6,9 @@ use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_sp
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn iommu_map_4k_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
     match label {
-        StepLabel::IommuMap4kDirectory => StepChoice::Directory(new_u.thread_map[thrd_ptr].syscall_progress->Some_0, Map::empty()),
+        StepLabel::IommuMap4kDirectory => StepChoice::Directory(new_u.thrd_mp[thrd_ptr].syscall_progress->Some_0, Map::empty()),
         _ => StepChoice::None,
     }
 }
@@ -37,7 +37,7 @@ pub proof fn iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1: K
     va_range: VaRange4k, iova_range: VaRange4k, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         iommu_map_4k_enter_step_pre(u1, cpu_id, va_range, iova_range), iommu_map_4k_enter_step(u1, n1, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step_pre(u2, cpu_id, va_range, iova_range), iommu_map_4k_enter_step(u2, n2, cpu_id, va_range, iova_range),
@@ -47,19 +47,19 @@ pub proof fn iommu_map_4k_enter_steps_from_equal_views_implies_equal_views(u1: K
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
-        let pagetable = process.pagetable->Some_0;
+        let process = v.processes[thread.owning_prc];
+        let pagetable = process.pt->Some_0;
         let locked = LockStateU::WriteLocked { writer: cpu_id };
         let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None };
-        let windows = pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, va_range, cpu_id);
+        let windows = pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, va_range, cpu_id);
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(progress), ..thread }),
-            processes: v.processes.insert(thread.owning_proc, ProcessU {
-                lock_state: locked, pagetable: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }),
-                iommu_table: Some(PageTableU { lock_state: locked, ..process.iommu_table->Some_0 }), ..process
+            processes: v.processes.insert(thread.owning_prc, ProcessU {
+                lock_state: locked, pt: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: windows, ..pagetable }),
+                it: Some(PageTableU { lock_state: locked, ..process.it->Some_0 }), ..process
             }), ..v
         }
     };
@@ -99,7 +99,7 @@ pub proof fn iommu_map_4k_directory_steps_from_equal_views_and_directory_implies
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         iommu_map_4k_directory_step_pre(u1, cpu_id), iommu_map_4k_directory_step(u1, n1, cpu_id),
         iommu_map_4k_directory_step_pre(u2, cpu_id), iommu_map_4k_directory_step(u2, n2, cpu_id),
@@ -108,7 +108,7 @@ pub proof fn iommu_map_4k_directory_steps_from_equal_views_and_directory_implies
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
         DomainView { threads: v.threads.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(choice->Directory_0), ..thread }), ..v }
     };
@@ -152,7 +152,7 @@ pub proof fn iommu_map_4k_leaf_steps_from_equal_views_implies_equal_views(u1: Ke
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         iommu_map_4k_leaf_step_pre(u1, cpu_id), iommu_map_4k_leaf_step(u1, n1, cpu_id),
         iommu_map_4k_leaf_step_pre(u2, cpu_id), iommu_map_4k_leaf_step(u2, n2, cpu_id),
@@ -161,17 +161,17 @@ pub proof fn iommu_map_4k_leaf_steps_from_equal_views_implies_equal_views(u1: Ke
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
-        let table = process.iommu_table->Some_0;
+        let process = v.processes[thread.owning_prc];
+        let table = process.it->Some_0;
         let progress = thread.syscall_progress->Some_0;
         let va = progress->IommuMap4k_va_range.view()[progress->IommuMap4k_mapped as int];
         let iova = progress->IommuMap4k_iova_range.view()[progress->IommuMap4k_mapped as int];
         DomainView {
             threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: iommu_map_4k_progress_after_leaf(thread.syscall_progress), ..thread }),
-            processes: v.processes.insert(thread.owning_proc, ProcessU {
-                iommu_table: Some(PageTableU { mapping_4k: table.mapping_4k.insert(iova, process.pagetable->Some_0.mapping_4k[va]), ..table }), ..process
+            processes: v.processes.insert(thread.owning_prc, ProcessU {
+                it: Some(PageTableU { mapping_4k: table.mapping_4k.insert(iova, process.pt->Some_0.mapping_4k[va]), ..table }), ..process
             }), ..v
         }
     };
@@ -190,12 +190,12 @@ pub proof fn iommu_map_4k_leaf_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
         iommu_map_4k_leaf_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+    let thread = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0];
     let progress = thread.syscall_progress->Some_0;
     let va = progress->IommuMap4k_va_range.view()[progress->IommuMap4k_mapped as int];
     reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_leaf_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    let entry = old_u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k[va];
-    assert(memory_view(old_u, a).pt_4k.dom().contains((thread.owning_proc, va)) && memory_view(old_u, a).pt_4k[(thread.owning_proc, va)] == entry.addr);
+    let entry = old_u.prc_mp[thread.owning_prc].pt->Some_0.mapping_4k[va];
+    assert(memory_view(old_u, a).pt_4k.dom().contains((thread.owning_prc, va)) && memory_view(old_u, a).pt_4k[(thread.owning_prc, va)] == entry.addr);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b); memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }
 
@@ -215,7 +215,7 @@ pub proof fn iommu_map_4k_exit_steps_from_equal_views_implies_equal_views(u1: Ke
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         iommu_map_4k_exit_step_pre(u1, cpu_id), iommu_map_4k_exit_step(u1, n1, cpu_id),
         iommu_map_4k_exit_step_pre(u2, cpu_id), iommu_map_4k_exit_step(u2, n2, cpu_id),
@@ -225,17 +225,17 @@ pub proof fn iommu_map_4k_exit_steps_from_equal_views_implies_equal_views(u1: Ke
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
-        let pagetable = process.pagetable->Some_0;
-        let windows = pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, thread.syscall_progress->Some_0->IommuMap4k_va_range);
+        let process = v.processes[thread.owning_prc];
+        let pagetable = process.pt->Some_0;
+        let windows = pagetable_window_locks_after_unlocking_range(pagetable.pt_window_locks, thread.syscall_progress->Some_0->IommuMap4k_va_range);
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
-            processes: v.processes.insert(thread.owning_proc, ProcessU {
-                lock_state: LockStateU::Unlocked, pagetable: Some(PageTableU { lock_state: pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }),
-                iommu_table: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.iommu_table->Some_0 }), ..process
+            processes: v.processes.insert(thread.owning_prc, ProcessU {
+                lock_state: LockStateU::Unlocked, pt: Some(PageTableU { lock_state: pagetable.lock_state.without_reader(cpu_id), pt_window_locks: windows, ..pagetable }),
+                it: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.it->Some_0 }), ..process
             }), ..v
         }
     };
@@ -263,18 +263,18 @@ pub proof fn iommu_map_4k_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: Cp
     requires
         kernel_u_ownership_wf(u1),
         steps_in_domain(u1, cpu_id, b),
-        u1.cpu_array[cpu_id as int].state is Running,
+        u1.cpu_arr[cpu_id as int].state is Running,
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures iommu_map_4k_syscall_result(u1, cpu_id, va, iova, range) == iommu_map_4k_syscall_result(u2, cpu_id, va, iova, range),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let cpu = u1.cpu_array[cpu_id as int];
-        let thread = u1.thread_map[cpu.current_thread->Some_0];
+        let cpu = u1.cpu_arr[cpu_id as int];
+        let thread = u1.thrd_mp[cpu.current_thrd->Some_0];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.threads.dom().contains(cpu.current_thread->Some_0) && v1.threads[cpu.current_thread->Some_0] == v2.threads[cpu.current_thread->Some_0]
-        &&& v1.processes.dom().contains(thread.owning_proc) && v1.processes[thread.owning_proc] == v2.processes[thread.owning_proc]
+        &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
+        &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 } // verus!

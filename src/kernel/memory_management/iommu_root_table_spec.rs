@@ -18,12 +18,12 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
         #![trigger irt.spec_index_iommu_root(bus, device, function)]
         pci_bdf_valid(bus, device, function) && irt.spec_index_iommu_root(bus, device, function) is Some ==> {
             let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            let it_ptr = prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0;
+            let it_ptr = prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0;
             &&& irt.spec_index_owner(bus, device, function) is Some
             &&& prc_mp.dom().contains(prc_ptr)
-            &&& prc_mp.spec_index(prc_ptr).view().iommu_table is Some
+            &&& prc_mp.spec_index(prc_ptr).view().it_ptr is Some
             &&& it_mp.dom().contains(it_ptr)
-            &&& it_mp.spec_index(it_ptr).view().proc_ptr == prc_ptr
+            &&& it_mp.spec_index(it_ptr).view().prc_ptr == prc_ptr
             &&& irt.spec_index_iommu_root(bus, device, function)->Some_0 == it_mp.spec_index(it_ptr).view().cr3
             &&& it_mp.spec_index(it_ptr).view().did is Some
             &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
@@ -36,7 +36,7 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
             let did = table.did->Some_0;
             let did_bdf = pci_bdf_of_did(did);
             &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.proc_ptr)
+            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.prc_ptr)
             &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
             &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
         }
@@ -53,7 +53,7 @@ pub proof fn process_iommu_root_table_wf_table_at(irt: IommuRootTable, prc_mp: P
             let did = table.did->Some_0;
             let did_bdf = pci_bdf_of_did(did);
             &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.proc_ptr)
+            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.prc_ptr)
             &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
             &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
         },
@@ -69,12 +69,12 @@ pub proof fn process_iommu_root_table_wf_function_at(irt: IommuRootTable, prc_mp
     ensures
         irt.spec_index_iommu_root(bus, device, function) is Some ==> {
             let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            let it_ptr = prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0;
+            let it_ptr = prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0;
             &&& irt.spec_index_owner(bus, device, function) is Some
             &&& prc_mp.dom().contains(prc_ptr)
-            &&& prc_mp.spec_index(prc_ptr).view().iommu_table is Some
+            &&& prc_mp.spec_index(prc_ptr).view().it_ptr is Some
             &&& it_mp.dom().contains(it_ptr)
-            &&& it_mp.spec_index(it_ptr).view().proc_ptr == prc_ptr
+            &&& it_mp.spec_index(it_ptr).view().prc_ptr == prc_ptr
             &&& irt.spec_index_iommu_root(bus, device, function).unwrap() == it_mp.spec_index(it_ptr).view().cr3
             &&& it_mp.spec_index(it_ptr).view().did is Some
             &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did

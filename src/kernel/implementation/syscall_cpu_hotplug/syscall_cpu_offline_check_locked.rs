@@ -28,7 +28,7 @@ pub(super) fn cpu_offline_check_locked(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& post.view().view() == pre.view().view()
-            &&& post.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }
+            &&& post.locking_thread() == RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }
             &&& post.being_killed() == pre.being_killed()
             &&& pre.locked() == false
             &&& cpu_lock_perm.state() is WriteLock
@@ -36,7 +36,7 @@ pub(super) fn cpu_offline_check_locked(
         }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).page_lock_map().dom().is_empty(),
@@ -60,9 +60,9 @@ pub(super) fn cpu_offline_check_locked(
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.owning_container == ctn_ptr
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
             &&& old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
         },
     ensures
@@ -89,7 +89,7 @@ pub(super) fn cpu_offline_check_locked(
         assert({
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(ctn_ptr))
-            &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).container_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
+            &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).ctn_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
         }) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr); };
         assert(page_ptr_2m_valid(ctn_ptr)) by { container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr); };
     }

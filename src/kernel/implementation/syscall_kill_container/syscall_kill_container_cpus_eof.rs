@@ -28,7 +28,7 @@ pub(crate) open spec fn kill_container_cpus_eof_transition_framing(
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
         &&& after.view().kernel_call_perm() == before.view().kernel_call_perm()
-        &&& after.view().view() == (CpuView { owning_container: target, container_depth: depth, ..before.view().view() })
+        &&& after.view().view() == (CpuView { owning_ctn: target, ctn_depth: depth, ..before.view().view() })
         &&& after.view().wf()
     }
     &&& post.cpu_set_mp.dom() == pre.cpu_set_mp.dom()
@@ -44,16 +44,16 @@ pub(crate) open spec fn kill_container_cpus_eof_transition_framing(
                 &&& after.being_killed() == before.being_killed()
                 &&& after.killer_info() == before.killer_info()
                 &&& after.locking_thread() == before.locking_thread()
-                &&& after.view().owning_container == before.view().owning_container
-                &&& after.view().container_depth == before.view().container_depth
+                &&& after.view().owning_ctn == before.view().owning_ctn
+                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == if key == source_set { before.view().owned_cpus.view().remove(moved) } else { before.view().owned_cpus.view().insert(moved) }
                 &&& after.view().owned_cpus.off_view() == if key == source_set { before.view().owned_cpus.off_view().remove(moved) }
                     else if closed { before.view().owned_cpus.off_view().insert(moved) } else { before.view().owned_cpus.off_view() }
             }
         }
     &&& post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr)
-    &&& new_table.owning_container == old_table.owning_container
-    &&& new_table.container_depth == old_table.container_depth
+    &&& new_table.owning_ctn == old_table.owning_ctn
+    &&& new_table.ctn_depth == old_table.ctn_depth
     &&& new_table.flags.entries_unchanged_except(&old_table.flags, moved)
     &&& !new_cell.view().requested
     &&& new_cell.view().index() == old_cell.view().index()
@@ -81,13 +81,13 @@ proof fn kill_container_cpus_eof_subsystems_inv(
         pre.ctn_mp.spec_index(source).view_rodata().view().cpu_set == source_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().cpu_set == target_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().depth == depth,
-        pre.ctn_mp.spec_index(source).view_ghost().owned_processes.view().is_empty(),
+        pre.ctn_mp.spec_index(source).view_ghost().owned_prcs.view().is_empty(),
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
         closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
-        pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
+        pre.cpu_arr.spec_index(moved).view().view().view().owning_ctn == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
         !(pre.cpu_arr.spec_index(moved).view().view().view().state is Running),
         flags_ptr == cpu_offline_flags_ptr(source),
@@ -122,13 +122,13 @@ proof fn kill_container_cpus_eof_process_management_inv(
         pre.ctn_mp.spec_index(source).view_rodata().view().cpu_set == source_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().cpu_set == target_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().depth == depth,
-        pre.ctn_mp.spec_index(source).view_ghost().owned_processes.view().is_empty(),
+        pre.ctn_mp.spec_index(source).view_ghost().owned_prcs.view().is_empty(),
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
         closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
-        pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
+        pre.cpu_arr.spec_index(moved).view().view().view().owning_ctn == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
         !(pre.cpu_arr.spec_index(moved).view().view().view().state is Running),
         flags_ptr == cpu_offline_flags_ptr(source),
@@ -166,13 +166,13 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
         pre.ctn_mp.spec_index(source).view_rodata().view().cpu_set == source_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().cpu_set == target_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().depth == depth,
-        pre.ctn_mp.spec_index(source).view_ghost().owned_processes.view().is_empty(),
+        pre.ctn_mp.spec_index(source).view_ghost().owned_prcs.view().is_empty(),
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
         closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
-        pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
+        pre.cpu_arr.spec_index(moved).view().view().view().owning_ctn == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
         !(pre.cpu_arr.spec_index(moved).view().view().view().state is Running),
         flags_ptr == cpu_offline_flags_ptr(source),
@@ -212,13 +212,13 @@ pub(crate) proof fn kill_container_cpus_eof(
         pre.ctn_mp.spec_index(source).view_rodata().view().cpu_set == source_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().cpu_set == target_set,
         pre.ctn_mp.spec_index(target).view_rodata().view().depth == depth,
-        pre.ctn_mp.spec_index(source).view_ghost().owned_processes.view().is_empty(),
+        pre.ctn_mp.spec_index(source).view_ghost().owned_prcs.view().is_empty(),
         pre.cpu_set_mp.dom().contains(source_set),
         pre.cpu_set_mp.dom().contains(target_set),
         pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.view().contains(moved),
         closed == pre.cpu_set_mp.spec_index(source_set).view().owned_cpus.off_view().contains(moved),
         !pre.cpu_set_mp.spec_index(target_set).view().owned_cpus.view().contains(moved),
-        pre.cpu_arr.spec_index(moved).view().view().view().owning_container == source,
+        pre.cpu_arr.spec_index(moved).view().view().view().owning_ctn == source,
         closed == pre.cpu_arr.spec_index(moved).view().view().view().state is Off,
         !(pre.cpu_arr.spec_index(moved).view().view().view().state is Running),
         flags_ptr == cpu_offline_flags_ptr(source),

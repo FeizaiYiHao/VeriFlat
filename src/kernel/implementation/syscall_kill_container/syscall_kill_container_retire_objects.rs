@@ -17,7 +17,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
             &&& shard_perms.dom().contains(i)
             &&& shard_perms[i].state() is WriteLock
             &&& shard_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: shard_perms[i].token() })
+            &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: shard_perms[i].token() })
             &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().view().queue.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
@@ -143,7 +143,7 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
+            &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_4k_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },
@@ -211,7 +211,7 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
+            &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_2m_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },
@@ -279,7 +279,7 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
+            &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_1g_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },

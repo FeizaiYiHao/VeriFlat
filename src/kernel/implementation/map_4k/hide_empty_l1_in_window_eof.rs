@@ -19,7 +19,7 @@ pub(super) open spec fn hide_empty_l1_in_window_eof_transition_framing(pre: Kern
     &&& new_c.mapping_1g() == old_c.mapping_1g()
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& new_c.lower.l2_entry(l2_ptr, target.2).addr == old_c.lower.l2_entry(l2_ptr, target.2).addr
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
@@ -211,7 +211,7 @@ pub(super) proof fn hide_empty_l1_in_window_eof_held_windows(pre: KernelK, post:
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.l2_page_map(p).entry_lock(i).l1_table()]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && (p, i) != (l2_ptr, spec_va2index(va).2)
+            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && (p, i) != (l2_ptr, spec_va2index(va).2)
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_page_map(p).entry_lock(i).l1_table(),
     ensures
         forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) && w != window_of(va)
@@ -260,13 +260,13 @@ pub(super) open spec fn hide_empty_l1_in_window_wlocked_eof_transition_framing(p
     &&& new_c.mapping_1g() == old_c.mapping_1g()
     &&& new_c.page_closure() == old_c.page_closure()
     &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& new_c.lower.l2_entry(l2_ptr, target.2).addr == old_c.lower.l2_entry(l2_ptr, target.2).addr
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_locking_thread(p, i) == old_c.lower.l2_locking_thread(p, i)
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_page_map(p).entry_lock(i).l1_table()]
-        old_c.lower.l2_perms.dom().contains(p) && (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_page_map(p).entry_lock(i).l1_table() == old_c.lower.l2_page_map(p).entry_lock(i).l1_table()
-    &&& new_c.lower.l2_perms.dom() == old_c.lower.l2_perms.dom()
+        old_c.lower.l2_tables.dom().contains(p) && (p, i) != (l2_ptr, target.2) ==> new_c.lower.l2_page_map(p).entry_lock(i).l1_table() == old_c.lower.l2_page_map(p).entry_lock(i).l1_table()
+    &&& new_c.lower.l2_tables.dom() == old_c.lower.l2_tables.dom()
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
         old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && (l4i, l3i, l2i) != target ==> new_c.spec_nonempty_l2(l4i, l3i, l2i) == old_c.spec_nonempty_l2(l4i, l3i, l2i)
     &&& new_c.spec_nonempty_l2(target.0, target.1, target.2) == Some(new_c.lower.l2_entry(l2_ptr, target.2))

@@ -54,7 +54,7 @@ pub fn take_over_dangling_caller(
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_empty(),
-        final(krnl).thrd_mp.spec_index(dangling_ptr).view().proc_linkedlist_node.is_init(),
+        final(krnl).thrd_mp.spec_index(dangling_ptr).view().prc_linkedlist_node.is_init(),
 {
     proof {
         thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, dangling_ptr);

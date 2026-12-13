@@ -40,8 +40,8 @@ pub open spec fn map_2m_label(l: StepLabel) -> bool {
 /// call's progress. The held state before a fill enter is inside `mmap_4k` (`in_mmap_4k`).
 pub open spec fn in_map_2m(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& cur_thread(u, c).syscall_progress->Some_0 is Mmap2m || cur_thread(u, c).syscall_progress->Some_0 is Unmap2m
 }
@@ -91,8 +91,8 @@ pub proof fn map_2m_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let ud = u.cpu_arr[d as int];
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
@@ -102,9 +102,9 @@ pub proof fn map_2m_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step); },
@@ -117,20 +117,20 @@ pub proof fn map_2m_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); },
         _ => {},
     }
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
-    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
 /// A 2M step keeps the kill frame: it changes only its own cpu, thread, and process's page table, and the quotas and cpu set
@@ -141,7 +141,7 @@ pub proof fn map_2m_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
 {
     reveal(kernel_u_cpu_ownership_wf);
     map_2m_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
@@ -162,8 +162,8 @@ pub proof fn map_2m_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); },
         _ => {},
     }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
 }
 
@@ -173,7 +173,7 @@ pub proof fn map_2m_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
@@ -183,9 +183,9 @@ pub proof fn map_2m_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-                implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+                implies u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step); },
@@ -198,9 +198,9 @@ pub proof fn map_2m_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-                implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+                implies u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); },
@@ -342,7 +342,7 @@ pub proof fn windows_grown_implies_fill_quotas_kept(u: KernelU, u2: KernelU, d: 
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_at(u2, c) && fill_quota_2m_at(u2, c) by {
         if c != d {
             assert(cpu_kept(u, u2, c));
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(cur_thread(u2, c) == cur_thread(u, c));
             assert(table_op(u, c));
             assert(table_filling(u, c));
@@ -388,7 +388,7 @@ pub proof fn windows_grown_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, d
 {
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(table_op(u, c));
             assert(table_filling(u, c));
             assert(table_op_holds_locks(u, c));
@@ -412,7 +412,7 @@ pub proof fn views_kept_off_writers_implies_fill_quota_2m_kept(u: KernelU, u2: K
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
         if c != d {
             assert(cpu_kept(u, u2, c));
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(cur_thread(u2, c) == cur_thread(u, c));
             assert(table_op(u, c));
             assert(table_filling(u, c));
@@ -433,7 +433,7 @@ pub proof fn tables_kept_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, d: 
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by {
         if c != d {
             assert(cpu_kept(u, u2, c));
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(cur_thread(u2, c) == cur_thread(u, c));
             assert(table_op(u, c) && table_filling(u, c));
             assert(table_view(u2, table_proc(u, c)) == table_view(u, table_proc(u, c)));
@@ -471,7 +471,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
     map_2m_step_implies_kill_frame(u, u2, l, d);
     kill_frames_implies_holder_refs_kept(u, u2, d);
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let p0 = cur_thread(u, d).owning_proc;
+    let p0 = cur_thread(u, d).owning_prc;
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d)); }
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
@@ -533,8 +533,8 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
         implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
         assert(table_view(u2, p).0 == table_present(u2, p));
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p)
-        implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
 }
 
 /// A leaf step of `d` inside a 2M call, mapping (`map`) or clearing the next 2M page `v` of its range, keeps the VA progress
@@ -549,7 +549,7 @@ proof fn map_2m_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
         map ==> !table_pagetable(u, d).mapping_2m.dom().contains(v),
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != table_proc(u, d) ==> table_maps(u2, p) == table_maps(u, p),
         table_pagetable(u2, d).mapping_4k == table_pagetable(u, d).mapping_4k, table_pagetable(u2, d).mapping_1g == table_pagetable(u, d).mapping_1g,
-        u2.process_map[table_proc(u, d)].iommu_table == u.process_map[table_proc(u, d)].iommu_table, table_proc(u2, d) == table_proc(u, d),
+        u2.prc_mp[table_proc(u, d)].it == u.prc_mp[table_proc(u, d)].it, table_proc(u2, d) == table_proc(u, d),
         map ==> table_pagetable(u2, d).mapping_2m.dom() == table_pagetable(u, d).mapping_2m.dom().insert(v),
         !map ==> table_pagetable(u2, d).mapping_2m.dom() == table_pagetable(u, d).mapping_2m.dom().remove(v),
         forall|va: VAddr| #![trigger table_pagetable(u2, d).mapping_2m[va]] va != v ==> table_pagetable(u2, d).mapping_2m[va] == table_pagetable(u, d).mapping_2m[va],
@@ -564,7 +564,7 @@ proof fn map_2m_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
     assert(table_windows(u, p0)[WindowVa { va: v }] == (LockStateU::WriteLocked { writer: d }));
     assert(table_lock(u, p0).read_held_by(d));
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c));
         assert(sharer_vas(u, c) && table_progress(u2, c) == table_progress(u, c));
@@ -578,14 +578,14 @@ proof fn map_2m_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: CpuId, 
             let rt = sharer_target_range(u, c);
             if ch != p0 { assert(table_maps(u2, ch) == table_maps(u, ch)); }
             assert forall|k: int| #![trigger rt.view()[k]] sharer_shared(u2, c) <= k < r.len && !(table_progress(u2, c) is IpcPages)
-                implies !u2.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
-                assert(!u.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]));
+                implies !u2.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
+                assert(!u.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]));
             };
         }
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_op(u, c) && table_op_vas(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c));
             if table_proc(u, c) != p0 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
@@ -639,7 +639,7 @@ pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel,
             reveal(unmap_2m_enter_step_pre); reveal(unmap_2m_enter_step);
             let pt = table_pagetable(u2, d);
             assert forall|k: int| #![trigger range_2m.view()[k]] 0 <= k < range_2m.len implies pt.mapping_2m.dom().contains(range_2m.view()[k]) && !pt.mapping_2m[range_2m.view()[k]].is_io by {
-                assert(u.process_map[cur_thread(u, d).owning_proc].pagetable->Some_0.mapping_2m.dom().contains(range_2m.view()[k]));
+                assert(u.prc_mp[cur_thread(u, d).owning_prc].pt->Some_0.mapping_2m.dom().contains(range_2m.view()[k]));
             };
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
@@ -710,7 +710,7 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
         },
         StepLabel::Map2mDirectory => {
             reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step);
-            assert(u.thread_map.dom().contains(u.cpu_array[d as int].current_thread->Some_0));
+            assert(u.thrd_mp.dom().contains(u.cpu_arr[d as int].current_thrd->Some_0));
             assert(table_op(u, d));
             assert(table_filling(u, d));
             assert(table_op_holds_locks(u, d));
@@ -782,7 +782,7 @@ pub proof fn table_invariants_implies_map_2m_never_blocked(u: KernelU, c: CpuId)
     reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_exit_step_pre);
     reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_refund_step_pre);
     assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog is Mmap2m {
         let r = prog->Mmap2m_range;

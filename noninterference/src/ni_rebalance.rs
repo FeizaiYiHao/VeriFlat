@@ -36,7 +36,7 @@ pub proof fn rebalance_pull_steps_from_equal_views_implies_equal_views(u1: Kerne
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         rebalance_pull_step_pre(u1, cpu_id), rebalance_pull_step(u1, n1, cpu_id),
         rebalance_pull_step_pre(u2, cpu_id), rebalance_pull_step(u2, n2, cpu_id),
@@ -45,14 +45,14 @@ pub proof fn rebalance_pull_steps_from_equal_views_implies_equal_views(u1: Kerne
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_container;
+        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_ctn;
         let c = v.containers[ctn_ptr];
-        let queues = c.scheduler;
+        let queues = c.run_queues;
         let victim = first_nonempty_shard(queues, 0, cpu_id)->Some_0;
         let thread = queues[victim as int][0];
         DomainView {
             containers: v.containers.insert(ctn_ptr, ContainerU {
-                scheduler: queues.update(victim as int, queues[victim as int].skip(1)).update(cpu_id as int, queues[cpu_id as int].push(thread)), ..c
+                run_queues: queues.update(victim as int, queues[victim as int].skip(1)).update(cpu_id as int, queues[cpu_id as int].push(thread)), ..c
             }),
             threads: v.threads.insert(thread, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, ..v.threads[thread] }), ..v
         }
@@ -94,7 +94,7 @@ pub proof fn orphan_pull_steps_from_equal_views_implies_equal_views(u1: KernelU,
     cursor: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         rebalance_orphan_pull_step_pre(u1, cpu_id, cursor), rebalance_orphan_pull_step(u1, n1, cpu_id, cursor),
         rebalance_orphan_pull_step_pre(u2, cpu_id, cursor), rebalance_orphan_pull_step(u2, n2, cpu_id, cursor),
@@ -103,19 +103,19 @@ pub proof fn orphan_pull_steps_from_equal_views_implies_equal_views(u1: KernelU,
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, victim: CpuId| {
-        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_container;
+        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_ctn;
         let c = v.containers[ctn_ptr];
-        let queues = c.scheduler;
+        let queues = c.run_queues;
         let thread = queues[victim as int][0];
         DomainView {
             containers: v.containers.insert(ctn_ptr, ContainerU {
-                scheduler: queues.update(victim as int, queues[victim as int].skip(1)).update(cpu_id as int, queues[cpu_id as int].push(thread)), ..c
+                run_queues: queues.update(victim as int, queues[victim as int].skip(1)).update(cpu_id as int, queues[cpu_id as int].push(thread)), ..c
             }),
             threads: v.threads.insert(thread, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, ..v.threads[thread] }), ..v
         }
     };
-    let ctn = u1.cpu_array[cpu_id as int].owning_container;
-    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    let ctn = u1.cpu_arr[cpu_id as int].owning_ctn;
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
     assert(orphan_victim(u1, ctn, cursor, cpu_id) == orphan_victim(u2, ctn, cursor, cpu_id)) by {
         equal_views_implies_equal_first_orphan_shard(u1, u2, b, ctn, cursor as int, cpu_id); equal_views_implies_equal_first_orphan_shard(u1, u2, b, ctn, 0, cpu_id);
     };
@@ -167,14 +167,14 @@ pub proof fn rebalance_pull_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: 
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let cpu = u1.cpu_array[cpu_id as int];
+        let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.containers.dom().contains(cpu.owning_container) && v1.containers[cpu.owning_container] == v2.containers[cpu.owning_container]
+        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let queues = u1.container_map[u1.cpu_array[cpu_id as int].owning_container].scheduler;
+        let queues = u1.ctn_mp[u1.cpu_arr[cpu_id as int].owning_ctn].run_queues;
         let victim = first_nonempty_shard(queues, 0, cpu_id)->Some_0;
         let head = queues[victim as int][0];
         index_valid(NUM_CPUS, victim) && queues[victim as int].len() > 0

@@ -33,9 +33,9 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
         &&& new_c.killer_info() == old_c.killer_info()
         &&& new_c.control() == old_c.control()
         &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
-        &&& new_c.view() == (Container { children: new_c.view().children, owned_pages: new_c.view().owned_pages, ..old_c.view() })
+        &&& new_c.view() == (Container { children: new_c.view().children, owned_pgs: new_c.view().owned_pgs, ..old_c.view() })
         &&& c != parent_ptr ==> new_c.view().children == old_c.view().children
-        &&& new_c.view().owned_pages.view() == if c == owner_ptr { old_c.view().owned_pages.view().union(target.view().owned_pages.view()) } else { old_c.view().owned_pages.view() }
+        &&& new_c.view().owned_pgs.view() == if c == owner_ptr { old_c.view().owned_pgs.view().union(target.view().owned_pgs.view()) } else { old_c.view().owned_pgs.view() }
         &&& new_c.view_ghost() == (ContainerGhost { subtree_set: new_c.view_ghost().subtree_set, ..old_c.view_ghost() })
         &&& new_c.view_ghost().subtree_set.view()
             == if target.view().uppertree_seq.view().contains(c) { old_c.view_ghost().subtree_set.view().remove(ctn_ptr) } else { old_c.view_ghost().subtree_set.view() }
@@ -43,30 +43,30 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
     &&& post.ctn_mp.spec_index(parent_ptr).view().children.view() == pre.ctn_mp.spec_index(parent_ptr).view().children.view().remove_value(ctn_ptr)
     &&& post.ctn_mp.spec_index(parent_ptr).view().children.map() == pre.ctn_mp.spec_index(parent_ptr).view().children.map().remove(target.view().parent_linkedlist_node.addr())
     &&& post.sched_mp.perms_wf()
-    &&& post.sched_mp.dom() == pre.sched_mp.dom().remove(ro.scheduler)
+    &&& post.sched_mp.dom() == pre.sched_mp.dom().remove(ro.sched_ptr)
     &&& forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)] post.sched_mp.dom().contains(s) ==> post.sched_mp.spec_index(s) == pre.sched_mp.spec_index(s)
     &&& post.cpu_set_mp.perms_wf()
     &&& post.cpu_set_mp.dom() == pre.cpu_set_mp.dom().remove(ro.cpu_set)
     &&& forall|s: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(s)] post.cpu_set_mp.dom().contains(s) ==> post.cpu_set_mp.spec_index(s) == pre.cpu_set_mp.spec_index(s)
     &&& forall|s: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.lock_id_by_key(s)] post.cpu_set_mp.dom().contains(s) ==> post.cpu_set_mp.lock_id_by_key(s) == pre.cpu_set_mp.lock_id_by_key(s)
     &&& post.pcid_allc_mp.perms_wf()
-    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allocator)
+    &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allc_ptr)
     &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a)
     &&& post.cpu_offline_mp.perms_wf()
     &&& post.cpu_offline_mp.dom() == pre.cpu_offline_mp.dom().remove(cpu_offline_flags_ptr(ctn_ptr))
     &&& forall|f: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(f)]
         post.cpu_offline_mp.dom().contains(f) ==> post.cpu_offline_mp.spec_index(f) == pre.cpu_offline_mp.spec_index(f)
     &&& post.allc_4k_mp.perms_wf()
-    &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().remove(ro.allocator_ptr_4k)
+    &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().remove(ro.allc_ptr_4k)
     &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)]
-        post.allc_4k_mp.dom().contains(a) && a != owner_ro.allocator_ptr_4k ==> post.allc_4k_mp.spec_index(a) == pre.allc_4k_mp.spec_index(a)
+        post.allc_4k_mp.dom().contains(a) && a != owner_ro.allc_ptr_4k ==> post.allc_4k_mp.spec_index(a) == pre.allc_4k_mp.spec_index(a)
     &&& ({
-        let pre_allocator = pre.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k);
-        let post_allocator = post.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k);
+        let pre_allocator = pre.allc_4k_mp.spec_index(owner_ro.allc_ptr_4k);
+        let post_allocator = post.allc_4k_mp.spec_index(owner_ro.allc_ptr_4k);
         let pre_pool = pre_allocator.global_pool.view();
         let post_pool = post_allocator.global_pool.view();
         &&& post_allocator.wf()
-        &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 5
+        &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + 5
         &&& post_allocator.quota.view() == (AllocatorQuota { value: (pre_allocator.quota.view().value + 5) as usize, ..pre_allocator.quota.view() })
         &&& post_allocator.quota.locking_thread() == pre_allocator.quota.locking_thread()
         &&& post_allocator.quota.is_init()
@@ -80,19 +80,19 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
         }
         &&& post_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()
         &&& post_allocator.cpu_caches == pre_allocator.cpu_caches
-        &&& post_allocator.owning_container == pre_allocator.owning_container
+        &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
     })
     &&& post.allc_2m_mp.perms_wf()
-    &&& post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().remove(ro.allocator_ptr_2m)
+    &&& post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().remove(ro.allc_ptr_2m)
     &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a)]
-        post.allc_2m_mp.dom().contains(a) && a != owner_ro.allocator_ptr_2m ==> post.allc_2m_mp.spec_index(a) == pre.allc_2m_mp.spec_index(a)
+        post.allc_2m_mp.dom().contains(a) && a != owner_ro.allc_ptr_2m ==> post.allc_2m_mp.spec_index(a) == pre.allc_2m_mp.spec_index(a)
     &&& ({
-        let pre_allocator = pre.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m);
-        let post_allocator = post.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m);
+        let pre_allocator = pre.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m);
+        let post_allocator = post.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m);
         let pre_pool = pre_allocator.global_pool.view();
         let post_pool = post_allocator.global_pool.view();
         &&& post_allocator.wf()
-        &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 2
+        &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + 2
         &&& post_allocator.quota.view() == (AllocatorQuota { value: (pre_allocator.quota.view().value + 2) as usize, ..pre_allocator.quota.view() })
         &&& post_allocator.quota.locking_thread() == pre_allocator.quota.locking_thread()
         &&& post_allocator.quota.is_init()
@@ -106,10 +106,10 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
         }
         &&& post_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()
         &&& post_allocator.cpu_caches == pre_allocator.cpu_caches
-        &&& post_allocator.owning_container == pre_allocator.owning_container
+        &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
     })
     &&& post.allc_1g_mp.perms_wf()
-    &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().remove(ro.allocator_ptr_1g)
+    &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().remove(ro.allc_ptr_1g)
     &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)] post.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a) == pre.allc_1g_mp.spec_index(a)
     &&& page_array_wf(post.pg_arr)
     &&& forall|i: PageIndex| #![trigger post.pg_arr.spec_index(i)]
@@ -120,8 +120,8 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
         &&& post_page.is_init() == pre_page.is_init()
         &&& post_page.locking_thread() == pre_page.locking_thread()
         &&& post_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-        &&& post_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(owner_ro.allocator_ptr_4k), state: FreePageAllocatorState::GlobalList },
-            owning_container: owner_ptr, free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
+        &&& post_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(owner_ro.allc_ptr_4k), state: FreePageAllocatorState::GlobalList },
+            owning_ctn: owner_ptr, free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
     }
     &&& forall|k: int| #![trigger heads[k]] 0 <= k < 2 ==> {
         let pre_page = pre.pg_arr.spec_index(heads[k]).view();
@@ -129,8 +129,8 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
         &&& post_page.is_init() == pre_page.is_init()
         &&& post_page.locking_thread() == pre_page.locking_thread()
         &&& post_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-        &&& post_page.view() == (Page { state: PageState::Free2m { allocator_ptr: Ghost(owner_ro.allocator_ptr_2m), state: FreePageAllocatorState::GlobalList },
-            owning_container: owner_ptr, free_list_node_storage: post_page.view().free_list_node_storage, perm_2m: post_page.view().perm_2m, ..pre_page.view() })
+        &&& post_page.view() == (Page { state: PageState::Free2m { allc_ptr: Ghost(owner_ro.allc_ptr_2m), state: FreePageAllocatorState::GlobalList },
+            owning_ctn: owner_ptr, free_list_node_storage: post_page.view().free_list_node_storage, perm_2m: post_page.view().perm_2m, ..pre_page.view() })
     }
 }
 

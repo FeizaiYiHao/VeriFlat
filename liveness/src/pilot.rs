@@ -7,16 +7,16 @@ use veriflat_syscall_alloc_quota::syscall_alloc_quota::syscall_alloc_quota_spec:
 
 verus! {
 /// The running thread of cpu `c`.
-pub open spec fn cur_thread(u: KernelU, c: CpuId) -> ThreadU { u.thread_map[u.cpu_array[c as int].current_thread->Some_0] }
+pub open spec fn cur_thread(u: KernelU, c: CpuId) -> ThreadU { u.thrd_mp[u.cpu_arr[c as int].current_thrd->Some_0] }
 
 /// What a step of another cpu must leave alone for `c`: its cpu entry and its running thread.
-pub open spec fn cpu_slice(u: KernelU, c: CpuId) -> (CpuU, ThreadU) { (u.cpu_array[c as int], cur_thread(u, c)) }
+pub open spec fn cpu_slice(u: KernelU, c: CpuId) -> (CpuU, ThreadU) { (u.cpu_arr[c as int], cur_thread(u, c)) }
 
 /// `c` is inside endpoint creation: its cpu is write-locked and its running thread records `NewEndpoint` progress.
 pub open spec fn in_new_endpoint(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& cur_thread(u, c).syscall_progress->Some_0 is NewEndpoint
 }
@@ -25,11 +25,11 @@ pub open spec fn in_new_endpoint(u: KernelU, c: CpuId) -> bool {
 /// and is write-locked since the hold step.
 pub open spec fn in_mmap_4k(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some ==> cur_thread(u, c).syscall_progress->Some_0 is Mmap4k
     &&& cur_thread(u, c).syscall_progress is None ==> cur_thread(u, c).lock_state == (LockStateU::WriteLocked { writer: c })
-        && u.cpu_array[c as int].lock_state == (LockStateU::WriteLocked { writer: c })
+        && u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: c })
 }
 
 /// `c` is inside a multi-step pilot syscall (`alloc_quota_4k` is a single step and has no inside).
@@ -64,34 +64,34 @@ pub open spec fn alloc_taken(amount: usize) -> spec_fn(StepLabel) -> bool { |l: 
 
 /// Container `ctn` is unlocked and has no concrete lock owner.
 pub open spec fn container_unlocked(u: KernelU, ctn: RwLockContainerPtr) -> bool {
-    u.container_map[ctn].lock_state is Unlocked && u.container_map[ctn].lock_process_owner is None
+    u.ctn_mp[ctn].lock_state is Unlocked && u.ctn_mp[ctn].write_owner is None
 }
 
 /// `alloc_quota_4k` of a process at depth `depth` in container `ctn` would return `ErrorContainerLockOrderConflict`:
 /// `ctn` is write-held by a live owner below that depth.
 pub open spec fn lock_order_conflict(u: KernelU, ctn: RwLockContainerPtr, depth: usize) -> bool {
-    u.container_map[ctn].lock_process_owner is Some && u.container_map[ctn].lock_process_owner->Some_0 < LockOwnerId::Some(depth)
+    u.ctn_mp[ctn].write_owner is Some && u.ctn_mp[ctn].write_owner->Some_0 < LockOwnerId::Some(depth)
 }
 
 /// Every cpu inside endpoint creation write-holds its container, its process, and its running thread, and records a
 /// valid descriptor index.
 pub open spec fn new_endpoint_locks_held(u: KernelU) -> bool {
-    forall|x: CpuId| #![trigger u.cpu_array[x as int]] in_new_endpoint(u, x) ==> {
-        let cpu = u.cpu_array[x as int];
-        &&& u.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& u.process_map[cpu.current_process->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] in_new_endpoint(u, x) ==> {
+        let cpu = u.cpu_arr[x as int];
+        &&& u.ctn_mp[cpu.owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+        &&& u.prc_mp[cpu.current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
         &&& cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& edp_idx_valid(cur_thread(u, x).syscall_progress->Some_0->NewEndpoint_slot)
+        &&& edp_idx_valid(cur_thread(u, x).syscall_progress->Some_0->NewEndpoint_edp_idx)
     }
 }
 
 /// A concrete owner of container `ctn` is the cpu that write-holds it inside endpoint creation of its own container.
 pub open spec fn container_owner_held(u: KernelU, ctn: RwLockContainerPtr) -> bool {
-    let x = u.container_map[ctn].lock_state->WriteLocked_writer;
-    u.container_map[ctn].lock_process_owner is Some ==> {
-        &&& u.container_map[ctn].lock_state is WriteLocked
+    let x = u.ctn_mp[ctn].lock_state->WriteLocked_writer;
+    u.ctn_mp[ctn].write_owner is Some ==> {
+        &&& u.ctn_mp[ctn].lock_state is WriteLocked
         &&& in_new_endpoint(u, x)
-        &&& u.cpu_array[x as int].owning_container == ctn
+        &&& u.cpu_arr[x as int].owning_ctn == ctn
     }
 }
 
@@ -104,10 +104,10 @@ pub proof fn pilot_own_step_implies_measure_decreases(u: KernelU, u2: KernelU, l
         in_new_endpoint(u2, c) ==> l is NewEndpointEnter,
         l is NewEndpointEnter ==> {
             &&& in_new_endpoint(u2, c)
-            &&& u2.cpu_array[c as int].owning_container == u.cpu_array[c as int].owning_container
-            &&& u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process
+            &&& u2.cpu_arr[c as int].owning_ctn == u.cpu_arr[c as int].owning_ctn
+            &&& u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc
             &&& cur_thread(u2, c).lock_state == (LockStateU::WriteLocked { writer: c })
-            &&& edp_idx_valid(cur_thread(u2, c).syscall_progress->Some_0->NewEndpoint_slot)
+            &&& edp_idx_valid(cur_thread(u2, c).syscall_progress->Some_0->NewEndpoint_edp_idx)
         },
         in_pilot(u, c) ==> !(l is NewEndpointEnter) && (in_pilot(u2, c) ==> pilot_measure(u2, c) < pilot_measure(u, c)),
         in_new_endpoint(u, c) ==> l is NewEndpointFinish,
@@ -133,13 +133,13 @@ pub proof fn pilot_own_step_implies_measure_decreases(u: KernelU, u2: KernelU, l
 pub proof fn pilot_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
     requires kernel_u_ownership_wf(u), pilot_label(l), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
     ensures
-        u2.cpu_array[c as int] == u.cpu_array[c as int],
-        u.cpu_array[c as int].current_thread is Some ==> cur_thread(u2, c) == cur_thread(u, c),
-        cpu_slice(u2, c) == cpu_slice(u, c) || u.cpu_array[c as int].current_thread is None,
+        u2.cpu_arr[c as int] == u.cpu_arr[c as int],
+        u.cpu_arr[c as int].current_thrd is Some ==> cur_thread(u2, c) == cur_thread(u, c),
+        cpu_slice(u2, c) == cpu_slice(u, c) || u.cpu_arr[c as int].current_thrd is None,
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let uc = u.cpu_array[c as int];
-    let ud = u.cpu_array[d as int];
+    let uc = u.cpu_arr[c as int];
+    let ud = u.cpu_arr[d as int];
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
@@ -153,8 +153,8 @@ pub proof fn pilot_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kernel
         StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); },
         _ => {},
     }
-    if uc.current_thread is Some && ud.current_thread is Some && uc.current_thread == ud.current_thread {
-        assert(u.thread_map[uc.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: c }));
+    if uc.current_thrd is Some && ud.current_thrd is Some && uc.current_thrd == ud.current_thrd {
+        assert(u.thrd_mp[uc.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: c }));
     }
 }
 
@@ -163,14 +163,14 @@ pub proof fn pilot_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kernel
 pub proof fn pilot_step_implies_container_lock_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, ctn: RwLockContainerPtr)
     requires kernel_u_ownership_wf(u), pilot_label(l), labeled_step(l, u, u2, d),
     ensures ({
-        let o = u.container_map[ctn];
-        let n = u2.container_map[ctn];
-        let cpu = u.cpu_array[d as int];
-        if l is NewEndpointEnter && ctn == cpu.owning_container {
-            n.lock_state == (LockStateU::WriteLocked { writer: d }) && n.lock_process_owner == Some(LockOwnerId::Some(u.process_map[cpu.current_process->Some_0].depth))
-        } else if l is NewEndpointFinish && ctn == cpu.owning_container {
+        let o = u.ctn_mp[ctn];
+        let n = u2.ctn_mp[ctn];
+        let cpu = u.cpu_arr[d as int];
+        if l is NewEndpointEnter && ctn == cpu.owning_ctn {
+            n.lock_state == (LockStateU::WriteLocked { writer: d }) && n.write_owner == Some(LockOwnerId::Some(u.prc_mp[cpu.current_prc->Some_0].depth))
+        } else if l is NewEndpointFinish && ctn == cpu.owning_ctn {
             container_unlocked(u2, ctn)
-        } else { n.lock_state == o.lock_state && n.lock_process_owner == o.lock_process_owner }
+        } else { n.lock_state == o.lock_state && n.write_owner == o.write_owner }
     }),
 {
     match l {
@@ -193,11 +193,11 @@ pub proof fn pilot_step_implies_container_lock_frame(u: KernelU, u2: KernelU, l:
 pub proof fn pilot_step_implies_process_lock_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, prc: RwLockProcessPtr)
     requires kernel_u_ownership_wf(u), pilot_label(l), labeled_step(l, u, u2, d),
     ensures ({
-        let n = u2.process_map[prc].lock_state;
-        let cpu = u.cpu_array[d as int];
-        if l is NewEndpointEnter && prc == cpu.current_process->Some_0 { n == (LockStateU::WriteLocked { writer: d }) }
-        else if l is NewEndpointFinish && prc == cpu.current_process->Some_0 { n is Unlocked }
-        else { n == u.process_map[prc].lock_state }
+        let n = u2.prc_mp[prc].lock_state;
+        let cpu = u.cpu_arr[d as int];
+        if l is NewEndpointEnter && prc == cpu.current_prc->Some_0 { n == (LockStateU::WriteLocked { writer: d }) }
+        else if l is NewEndpointFinish && prc == cpu.current_prc->Some_0 { n is Unlocked }
+        else { n == u.prc_mp[prc].lock_state }
     }),
 {
     match l {
@@ -221,24 +221,24 @@ pub proof fn pilot_step_implies_new_endpoint_locks_held(u: KernelU, u2: KernelU,
     ensures new_endpoint_locks_held(u2),
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] in_new_endpoint(u2, x) implies {
-        let cpu = u2.cpu_array[x as int];
-        &&& u2.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& u2.process_map[cpu.current_process->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] in_new_endpoint(u2, x) implies {
+        let cpu = u2.cpu_arr[x as int];
+        &&& u2.ctn_mp[cpu.owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+        &&& u2.prc_mp[cpu.current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
         &&& cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_slot)
+        &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_edp_idx)
     } by {
-        let cx = u.cpu_array[x as int];
-        let cd = u.cpu_array[d as int];
-        pilot_step_implies_container_lock_frame(u, u2, l, d, cx.owning_container);
-        pilot_step_implies_process_lock_frame(u, u2, l, d, cx.current_process->Some_0);
+        let cx = u.cpu_arr[x as int];
+        let cd = u.cpu_arr[d as int];
+        pilot_step_implies_container_lock_frame(u, u2, l, d, cx.owning_ctn);
+        pilot_step_implies_process_lock_frame(u, u2, l, d, cx.current_prc->Some_0);
         if x != d {
             pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x);
             assert(in_new_endpoint(u, x));
             if l is NewEndpointEnter { reveal(new_endpoint_enter_step_pre); }
             if l is NewEndpointFinish {
                 reveal(new_endpoint_exit_step_pre);
-                assert(in_new_endpoint(u, d) && u.cpu_array[d as int] == cd);
+                assert(in_new_endpoint(u, d) && u.cpu_arr[d as int] == cd);
             }
         }
     };
@@ -251,8 +251,8 @@ pub proof fn pilot_step_implies_container_owner_held(u: KernelU, u2: KernelU, l:
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);
     pilot_step_implies_container_lock_frame(u, u2, l, d, ctn);
-    let x = u.container_map[ctn].lock_state->WriteLocked_writer;
-    if u.container_map[ctn].lock_process_owner is Some && x != d { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x); }
+    let x = u.ctn_mp[ctn].lock_state->WriteLocked_writer;
+    if u.ctn_mp[ctn].write_owner is Some && x != d { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x); }
 }
 
 /// The cpu `c` inside endpoint creation can finish when `new_endpoint_locks_held` holds.
@@ -262,7 +262,7 @@ pub proof fn new_endpoint_locks_held_implies_finish_enabled(u: KernelU, c: CpuId
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(new_endpoint_exit_step_pre);
-    assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
 }
 
 /// A pilot step that does not let a process shallower than `depth` enter endpoint creation in container `ctn` keeps
@@ -270,14 +270,14 @@ pub proof fn new_endpoint_locks_held_implies_finish_enabled(u: KernelU, c: CpuId
 pub proof fn pilot_step_implies_no_lock_order_conflict_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, ctn: RwLockContainerPtr, depth: usize)
     requires
         kernel_u_ownership_wf(u), pilot_label(l), labeled_step(l, u, u2, d), !lock_order_conflict(u, ctn, depth),
-        l is NewEndpointEnter && u.cpu_array[d as int].owning_container == ctn ==> u.process_map[u.cpu_array[d as int].current_process->Some_0].depth >= depth,
+        l is NewEndpointEnter && u.cpu_arr[d as int].owning_ctn == ctn ==> u.prc_mp[u.cpu_arr[d as int].current_prc->Some_0].depth >= depth,
     ensures !lock_order_conflict(u2, ctn, depth),
 { pilot_step_implies_container_lock_frame(u, u2, l, d, ctn); }
 
 /// Without a lock-order conflict for the depth of its process, `alloc_quota_4k` on cpu `w` does not return
 /// `ErrorContainerLockOrderConflict`.
 pub proof fn no_lock_order_conflict_implies_alloc_quota_4k_result_not_conflict(u: KernelU, w: CpuId, amount: usize)
-    requires !lock_order_conflict(u, u.cpu_array[w as int].owning_container, u.process_map[u.cpu_array[w as int].current_process->Some_0].depth),
+    requires !lock_order_conflict(u, u.cpu_arr[w as int].owning_ctn, u.prc_mp[u.cpu_arr[w as int].current_prc->Some_0].depth),
     ensures alloc_quota_4k_syscall_result(u, w, amount) != RetValueType::ErrorContainerLockOrderConflict,
 {}
 
@@ -288,14 +288,14 @@ pub proof fn unmap_4k_flush_pre_and_cpu_set_read_implies_flush_stutter(u: Kernel
     requires
         unmap_4k_flush_step_pre(u, c),
         TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < cur_thread(u, c).syscall_progress->Some_0->Unmap4k_range.len,
-        u.container_map[cur_thread(u, c).owning_container].cpu_set_lock.read_held_by(c),
+        u.ctn_mp[cur_thread(u, c).owning_ctn].cpu_set_lock.read_held_by(c),
     ensures labeled_step(StepLabel::Unmap4kTlbFlush, u, u, c),
 {
     reveal(unmap_4k_flush_step_pre);
     reveal(current_process_tlb_flush_step);
-    let ctn = cur_thread(u, c).owning_container;
-    let lock = u.container_map[ctn].cpu_set_lock;
+    let ctn = cur_thread(u, c).owning_ctn;
+    let lock = u.ctn_mp[ctn].cpu_set_lock;
     assert(lock.with_reader(c) == lock) by { assert(lock.readers().insert(c) =~= lock->readers); };
-    assert(u.container_map.insert(ctn, ContainerU { cpu_set_lock: lock.with_reader(c), ..u.container_map[ctn] }) =~= u.container_map);
+    assert(u.ctn_mp.insert(ctn, ContainerU { cpu_set_lock: lock.with_reader(c), ..u.ctn_mp[ctn] }) =~= u.ctn_mp);
 }
 } // verus!

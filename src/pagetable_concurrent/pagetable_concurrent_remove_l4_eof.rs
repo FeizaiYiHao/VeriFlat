@@ -8,8 +8,8 @@ impl WholePageTable {
     #[verifier::opaque]
     pub open spec fn remove_l4_entry_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr) -> bool {
         &&& post.lower == pre.lower
-        &&& post.higher == (PageTableHigher { l4_table: post.higher.l4_table, l3_rev_map: post.higher.l3_rev_map, l3_tables: post.higher.l3_tables, ..pre.higher })
-        &&& post.higher.l3_rev_map.view() == pre.higher.l3_rev_map.view().remove(target_l3_p)
+        &&& post.higher == (PageTableHigher { l4_table: post.higher.l4_table, l3_rev_mp: post.higher.l3_rev_mp, l3_tables: post.higher.l3_tables, ..pre.higher })
+        &&& post.higher.l3_rev_mp.view() == pre.higher.l3_rev_mp.view().remove(target_l3_p)
         &&& post.higher.l3_tables.view() == pre.higher.l3_tables.view().remove(target_l3_p)
         &&& post.higher.l4_table.view() =~= pre.higher.l4_table.view().insert(pre.cr3(), post.higher.l4_table.view().spec_index(pre.cr3()))
         &&& post.higher.l4_table.view().dom() =~= pre.higher.l4_table.view().dom()
@@ -129,7 +129,7 @@ impl WholePageTable {
         };
     }
 
-    /// EOF closure of `remove_l4_entry`: every 4K walk resolves as before; the cleared root entry held no L3 entry.
+    /// EOF closure of `remove_l4_entry`: every 4K walk resolves as before; the cleared L4 entry held no L3 entry.
     proof fn remove_l4_entry_eof_resolve_4k(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),
@@ -147,7 +147,7 @@ impl WholePageTable {
         reveal(PageTableHigher::disjoint_l4); broadcast use PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq;
     }
 
-    /// EOF closure of `remove_l4_entry`: every 2M walk resolves as before; the cleared root entry held no L3 entry.
+    /// EOF closure of `remove_l4_entry`: every 2M walk resolves as before; the cleared L4 entry held no L3 entry.
     proof fn remove_l4_entry_eof_resolve_2m(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),
@@ -200,7 +200,7 @@ impl WholePageTable {
         };
     }
 
-    /// EOF closure of `remove_l4_entry`: window lock owners. No window hangs under the cleared root entry and the
+    /// EOF closure of `remove_l4_entry`: window lock owners. No window hangs under the cleared L4 entry and the
     /// window half is unchanged.
     proof fn remove_l4_entry_eof_window_locked_by_thread(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
@@ -221,7 +221,7 @@ impl WholePageTable {
         broadcast use PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq;
     }
 
-    /// EOF closure of `remove_l4_entry`: the cleared root entry and the freed L3 page leave the non-empty chain; the rest is unchanged.
+    /// EOF closure of `remove_l4_entry`: the cleared L4 entry and the freed L3 page leave the non-empty chain; the rest is unchanged.
     pub(super) proof fn remove_l4_entry_eof_nonempty_chain(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),

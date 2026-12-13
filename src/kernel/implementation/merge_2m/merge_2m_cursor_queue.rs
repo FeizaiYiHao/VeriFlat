@@ -7,7 +7,7 @@ use super::merge_2m_cursor_queue_folds::*;
 verus! {
 #[derive(Clone, Copy)]
 pub struct Merge2mCursor {
-    pub page: PagePtr,
+    pub pg_ptr: PagePtr,
     pub node: Option<usize>,
     pub source: usize,
 }
@@ -17,8 +17,8 @@ impl Merge2mCursor {
 
     pub open spec fn wf(self) -> bool {
         &&& self.source <= NUM_CPUS
-        &&& self.node is None ==> self.page == usize::MAX
-        &&& self.node is Some ==> page_ptr_valid(self.page)
+        &&& self.node is None ==> self.pg_ptr == usize::MAX
+        &&& self.node is Some ==> page_ptr_valid(self.pg_ptr)
     }
 }
 
@@ -34,7 +34,7 @@ impl Merge2mCursorQueue {
 
     pub open spec fn ordered_from(&self, first: usize) -> bool {
         forall|i: int| #![trigger self.cursors.view().spec_index(i)] 1 <= i < NUM_CPUS + 1 && (i - 1) / 2 >= first ==>
-            self.cursors.view().spec_index((i - 1) / 2).page <= self.cursors.view().spec_index(i).page
+            self.cursors.view().spec_index((i - 1) / 2).pg_ptr <= self.cursors.view().spec_index(i).pg_ptr
     }
 
     pub open spec fn wf(&self) -> bool { self.cursors_wf() && self.ordered_from(0) }
@@ -80,10 +80,10 @@ impl Merge2mCursorQueue {
                 self.cursors.view().to_multiset() == old(self).cursors.view().to_multiset(),
                 forall|parent: int, i: int| #![trigger self.cursors.view().spec_index(parent), self.cursors.view().spec_index(i)]
                     first <= parent && parent != hole && (i == 2 * parent + 1 || i == 2 * parent + 2) && i < NUM_CPUS + 1 ==>
-                        self.cursors.view().spec_index(parent).page <= self.cursors.view().spec_index(i).page,
+                        self.cursors.view().spec_index(parent).pg_ptr <= self.cursors.view().spec_index(i).pg_ptr,
                 forall|i: int| #![trigger self.cursors.view().spec_index(i)]
                     (i == 2 * hole + 1 || i == 2 * hole + 2) && i < NUM_CPUS + 1 && hole > first ==>
-                        self.cursors.view().spec_index((hole - 1) / 2).page <= self.cursors.view().spec_index(i).page,
+                        self.cursors.view().spec_index((hole - 1) / 2).pg_ptr <= self.cursors.view().spec_index(i).pg_ptr,
                 forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < first ==>
                     self.cursors.view().spec_index(i) == old(self).cursors.view().spec_index(i),
             decreases NUM_CPUS + 1 - hole,
@@ -94,11 +94,11 @@ impl Merge2mCursorQueue {
             let left_cursor = *self.cursors.get(left);
             if right < NUM_CPUS + 1 {
                 let right_cursor = *self.cursors.get(right);
-                if right_cursor.page < left_cursor.page { child = right; }
+                if right_cursor.pg_ptr < left_cursor.pg_ptr { child = right; }
             }
             let child_cursor = *self.cursors.get(child);
             let hole_cursor = *self.cursors.get(hole);
-            if hole_cursor.page <= child_cursor.page {
+            if hole_cursor.pg_ptr <= child_cursor.pg_ptr {
                 assert(self.ordered_from(first)) by { broadcast use vstd::arithmetic::div_mod::lemma_fundamental_div_mod; };
                 return;
             }
@@ -140,7 +140,7 @@ impl Merge2mCursorQueue {
             ret.wf(),
             ret.node is None ==> forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
                 self.cursors.view().spec_index(i).node is None,
-            forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> ret.page <= self.cursors.view().spec_index(i).page,
+            forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> ret.pg_ptr <= self.cursors.view().spec_index(i).pg_ptr,
     {
         *self.cursors.get(0)
     }
@@ -153,10 +153,10 @@ impl Merge2mCursorQueue {
         ensures
             final(self).wf(),
             final(self).cursors.view().to_multiset() == old(self).cursors.view().update(0,
-                Merge2mCursor { page, node, source: old(self).cursors.view().spec_index(0).source }).to_multiset(),
+                Merge2mCursor { pg_ptr: page, node, source: old(self).cursors.view().spec_index(0).source }).to_multiset(),
     {
         let old_min = *self.cursors.get(0);
-        self.cursors.set(0, Merge2mCursor { page, node, source: old_min.source });
+        self.cursors.set(0, Merge2mCursor { pg_ptr: page, node, source: old_min.source });
         self.sift_down(0);
     }
 }

@@ -19,10 +19,10 @@ pub open spec fn held_by_other(l: LockStateU, d: CpuId) -> bool { l is WriteLock
 /// Every thread of `tp` runs on and is write-held by a cpu that holds no page table, so no cpu holding page tables works on,
 /// shares from, or shares into the page table of `tp` through a thread of it.
 pub open spec fn table_unworked(u: KernelU, tp: RwLockProcessPtr) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger u.process_map[tp].owned_threads.contains(t)] u.process_map[tp].owned_threads.contains(t) ==> {
-        let w = u.thread_map[t].lock_state->WriteLocked_writer;
-        &&& u.thread_map[t].lock_state is WriteLocked
-        &&& u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: w })
+    forall|t: RwLockThreadPtr| #![trigger u.prc_mp[tp].owned_thrds.contains(t)] u.prc_mp[tp].owned_thrds.contains(t) ==> {
+        let w = u.thrd_mp[t].lock_state->WriteLocked_writer;
+        &&& u.thrd_mp[t].lock_state is WriteLocked
+        &&& u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: w })
         &&& !table_op(u, w) && !table_sharer(u, w)
     }
 }
@@ -35,40 +35,40 @@ pub open spec fn proc_kview(p: ProcessU) -> ProcessU { ProcessU { subtree_set: S
 /// or is an unlocked cpu outside a kernel step; a zombie stays a zombie or becomes killed, and a killed thread stays killed
 /// or, when `d` write-holds it, is removed (a killed-thread reclaim step).
 pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& u2.process_map.dom().subset_of(u.process_map.dom())
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u2.process_map.dom().contains(p) ==> {
-        &&& u2.process_map[p].uppertree_seq == u.process_map[p].uppertree_seq && u2.process_map[p].depth == u.process_map[p].depth
-        &&& u2.process_map[p].owning_container == u.process_map[p].owning_container
-        &&& u2.process_map[p].killed && u2.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d })
-            ==> u.process_map[p].killed && u2.process_map[p].lock_state == u.process_map[p].lock_state
+    &&& u2.prc_mp.dom().subset_of(u.prc_mp.dom())
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u2.prc_mp.dom().contains(p) ==> {
+        &&& u2.prc_mp[p].uppertree_seq == u.prc_mp[p].uppertree_seq && u2.prc_mp[p].depth == u.prc_mp[p].depth
+        &&& u2.prc_mp[p].owning_ctn == u.prc_mp[p].owning_ctn
+        &&& u2.prc_mp[p].being_killed && u2.prc_mp[p].lock_state != (LockStateU::WriteLocked { writer: d })
+            ==> u.prc_mp[p].being_killed && u2.prc_mp[p].lock_state == u.prc_mp[p].lock_state
     }
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && held_by_other(u.process_map[p].lock_state, d)
-        ==> u2.process_map.dom().contains(p) && proc_kview(u2.process_map[p]) == proc_kview(u.process_map[p])
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && held_by_other(u.thread_map[t].lock_state, d)
-        ==> u2.thread_map.dom().contains(t) && u2.thread_map[t] == u.thread_map[t]
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
-        && (index_valid(NUM_CPUS, d) ==> Some(t) != u.cpu_array[d as int].current_thread)
-        ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress
-            && (u2.thread_map[t].lock_state == u.thread_map[t].lock_state || u2.thread_map[t].lock_state is Unlocked || u2.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d }))
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && (u.thread_map[t].state is ZOMBIE || u.thread_map[t].state is KILLED)
-        ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u2.thread_map[t].state is KILLED
-            || u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc && u.thread_map[t].state is ZOMBIE && u2.thread_map[t].state is ZOMBIE
-            || !u2.thread_map.dom().contains(t) && u.thread_map[t].state is KILLED && u.thread_map[t].lock_state == (LockStateU::WriteLocked { writer: d })
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-        ==> (held_by_other(u.container_map[c].lock_state, d) ==> u2.container_map[c].lock_state == u.container_map[c].lock_state)
-        && (held_by_other(u.container_map[c].pcid_allocator_lock, d) ==> u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock
-            && u2.container_map[c].free_pcids == u.container_map[c].free_pcids)
-        && (held_by_other(u.container_map[c].cpu_set_lock, d) ==> u2.container_map[c].cpu_set_lock == u.container_map[c].cpu_set_lock)
-    &&& forall|e: RwLockEndpointPtr| #![trigger u2.endpoint_map[e]] u.endpoint_map.dom().contains(e) && held_by_other(u.endpoint_map[e].lock_state, d)
-        ==> u2.endpoint_map.dom().contains(e) && u2.endpoint_map[e].lock_state == u.endpoint_map[e].lock_state
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && held_by_other(u.prc_mp[p].lock_state, d)
+        ==> u2.prc_mp.dom().contains(p) && proc_kview(u2.prc_mp[p]) == proc_kview(u.prc_mp[p])
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && held_by_other(u.thrd_mp[t].lock_state, d)
+        ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t] == u.thrd_mp[t]
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING
+        && (index_valid(NUM_CPUS, d) ==> Some(t) != u.cpu_arr[d as int].current_thrd)
+        ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress
+            && (u2.thrd_mp[t].lock_state == u.thrd_mp[t].lock_state || u2.thrd_mp[t].lock_state is Unlocked || u2.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d }))
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && (u.thrd_mp[t].state is ZOMBIE || u.thrd_mp[t].state is KILLED)
+        ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && u2.thrd_mp[t].state is KILLED
+            || u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && u.thrd_mp[t].state is ZOMBIE && u2.thrd_mp[t].state is ZOMBIE
+            || !u2.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is KILLED && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+        ==> (held_by_other(u.ctn_mp[c].lock_state, d) ==> u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state)
+        && (held_by_other(u.ctn_mp[c].pcid_allc_lock, d) ==> u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock
+            && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids)
+        && (held_by_other(u.ctn_mp[c].cpu_set_lock, d) ==> u2.ctn_mp[c].cpu_set_lock == u.ctn_mp[c].cpu_set_lock)
+    &&& forall|e: RwLockEndpointPtr| #![trigger u2.edp_mp[e]] u.edp_mp.dom().contains(e) && held_by_other(u.edp_mp[e].lock_state, d)
+        ==> u2.edp_mp.dom().contains(e) && u2.edp_mp[e].lock_state == u.edp_mp[e].lock_state
     &&& containers_kept(u, u2, d)
-    &&& u2.container_map.dom().subset_of(u.container_map.dom())
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c].killed] u2.container_map.dom().contains(c) && u2.container_map[c].killed
-        && !(in_kill(u2, d) && kill_ctn(u2, d)) ==> u.container_map[c].killed
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c].killed] u2.container_map.dom().contains(c) && u2.container_map[c].killed
-        && u2.container_map[c].lock_state != (LockStateU::WriteLocked { writer: d }) ==> u.container_map[c].killed && u2.container_map[c].lock_state == u.container_map[c].lock_state
-    &&& forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        ==> u2.cpu_array[x as int] == u.cpu_array[x as int] || cpu_outside(u, x) && cpu_outside(u2, x) && !(u2.cpu_array[x as int].op is InStep)
+    &&& u2.ctn_mp.dom().subset_of(u.ctn_mp.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c].being_killed] u2.ctn_mp.dom().contains(c) && u2.ctn_mp[c].being_killed
+        && !(in_kill(u2, d) && kill_ctn(u2, d)) ==> u.ctn_mp[c].being_killed
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c].being_killed] u2.ctn_mp.dom().contains(c) && u2.ctn_mp[c].being_killed
+        && u2.ctn_mp[c].lock_state != (LockStateU::WriteLocked { writer: d }) ==> u.ctn_mp[c].being_killed && u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+    &&& forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        ==> u2.cpu_arr[x as int] == u.cpu_arr[x as int] || cpu_outside(u, x) && cpu_outside(u2, x) && !(u2.cpu_arr[x as int].op is InStep)
     &&& u2.kernel_l4_end == u.kernel_l4_end
 }
 
@@ -77,15 +77,15 @@ pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 pub open spec fn kill_own_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& kill_d_frame(u, u2, d)
     &&& in_kill(u2, d) ==> kill_holds(u2, d)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p].killed]
-        u2.process_map.dom().contains(p) && u2.process_map[p].killed && u2.process_map[p].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p].being_killed]
+        u2.prc_mp.dom().contains(p) && u2.prc_mp[p].being_killed && u2.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d })
             ==> in_kill(u2, d) && kill_on_path(u2, d, p)
-    &&& forall|x: RwLockContainerPtr| #![trigger u2.container_map[x].killed]
-        u2.container_map.dom().contains(x) && u2.container_map[x].killed && u2.container_map[x].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& forall|x: RwLockContainerPtr| #![trigger u2.ctn_mp[x].being_killed]
+        u2.ctn_mp.dom().contains(x) && u2.ctn_mp[x].being_killed && u2.ctn_mp[x].lock_state == (LockStateU::WriteLocked { writer: d })
             ==> in_kill(u2, d) && kill_ctn(u2, d) && kc_on_chain(u2, d, x)
     &&& threads_wf(u2)
     &&& processes_wf(u2)
-    &&& cpu_outside(u2, d) ==> !(u2.cpu_array[d as int].op is InStep)
+    &&& cpu_outside(u2, d) ==> !(u2.cpu_arr[d as int].op is InStep)
     &&& !cpu_outside(u2, d) ==> in_kill(u2, d)
     &&& op_in_step_kept(u, u2, d)
     &&& cpu_outside(u, d) || in_kill(u, d)
@@ -93,11 +93,11 @@ pub open spec fn kill_own_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 
 /// A kill step that changes only the tables of the empty target `tp`, which no cpu maps or unmaps in.
 pub open spec fn kill_target_table_step(u: KernelU, u2: KernelU, d: CpuId, tp: RwLockProcessPtr) -> bool {
-    &&& u.process_map.dom().contains(tp) && (u.process_map[tp].owned_threads.len() == 0 || table_unworked(u, tp))
-    &&& u.process_map[tp].lock_state == (LockStateU::WriteLocked { writer: d })
-    &&& u2.process_map.dom().subset_of(u.process_map.dom())
-    &&& forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != tp && u.process_map.dom().contains(p) ==> u2.process_map.dom().contains(p) && table_view(u2, p) == table_view(u, p)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] p != tp && u.process_map.dom().contains(p) ==> table_maps(u2, p) == table_maps(u, p)
+    &&& u.prc_mp.dom().contains(tp) && (u.prc_mp[tp].owned_thrds.len() == 0 || table_unworked(u, tp))
+    &&& u.prc_mp[tp].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& u2.prc_mp.dom().subset_of(u.prc_mp.dom())
+    &&& forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != tp && u.prc_mp.dom().contains(p) ==> u2.prc_mp.dom().contains(p) && table_view(u2, p) == table_view(u, p)
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] p != tp && u.prc_mp.dom().contains(p) ==> table_maps(u2, p) == table_maps(u, p)
     &&& table_present(u2, tp) ==> {
         &&& table_present(u, tp)
         &&& table_windows(u2, tp).dom().subset_of(table_windows(u, tp).dom())
@@ -157,19 +157,19 @@ pub proof fn no_dup_remove_value_implies_removed<A>(s: Seq<A>, v: A)
 pub proof fn table_holder_implies_not_unworked_proc(u: KernelU, d: CpuId, c: CpuId, tp: RwLockProcessPtr)
     requires
         kernel_u_ownership_wf(u), pagetable_locks_consistent(u), sharer_children_held(u), table_op(u, c) || table_sharer(u, c), c != d,
-        u.process_map[tp].owned_threads.len() == 0 || table_unworked(u, tp), u.process_map[tp].lock_state == (LockStateU::WriteLocked { writer: d }),
+        u.prc_mp[tp].owned_thrds.len() == 0 || table_unworked(u, tp), u.prc_mp[tp].lock_state == (LockStateU::WriteLocked { writer: d }),
     ensures table_proc(u, c) != tp, sharer_child(u, c) != Some(tp),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    let tc = u.cpu_array[c as int].current_thread->Some_0;
-    assert(u.thread_map.dom().contains(tc) && u.thread_map[tc].state == (ThreadState::RUNNING { cpu_id: c }));
+    let tc = u.cpu_arr[c as int].current_thrd->Some_0;
+    assert(u.thrd_mp.dom().contains(tc) && u.thrd_mp[tc].state == (ThreadState::RUNNING { cpu_id: c }));
     if table_op(u, c) { assert(table_op_holds_locks(u, c)); }
     if table_sharer(u, c) { assert(sharer_holds_tables(u, c)); }
     let f = cur_thread(u, c).caller->Some_0;
     let peer = ipc_pages_peer(u, c);
-    assert(u.process_map[u.thread_map[tc].owning_proc].owned_threads.contains(tc));
-    if table_op(u, c) && table_progress(u, c) is UnmapCaller4k || pager_sharer(u, c) { assert(u.process_map[u.thread_map[f].owning_proc].owned_threads.contains(f)); }
-    if ipc_pages_tables_holder(u, c) { assert(u.process_map[u.thread_map[peer].owning_proc].owned_threads.contains(peer)); }
+    assert(u.prc_mp[u.thrd_mp[tc].owning_prc].owned_thrds.contains(tc));
+    if table_op(u, c) && table_progress(u, c) is UnmapCaller4k || pager_sharer(u, c) { assert(u.prc_mp[u.thrd_mp[f].owning_prc].owned_thrds.contains(f)); }
+    if ipc_pages_tables_holder(u, c) { assert(u.prc_mp[u.thrd_mp[peer].owning_prc].owned_thrds.contains(peer)); }
 }
 
 /// The kill frame of `d` keeps every other cpu, every foreign hold, and every other killer's holds and marks.
@@ -177,106 +177,106 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_d_frame(u, u2, d),
     ensures
         others_kept(u, u2, d), foreign_holds_kept(u, u2, d),
-        forall|x: CpuId| #![trigger u2.cpu_array[x as int]] x != d && in_kill(u2, x) ==> kill_holds(u2, x),
-        forall|p: RwLockProcessPtr| #![trigger u2.process_map[p].killed]
-            u2.process_map.dom().contains(p) && u2.process_map[p].killed && u2.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d }) ==> {
-                let w = u2.process_map[p].lock_state->WriteLocked_writer;
-                &&& u2.process_map[p].lock_state is WriteLocked
+        forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] x != d && in_kill(u2, x) ==> kill_holds(u2, x),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p].being_killed]
+            u2.prc_mp.dom().contains(p) && u2.prc_mp[p].being_killed && u2.prc_mp[p].lock_state != (LockStateU::WriteLocked { writer: d }) ==> {
+                let w = u2.prc_mp[p].lock_state->WriteLocked_writer;
+                &&& u2.prc_mp[p].lock_state is WriteLocked
                 &&& in_kill(u2, w)
                 &&& kill_on_path(u2, w, p)
             },
-        forall|y: RwLockContainerPtr| #![trigger u2.container_map[y].killed]
-            u2.container_map.dom().contains(y) && u2.container_map[y].killed && u2.container_map[y].lock_state != (LockStateU::WriteLocked { writer: d }) ==> {
-                let w = u2.container_map[y].lock_state->WriteLocked_writer;
-                &&& u2.container_map[y].lock_state is WriteLocked
+        forall|y: RwLockContainerPtr| #![trigger u2.ctn_mp[y].being_killed]
+            u2.ctn_mp.dom().contains(y) && u2.ctn_mp[y].being_killed && u2.ctn_mp[y].lock_state != (LockStateU::WriteLocked { writer: d }) ==> {
+                let w = u2.ctn_mp[y].lock_state->WriteLocked_writer;
+                &&& u2.ctn_mp[y].lock_state is WriteLocked
                 &&& in_kill(u2, w)
                 &&& kill_ctn(u2, w)
                 &&& kc_on_chain(u2, w, y)
             },
-        forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d ==> {
-            &&& cpu_outside(u2, x) ==> !(u2.cpu_array[x as int].op is InStep)
-            &&& !cpu_outside(u2, x) && u2.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
+        forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d ==> {
+            &&& cpu_outside(u2, x) ==> !(u2.cpu_arr[x as int].op is InStep)
+            &&& !cpu_outside(u2, x) && u2.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
         },
 {
     reveal(kernel_u_cpu_ownership_wf);
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        assert(u2.cpu_array[x as int] == u.cpu_array[x as int] || cpu_outside(u, x) && cpu_outside(u2, x));
-        if u2.cpu_array[x as int] == u.cpu_array[x as int] && !cpu_outside(u, x) && u.cpu_array[x as int].current_thread is Some {
-            let t = u.cpu_array[x as int].current_thread->Some_0;
-            assert(u.thread_map.dom().contains(t));
-            assert(u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: x }));
-            if index_valid(NUM_CPUS, d) && u.cpu_array[d as int].current_thread == Some(t) { assert(u.cpu_array[d as int] == u.cpu_array[d as int]); }
+        assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int] || cpu_outside(u, x) && cpu_outside(u2, x));
+        if u2.cpu_arr[x as int] == u.cpu_arr[x as int] && !cpu_outside(u, x) && u.cpu_arr[x as int].current_thrd is Some {
+            let t = u.cpu_arr[x as int].current_thrd->Some_0;
+            assert(u.thrd_mp.dom().contains(t));
+            assert(u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: x }));
+            if index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].current_thrd == Some(t) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); }
             if cur_thread(u, x).syscall_progress is Some || cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x }) {
-                assert(held_by_other(u.thread_map[t].lock_state, d));
+                assert(held_by_other(u.thrd_mp[t].lock_state, d));
             }
         }
     };
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d implies {
-        &&& cpu_outside(u2, x) ==> !(u2.cpu_array[x as int].op is InStep)
-        &&& !cpu_outside(u2, x) && u2.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d implies {
+        &&& cpu_outside(u2, x) ==> !(u2.cpu_arr[x as int].op is InStep)
+        &&& !cpu_outside(u2, x) && u2.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
     } by {
         assert(cpu_kept(u, u2, x));
-        assert(u.cpu_array[x as int] == u.cpu_array[x as int]);
+        assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
     };
     assert(foreign_holds_kept(u, u2, d));
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] x != d && in_kill(u2, x) implies kill_holds(u2, x) by {
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] x != d && in_kill(u2, x) implies kill_holds(u2, x) by {
         assert(cpu_kept(u, u2, x));
         assert(in_kill(u, x));
         kill_holds_at(u, x);
         let pp = kill_own(u, x);
         assert(cur_thread(u2, x) == cur_thread(u, x));
         assert(kill_own(u2, x) == pp);
-        assert(held_by_other(u.process_map[pp].lock_state, d));
-        assert(proc_kview(u2.process_map[pp]) == proc_kview(u.process_map[pp]));
+        assert(held_by_other(u.prc_mp[pp].lock_state, d));
+        assert(proc_kview(u2.prc_mp[pp]) == proc_kview(u.prc_mp[pp]));
         if kill_ctn(u, x) { foreign_frames_implies_kc_holds_kept(u, u2, d, x); }
         if kill_walking(u, x) {
             let tp = kill_process_target(u, x);
             let st = kill_process_stage(u, x);
             assert(kill_process_target(u2, x) == tp && kill_process_stage(u2, x) == st);
-            assert(held_by_other(u.process_map[tp].lock_state, d));
-            assert(proc_kview(u2.process_map[tp]) == proc_kview(u.process_map[tp]));
-            assert forall|q: RwLockProcessPtr| #![trigger u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q)]
-                u2.process_map.dom().contains(q) && u2.process_map[kill_process_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.process_map[q].uppertree_seq.contains(pp))
-                implies u2.process_map[q].killed && u2.process_map[q].lock_state == (LockStateU::WriteLocked { writer: x }) by {
-                assert(u.process_map[tp].uppertree_seq.contains(q));
-                assert(kill_ctn(u, x) || u.process_map[q].uppertree_seq.contains(pp));
-                assert(held_by_other(u.process_map[q].lock_state, d));
-                assert(proc_kview(u2.process_map[q]) == proc_kview(u.process_map[q]));
+            assert(held_by_other(u.prc_mp[tp].lock_state, d));
+            assert(proc_kview(u2.prc_mp[tp]) == proc_kview(u.prc_mp[tp]));
+            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[kill_process_target(u2, x)].uppertree_seq.contains(q)]
+                u2.prc_mp.dom().contains(q) && u2.prc_mp[kill_process_target(u2, x)].uppertree_seq.contains(q) && (kill_ctn(u2, x) || u2.prc_mp[q].uppertree_seq.contains(pp))
+                implies u2.prc_mp[q].being_killed && u2.prc_mp[q].lock_state == (LockStateU::WriteLocked { writer: x }) by {
+                assert(u.prc_mp[tp].uppertree_seq.contains(q));
+                assert(kill_ctn(u, x) || u.prc_mp[q].uppertree_seq.contains(pp));
+                assert(held_by_other(u.prc_mp[q].lock_state, d));
+                assert(proc_kview(u2.prc_mp[q]) == proc_kview(u.prc_mp[q]));
             };
             if st is Thread {
-                let v = st->Thread_thread;
-                assert(held_by_other(u.thread_map[v].lock_state, d));
+                let v = st->Thread_thrd_ptr;
+                assert(held_by_other(u.thrd_mp[v].lock_state, d));
             }
             assert(kill_walk_holds(u2, x));
         }
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p].killed]
-        u2.process_map.dom().contains(p) && u2.process_map[p].killed && u2.process_map[p].lock_state != (LockStateU::WriteLocked { writer: d }) implies {
-            let w = u2.process_map[p].lock_state->WriteLocked_writer;
-            &&& u2.process_map[p].lock_state is WriteLocked
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p].being_killed]
+        u2.prc_mp.dom().contains(p) && u2.prc_mp[p].being_killed && u2.prc_mp[p].lock_state != (LockStateU::WriteLocked { writer: d }) implies {
+            let w = u2.prc_mp[p].lock_state->WriteLocked_writer;
+            &&& u2.prc_mp[p].lock_state is WriteLocked
             &&& in_kill(u2, w)
             &&& kill_on_path(u2, w, p)
         } by {
-        assert(u.process_map[p].killed);
-        let w = u.process_map[p].lock_state->WriteLocked_writer;
+        assert(u.prc_mp[p].being_killed);
+        let w = u.prc_mp[p].lock_state->WriteLocked_writer;
         assert(in_kill(u, w) && w != d);
         assert(cpu_kept(u, u2, w));
         assert(cur_thread(u2, w) == cur_thread(u, w));
         kill_holds_at(u, w);
         let tw = kill_process_target(u, w);
-        assert(held_by_other(u.process_map[tw].lock_state, d));
-        assert(proc_kview(u2.process_map[tw]) == proc_kview(u.process_map[tw]));
+        assert(held_by_other(u.prc_mp[tw].lock_state, d));
+        assert(proc_kview(u2.prc_mp[tw]) == proc_kview(u.prc_mp[tw]));
     };
-    assert forall|y: RwLockContainerPtr| #![trigger u2.container_map[y].killed]
-        u2.container_map.dom().contains(y) && u2.container_map[y].killed && u2.container_map[y].lock_state != (LockStateU::WriteLocked { writer: d }) implies {
-            let w = u2.container_map[y].lock_state->WriteLocked_writer;
-            &&& u2.container_map[y].lock_state is WriteLocked
+    assert forall|y: RwLockContainerPtr| #![trigger u2.ctn_mp[y].being_killed]
+        u2.ctn_mp.dom().contains(y) && u2.ctn_mp[y].being_killed && u2.ctn_mp[y].lock_state != (LockStateU::WriteLocked { writer: d }) implies {
+            let w = u2.ctn_mp[y].lock_state->WriteLocked_writer;
+            &&& u2.ctn_mp[y].lock_state is WriteLocked
             &&& in_kill(u2, w)
             &&& kill_ctn(u2, w)
             &&& kc_on_chain(u2, w, y)
         } by {
-        assert(u.container_map[y].killed);
-        let w = u.container_map[y].lock_state->WriteLocked_writer;
+        assert(u.ctn_mp[y].being_killed);
+        let w = u.ctn_mp[y].lock_state->WriteLocked_writer;
         assert(in_kill(u, w) && kill_ctn(u, w) && w != d);
         assert(cpu_kept(u, u2, w));
         assert(cur_thread(u2, w) == cur_thread(u, w));
@@ -293,19 +293,19 @@ pub proof fn kill_d_frame_outside_kill_implies_killed_ctns_held(u: KernelU, u2: 
     ensures killed_ctns_held(u2),
 {
     kill_d_frame_implies_others_kept(u, u2, d);
-    assert forall|y: RwLockContainerPtr| #![trigger u2.container_map[y].killed] u2.container_map.dom().contains(y) && u2.container_map[y].killed implies {
-        let w = u2.container_map[y].lock_state->WriteLocked_writer;
-        &&& u2.container_map[y].lock_state is WriteLocked
+    assert forall|y: RwLockContainerPtr| #![trigger u2.ctn_mp[y].being_killed] u2.ctn_mp.dom().contains(y) && u2.ctn_mp[y].being_killed implies {
+        let w = u2.ctn_mp[y].lock_state->WriteLocked_writer;
+        &&& u2.ctn_mp[y].lock_state is WriteLocked
         &&& in_kill(u2, w)
         &&& kill_ctn(u2, w)
         &&& kc_on_chain(u2, w, y)
     } by {
-        if u2.container_map[y].lock_state == (LockStateU::WriteLocked { writer: d }) {
-            assert(u.container_map[y].killed);
-            let w = u.container_map[y].lock_state->WriteLocked_writer;
+        if u2.ctn_mp[y].lock_state == (LockStateU::WriteLocked { writer: d }) {
+            assert(u.ctn_mp[y].being_killed);
+            let w = u.ctn_mp[y].lock_state->WriteLocked_writer;
             assert(in_kill(u, w));
             assert(w != d);
-            assert(held_by_other(u.container_map[y].lock_state, d));
+            assert(held_by_other(u.ctn_mp[y].lock_state, d));
         }
     };
 }
@@ -393,32 +393,32 @@ pub proof fn kill_target_table_step_implies_table_invariants_kept(u: KernelU, u2
 /// Processes whose shape stays keep the process tree well formed, given that no thread becomes dangling.
 pub proof fn proc_shapes_same_implies_processes_wf(u: KernelU, u2: KernelU)
     requires
-        kernel_u_ownership_wf(u), processes_wf(u), u2.process_map.dom() == u.process_map.dom(),
-        forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) ==> {
-            &&& u2.process_map[p].parent == u.process_map[p].parent && u2.process_map[p].children == u.process_map[p].children
-            &&& u2.process_map[p].uppertree_seq == u.process_map[p].uppertree_seq && u2.process_map[p].depth == u.process_map[p].depth
-            &&& u2.process_map[p].owned_threads == u.process_map[p].owned_threads
-            &&& !u2.process_map[p].zombie ==> u2.process_map[p].zombie == u.process_map[p].zombie && (u2.process_map[p].pagetable is Some) == (u.process_map[p].pagetable is Some)
-            &&& u2.process_map[p].zombie && !u.process_map[p].zombie ==> u2.process_map[p].owned_threads.len() == 0
+        kernel_u_ownership_wf(u), processes_wf(u), u2.prc_mp.dom() == u.prc_mp.dom(),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) ==> {
+            &&& u2.prc_mp[p].parent == u.prc_mp[p].parent && u2.prc_mp[p].children == u.prc_mp[p].children
+            &&& u2.prc_mp[p].uppertree_seq == u.prc_mp[p].uppertree_seq && u2.prc_mp[p].depth == u.prc_mp[p].depth
+            &&& u2.prc_mp[p].owned_thrds == u.prc_mp[p].owned_thrds
+            &&& !u2.prc_mp[p].zombie ==> u2.prc_mp[p].zombie == u.prc_mp[p].zombie && (u2.prc_mp[p].pt is Some) == (u.prc_mp[p].pt is Some)
+            &&& u2.prc_mp[p].zombie && !u.prc_mp[p].zombie ==> u2.prc_mp[p].owned_thrds.len() == 0
         },
-        forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) ==> u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc
-            && (u2.thread_map[t].state is DANGLING ==> u.thread_map[t].state is DANGLING),
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) ==> u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
+            && (u2.thrd_mp[t].state is DANGLING ==> u.thrd_mp[t].state is DANGLING),
     ensures processes_wf(u2),
 {
     reveal(kernel_u_process_threads_wf);
-    assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.process_map.dom().contains(p) implies proc_wf_at(u2, p) by {
+    assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.prc_mp.dom().contains(p) implies proc_wf_at(u2, p) by {
         proc_wf_at_of(u, p);
-        let b = u2.process_map[p];
+        let b = u2.prc_mp[p];
         assert forall|ch: RwLockProcessPtr| #![trigger b.children.contains(ch)] b.children.contains(ch)
-            implies u2.process_map.dom().contains(ch) && u2.process_map[ch].parent == Some(p) && u2.process_map[ch].uppertree_seq == b.uppertree_seq.push(p) by {
-            assert(u.process_map[p].children.contains(ch));
+            implies u2.prc_mp.dom().contains(ch) && u2.prc_mp[ch].parent == Some(p) && u2.prc_mp[ch].uppertree_seq == b.uppertree_seq.push(p) by {
+            assert(u.prc_mp[p].children.contains(ch));
         };
-        assert forall|q: RwLockProcessPtr| #![trigger b.uppertree_seq.contains(q)] b.uppertree_seq.contains(q) && u2.process_map.dom().contains(q)
-            implies u2.process_map[q].uppertree_seq.len() < b.uppertree_seq.len() by { assert(u.process_map[p].uppertree_seq.contains(q)); };
-        assert forall|t: RwLockThreadPtr| #![trigger b.owned_threads.contains(t)] b.owned_threads.contains(t)
-            implies !(u2.thread_map[t].state is DANGLING) && u2.thread_map[t].owning_proc == p by {
-            assert(u.process_map[p].owned_threads.contains(t));
-            assert(u.thread_map.dom().contains(t) && u.thread_map[t].owning_proc == p);
+        assert forall|q: RwLockProcessPtr| #![trigger b.uppertree_seq.contains(q)] b.uppertree_seq.contains(q) && u2.prc_mp.dom().contains(q)
+            implies u2.prc_mp[q].uppertree_seq.len() < b.uppertree_seq.len() by { assert(u.prc_mp[p].uppertree_seq.contains(q)); };
+        assert forall|t: RwLockThreadPtr| #![trigger b.owned_thrds.contains(t)] b.owned_thrds.contains(t)
+            implies !(u2.thrd_mp[t].state is DANGLING) && u2.thrd_mp[t].owning_prc == p by {
+            assert(u.prc_mp[p].owned_thrds.contains(t));
+            assert(u.thrd_mp.dom().contains(t) && u.thrd_mp[t].owning_prc == p);
         };
     };
 }

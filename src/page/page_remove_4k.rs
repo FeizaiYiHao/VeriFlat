@@ -29,7 +29,7 @@ pub fn remove_last_4k_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPag
         index_valid(NUM_CPUS, cpu_id),
     ensures
         final(page).inv(),
-        final(page).state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
         final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
         final(page).ref_count == 0,
@@ -45,7 +45,7 @@ pub fn remove_last_4k_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPag
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.mappings = Ghost(Set::empty());
     page.ref_count = 0;
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     (node_addr, node_perm)
 }
 }
@@ -77,7 +77,7 @@ pub fn remove_last_4k_iommu_mapping_to_cache(page: &mut Page, iommu_table_ptr: R
         index_valid(NUM_CPUS, cpu_id),
     ensures
         final(page).inv(),
-        final(page).state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         final(page).iommu_mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
         final(page).iommu_mappings() == old(page).iommu_mappings().remove((iommu_table_ptr, iova)),
         final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
@@ -94,7 +94,7 @@ pub fn remove_last_4k_iommu_mapping_to_cache(page: &mut Page, iommu_table_ptr: R
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.iommu_mappings = Ghost(Set::empty());
     page.ref_count = 0;
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     (node_addr, node_perm)
 }
 }

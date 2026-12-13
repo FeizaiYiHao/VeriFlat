@@ -8,24 +8,24 @@ pub struct Endpoint {
     pub queue_state: EndpointState,
     pub rf_counter: usize,
     /// The (thread, descriptor index) pairs that hold this endpoint.
-    pub owning_threads: Ghost<Set<(RwLockThreadPtr, EndpointIdx)>>,
-    pub owning_container: RwLockContainerPtr,
+    pub owning_thrds: Ghost<Set<(RwLockThreadPtr, EndpointIdx)>>,
+    pub owning_ctn: RwLockContainerPtr,
 }
 
 pub ghost struct EndpointU {
     pub lock_state: LockStateU,
     pub queue: Seq<RwLockThreadPtr>,
     pub queue_state: EndpointState,
-    pub owning_threads: Set<(RwLockThreadPtr, EndpointIdx)>,
-    pub owning_container: RwLockContainerPtr,
-    pub killed: bool,
+    pub owning_thrds: Set<(RwLockThreadPtr, EndpointIdx)>,
+    pub owning_ctn: RwLockContainerPtr,
+    pub being_killed: bool,
 }
 
 impl LockInvTrait for Endpoint {
     /// The waiter queue is well formed, and the reference counter counts the descriptors that hold the endpoint.
     open spec fn inv(&self) -> bool {
         &&& self.queue.wf()
-        &&& self.rf_counter == self.owning_threads.view().len()
+        &&& self.rf_counter == self.owning_thrds.view().len()
         // A live endpoint is held by at least one descriptor.
         &&& self.rf_counter != 0
     }
@@ -53,12 +53,12 @@ impl Endpoint {
             ret.inv(),
             ret.queue.view() == Seq::<RwLockThreadPtr>::empty(),
             ret.queue.map() == Map::<usize, RwLockThreadPtr>::empty(),
-            ret.queue.container_depth.view() == Some(0),
+            ret.queue.ctn_depth.view() == Some(0),
             ret.queue.lock_minor() == seq![edp_ptr],
             ret.queue_state is RECEIVE,
             ret.rf_counter == 1,
-            ret.owning_threads.view() =~= set![(owning_thread, 0usize)],
-            ret.owning_container == owning_container,
+            ret.owning_thrds.view() =~= set![(owning_thread, 0usize)],
+            ret.owning_ctn == owning_container,
     {
         Self::new_held(edp_ptr, owning_container, owning_thread, 0)
     }
@@ -69,14 +69,14 @@ impl Endpoint {
             ret.inv(),
             ret.queue.view() == Seq::<RwLockThreadPtr>::empty(),
             ret.queue.map() == Map::<usize, RwLockThreadPtr>::empty(),
-            ret.queue.container_depth.view() == Some(0),
+            ret.queue.ctn_depth.view() == Some(0),
             ret.queue.lock_minor() == seq![edp_ptr],
             ret.queue_state is RECEIVE,
             ret.rf_counter == 1,
-            ret.owning_threads.view() =~= set![(owning_thread, edp_idx)],
-            ret.owning_container == owning_container,
+            ret.owning_thrds.view() =~= set![(owning_thread, edp_idx)],
+            ret.owning_ctn == owning_container,
     {
-        Self { queue: LinkedList::new(Some(0), Some(edp_ptr)), queue_state: EndpointState::RECEIVE, rf_counter: 1, owning_threads: Ghost(Set::<(RwLockThreadPtr, EndpointIdx)>::empty().insert((owning_thread, edp_idx))), owning_container }
+        Self { queue: LinkedList::new(Some(0), Some(edp_ptr)), queue_state: EndpointState::RECEIVE, rf_counter: 1, owning_thrds: Ghost(Set::<(RwLockThreadPtr, EndpointIdx)>::empty().insert((owning_thread, edp_idx))), owning_ctn: owning_container }
     }
 
     pub fn dequeue_waiter(&mut self, thrd_ptr: RwLockThreadPtr) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
@@ -86,7 +86,7 @@ impl Endpoint {
             old(self).queue.view().spec_index(0) == thrd_ptr,
         ensures
             final(self).inv(),
-            final(self).queue.container_depth == old(self).queue.container_depth,
+            final(self).queue.ctn_depth == old(self).queue.ctn_depth,
             final(self).queue.lock_minor() == old(self).queue.lock_minor(),
             final(self).queue.length == old(self).queue.length - 1,
             final(self).queue.view() == old(self).queue.view().skip(1),
@@ -103,8 +103,8 @@ impl Endpoint {
             !final(self).queue.view().contains(thrd_ptr),
             final(self).queue_state == old(self).queue_state,
             final(self).rf_counter == old(self).rf_counter,
-            final(self).owning_threads == old(self).owning_threads,
-            final(self).owning_container == old(self).owning_container,
+            final(self).owning_thrds == old(self).owning_thrds,
+            final(self).owning_ctn == old(self).owning_ctn,
     {
         self.queue.pop_head()
     }
@@ -116,7 +116,7 @@ impl Endpoint {
             old(self).queue.dom().contains(node_addr),
         ensures
             final(self).inv(),
-            final(self).queue.container_depth == old(self).queue.container_depth,
+            final(self).queue.ctn_depth == old(self).queue.ctn_depth,
             final(self).queue.lock_minor() == old(self).queue.lock_minor(),
             final(self).queue.length == old(self).queue.length - 1,
             final(self).queue.view() == old(self).queue.view().remove_value(old(self).queue.map().spec_index(node_addr)),
@@ -127,8 +127,8 @@ impl Endpoint {
             ret.view().value().view() == old(self).queue.map().spec_index(node_addr),
             final(self).queue_state == old(self).queue_state,
             final(self).rf_counter == old(self).rf_counter,
-            final(self).owning_threads == old(self).owning_threads,
-            final(self).owning_container == old(self).owning_container,
+            final(self).owning_thrds == old(self).owning_thrds,
+            final(self).owning_ctn == old(self).owning_ctn,
     {
         let (_, node_perm) = self.queue.remove(node_addr);
         node_perm
@@ -151,14 +151,14 @@ impl Endpoint {
             final(self).queue.map() == old(self).queue.map().insert(node_addr, thrd_ptr),
             !old(self).queue.dom().contains(node_addr),
             !old(self).queue.map().dom().contains(node_addr),
-            final(self).queue.container_depth == old(self).queue.container_depth,
+            final(self).queue.ctn_depth == old(self).queue.ctn_depth,
             final(self).queue.lock_minor() == old(self).queue.lock_minor(),
             final(self).queue_state == if old(self).queue.length == 0 {
                 match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { old(self).queue_state },
             final(self).rf_counter == old(self).rf_counter,
-            final(self).owning_threads == old(self).owning_threads,
-            final(self).owning_container == old(self).owning_container,
+            final(self).owning_thrds == old(self).owning_thrds,
+            final(self).owning_ctn == old(self).owning_ctn,
     {
         let queue_len = self.queue.length;
         if queue_len == 0 {

@@ -9,19 +9,19 @@ use super::syscall_new_container_release_source::new_container_release_source_ta
 verus! {
 /// Exec state handed from the lock-and-check prefix of `syscall_new_container` to its commit.
 pub(super) struct NewContainerEntryLocked {
-    pub parent_container_ptr: RwLockContainerPtr, pub parent_process_ptr: RwLockProcessPtr, pub current_thread_ptr: RwLockThreadPtr,
-    pub source_pagetable_ptr: RwLockPageTableRoot, pub parent_cpu_set: RwLockCpuSetPtr, pub source_range: VaRange4k,
-    pub endpoint: Option<RwLockEndpointPtr>, pub endpoint_slot: EndpointIdx,
-    pub cpu_lock_perm: Tracked<LockPerm>, pub container_lock_perm: Tracked<LockPerm>, pub process_lock_perm: Tracked<LockPerm>,
-    pub thread_lock_perm: Tracked<LockPerm>, pub source_pagetable_lock_perm: Tracked<LockPerm>, pub cpu_set_lock_perm: Tracked<LockPerm>,
-    pub endpoint_lock_perm: Tracked<Option<LockPerm>>, pub source_window_perms: Tracked<Map<WindowVa, LockPerm>>,
+    pub parent_ctn_ptr: RwLockContainerPtr, pub parent_prc_ptr: RwLockProcessPtr, pub current_thrd_ptr: RwLockThreadPtr,
+    pub source_pt_ptr: RwLockPageTableRoot, pub parent_cpu_set: RwLockCpuSetPtr, pub source_range: VaRange4k,
+    pub edp_ptr: Option<RwLockEndpointPtr>, pub edp_slot: EndpointIdx,
+    pub cpu_lock_perm: Tracked<LockPerm>, pub ctn_lock_perm: Tracked<LockPerm>, pub prc_lock_perm: Tracked<LockPerm>,
+    pub thrd_lock_perm: Tracked<LockPerm>, pub source_pt_lock_perm: Tracked<LockPerm>, pub cpu_set_lock_perm: Tracked<LockPerm>,
+    pub edp_lock_perm: Tracked<Option<LockPerm>>, pub source_window_perms: Tracked<Map<WindowVa, LockPerm>>,
 }
 
 /// Exec state handed from the owner-locking prefix of `new_container_lock_entry` to its endpoint, pagetable, and cpu-set checks.
 pub(super) struct NewContainerOwnersLocked {
-    pub parent_container_ptr: RwLockContainerPtr, pub parent_process_ptr: RwLockProcessPtr, pub current_thread_ptr: RwLockThreadPtr,
-    pub source_pagetable_ptr: RwLockPageTableRoot, pub parent_cpu_set: RwLockCpuSetPtr, pub source_range: VaRange4k, pub endpoint: Option<RwLockEndpointPtr>,
-    pub cpu_lock_perm: Tracked<LockPerm>, pub container_lock_perm: Tracked<LockPerm>, pub process_lock_perm: Tracked<LockPerm>, pub thread_lock_perm: Tracked<LockPerm>,
+    pub parent_ctn_ptr: RwLockContainerPtr, pub parent_prc_ptr: RwLockProcessPtr, pub current_thrd_ptr: RwLockThreadPtr,
+    pub source_pt_ptr: RwLockPageTableRoot, pub parent_cpu_set: RwLockCpuSetPtr, pub source_range: VaRange4k, pub edp_ptr: Option<RwLockEndpointPtr>,
+    pub cpu_lock_perm: Tracked<LockPerm>, pub ctn_lock_perm: Tracked<LockPerm>, pub prc_lock_perm: Tracked<LockPerm>, pub thrd_lock_perm: Tracked<LockPerm>,
 }
 
 /// Releases every lock `new_container_lock_entry` holds once its source or CPU-set check fails and ends the step unchanged;
@@ -41,7 +41,7 @@ fn new_container_release_entry_locks(
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ep_mp: old(krnl).ep_mp,
+        *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp,
             pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         *old(krnl) == (KernelK { cpu_set_mp: old(krnl).cpu_set_mp, ..cpu_set_unlocked_k }),
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
@@ -52,21 +52,21 @@ fn new_container_release_entry_locks(
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, thrd_ptr),
         old(krnl).pt_mp.unchanged_except(&old(steps).snapshot_k().pt_mp, pagetable_ptr),
         old(krnl).pt_lower.view() =~= old(steps).snapshot_k().pt_lower.view().insert(pagetable_ptr, old(krnl).pt_lower.view().spec_index(pagetable_ptr)),
-        !windows_held ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks,
-        windows_held ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, *source_range)
-            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks,
+        !windows_held ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
+        windows_held ==> pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks, *source_range)
+            == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
         old(krnl).cpu_set_mp.unchanged_except(&cpu_set_unlocked_k.cpu_set_mp, cpu_set_ptr),
-        match endpoint { Some(p) => old(krnl).ep_mp.unchanged_except(&old(steps).snapshot_k().ep_mp, p), None => old(krnl).ep_mp == old(steps).snapshot_k().ep_mp },
+        match endpoint { Some(p) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, p), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).locking_thread() is None,
         old(steps).snapshot_k().prc_mp.spec_index(prc_ptr).locking_thread() is None,
         old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
-        endpoint is Some ==> old(steps).snapshot_k().ep_mp.spec_index(endpoint->Some_0).locking_thread() is None,
+        endpoint is Some ==> old(steps).snapshot_k().edp_mp.spec_index(endpoint->Some_0).locking_thread() is None,
         cpu_set_unlocked_k.cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() is None,
         !cpu_set_unlocked_k.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() && !old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         container_cpu_set_wf(cpu_set_unlocked_k.ctn_mp, cpu_set_unlocked_k.cpu_set_mp),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &cpu_set_unlocked_k),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -93,7 +93,7 @@ fn new_container_release_entry_locks(
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
-        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_lock_perm.state() is WriteLock && container_lock_perm.thread_id() == old(lctx).thread_id() && container_lock_perm.token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         old(krnl).prc_mp.dom().contains(prc_ptr),
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
@@ -116,7 +116,7 @@ fn new_container_release_entry_locks(
             let entry = old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr);
             &&& entry.inv() && !entry.wlocked() && !entry.locked_by_thread(old(lctx).thread_id())
             &&& old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread() == (RwLockState::Read {
-                reader_map: (if entry.locking_thread() is Read { entry.locking_thread()->Read_reader_map } else { Map::empty() }).insert(old(lctx).thread_id(), pagetable_lock_perm.token()),
+                reader_mp: (if entry.locking_thread() is Read { entry.locking_thread()->Read_reader_mp } else { Map::empty() }).insert(old(lctx).thread_id(), pagetable_lock_perm.token()),
             })
         },
         windows_held ==> {
@@ -130,7 +130,7 @@ fn new_container_release_entry_locks(
                 &&& table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, w), TypedLockMode::Write)
                 &&& source_window_perms.index(w).state() is WriteLock && source_window_perms.index(w).thread_id() == old(lctx).thread_id()
-                &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: source_window_perms.index(w).thread_id(), lock_id: source_window_perms.index(w).token() })
+                &&& table.lower.l2_locking_thread(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: source_window_perms.index(w).thread_id(), lock_id: source_window_perms.index(w).token() })
                 &&& table.window_leaves_present(w)
                 &&& !table.lower.window_stale_cpus.dom().contains((table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
                 &&& !table.lower.l2_entry_hides_l1(table.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
@@ -142,11 +142,11 @@ fn new_container_release_entry_locks(
         (endpoint_lock_perm is Some) == (endpoint is Some),
         endpoint is Some ==> {
             let edp_ptr = endpoint->Some_0;
-            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
             &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -172,7 +172,7 @@ fn new_container_release_entry_locks(
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         steps.end_kernel_step_unchanged(&*krnl, &*lctx);
     }
@@ -224,28 +224,28 @@ fn new_container_lock_owners(
             &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ctn_mp: final(krnl).ctn_mp, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
             &&& final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id)
             &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
-            &&& final(krnl).ctn_mp.unchanged_except(&old(krnl).ctn_mp, e.parent_container_ptr)
-            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, e.parent_process_ptr)
-            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, e.current_thread_ptr)
+            &&& final(krnl).ctn_mp.unchanged_except(&old(krnl).ctn_mp, e.parent_ctn_ptr)
+            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, e.parent_prc_ptr)
+            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, e.current_thrd_ptr)
             &&& old(krnl).cpu_arr.spec_index(cpu_id).value.locking_thread() is None
-            &&& old(krnl).ctn_mp.spec_index(e.parent_container_ptr).locking_thread() is None
-            &&& old(krnl).prc_mp.spec_index(e.parent_process_ptr).locking_thread() is None
-            &&& old(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread() is None
+            &&& old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).locking_thread() is None
+            &&& old(krnl).prc_mp.spec_index(e.parent_prc_ptr).locking_thread() is None
+            &&& old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).locking_thread() is None
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view() == old(krnl).ctn_mp.spec_index(e.parent_container_ptr).view()
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata()
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_ghost() == old(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_ghost()
-            &&& final(krnl).prc_mp.spec_index(e.parent_process_ptr).view() == old(krnl).prc_mp.spec_index(e.parent_process_ptr).view()
-            &&& final(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata() == old(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view() == old(krnl).thrd_mp.spec_index(e.current_thread_ptr).view()
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view() == old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view()
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata()
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_ghost() == old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_ghost()
+            &&& final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view() == old(krnl).prc_mp.spec_index(e.parent_prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view() == old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view()
             &&& final(krnl).inv()
             &&& final(lctx).lock_phase() is Acquire
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl))
             &&& kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl))
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state == CpuState::Running
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(e.current_thread_ptr)
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == e.parent_container_ptr
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(e.parent_process_ptr)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(e.current_thrd_ptr)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == e.parent_ctn_ptr
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(e.parent_prc_ptr)
             &&& !final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
             &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)
             &&& final(lctx).page_lock_map().dom().is_empty() && final(lctx).endpoint_lock_map().dom().is_empty() && final(lctx).pagetable_lock_map().dom().is_empty() && final(lctx).pagetable_window_lock_map().dom().is_empty()
@@ -254,56 +254,56 @@ fn new_container_lock_owners(
             &&& final(lctx).cpu_offline_flag_lock_map().dom().is_empty()
             &&& final(lctx).holds_no_allocator_locks(PageSize::SZ4k) && final(lctx).holds_no_allocator_locks(PageSize::SZ2m) && final(lctx).holds_no_allocator_locks(PageSize::SZ1g)
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
-            &&& final(lctx).container_lock_map().dom() =~= set![e.parent_container_ptr]
-            &&& final(lctx).process_lock_map().dom() =~= set![e.parent_process_ptr]
-            &&& final(lctx).thread_lock_map().dom() =~= set![e.current_thread_ptr]
+            &&& final(lctx).container_lock_map().dom() =~= set![e.parent_ctn_ptr]
+            &&& final(lctx).process_lock_map().dom() =~= set![e.parent_prc_ptr]
+            &&& final(lctx).thread_lock_map().dom() =~= set![e.current_thrd_ptr]
             &&& typed_lock_maps_aligned(final(krnl), final(lctx))
             &&& typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write)
             &&& e.cpu_lock_perm.view().state() is WriteLock
             &&& e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
             &&& e.cpu_lock_perm.view().token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
-            &&& final(krnl).ctn_mp.dom().contains(e.parent_container_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).container_lock_map(), e.parent_container_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ctn_mp.spec_index(e.parent_container_ptr).being_killed()
-            &&& !old(krnl).ctn_mp.spec_index(e.parent_container_ptr).being_killed()
-            &&& !final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view().zombie
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).write_owner_u() == Some(LockOwnerId::Some(final(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata().view().depth))
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata().view().depth < MAX_CONTAINER_TREE_DEPTH
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata().view().cpu_set == e.parent_cpu_set
-            &&& !final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_ghost().owned_processes.view().is_empty()
-            &&& e.container_lock_perm.view().state() is WriteLock
-            &&& e.container_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.container_lock_perm.view().token() == final(krnl).ctn_mp.spec_index(e.parent_container_ptr).locking_thread()->Write_lock_id
-            &&& final(krnl).prc_mp.dom().contains(e.parent_process_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).process_lock_map(), e.parent_process_ptr, TypedLockMode::Write)
-            &&& !final(krnl).prc_mp.spec_index(e.parent_process_ptr).being_killed()
-            &&& !old(krnl).prc_mp.spec_index(e.parent_process_ptr).being_killed()
-            &&& final(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata().view().owning_container == e.parent_container_ptr
-            &&& (final(krnl).prc_mp.spec_index(e.parent_process_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(e.parent_process_ptr).view().state.view() is Zombie)
-            &&& !old(krnl).prc_mp.spec_index(e.parent_process_ptr).view().zombie
-            &&& e.process_lock_perm.view().state() is WriteLock
-            &&& e.process_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.process_lock_perm.view().token() == final(krnl).prc_mp.spec_index(e.parent_process_ptr).locking_thread()->Write_lock_id
-            &&& final(krnl).thrd_mp.dom().contains(e.current_thread_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thread_ptr, TypedLockMode::Write)
-            &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).being_killed()
-            &&& !old(krnl).thrd_mp.spec_index(e.current_thread_ptr).being_killed()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().owning_container == e.parent_container_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().owning_proc == e.parent_process_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().proc_pagetable_ptr == e.source_pagetable_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().temp_alloc_empty()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().syscall_progress.view() is None
-            &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().free_quota_pending_empty()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().quota_4k >= 9 + funding_page_count + 3 * range
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().quota_2m >= 2
-            &&& edp_idx is Some ==> old(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.wf()
-            &&& edp_idx is Some ==> e.endpoint is Some && e.endpoint == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.spec_index(edp_idx->Some_0)
-            &&& edp_idx is None ==> e.endpoint is None
-            &&& e.thread_lock_perm.view().state() is WriteLock
-            &&& e.thread_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.thread_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).ctn_mp.dom().contains(e.parent_ctn_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).container_lock_map(), e.parent_ctn_ptr, TypedLockMode::Write)
+            &&& !final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).being_killed()
+            &&& !old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).being_killed()
+            &&& !final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view().zombie
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata().view().depth))
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata().view().depth < MAX_CONTAINER_TREE_DEPTH
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata().view().cpu_set == e.parent_cpu_set
+            &&& !final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_ghost().owned_prcs.view().is_empty()
+            &&& e.ctn_lock_perm.view().state() is WriteLock
+            &&& e.ctn_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.ctn_lock_perm.view().token() == final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).prc_mp.dom().contains(e.parent_prc_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).process_lock_map(), e.parent_prc_ptr, TypedLockMode::Write)
+            &&& !final(krnl).prc_mp.spec_index(e.parent_prc_ptr).being_killed()
+            &&& !old(krnl).prc_mp.spec_index(e.parent_prc_ptr).being_killed()
+            &&& final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata().view().owning_ctn == e.parent_ctn_ptr
+            &&& (final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view().state.view() is Zombie)
+            &&& !old(krnl).prc_mp.spec_index(e.parent_prc_ptr).view().zombie
+            &&& e.prc_lock_perm.view().state() is WriteLock
+            &&& e.prc_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.prc_lock_perm.view().token() == final(krnl).prc_mp.spec_index(e.parent_prc_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).thrd_mp.dom().contains(e.current_thrd_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thrd_ptr, TypedLockMode::Write)
+            &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).being_killed()
+            &&& !old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).being_killed()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().owning_ctn == e.parent_ctn_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().owning_prc == e.parent_prc_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().prc_pt_ptr == e.source_pt_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().syscall_progress.view() is None
+            &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().exited.view()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().free_quota_pending_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().quota_4k >= 9 + funding_page_count + 3 * range
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().quota_2m >= 2
+            &&& edp_idx is Some ==> old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.wf()
+            &&& edp_idx is Some ==> e.edp_ptr is Some && e.edp_ptr == final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx->Some_0)
+            &&& edp_idx is None ==> e.edp_ptr is None
+            &&& e.thrd_lock_perm.view().state() is WriteLock
+            &&& e.thrd_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.thrd_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).locking_thread()->Write_lock_id
         }),
 {
     hide(Set::is_empty);
@@ -348,23 +348,23 @@ fn new_container_lock_owners(
     let parent_prc_ptr = cpu.current_process().unwrap();
     let current_thrd_ptr = cpu.current_thread().unwrap();
     proof {
-        assert(krnl.ctn_mp.dom().contains(parent_ctn_ptr) && krnl.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth) by {
+        assert(krnl.ctn_mp.dom().contains(parent_ctn_ptr) && krnl.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth) by {
             container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
         };
         assert({
             &&& krnl.prc_mp.dom().contains(parent_prc_ptr)
-            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_container == parent_ctn_ptr
+            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().owning_ctn == parent_ctn_ptr
             &&& !krnl.prc_mp.spec_index(parent_prc_ptr).view().zombie
-            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
-            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().container_depth == krnl.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth
+            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
+            &&& krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().ctn_depth == krnl.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth
         }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr); };
         assert({
             &&& krnl.thrd_mp.dom().contains(current_thrd_ptr)
             &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
-            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_container == parent_ctn_ptr
-            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_prc_ptr
-            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().container_depth == krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().container_depth
-            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth
+            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr
+            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr
+            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().ctn_depth == krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().ctn_depth
+            &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().prc_depth == krnl.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth
         }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); };
     }
     let requested = LockOwnerId::Some(krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm)).process_depth());
@@ -382,7 +382,7 @@ fn new_container_lock_owners(
             return Err(RetValueType::ErrorContainerKilled);
         },
         DynamicWLockResult::DepthConflict { .. } => {
-            proof { assert(krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(parent_prc_ptr).view().pagetable)) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, parent_prc_ptr); }; }
+            proof { assert(krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(parent_prc_ptr).view().pt_ptr)) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, parent_prc_ptr); }; }
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
             proof {
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), None, None, None, None, None);
@@ -393,7 +393,7 @@ fn new_container_lock_owners(
             return Err(RetValueType::ErrorContainerLockOrderConflict);
         },
     };
-    proof { assert(!krnl.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_processes.view().is_empty()) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr); }; }
+    proof { assert(!krnl.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr); }; }
     let parent_container = krnl.ctn_mp.borrow_typed(parent_ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
     let parent_zombie = parent_container.zombie;
     let parent_depth = krnl.ctn_mp.borrow_rodata(parent_ctn_ptr).borrow().depth;
@@ -465,37 +465,37 @@ fn new_container_lock_entry(
             &&& new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) is Success
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ctn_mp: final(krnl).ctn_mp, prc_mp: final(krnl).prc_mp,
-                thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, cpu_set_mp: final(krnl).cpu_set_mp, ..*old(krnl) })
-            &&& (e.endpoint is Some) == (edp_idx is Some)
-            &&& edp_idx is Some ==> e.endpoint_slot == edp_idx->Some_0
-            &&& edp_idx is Some ==> old(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.wf()
-            &&& edp_idx is Some ==> e.endpoint == old(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.spec_index(edp_idx->Some_0)
-            &&& e.endpoint is Some ==> old(krnl).ep_mp.spec_index(e.endpoint->Some_0).locking_thread() is None
-            &&& match e.endpoint { Some(p) => final(krnl).ep_mp.unchanged_except(&old(krnl).ep_mp, p), None => final(krnl).ep_mp == old(krnl).ep_mp }
+                thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, cpu_set_mp: final(krnl).cpu_set_mp, ..*old(krnl) })
+            &&& (e.edp_ptr is Some) == (edp_idx is Some)
+            &&& edp_idx is Some ==> e.edp_slot == edp_idx->Some_0
+            &&& edp_idx is Some ==> old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.wf()
+            &&& edp_idx is Some ==> e.edp_ptr == old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx->Some_0)
+            &&& e.edp_ptr is Some ==> old(krnl).edp_mp.spec_index(e.edp_ptr->Some_0).locking_thread() is None
+            &&& match e.edp_ptr { Some(p) => final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, p), None => final(krnl).edp_mp == old(krnl).edp_mp }
             &&& final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id)
             &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
-            &&& final(krnl).ctn_mp.unchanged_except(&old(krnl).ctn_mp, e.parent_container_ptr)
-            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, e.parent_process_ptr)
-            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, e.current_thread_ptr)
-            &&& final(krnl).pt_mp.unchanged_except(&old(krnl).pt_mp, e.source_pagetable_ptr)
-            &&& final(krnl).pt_lower.view() =~= old(krnl).pt_lower.view().insert(e.source_pagetable_ptr, final(krnl).pt_lower.view().spec_index(e.source_pagetable_ptr))
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), e.source_pagetable_ptr).lower.pagetable_window_locks
-                == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), e.source_pagetable_ptr).lower.pagetable_window_locks, e.source_range, cpu_id)
-            &&& pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), e.source_pagetable_ptr).lower.pagetable_window_locks, e.source_range)
+            &&& final(krnl).ctn_mp.unchanged_except(&old(krnl).ctn_mp, e.parent_ctn_ptr)
+            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, e.parent_prc_ptr)
+            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, e.current_thrd_ptr)
+            &&& final(krnl).pt_mp.unchanged_except(&old(krnl).pt_mp, e.source_pt_ptr)
+            &&& final(krnl).pt_lower.view() =~= old(krnl).pt_lower.view().insert(e.source_pt_ptr, final(krnl).pt_lower.view().spec_index(e.source_pt_ptr))
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), e.source_pt_ptr).lower.pt_window_locks
+                == pagetable_window_locks_after_locking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), e.source_pt_ptr).lower.pt_window_locks, e.source_range, cpu_id)
+            &&& pagetable_range_windows_unlocked(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), e.source_pt_ptr).lower.pt_window_locks, e.source_range)
             &&& old(krnl).cpu_arr.spec_index(cpu_id).value.locking_thread() is None
-            &&& old(krnl).ctn_mp.spec_index(e.parent_container_ptr).locking_thread() is None
-            &&& old(krnl).prc_mp.spec_index(e.parent_process_ptr).locking_thread() is None
-            &&& old(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread() is None
-            &&& !(old(krnl).pt_mp.spec_index(e.source_pagetable_ptr).locking_thread() is Write)
-            &&& final(krnl).pt_mp.spec_index(e.source_pagetable_ptr).lock_state_u() == old(krnl).pt_mp.spec_index(e.source_pagetable_ptr).lock_state_u().with_reader(cpu_id)
+            &&& old(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).locking_thread() is None
+            &&& old(krnl).prc_mp.spec_index(e.parent_prc_ptr).locking_thread() is None
+            &&& old(krnl).thrd_mp.spec_index(e.current_thrd_ptr).locking_thread() is None
+            &&& !(old(krnl).pt_mp.spec_index(e.source_pt_ptr).locking_thread() is Write)
+            &&& final(krnl).pt_mp.spec_index(e.source_pt_ptr).lock_state_u() == old(krnl).pt_mp.spec_index(e.source_pt_ptr).lock_state_u().with_reader(cpu_id)
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state == CpuState::Running
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(e.current_thread_ptr)
-            &&& final(krnl).pt_mp.spec_index(e.source_pagetable_ptr).view() == old(krnl).pt_mp.spec_index(e.source_pagetable_ptr).view()
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), e.source_pagetable_ptr).wf()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(e.current_thrd_ptr)
+            &&& final(krnl).pt_mp.spec_index(e.source_pt_ptr).view() == old(krnl).pt_mp.spec_index(e.source_pt_ptr).view()
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), e.source_pt_ptr).wf()
             &&& final(krnl).inv()
             &&& final(lctx).lock_phase() is Acquire
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl))
-            &&& kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp)
+            &&& kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp)
             &&& kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &KernelK { cpu_set_mp: old(krnl).cpu_set_mp, ..*final(krnl) })
             &&& final(krnl).cpu_set_mp.unchanged_except(&old(krnl).cpu_set_mp, e.parent_cpu_set)
             &&& old(krnl).cpu_set_mp.spec_index(e.parent_cpu_set).locking_thread() is None
@@ -509,118 +509,118 @@ fn new_container_lock_entry(
             &&& e.source_range.len <= (usize::MAX - 9) / 3
             &&& index_valid(NUM_CPUS, transfer_cpu_id)
             &&& final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off
-            &&& final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == e.parent_container_ptr
+            &&& final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == e.parent_ctn_ptr
             &&& transfer_cpu_id != cpu_id
             &&& final(krnl).cpu_set_mp.dom().contains(e.parent_cpu_set)
             &&& final(krnl).cpu_set_mp.spec_index(e.parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata().view().cpu_set == e.parent_cpu_set
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata().view().cpu_set == e.parent_cpu_set
             &&& typed_lock_map_contains_mode(final(lctx).cpu_set_lock_map(), e.parent_cpu_set, TypedLockMode::Write)
             &&& e.cpu_set_lock_perm.view().state() is WriteLock
             &&& e.cpu_set_lock_perm.view().thread_id() == final(lctx).thread_id()
             &&& e.cpu_set_lock_perm.view().token() == final(krnl).cpu_set_mp.spec_index(e.parent_cpu_set).locking_thread()->Write_lock_id
-            &&& final(krnl).pt_mp.spec_index(e.source_pagetable_ptr).view().higher.kernel_l4_end <= spec_v2l4index(e.source_range.start)
+            &&& final(krnl).pt_mp.spec_index(e.source_pt_ptr).view().higher.kernel_l4_end <= spec_v2l4index(e.source_range.start)
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
-            &&& final(lctx).container_lock_map().dom() =~= set![e.parent_container_ptr]
-            &&& final(lctx).process_lock_map().dom() =~= set![e.parent_process_ptr]
-            &&& final(lctx).thread_lock_map().dom() =~= set![e.current_thread_ptr]
-            &&& e.endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty()
-            &&& e.endpoint is Some ==> {
-                let edp_ptr = e.endpoint->Some_0;
-                &&& edp_idx_valid(e.endpoint_slot)
+            &&& final(lctx).container_lock_map().dom() =~= set![e.parent_ctn_ptr]
+            &&& final(lctx).process_lock_map().dom() =~= set![e.parent_prc_ptr]
+            &&& final(lctx).thread_lock_map().dom() =~= set![e.current_thrd_ptr]
+            &&& e.edp_ptr is None ==> final(lctx).endpoint_lock_map().dom().is_empty()
+            &&& e.edp_ptr is Some ==> {
+                let edp_ptr = e.edp_ptr->Some_0;
+                &&& edp_idx_valid(e.edp_slot)
                 &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
-                &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.wf()
-                &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().endpoint_descriptors.spec_index(e.endpoint_slot) == e.endpoint
-                &&& final(krnl).ep_mp.dom().contains(edp_ptr)
-                &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+                &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.wf()
+                &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().edp_descriptors.spec_index(e.edp_slot) == e.edp_ptr
+                &&& final(krnl).edp_mp.dom().contains(edp_ptr)
+                &&& final(krnl).edp_mp.spec_index(edp_ptr).is_init()
                 &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-                &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
-                &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((e.current_thread_ptr, e.endpoint_slot))
-                &&& e.endpoint_lock_perm.view() is Some
-                &&& e.endpoint_lock_perm.view()->Some_0.state() is WriteLock
-                &&& e.endpoint_lock_perm.view()->Some_0.thread_id() == final(lctx).thread_id()
-                &&& e.endpoint_lock_perm.view()->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
+                &&& !final(krnl).edp_mp.spec_index(edp_ptr).being_killed()
+                &&& final(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((e.current_thrd_ptr, e.edp_slot))
+                &&& e.edp_lock_perm.view() is Some
+                &&& e.edp_lock_perm.view()->Some_0.state() is WriteLock
+                &&& e.edp_lock_perm.view()->Some_0.thread_id() == final(lctx).thread_id()
+                &&& e.edp_lock_perm.view()->Some_0.token() == final(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
             }
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom() =~= set![e.parent_cpu_set]
-            &&& final(lctx).pagetable_lock_map().dom() =~= set![e.source_pagetable_ptr]
+            &&& final(lctx).pagetable_lock_map().dom() =~= set![e.source_pt_ptr]
             &&& final(lctx).iommu_table_lock_map().dom().is_empty()
             &&& final(lctx).iommu_root_table_lock_map().dom().is_empty()
             &&& held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR)
             &&& typed_lock_maps_aligned(final(krnl), final(lctx))
             &&& typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write)
             &&& !final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == e.parent_container_ptr
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == e.parent_ctn_ptr
             &&& e.cpu_lock_perm.view().state() is WriteLock
             &&& e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
             &&& e.cpu_lock_perm.view().token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
-            &&& final(krnl).ctn_mp.dom().contains(e.parent_container_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).container_lock_map(), e.parent_container_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ctn_mp.spec_index(e.parent_container_ptr).being_killed()
-            &&& !final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view().zombie
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).write_owner_u() == Some(LockOwnerId::Some(final(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata().view().depth))
-            &&& final(krnl).ctn_mp.spec_index(e.parent_container_ptr).view_rodata().view().depth < MAX_CONTAINER_TREE_DEPTH
-            &&& e.container_lock_perm.view().state() is WriteLock
-            &&& e.container_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.container_lock_perm.view().token() == final(krnl).ctn_mp.spec_index(e.parent_container_ptr).locking_thread()->Write_lock_id
-            &&& final(krnl).prc_mp.dom().contains(e.parent_process_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).process_lock_map(), e.parent_process_ptr, TypedLockMode::Write)
-            &&& !final(krnl).prc_mp.spec_index(e.parent_process_ptr).being_killed()
-            &&& final(krnl).prc_mp.spec_index(e.parent_process_ptr).view_rodata().view().owning_container == e.parent_container_ptr
-            &&& (final(krnl).prc_mp.spec_index(e.parent_process_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(e.parent_process_ptr).view().state.view() is Zombie)
-            &&& e.process_lock_perm.view().state() is WriteLock
-            &&& e.process_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.process_lock_perm.view().token() == final(krnl).prc_mp.spec_index(e.parent_process_ptr).locking_thread()->Write_lock_id
-            &&& final(krnl).thrd_mp.dom().contains(e.current_thread_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thread_ptr, TypedLockMode::Write)
-            &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).being_killed()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().owning_container == e.parent_container_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().owning_proc == e.parent_process_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().proc_pagetable_ptr == e.source_pagetable_ptr
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().temp_alloc_empty()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().syscall_progress.view() is None
-            &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().free_quota_pending_empty()
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().quota_4k >= 9 + funding_page_count + 3 * e.source_range.len
-            &&& final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().quota_2m >= 2
-            &&& e.thread_lock_perm.view().state() is WriteLock
-            &&& e.thread_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.thread_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
-            &&& final(krnl).pt_mp.dom().contains(e.source_pagetable_ptr)
-            &&& typed_lock_map_contains_mode(final(lctx).pagetable_lock_map(), e.source_pagetable_ptr, TypedLockMode::Read)
-            &&& e.source_pagetable_lock_perm.view().state() is ReadLock
-            &&& e.source_pagetable_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& final(krnl).pt_mp.spec_index(e.source_pagetable_ptr).locking_thread() is Read
-            &&& final(krnl).pt_mp.spec_index(e.source_pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(final(lctx).thread_id(), e.source_pagetable_lock_perm.view().token())
+            &&& final(krnl).ctn_mp.dom().contains(e.parent_ctn_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).container_lock_map(), e.parent_ctn_ptr, TypedLockMode::Write)
+            &&& !final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).being_killed()
+            &&& !final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view().zombie
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata().view().depth))
+            &&& final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).view_rodata().view().depth < MAX_CONTAINER_TREE_DEPTH
+            &&& e.ctn_lock_perm.view().state() is WriteLock
+            &&& e.ctn_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.ctn_lock_perm.view().token() == final(krnl).ctn_mp.spec_index(e.parent_ctn_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).prc_mp.dom().contains(e.parent_prc_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).process_lock_map(), e.parent_prc_ptr, TypedLockMode::Write)
+            &&& !final(krnl).prc_mp.spec_index(e.parent_prc_ptr).being_killed()
+            &&& final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view_rodata().view().owning_ctn == e.parent_ctn_ptr
+            &&& (final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view().state.view() is Running || final(krnl).prc_mp.spec_index(e.parent_prc_ptr).view().state.view() is Zombie)
+            &&& e.prc_lock_perm.view().state() is WriteLock
+            &&& e.prc_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.prc_lock_perm.view().token() == final(krnl).prc_mp.spec_index(e.parent_prc_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).thrd_mp.dom().contains(e.current_thrd_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thrd_ptr, TypedLockMode::Write)
+            &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).being_killed()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().owning_ctn == e.parent_ctn_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().owning_prc == e.parent_prc_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().prc_pt_ptr == e.source_pt_ptr
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().syscall_progress.view() is None
+            &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().exited.view()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().free_quota_pending_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().quota_4k >= 9 + funding_page_count + 3 * e.source_range.len
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().quota_2m >= 2
+            &&& e.thrd_lock_perm.view().state() is WriteLock
+            &&& e.thrd_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& e.thrd_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).locking_thread()->Write_lock_id
+            &&& final(krnl).pt_mp.dom().contains(e.source_pt_ptr)
+            &&& typed_lock_map_contains_mode(final(lctx).pagetable_lock_map(), e.source_pt_ptr, TypedLockMode::Read)
+            &&& e.source_pt_lock_perm.view().state() is ReadLock
+            &&& e.source_pt_lock_perm.view().thread_id() == final(lctx).thread_id()
+            &&& final(krnl).pt_mp.spec_index(e.source_pt_ptr).locking_thread() is Read
+            &&& final(krnl).pt_mp.spec_index(e.source_pt_ptr).locking_thread()->Read_reader_mp.contains_pair(final(lctx).thread_id(), e.source_pt_lock_perm.view().token())
         }),
         ret is Ok ==> forall|j: int| #![trigger ret->Ok_0.source_range.view().spec_index(j)] 0 <= j < ret->Ok_0.source_range.len ==> {
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).mapping_4k().dom().contains(ret->Ok_0.source_range.view().spec_index(j))
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).mapping_4k().spec_index(ret->Ok_0.source_range.view().spec_index(j)).present
-            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).mapping_4k().spec_index(ret->Ok_0.source_range.view().spec_index(j)).is_io
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).mapping_4k().dom().contains(ret->Ok_0.source_range.view().spec_index(j))
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).mapping_4k().spec_index(ret->Ok_0.source_range.view().spec_index(j)).present
+            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).mapping_4k().spec_index(ret->Ok_0.source_range.view().spec_index(j)).is_io
         },
         ret is Ok ==> forall|w: WindowVa| #![trigger va_range_2m_windows(ret->Ok_0.source_range).contains(w)]
             va_range_2m_windows(ret->Ok_0.source_range).contains(w)
-                && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
                 ==> ret->Ok_0.source_window_perms.view().dom().contains(w),
         ret is Ok ==> forall|w: WindowVa| #![trigger ret->Ok_0.source_window_perms.view().dom().contains(w)] ret->Ok_0.source_window_perms.view().dom().contains(w) ==> {
             &&& va_range_2m_windows(ret->Ok_0.source_range).contains(w)
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
-            &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (ret->Ok_0.source_pagetable_ptr, w), TypedLockMode::Write)
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (ret->Ok_0.source_pt_ptr, w), TypedLockMode::Write)
             &&& ret->Ok_0.source_window_perms.view().index(w).state() is WriteLock
             &&& ret->Ok_0.source_window_perms.view().index(w).thread_id() == final(lctx).thread_id()
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(),
-                ret->Ok_0.source_pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: ret->Ok_0.source_window_perms.view().index(w).thread_id(), lock_id: ret->Ok_0.source_window_perms.view().index(w).token() })
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).window_leaves_present(w)
-            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).lower.window_stale_cpus.dom().contains((whole_pagetable(final(krnl).pt_mp,
-                final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
-            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).lower.l2_entry_hides_l1(
-                whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pagetable_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(),
+                ret->Ok_0.source_pt_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thrd_id: ret->Ok_0.source_window_perms.view().index(w).thread_id(), lock_id: ret->Ok_0.source_window_perms.view().index(w).token() })
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).window_leaves_present(w)
+            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).lower.window_stale_cpus.dom().contains((whole_pagetable(final(krnl).pt_mp,
+                final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
+            &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).lower.l2_entry_hides_l1(
+                whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), ret->Ok_0.source_pt_ptr).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
         },
         ret is Ok ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
-            final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pagetable_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
+            final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pt_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
 {
     // The owners' error is the match value, not an early return: a return here adds one more copy of the `ret is Ok`
     // postcondition block at this exit and makes the query's cost depend on the solver's assertion order.
@@ -630,15 +630,15 @@ fn new_container_lock_entry(
         Err(error) => Err(error),
         Ok(owners) => {
             let NewContainerOwnersLocked {
-                parent_container_ptr: parent_ctn_ptr, parent_process_ptr: parent_prc_ptr, current_thread_ptr: current_thrd_ptr, source_pagetable_ptr, parent_cpu_set, source_range, endpoint: endpoint_option,
-                cpu_lock_perm, container_lock_perm, process_lock_perm, thread_lock_perm,
+                parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pt_ptr: source_pagetable_ptr, parent_cpu_set, source_range, edp_ptr: endpoint_option,
+                cpu_lock_perm, ctn_lock_perm: container_lock_perm, prc_lock_perm: process_lock_perm, thrd_lock_perm: thread_lock_perm,
             } = owners;
             let edp_ptr = match endpoint_option { Some(ptr) => ptr, None => 0 };
             let tracked mut endpoint_lock_perm_opt: Option<LockPerm> = None;
             if edp_idx.is_some() {
                 proof {
-                    assert(krnl.ep_mp.dom().contains(edp_ptr) && krnl.ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx->Some_0))) by {
-                        thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, edp_idx->Some_0);
+                    assert(krnl.edp_mp.dom().contains(edp_ptr) && krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((current_thrd_ptr, edp_idx->Some_0))) by {
+                        thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, current_thrd_ptr, edp_idx->Some_0);
                     };
                 }
                 let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(edp_ptr, Tracked(&mut *lctx));
@@ -648,7 +648,7 @@ fn new_container_lock_entry(
                 assert({
                     &&& krnl.pt_mp.dom().contains(source_pagetable_ptr)
                     &&& !lctx.pagetable_lock_map().dom().contains(source_pagetable_ptr)
-                    &&& krnl.prc_mp.spec_index(parent_prc_ptr).view().pagetable == source_pagetable_ptr
+                    &&& krnl.prc_mp.spec_index(parent_prc_ptr).view().pt_ptr == source_pagetable_ptr
                 }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, parent_prc_ptr); };
             }
             proof {
@@ -694,16 +694,16 @@ fn new_container_lock_entry(
             } else {
                 proof {
                     assert(krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off
-                        && krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id); };
+                        && krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id); };
                     new_container_result_from_k(old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::Success);
                     pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr);
                 }
                 let (endpoint, endpoint_slot) = match edp_idx { Some(index) => (Some(edp_ptr), index), None => (None, 0) };
                 Ok(NewContainerEntryLocked {
-                    parent_container_ptr: parent_ctn_ptr, parent_process_ptr: parent_prc_ptr, current_thread_ptr: current_thrd_ptr, source_pagetable_ptr, parent_cpu_set, source_range, endpoint, endpoint_slot,
-                    cpu_lock_perm, container_lock_perm, process_lock_perm,
-                    thread_lock_perm, source_pagetable_lock_perm: Tracked(source_pagetable_lock_perm), cpu_set_lock_perm: Tracked(cpu_set_lock_perm),
-                    endpoint_lock_perm: Tracked(endpoint_lock_perm_opt), source_window_perms: Tracked(source_window_perms),
+                    parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pt_ptr: source_pagetable_ptr, parent_cpu_set, source_range, edp_ptr: endpoint, edp_slot: endpoint_slot,
+                    cpu_lock_perm, ctn_lock_perm: container_lock_perm, prc_lock_perm: process_lock_perm,
+                    thrd_lock_perm: thread_lock_perm, source_pt_lock_perm: Tracked(source_pagetable_lock_perm), cpu_set_lock_perm: Tracked(cpu_set_lock_perm),
+                    edp_lock_perm: Tracked(endpoint_lock_perm_opt), source_window_perms: Tracked(source_window_perms),
                 })
             }
         },
@@ -747,8 +747,8 @@ fn syscall_new_container_shared_body(
         Err(ret) => return ret,
     };
     let NewContainerEntryLocked {
-        parent_container_ptr: parent_ctn_ptr, parent_process_ptr: parent_prc_ptr, current_thread_ptr: current_thrd_ptr, source_pagetable_ptr, parent_cpu_set, source_range, endpoint, endpoint_slot, cpu_lock_perm,
-        container_lock_perm, process_lock_perm, thread_lock_perm, source_pagetable_lock_perm, cpu_set_lock_perm, endpoint_lock_perm, source_window_perms,
+        parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pt_ptr: source_pagetable_ptr, parent_cpu_set, source_range, edp_ptr: endpoint, edp_slot: endpoint_slot, cpu_lock_perm,
+        ctn_lock_perm: container_lock_perm, prc_lock_perm: process_lock_perm, thrd_lock_perm: thread_lock_perm, source_pt_lock_perm: source_pagetable_lock_perm, cpu_set_lock_perm, edp_lock_perm: endpoint_lock_perm, source_window_perms,
     } = entry;
     let (child_ctn_ptr, child_prc_ptr, new_thrd_ptr) = commit_new_container(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,

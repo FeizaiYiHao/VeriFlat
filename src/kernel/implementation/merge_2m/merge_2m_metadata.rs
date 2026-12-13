@@ -90,7 +90,7 @@ pub fn merge_2m_head(page: &mut Page, Ghost(head): Ghost<PageIndex>, Ghost(alloc
     proof { perms.tracked_insert(0, head_perm); }
     let Tracked(perm) = retype_managed_4k_region_to_2m(Ghost(head), Ghost(source), Tracked(perms));
     page.perm_2m = Tracked(Some(perm));
-    page.state = PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList };
+    page.state = PageState::Free2m { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList };
     proof { merge_2m_head_eof_implies_page_inv(*old(page), *page, allocator); }
 }
 }

@@ -14,12 +14,12 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     let dangling = pre.thrd_mp.spec_index(dangling_ptr).view();
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
     let post_page = post.pg_arr.spec_index(pg_idx).view();
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
     let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
-    let ctn_ptr = dangling.owning_container;
+    let ctn_ptr = dangling.owning_ctn;
     let uppers = pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     &&& post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -33,21 +33,21 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
             &&& after.killer_info() == before.killer_info()
             &&& after.control() == before.control()
             &&& after.view_ghost() == (ContainerGhost {
-                owned_threads: if c == ctn_ptr { Ghost(before.view_ghost().owned_threads.view().remove(dangling_ptr)) } else { before.view_ghost().owned_threads },
-                owned_indirect_threads: if uppers.to_set().contains(c) { Ghost(before.view_ghost().owned_indirect_threads.view().remove(dangling_ptr)) }
-                    else { before.view_ghost().owned_indirect_threads },
+                owned_thrds: if c == ctn_ptr { Ghost(before.view_ghost().owned_thrds.view().remove(dangling_ptr)) } else { before.view_ghost().owned_thrds },
+                owned_indirect_thrds: if uppers.to_set().contains(c) { Ghost(before.view_ghost().owned_indirect_thrds.view().remove(dangling_ptr)) }
+                    else { before.view_ghost().owned_indirect_thrds },
                 ..before.view_ghost()
             })
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
-    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m]
-        post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_2m
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_2m]
+        post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t).view().temp_allc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_allc_cache_2m
     &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, pg_idx)
     &&& forall|i: PageIndex| #![trigger pre.pg_arr.spec_index(i).view().view().state] #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { free_state } else { pre.pg_arr.spec_index(i).view().view().state }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings()
         }
     &&& post_page.is_init() == pre_page.is_init()
@@ -59,13 +59,13 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     &&& post_page.view() == (Page { state: free_state, free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
-    &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 1
+    &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + 1
     &&& post_cache.view().view() == pre_cache.view().view().insert(0, dangling_ptr)
     &&& post_cache.view().map() == pre_cache.view().map().insert(cache_node_addr, dangling_ptr)
     &&& post_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
-    &&& post_allocator.owning_container == pre_allocator.owning_container
+    &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
     &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + 1
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()

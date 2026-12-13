@@ -122,14 +122,14 @@ pub proof fn new_endpoint_holder_fair_implies_container_released(b: Execution<Sn
         pilot_behavior(b), in_new_endpoint(b(i).u, h), weakly_fair_witness(b, h, pilot_enabled(h), any_label(), fair),
         forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_exit_step_pre(b(k).u, h),
     ensures
-        i <= s, b(s).cpu == h, b(s).label is NewEndpointFinish, b(s).u.cpu_array[h as int] == b(i).u.cpu_array[h as int],
-        container_unlocked(b(s + 1).u, b(i).u.cpu_array[h as int].owning_container),
+        i <= s, b(s).cpu == h, b(s).label is NewEndpointFinish, b(s).u.cpu_arr[h as int] == b(i).u.cpu_arr[h as int],
+        container_unlocked(b(s + 1).u, b(i).u.cpu_arr[h as int].owning_ctn),
 {
     assert forall|k: nat| #![trigger b(k)] i <= k && cpu_slice(b(k).u, h) == cpu_slice(b(i).u, h) implies pilot_next_pre(b(k).u, h) by { assert(in_new_endpoint(b(k).u, h)); };
     let s = fair_enabled_slice_implies_first_own_step(b, h, fair, i, i);
     assert(pilot_step(b(s), b(s + 1)) && in_new_endpoint(b(s).u, h));
     pilot_own_step_implies_measure_decreases(b(s).u, b(s + 1).u, b(s).label, h);
-    pilot_step_implies_container_lock_frame(b(s).u, b(s + 1).u, b(s).label, h, b(i).u.cpu_array[h as int].owning_container);
+    pilot_step_implies_container_lock_frame(b(s).u, b(s + 1).u, b(s).label, h, b(i).u.cpu_arr[h as int].owning_ctn);
     s
 }
 
@@ -161,15 +161,15 @@ pub proof fn new_endpoint_holder_and_fair_waiter_implies_alloc(b: Execution<Snap
         pilot_behavior(b), in_new_endpoint(b(i).u, h), weakly_fair_witness(b, h, pilot_enabled(h), any_label(), fair_h),
         forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_exit_step_pre(b(k).u, h),
         weakly_fair_witness(b, w, alloc_enabled(w, amount), alloc_taken(amount), fair_w),
-        forall|k: nat| #![trigger b(k)] i <= k && no_own_step(b, w, i, k) && container_unlocked(b(k).u, b(i).u.cpu_array[h as int].owning_container)
+        forall|k: nat| #![trigger b(k)] i <= k && no_own_step(b, w, i, k) && container_unlocked(b(k).u, b(i).u.cpu_arr[h as int].owning_ctn)
             ==> alloc_quota_4k_step_pre(b(k).u, w, amount),
         forall|k: nat| #![trigger b(k)] i <= k && no_own_step(b, w, i, k) && b(k).cpu == w ==> b(k).label == (StepLabel::AllocQuota4k { alloc_amount: amount }),
         forall|k: nat| #![trigger b(k)]
-            i <= k && container_unlocked(b(k).u, b(i).u.cpu_array[h as int].owning_container) && !(b(k).cpu == w && b(k).label == StepLabel::AllocQuota4k { alloc_amount: amount })
-                ==> container_unlocked(b(k + 1).u, b(i).u.cpu_array[h as int].owning_container),
+            i <= k && container_unlocked(b(k).u, b(i).u.cpu_arr[h as int].owning_ctn) && !(b(k).cpu == w && b(k).label == StepLabel::AllocQuota4k { alloc_amount: amount })
+                ==> container_unlocked(b(k + 1).u, b(i).u.cpu_arr[h as int].owning_ctn),
     ensures i <= k, b(k).cpu == w, b(k).label == (StepLabel::AllocQuota4k { alloc_amount: amount }), own_steps(b, w, i, k) == 0,
 {
-    let ctn = b(i).u.cpu_array[h as int].owning_container;
+    let ctn = b(i).u.cpu_arr[h as int].owning_ctn;
     let s = new_endpoint_holder_fair_implies_container_released(b, h, fair_h, i);
     assert(fair_w(s + 1) == fair_w(s + 1));
     let n = fair_w(s + 1);
@@ -192,8 +192,8 @@ pub proof fn new_endpoint_holder_and_fair_waiter_implies_alloc(b: Execution<Snap
 proof fn no_shallower_entrant_implies_no_conflict_from(b: Execution<Snap>, ctn: RwLockContainerPtr, depth: usize, j: nat, k: nat)
     requires
         pilot_behavior(b), j <= k, !lock_order_conflict(b(j).u, ctn, depth),
-        forall|k: nat| #![trigger b(k)] j <= k && b(k).label is NewEndpointEnter && b(k).u.cpu_array[b(k).cpu as int].owning_container == ctn
-            ==> b(k).u.process_map[b(k).u.cpu_array[b(k).cpu as int].current_process->Some_0].depth >= depth,
+        forall|k: nat| #![trigger b(k)] j <= k && b(k).label is NewEndpointEnter && b(k).u.cpu_arr[b(k).cpu as int].owning_ctn == ctn
+            ==> b(k).u.prc_mp[b(k).u.cpu_arr[b(k).cpu as int].current_prc->Some_0].depth >= depth,
     ensures !lock_order_conflict(b(k).u, ctn, depth),
     decreases k - j,
 {
@@ -215,12 +215,12 @@ pub proof fn no_shallower_entrant_and_fairness_implies_lock_order_conflict_ends(
     requires
         pilot_behavior(b), new_endpoint_locks_held(b(i).u), container_owner_held(b(i).u, ctn),
         forall|x: CpuId| #![trigger fair(x)] index_valid(NUM_CPUS, x) ==> weakly_fair_witness(b, x, pilot_enabled(x), any_label(), fair(x)),
-        forall|k: nat| #![trigger b(k)] i <= k && b(k).label is NewEndpointEnter && b(k).u.cpu_array[b(k).cpu as int].owning_container == ctn
-            ==> b(k).u.process_map[b(k).u.cpu_array[b(k).cpu as int].current_process->Some_0].depth >= depth,
+        forall|k: nat| #![trigger b(k)] i <= k && b(k).label is NewEndpointEnter && b(k).u.cpu_arr[b(k).cpu as int].owning_ctn == ctn
+            ==> b(k).u.prc_mp[b(k).u.cpu_arr[b(k).cpu as int].current_prc->Some_0].depth >= depth,
     ensures i <= j, forall|k: nat| #![trigger b(k)] j <= k ==> !lock_order_conflict(b(k).u, ctn, depth),
 {
     let j = if !lock_order_conflict(b(i).u, ctn, depth) { i } else {
-        let h = b(i).u.container_map[ctn].lock_state->WriteLocked_writer;
+        let h = b(i).u.ctn_mp[ctn].lock_state->WriteLocked_writer;
         assert forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) implies new_endpoint_exit_step_pre(b(k).u, h) by {
             new_endpoint_locks_held_implies_never_blocked(b, i, k, h);
         };

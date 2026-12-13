@@ -39,7 +39,7 @@ pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: Kerne
     bus: usize, device: usize, function: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         pci_attach_dma_step_pre(u1, cpu_id, bus, device, function), pci_attach_dma_step(u1, n1, cpu_id, bus, device, function),
         pci_attach_dma_step_pre(u2, cpu_id, bus, device, function), pci_attach_dma_step(u2, n2, cpu_id, bus, device, function),
@@ -48,12 +48,12 @@ pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: Kerne
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let p = v.cpus[cpu_id as int]->Some_0.current_process->Some_0;
+        let p = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
         let process = v.processes[p];
-        let table = process.iommu_table->Some_0;
+        let table = process.it->Some_0;
         let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
         DomainView {
-            processes: v.processes.insert(p, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
+            processes: v.processes.insert(p, ProcessU { it: Some(PageTableU { did: Some(did), ..table }), ..process }),
             pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), true)), ..v
         }
     };
@@ -81,22 +81,22 @@ pub proof fn pci_attach_dma_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: 
     requires
         kernel_u_ownership_wf(u1),
         steps_in_domain(u1, cpu_id, b),
-        u1.cpu_array[cpu_id as int].state is Running,
+        u1.cpu_arr[cpu_id as int].state is Running,
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures pci_attach_dma_syscall_result(u1, cpu_id, bus, device, function) == pci_attach_dma_syscall_result(u2, cpu_id, bus, device, function),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let cpu = u1.cpu_array[cpu_id as int];
-        let p = cpu.current_process->Some_0;
+        let cpu = u1.cpu_arr[cpu_id as int];
+        let p = cpu.current_prc->Some_0;
         &&& v1.cpus[cpu_id as int] == Some(cpu)
         &&& v1.processes.dom().contains(p) && v1.processes[p] == v2.processes[p]
-        &&& u1.process_map[p].pagetable is Some
+        &&& u1.prc_mp[p].pt is Some
         &&& v1.pci_attached.dom().contains(p) && v1.pci_attached[p] == v2.pci_attached[p]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
-    let p = u1.cpu_array[cpu_id as int].current_process->Some_0;
-    if u1.process_map[p].pagetable->Some_0.pci_functions.dom().contains((bus, device, function)) {
+    let p = u1.cpu_arr[cpu_id as int].current_prc->Some_0;
+    if u1.prc_mp[p].pt->Some_0.pci_functions.dom().contains((bus, device, function)) {
         assert(domain_view(u1, b).pci_attached[p].dom().contains((bus, device, function)));
         assert(u1.iommu_root_table.attached[bus as int][device as int][function as int] == domain_view(u1, b).pci_attached[p][(bus, device, function)]);
         assert(u2.iommu_root_table.attached[bus as int][device as int][function as int] == domain_view(u2, b).pci_attached[p][(bus, device, function)]);
@@ -115,11 +115,11 @@ pub proof fn pci_claim_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kernel_u_pci_claim_changed); reveal(kernel_u_cpu_ownership_wf);
-    let prc_ptr = old_u.cpu_array[cpu_id as int].current_process->Some_0;
-    assert(in_domain(old_u, a, old_u.process_map[prc_ptr].owning_container));
-    assert(new_u.process_map.dom() =~= old_u.process_map.dom());
-    assert(forall|p: RwLockProcessPtr| #![trigger new_u.process_map[p]] p != prc_ptr ==> new_u.process_map[p] == old_u.process_map[p]);
-    assert(new_u.process_map[prc_ptr].owning_container == old_u.process_map[prc_ptr].owning_container);
+    let prc_ptr = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
+    assert(in_domain(old_u, a, old_u.prc_mp[prc_ptr].owning_ctn));
+    assert(new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+    assert(forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp[p]] p != prc_ptr ==> new_u.prc_mp[p] == old_u.prc_mp[p]);
+    assert(new_u.prc_mp[prc_ptr].owning_ctn == old_u.prc_mp[prc_ptr].owning_ctn);
     assert(domain_view(new_u, b).processes =~= domain_view(old_u, b).processes);
     assert(domain_view(new_u, b).pci_attached =~= domain_view(old_u, b).pci_attached);
 }
@@ -130,7 +130,7 @@ pub proof fn pci_claim_steps_from_equal_views_and_peer_objects_implies_equal_vie
     bus: usize, device: usize, function: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         pci_claim_step_pre(u1, cpu_id, bus, device, function), pci_claim_step(u1, n1, cpu_id, bus, device, function),
         pci_claim_step_pre(u2, cpu_id, bus, device, function), pci_claim_step(u2, n2, cpu_id, bus, device, function),
@@ -139,11 +139,11 @@ pub proof fn pci_claim_steps_from_equal_views_and_peer_objects_implies_equal_vie
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, attached: bool| {
-        let p = v.cpus[cpu_id as int]->Some_0.current_process->Some_0;
+        let p = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
         let process = v.processes[p];
-        let table = process.pagetable->Some_0;
+        let table = process.pt->Some_0;
         DomainView {
-            processes: v.processes.insert(p, ProcessU { pagetable: Some(PageTableU { pci_functions: table.pci_functions.insert((bus, device, function), 0), ..table }), ..process }),
+            processes: v.processes.insert(p, ProcessU { pt: Some(PageTableU { pci_functions: table.pci_functions.insert((bus, device, function), 0), ..table }), ..process }),
             pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), attached)), ..v
         }
     };
@@ -175,13 +175,13 @@ pub proof fn pci_claim_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId
         kernel_u_ownership_wf(u1),
         domains_disjoint(u1, a, b),
         steps_in_domain(u1, cpu_id, b),
-        u1.cpu_array[cpu_id as int].state is Running,
+        u1.cpu_arr[cpu_id as int].state is Running,
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures pci_claim_syscall_result(u1, cpu_id, bus, device, function) == pci_claim_syscall_result(u2, cpu_id, bus, device, function),
 {
-    let cpu = u1.cpu_array[cpu_id as int];
-    let p = cpu.current_process->Some_0;
-    let c = u1.process_map[p].owning_container;
+    let cpu = u1.cpu_arr[cpu_id as int];
+    let p = cpu.current_prc->Some_0;
+    let c = u1.prc_mp[p].owning_ctn;
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
@@ -189,14 +189,14 @@ pub proof fn pci_claim_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId
         &&& v1.processes.dom().contains(p) && v1.processes[p] == v2.processes[p]
         &&& v1.containers.dom().contains(c) && v1.containers[c] == v2.containers[c]
     }) by { reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf); };
-    if u1.container_map[c].parent is None {
+    if u1.ctn_mp[c].parent is None {
         reveal(kernel_u_container_root_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_container_depth_wf);
         if c == b {
-            assert(u1.container_map[c].subtree_set.contains(a));
+            assert(u1.ctn_mp[c].subtree_set.contains(a));
         } else {
-            assert(u1.container_map[c].subtree_set.contains(b));
-            assert(u1.container_map[b].uppertree_seq.contains(c));
-            assert(u1.container_map[c].uppertree_seq.contains(b));
+            assert(u1.ctn_mp[c].subtree_set.contains(b));
+            assert(u1.ctn_mp[b].uppertree_seq.contains(c));
+            assert(u1.ctn_mp[c].uppertree_seq.contains(b));
         }
     }
 }

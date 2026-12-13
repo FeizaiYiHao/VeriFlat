@@ -18,20 +18,20 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
                 let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().cpu_set).view().owned_cpus;
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& cpu.owning_container == c
+                &&& cpu.owning_ctn == c
                 // an owned cpu is in the off part of the set iff it is Off
                 &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
-                &&& cpu.current_process is Some ==> ctn_mp.spec_index(c).view_ghost().owned_processes.contains(cpu.current_process->Some_0)
-                &&& cpu.current_thread is Some ==> ctn_mp.spec_index(c).view_ghost().owned_threads.contains(cpu.current_thread->Some_0)
+                &&& cpu.current_prc is Some ==> ctn_mp.spec_index(c).view_ghost().owned_prcs.contains(cpu.current_prc->Some_0)
+                &&& cpu.current_thrd is Some ==> ctn_mp.spec_index(c).view_ghost().owned_thrds.contains(cpu.current_thrd->Some_0)
             }
     // Cpu -> owning container.
     &&& forall|cpu_id: CpuId|
-        #![trigger cpu_arr.spec_index(cpu_id).view().view().view().owning_container]
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn]
         index_valid(NUM_CPUS, cpu_id) ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            &&& ctn_mp.dom().contains(cpu.owning_container)
-            &&& cpu_set_mp.spec_index(ctn_mp.spec_index(cpu.owning_container).view_rodata().view().cpu_set).view().owned_cpus.view().contains(cpu_id)
-            &&& ctn_mp.spec_index(cpu.owning_container).view_rodata().view().depth == cpu.container_depth
+            &&& ctn_mp.dom().contains(cpu.owning_ctn)
+            &&& cpu_set_mp.spec_index(ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().cpu_set).view().owned_cpus.view().contains(cpu_id)
+            &&& ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().depth == cpu.ctn_depth
         }
 }
 
@@ -41,14 +41,14 @@ pub proof fn container_cpu_wf_cpu_at(ctn_mp: ContainerLockedMap, cpu_set_mp: Cpu
     ensures
         index_valid(NUM_CPUS, cpu_id) ==> ({
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            let ctn_ptr = cpu.owning_container;
+            let ctn_ptr = cpu.owning_ctn;
             let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus;
             &&& ctn_mp.dom().contains(ctn_ptr)
             &&& owned_cpus.view().contains(cpu_id)
-            &&& ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == cpu.container_depth
+            &&& ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == cpu.ctn_depth
             &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
-            &&& cpu.current_process is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.contains(cpu.current_process.unwrap())
-            &&& cpu.current_thread is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.contains(cpu.current_thread.unwrap())
+            &&& cpu.current_prc is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.contains(cpu.current_prc.unwrap())
+            &&& cpu.current_thrd is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.contains(cpu.current_thrd.unwrap())
         }),
 { reveal(container_cpu_wf); }
 
@@ -60,10 +60,10 @@ pub proof fn container_cpu_wf_container_at(ctn_mp: ContainerLockedMap, cpu_set_m
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus;
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& cpu.owning_container == ctn_ptr
+            &&& cpu.owning_ctn == ctn_ptr
             &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
-            &&& cpu.current_process is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.contains(cpu.current_process.unwrap())
-            &&& cpu.current_thread is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.contains(cpu.current_thread.unwrap())
+            &&& cpu.current_prc is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.contains(cpu.current_prc.unwrap())
+            &&& cpu.current_thrd is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.contains(cpu.current_thrd.unwrap())
         }),
 { reveal(container_cpu_wf); }
 }

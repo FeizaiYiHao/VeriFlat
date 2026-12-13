@@ -42,8 +42,8 @@ pub proof fn schedule_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, 
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
 }
 } // verus!

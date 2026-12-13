@@ -47,7 +47,7 @@ pub(super) fn thread_exit_enter_record_progress(
         held_k.thrd_mp.spec_index(thrd_ptr).view() == pre.thrd_mp.spec_index(thrd_ptr).view(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &held_k),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &held_k),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, held_k.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, held_k.edp_mp),
         ({
             let cpu = pre.cpu_arr.spec_index(cpu_id).view();
             let c = cpu.view().view();
@@ -55,9 +55,9 @@ pub(super) fn thread_exit_enter_record_progress(
             &&& cpu.locking_thread() is None
             &&& c.state is Running
             &&& !cpu.being_killed()
-            &&& c.current_process == Some(prc_ptr)
-            &&& c.current_thread == Some(thrd_ptr)
-            &&& c.owning_container == ctn_ptr
+            &&& c.current_prc == Some(prc_ptr)
+            &&& c.current_thrd == Some(thrd_ptr)
+            &&& c.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
             &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is None
             &&& root ==> !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
@@ -69,8 +69,8 @@ pub(super) fn thread_exit_enter_record_progress(
             &&& thread.view().syscall_progress.view() is None
             &&& !thread.being_killed()
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.view().owning_proc == prc_ptr
-            &&& thread.view().owning_container == ctn_ptr
+            &&& thread.view().owning_prc == prc_ptr
+            &&& thread.view().owning_ctn == ctn_ptr
             &&& thread.view().caller == caller
         }),
         caller matches Some(caller_ptr) ==> {
@@ -103,13 +103,13 @@ pub(super) fn thread_exit_enter_record_progress(
             let caller_ptr = caller->Some_0;
             &&& *old(krnl) == (KernelK { thrd_mp: old(krnl).thrd_mp, sched_mp: old(krnl).sched_mp, ..held_k })
             &&& old(krnl).thrd_mp.spec_index(caller_ptr).view() == (Thread {
-                state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(held_k.thrd_mp.spec_index(caller_ptr).view().state)),
-                scheduler_linkedlist_node: old(krnl).thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..held_k.thrd_mp.spec_index(caller_ptr).view()
+                state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(held_k.thrd_mp.spec_index(caller_ptr).view().state)),
+                sched_linkedlist_node: old(krnl).thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node, ..held_k.thrd_mp.spec_index(caller_ptr).view()
             })
             &&& old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread() == held_k.thrd_mp.spec_index(caller_ptr).locking_thread()
             &&& old(krnl).sched_mp.dom() == held_k.sched_mp.dom()
             &&& forall|s: RwLockSchedulerPtr| #![trigger old(krnl).sched_mp.spec_index(s)] held_k.sched_mp.dom().contains(s) ==>
-                scheduler_shards_of(old(krnl).sched_mp.spec_index(s)) == if s == held_k.ctn_mp.spec_index(held_k.thrd_mp.spec_index(caller_ptr).view().owning_container).view_rodata().view().scheduler {
+                scheduler_shards_of(old(krnl).sched_mp.spec_index(s)) == if s == held_k.ctn_mp.spec_index(held_k.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr {
                     scheduler_shards_of(held_k.sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(held_k.sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
                 } else { scheduler_shards_of(held_k.sched_mp.spec_index(s)) }
         },

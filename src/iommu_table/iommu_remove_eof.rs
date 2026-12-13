@@ -10,8 +10,8 @@ impl IommuTable {
     pub open spec fn remove_l2_entry_eof_transition_framing(pre: Self, post: Self,
         target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index,
         target_l2_p: PageMapPtr, target_l1_p: PageMapPtr, returned: PointsTo<IommuPageMap>) -> bool {
-        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_map: post.l1_rev_map, l1_tables: post.l1_tables, ..pre })
-        &&& post.l1_rev_map.view() == pre.l1_rev_map.view().remove(target_l1_p)
+        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_mp: post.l1_rev_mp, l1_tables: post.l1_tables, ..pre })
+        &&& post.l1_rev_mp.view() == pre.l1_rev_mp.view().remove(target_l1_p)
         &&& post.l1_tables.view() == pre.l1_tables.view().remove(target_l1_p)
         &&& returned == pre.l1_tables.view().spec_index(target_l1_p)
         &&& returned.addr() == target_l1_p
@@ -60,8 +60,8 @@ impl IommuTable {
     pub open spec fn remove_l3_entry_eof_transition_framing(pre: Self, post: Self,
         target_l4i: L4Index, target_l3i: L3Index,
         target_l3_p: PageMapPtr, target_l2_p: PageMapPtr, returned: PointsTo<IommuPageMap>) -> bool {
-        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_map: post.l2_rev_map, l2_tables: post.l2_tables, ..pre })
-        &&& post.l2_rev_map.view() == pre.l2_rev_map.view().remove(target_l2_p)
+        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_mp: post.l2_rev_mp, l2_tables: post.l2_tables, ..pre })
+        &&& post.l2_rev_mp.view() == pre.l2_rev_mp.view().remove(target_l2_p)
         &&& post.l2_tables.view() == pre.l2_tables.view().remove(target_l2_p)
         &&& returned == pre.l2_tables.view().spec_index(target_l2_p)
         &&& returned.addr() == target_l2_p

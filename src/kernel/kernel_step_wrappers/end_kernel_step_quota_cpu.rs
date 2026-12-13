@@ -29,21 +29,21 @@ impl KernelSteps {
             kernel_u_container2process_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
-                let cpu = old_u.cpu_array[cpu_id as int];
+                let cpu = old_u.cpu_arr[cpu_id as int];
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.lock_state is Unlocked
                 &&& cpu.state is Running
-                &&& cpu.current_process == Some(prc_ptr)
-                &&& cpu.owning_container == ctn_ptr
-                &&& old_u.container_map.dom().contains(ctn_ptr)
-                &&& old_u.container_map.spec_index(ctn_ptr).lock_state is Unlocked
-                &&& !old_u.container_map.spec_index(ctn_ptr).killed
-                &&& !old_u.container_map.spec_index(ctn_ptr).zombie
-                &&& container_u_quota(old_u.container_map.spec_index(ctn_ptr), size) >= delta
-                &&& old_u.process_map.dom().contains(prc_ptr)
-                &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-                &&& !old_u.process_map.spec_index(prc_ptr).killed
-                &&& process_u_quota(old_u.process_map.spec_index(prc_ptr), size) + delta <= usize::MAX
+                &&& cpu.current_prc == Some(prc_ptr)
+                &&& cpu.owning_ctn == ctn_ptr
+                &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+                &&& old_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+                &&& !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
+                &&& !old_u.ctn_mp.spec_index(ctn_ptr).zombie
+                &&& container_u_quota(old_u.ctn_mp.spec_index(ctn_ptr), size) >= delta
+                &&& old_u.prc_mp.dom().contains(prc_ptr)
+                &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+                &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
+                &&& process_u_quota(old_u.prc_mp.spec_index(prc_ptr), size) + delta <= usize::MAX
                 &&& delta > 0
             },
     {
@@ -53,9 +53,9 @@ impl KernelSteps {
         let snap = self.snapshot_k();
         assert({
             let pre_u = kernel_k_to_kernel_u(snap);
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.container_map.spec_index(ctn_ptr).lock_state is Unlocked
-            &&& pre_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+            &&& pre_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
         }) by {
             match size {
                 PageSize::SZ4k => { reveal(kernel_container2process_quota_4k_moved); },
@@ -91,20 +91,20 @@ impl KernelSteps {
             kernel_u_process2thread_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
-                let cpu = old_u.cpu_array[cpu_id as int];
+                let cpu = old_u.cpu_arr[cpu_id as int];
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.lock_state is Unlocked
                 &&& cpu.state is Running
-                &&& cpu.current_process == Some(prc_ptr)
-                &&& cpu.current_thread == Some(thrd_ptr)
-                &&& old_u.process_map.dom().contains(prc_ptr)
-                &&& old_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-                &&& !old_u.process_map.spec_index(prc_ptr).killed
-                &&& process_u_quota(old_u.process_map.spec_index(prc_ptr), size) >= delta
-                &&& old_u.thread_map.dom().contains(thrd_ptr)
-                &&& old_u.thread_map.spec_index(thrd_ptr).lock_state is Unlocked
-                &&& !old_u.thread_map.spec_index(thrd_ptr).killed
-                &&& thread_u_quota(old_u.thread_map.spec_index(thrd_ptr), size) + delta <= usize::MAX
+                &&& cpu.current_prc == Some(prc_ptr)
+                &&& cpu.current_thrd == Some(thrd_ptr)
+                &&& old_u.prc_mp.dom().contains(prc_ptr)
+                &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+                &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
+                &&& process_u_quota(old_u.prc_mp.spec_index(prc_ptr), size) >= delta
+                &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+                &&& old_u.thrd_mp.spec_index(thrd_ptr).lock_state is Unlocked
+                &&& !old_u.thrd_mp.spec_index(thrd_ptr).being_killed
+                &&& thread_u_quota(old_u.thrd_mp.spec_index(thrd_ptr), size) + delta <= usize::MAX
                 &&& delta > 0
             },
     {
@@ -114,9 +114,9 @@ impl KernelSteps {
         let snap = self.snapshot_k();
         assert({
             let pre_u = kernel_k_to_kernel_u(snap);
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.process_map.spec_index(prc_ptr).lock_state is Unlocked
-            &&& pre_u.thread_map.spec_index(thrd_ptr).lock_state is Unlocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is Unlocked
         }) by {
             match size {
                 PageSize::SZ4k => { reveal(kernel_process2thread_quota_4k_moved); },
@@ -153,11 +153,11 @@ impl KernelSteps {
             kernel_u_cpu_offline_request_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
-                let owner = old_u.cpu_array[cpu_id as int].owning_container;
-                &&& old_u.cpu_array[cpu_id as int].lock_state is Unlocked
-                &&& old_u.container_map[ctn_ptr].cpu_set_lock is Unlocked
-                &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container
-                &&& owner != ctn_ptr ==> old_u.container_map[owner].lock_state is Unlocked
+                let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+                &&& old_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
+                &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+                &&& owner != ctn_ptr ==> old_u.ctn_mp[owner].lock_state is Unlocked
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
@@ -165,15 +165,15 @@ impl KernelSteps {
         use_type_invariant(&*self);
         assert({
             let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
-            let owner = pre_u.cpu_array[cpu_id as int].owning_container;
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.container_map[ctn_ptr].cpu_set_lock is Unlocked
-            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container
-            &&& owner != ctn_ptr ==> pre_u.container_map[owner].lock_state is Unlocked
+            let owner = pre_u.cpu_arr[cpu_id as int].owning_ctn;
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
+            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+            &&& owner != ctn_ptr ==> pre_u.ctn_mp[owner].lock_state is Unlocked
         }) by {
             reveal(kernel_cpu_offline_request_changed); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id);
             if self.snapshot_k().ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&self.snapshot_k(), ctn_ptr); }
-            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
+            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn); }
         };
         assert(kernel_u_cpu_offline_request_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
             kernel_cpu_offline_request_changed_implies_u_step(&self.snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id);
@@ -199,12 +199,12 @@ impl KernelSteps {
             kernel_u_cpu_online_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
-                let owner = old_u.cpu_array[cpu_id as int].owning_container;
-                &&& old_u.cpu_array[cpu_id as int].lock_state is Unlocked
-                &&& old_u.cpu_array[target_cpu_id as int].lock_state is Unlocked
-                &&& old_u.container_map[ctn_ptr].cpu_set_lock is Unlocked
-                &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container
-                &&& owner != ctn_ptr ==> old_u.container_map[owner].lock_state is Unlocked
+                let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+                &&& old_u.cpu_arr[target_cpu_id as int].lock_state is Unlocked
+                &&& old_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
+                &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+                &&& owner != ctn_ptr ==> old_u.ctn_mp[owner].lock_state is Unlocked
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
@@ -212,16 +212,16 @@ impl KernelSteps {
         use_type_invariant(&*self);
         assert({
             let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
-            let owner = pre_u.cpu_array[cpu_id as int].owning_container;
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.cpu_array[target_cpu_id as int].lock_state is Unlocked
-            &&& pre_u.container_map[ctn_ptr].cpu_set_lock is Unlocked
-            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container
-            &&& owner != ctn_ptr ==> pre_u.container_map[owner].lock_state is Unlocked
+            let owner = pre_u.cpu_arr[cpu_id as int].owning_ctn;
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.cpu_arr[target_cpu_id as int].lock_state is Unlocked
+            &&& pre_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
+            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+            &&& owner != ctn_ptr ==> pre_u.ctn_mp[owner].lock_state is Unlocked
         }) by {
             reveal(kernel_cpu_online_changed); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id); kernel_cpu_projection_at(&self.snapshot_k(), target_cpu_id);
             if self.snapshot_k().ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&self.snapshot_k(), ctn_ptr); }
-            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
+            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn); }
         };
         assert(kernel_u_cpu_online_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
             kernel_cpu_online_changed_implies_u_step(&self.snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id);
@@ -243,15 +243,15 @@ impl KernelSteps {
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
-            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_process == Some(prc_ptr),
+            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(prc_ptr),
             old(self).snapshot_k().prc_mp.dom().contains(prc_ptr),
             old(self).snapshot_k().prc_mp.spec_index(prc_ptr).locking_thread() is None,
             !old(self).snapshot_k().prc_mp.spec_index(prc_ptr).being_killed(),
             !old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().zombie,
-            old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().iommu_table is Some,
-            old(self).snapshot_k().it_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0).locking_thread() is None,
-            old(self).snapshot_k().pt_mp.dom().contains(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().pagetable),
-            old(self).snapshot_k().pt_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().pagetable).view().higher.pci.view().dom().contains((bus, device, function)),
+            old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().it_ptr is Some,
+            old(self).snapshot_k().it_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0).locking_thread() is None,
+            old(self).snapshot_k().pt_mp.dom().contains(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().pt_ptr),
+            old(self).snapshot_k().pt_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().pt_ptr).view().higher.pci.view().dom().contains((bus, device, function)),
             pci_bdf_valid(bus, device, function),
             old(self).snapshot_k().irt.view().spec_index_iommu_root(bus, device, function) is None,
             kernel_pagetable_nonlock_fields_unchanged(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view()),
@@ -263,13 +263,13 @@ impl KernelSteps {
             krnl.it_mp.dom() == old(self).snapshot_k().it_mp.dom(),
             forall|p: RwLockPageTableRoot| #![trigger krnl.it_mp.spec_index(p)]
                 old(self).snapshot_k().it_mp.dom().contains(p) ==> {
-                    let table = old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0;
+                    let table = old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0;
                     let before = old(self).snapshot_k().it_mp.spec_index(p).view();
                     let after = krnl.it_mp.spec_index(p).view();
                     &&& after.did == if p != table { before.did } else if before.did is Some { before.did } else { Some(pci_bdf_flat_index(bus, device, function)) }
                     &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
                 },
-            kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().edp_mp, krnl.edp_mp),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
             krnl.irt.view().iommu_roots() == per_bdf_update(old(self).snapshot_k().irt.view().iommu_roots(), bus as int, device as int, function as int, Some(root)),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
@@ -288,14 +288,14 @@ impl KernelSteps {
             forall|p: RwLockPageTableRoot| #![trigger krnl.pt_mp.spec_index(p)]
                 krnl.pt_mp.dom().contains(p) && old(self).snapshot_k().pt_mp.dom().contains(p) ==> {
                     &&& krnl.pt_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().pt_mp.spec_index(p).lock_state_u()
-                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pagetable_window_locks
+                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pt_window_locks
                 },
             forall|p: RwLockPageTableRoot| #![trigger krnl.it_mp.spec_index(p)]
                 krnl.it_mp.dom().contains(p) && old(self).snapshot_k().it_mp.dom().contains(p) ==> krnl.it_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().it_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockThreadPtr| #![trigger krnl.thrd_mp.spec_index(p)]
                 krnl.thrd_mp.dom().contains(p) && old(self).snapshot_k().thrd_mp.dom().contains(p) ==> krnl.thrd_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().thrd_mp.spec_index(p).lock_state_u(),
-            forall|p: RwLockEndpointPtr| #![trigger krnl.ep_mp.spec_index(p)]
-                krnl.ep_mp.dom().contains(p) && old(self).snapshot_k().ep_mp.dom().contains(p) ==> krnl.ep_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().ep_mp.spec_index(p).lock_state_u(),
+            forall|p: RwLockEndpointPtr| #![trigger krnl.edp_mp.spec_index(p)]
+                krnl.edp_mp.dom().contains(p) && old(self).snapshot_k().edp_mp.dom().contains(p) ==> krnl.edp_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().edp_mp.spec_index(p).lock_state_u(),
             forall|i: CpuId| #![trigger krnl.cpu_arr.spec_index(i)]
                 index_valid(NUM_CPUS, i) ==> krnl.cpu_arr.spec_index(i).value.lock_state_u() == old(self).snapshot_k().cpu_arr.spec_index(i).value.lock_state_u(),
         ensures
@@ -306,10 +306,10 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             kernel_u_pci_attach_dma_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
-            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].lock_state is Unlocked,
-            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-            kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].lock_state is Unlocked,
-            kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].iommu_table->Some_0.lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+            kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].it->Some_0.lock_state is Unlocked,
     {
         reveal(kernel_u_pci_attach_dma_changed);
         use_type_invariant(&*self);
@@ -321,23 +321,23 @@ impl KernelSteps {
         assert({
             let pre_u = kernel_k_to_kernel_u(snap);
             let attached = per_bdf_update(pre_u.iommu_root_table.attached, bus as int, device as int, function as int, true);
-            let process = pre_u.process_map[prc_ptr];
-            let table = process.iommu_table->Some_0;
+            let process = pre_u.prc_mp[prc_ptr];
+            let table = process.it->Some_0;
             let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
             &&& kernel_k_to_kernel_u(mid) == (KernelU {
-                process_map: pre_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
+                prc_mp: pre_u.prc_mp.insert(prc_ptr, ProcessU { it: Some(PageTableU { did: Some(did), ..table }), ..process }),
                 iommu_root_table: IommuRootTableU { attached, ..pre_u.iommu_root_table }, ..pre_u
             })
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.cpu_array[cpu_id as int].state is Running
-            &&& pre_u.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& pre_u.process_map.dom().contains(prc_ptr)
-            &&& pre_u.process_map[prc_ptr].lock_state is Unlocked
-            &&& !pre_u.process_map[prc_ptr].killed
-            &&& pre_u.process_map[prc_ptr].pagetable is Some
-            &&& pre_u.process_map[prc_ptr].pagetable->Some_0.pci_functions.dom().contains((bus, device, function))
-            &&& pre_u.process_map[prc_ptr].iommu_table is Some
-            &&& pre_u.process_map[prc_ptr].iommu_table->Some_0.lock_state is Unlocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.cpu_arr[cpu_id as int].state is Running
+            &&& pre_u.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& pre_u.prc_mp.dom().contains(prc_ptr)
+            &&& pre_u.prc_mp[prc_ptr].lock_state is Unlocked
+            &&& !pre_u.prc_mp[prc_ptr].being_killed
+            &&& pre_u.prc_mp[prc_ptr].pt is Some
+            &&& pre_u.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom().contains((bus, device, function))
+            &&& pre_u.prc_mp[prc_ptr].it is Some
+            &&& pre_u.prc_mp[prc_ptr].it->Some_0.lock_state is Unlocked
             &&& !pre_u.iommu_root_table.attached[bus as int][device as int][function as int]
         }) by {
             reveal(IommuRootTable::to_u); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&mid);
@@ -350,17 +350,17 @@ impl KernelSteps {
                     assert_seqs_equal!(mid_u.iommu_root_table.attached[b][d] == attached[b][d], f => {});
                 });
             });
-            assert_seqs_equal!(mid_u.cpu_array == pre_u.cpu_array, i => { if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(&snap, i as usize); kernel_cpu_projection_at(&mid, i as usize); } });
-            assert_maps_equal!(mid_u.container_map, pre_u.container_map, c => { if snap.ctn_mp.dom().contains(c) { kernel_container_projection_at(&snap, c); kernel_container_projection_at(&mid, c); } });
-            let process = pre_u.process_map[prc_ptr];
-            let table = process.iommu_table->Some_0;
+            assert_seqs_equal!(mid_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(&snap, i as usize); kernel_cpu_projection_at(&mid, i as usize); } });
+            assert_maps_equal!(mid_u.ctn_mp, pre_u.ctn_mp, c => { if snap.ctn_mp.dom().contains(c) { kernel_container_projection_at(&snap, c); kernel_container_projection_at(&mid, c); } });
+            let process = pre_u.prc_mp[prc_ptr];
+            let table = process.it->Some_0;
             let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
             reveal(kernel_process_nonlock_fields_unchanged); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, prc_ptr);
-            assert_maps_equal!(mid_u.process_map, pre_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }), p => {
+            assert_maps_equal!(mid_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { it: Some(PageTableU { did: Some(did), ..table }), ..process }), p => {
                 if snap.prc_mp.dom().contains(p) { kernel_process_projection_at(&snap, p); kernel_process_projection_at(&mid, p); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, p); }
             });
-            assert_maps_equal!(mid_u.thread_map, pre_u.thread_map, t => { if snap.thrd_mp.dom().contains(t) { kernel_thread_projection_at(&snap, t); kernel_thread_projection_at(&mid, t); } });
-            assert_maps_equal!(mid_u.endpoint_map, pre_u.endpoint_map, e => { if snap.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(&snap, e); kernel_endpoint_projection_at(&mid, e); } });
+            assert_maps_equal!(mid_u.thrd_mp, pre_u.thrd_mp, t => { if snap.thrd_mp.dom().contains(t) { kernel_thread_projection_at(&snap, t); kernel_thread_projection_at(&mid, t); } });
+            assert_maps_equal!(mid_u.edp_mp, pre_u.edp_mp, e => { if snap.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(&snap, e); kernel_endpoint_projection_at(&mid, e); } });
         };
         self.end_kernel_step_raw(krnl, lctx);
     }
@@ -377,20 +377,20 @@ impl KernelSteps {
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
-            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_process == Some(prc_ptr),
+            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(prc_ptr),
             old(self).snapshot_k().prc_mp.dom().contains(prc_ptr),
             old(self).snapshot_k().prc_mp.spec_index(prc_ptr).locking_thread() is None,
             !old(self).snapshot_k().prc_mp.spec_index(prc_ptr).being_killed(),
             !old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().zombie,
             old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().parent is None,
-            old(self).snapshot_k().ctn_mp.dom().contains(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
-            old(self).snapshot_k().ctn_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().parent is None,
+            old(self).snapshot_k().ctn_mp.dom().contains(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
+            old(self).snapshot_k().ctn_mp.spec_index(old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().parent is None,
             pci_bdf_valid(bus, device, function),
             old(self).snapshot_k().irt.view().spec_index_owner(bus, device, function) is None,
             0 <= index < PCI_FUNCTIONS_PER_PROCESS,
             ({
                 let snap = old(self).snapshot_k();
-                let root = snap.prc_mp.spec_index(prc_ptr).view().pagetable;
+                let root = snap.prc_mp.spec_index(prc_ptr).view().pt_ptr;
                 let pci = snap.pt_mp.spec_index(root).view().higher.pci;
                 &&& snap.pt_mp.dom().contains(root)
                 &&& snap.pt_mp.spec_index(root).locking_thread() is None
@@ -405,7 +405,7 @@ impl KernelSteps {
             kernel_cpu_nonlock_fields_unchanged(old(self).snapshot_k().cpu_arr, krnl.cpu_arr),
             kernel_process_nonlock_fields_unchanged(old(self).snapshot_k().prc_mp, krnl.prc_mp),
             kernel_thread_nonlock_fields_unchanged(old(self).snapshot_k().thrd_mp, krnl.thrd_mp),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().ep_mp, krnl.ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().edp_mp, krnl.edp_mp),
             kernel_iommu_table_nonlock_fields_unchanged(old(self).snapshot_k().it_mp, krnl.it_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(self).snapshot_k(), krnl),
             krnl.dflt_pt == old(self).snapshot_k().dflt_pt,
@@ -427,14 +427,14 @@ impl KernelSteps {
             forall|p: RwLockPageTableRoot| #![trigger krnl.pt_mp.spec_index(p)]
                 krnl.pt_mp.dom().contains(p) && old(self).snapshot_k().pt_mp.dom().contains(p) ==> {
                     &&& krnl.pt_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().pt_mp.spec_index(p).lock_state_u()
-                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pagetable_window_locks
+                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pt_window_locks
                 },
             forall|p: RwLockPageTableRoot| #![trigger krnl.it_mp.spec_index(p)]
                 krnl.it_mp.dom().contains(p) && old(self).snapshot_k().it_mp.dom().contains(p) ==> krnl.it_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().it_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockThreadPtr| #![trigger krnl.thrd_mp.spec_index(p)]
                 krnl.thrd_mp.dom().contains(p) && old(self).snapshot_k().thrd_mp.dom().contains(p) ==> krnl.thrd_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().thrd_mp.spec_index(p).lock_state_u(),
-            forall|p: RwLockEndpointPtr| #![trigger krnl.ep_mp.spec_index(p)]
-                krnl.ep_mp.dom().contains(p) && old(self).snapshot_k().ep_mp.dom().contains(p) ==> krnl.ep_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().ep_mp.spec_index(p).lock_state_u(),
+            forall|p: RwLockEndpointPtr| #![trigger krnl.edp_mp.spec_index(p)]
+                krnl.edp_mp.dom().contains(p) && old(self).snapshot_k().edp_mp.dom().contains(p) ==> krnl.edp_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().edp_mp.spec_index(p).lock_state_u(),
             forall|i: CpuId| #![trigger krnl.cpu_arr.spec_index(i)]
                 index_valid(NUM_CPUS, i) ==> krnl.cpu_arr.spec_index(i).value.lock_state_u() == old(self).snapshot_k().cpu_arr.spec_index(i).value.lock_state_u(),
         ensures
@@ -445,15 +445,15 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             kernel_u_pci_claim_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
-            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].lock_state is Unlocked,
-            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-            kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].lock_state is Unlocked,
-            kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+            kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].lock_state is Unlocked,
+            kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked,
     {
         reveal(kernel_u_pci_claim_changed);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
-        let root = snap.prc_mp.spec_index(prc_ptr).view().pagetable;
+        let root = snap.prc_mp.spec_index(prc_ptr).view().pt_ptr;
         let update = PciEntryUpdate::Claim { bus, device, function };
         let mid = KernelK { irt: snap.irt, pt_mp: snap.pt_mp, ..*krnl };
         reveal(kernel_process_nonlock_fields_unchanged);
@@ -467,25 +467,25 @@ impl KernelSteps {
         kernel_pci_entry_updated_implies_u_step(&mid, krnl, root, index, update);
         assert({
             let pre_u = kernel_k_to_kernel_u(snap);
-            let process = pre_u.process_map[prc_ptr];
-            let table = process.pagetable->Some_0;
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is Unlocked
-            &&& pre_u.cpu_array[cpu_id as int].state is Running
-            &&& pre_u.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& pre_u.process_map.dom().contains(prc_ptr)
+            let process = pre_u.prc_mp[prc_ptr];
+            let table = process.pt->Some_0;
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.cpu_arr[cpu_id as int].state is Running
+            &&& pre_u.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.lock_state is Unlocked
-            &&& !process.killed
+            &&& !process.being_killed
             &&& process.parent is None
-            &&& pre_u.container_map.dom().contains(process.owning_container)
-            &&& pre_u.container_map[process.owning_container].parent is None
+            &&& pre_u.ctn_mp.dom().contains(process.owning_ctn)
+            &&& pre_u.ctn_mp[process.owning_ctn].parent is None
             &&& pre_u.iommu_root_table.owners[bus as int][device as int][function as int] is None
-            &&& process.pagetable is Some
+            &&& process.pt is Some
             &&& table.lock_state is Unlocked
             &&& table.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
         }) by {
             kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); snap.irt.view().to_u_eq_owners_and_attached();
             kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr); kernel_process_projection_at(&mid, prc_ptr);
-            kernel_container_projection_at(&snap, snap.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+            kernel_container_projection_at(&snap, snap.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
         };
         self.end_kernel_step_raw(krnl, lctx);
     }
@@ -498,7 +498,7 @@ impl KernelSteps {
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
             // The snapshot write-holds `cpu_id` for this section; the went-off step releases that hold.
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
-            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thread_id == lctx.thread_id(),
+            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == lctx.thread_id(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -509,10 +509,10 @@ impl KernelSteps {
             kernel_u_cpu_went_off(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid),
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
-                let cpu = old_u.cpu_array[cpu_id as int];
+                let cpu = old_u.cpu_arr[cpu_id as int];
                 &&& cpu.lock_state is WriteLocked
-                &&& old_u.container_map[cpu.owning_container].cpu_set_lock is Unlocked
-                &&& (cpu.current_thread is Some ==> old_u.thread_map[cpu.current_thread.unwrap()].lock_state is Unlocked && old_u.process_map[cpu.current_process.unwrap()].lock_state is Unlocked)
+                &&& old_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked
+                &&& (cpu.current_thrd is Some ==> old_u.thrd_mp[cpu.current_thrd.unwrap()].lock_state is Unlocked && old_u.prc_mp[cpu.current_prc.unwrap()].lock_state is Unlocked)
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
@@ -520,15 +520,15 @@ impl KernelSteps {
         use_type_invariant(&*self);
         assert({
             let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
-            let cpu = pre_u.cpu_array[cpu_id as int];
+            let cpu = pre_u.cpu_arr[cpu_id as int];
             &&& cpu.lock_state is WriteLocked
-            &&& pre_u.container_map[cpu.owning_container].cpu_set_lock is Unlocked
-            &&& (cpu.current_thread is Some ==> pre_u.thread_map[cpu.current_thread.unwrap()].lock_state is Unlocked && pre_u.process_map[cpu.current_process.unwrap()].lock_state is Unlocked)
+            &&& pre_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked
+            &&& (cpu.current_thrd is Some ==> pre_u.thrd_mp[cpu.current_thrd.unwrap()].lock_state is Unlocked && pre_u.prc_mp[cpu.current_prc.unwrap()].lock_state is Unlocked)
         }) by {
             reveal(kernel_cpu_went_off_fields); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id);
-            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
-            if let Some(t) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thread { if self.snapshot_k().thrd_mp.dom().contains(t) { kernel_thread_projection_at(&self.snapshot_k(), t); } }
-            if let Some(p) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_process { if self.snapshot_k().prc_mp.dom().contains(p) { kernel_process_projection_at(&self.snapshot_k(), p); } }
+            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn); }
+            if let Some(t) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thrd { if self.snapshot_k().thrd_mp.dom().contains(t) { kernel_thread_projection_at(&self.snapshot_k(), t); } }
+            if let Some(p) = self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_prc { if self.snapshot_k().prc_mp.dom().contains(p) { kernel_process_projection_at(&self.snapshot_k(), p); } }
         };
         assert(kernel_u_cpu_went_off(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed_default_pcid)) by {
             kernel_cpu_went_off_fields_implies_u_step(&self.snapshot_k(), krnl, cpu_id, flushed_default_pcid);

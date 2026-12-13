@@ -25,7 +25,7 @@ pub open spec fn pops_at(b: Execution<Snap>, k: nat, c: RwLockContainerPtr, s: C
 
 /// The step at `k` is a Schedule of cpu `s` while `s` is owned by container `c`: it serves shard `s` of `c`.
 pub open spec fn served_at(b: Execution<Snap>, k: nat, c: RwLockContainerPtr, s: CpuId) -> bool {
-    b(k).label is Schedule && b(k).cpu == s && b(k).u.cpu_array[s as int].owning_container == c
+    b(k).label is Schedule && b(k).cpu == s && b(k).u.cpu_arr[s as int].owning_ctn == c
 }
 
 /// The number of steps at `i..j` that pop the head of shard `s` of `c`.
@@ -124,7 +124,7 @@ pub proof fn waiting_stretch_implies_served_schedules_bounded(b: Execution<Snap>
 /// Part A, the head: a Schedule serving the shard of a waiting `t` that stands at its head runs `t` on that shard's cpu.
 pub proof fn served_schedule_at_head_implies_running(b: Execution<Snap>, t: RwLockThreadPtr, k: nat)
     requires world_behavior(b), queue_inv(b(0).u), waiting(b(k).u, t), pos(b(k).u, t) == 0, served_at(b, k, ctn_of(b(k).u, t), shard_of(b(k).u, t)),
-    ensures running(b(k + 1).u, t), b(k + 1).u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: shard_of(b(k).u, t) }),
+    ensures running(b(k + 1).u, t), b(k + 1).u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: shard_of(b(k).u, t) }),
 {
     world_behavior_implies_queue_inv_kept(b, 0, k);
     world_behavior_implies_waiting_step(b, t, k);

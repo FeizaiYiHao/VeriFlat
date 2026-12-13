@@ -19,8 +19,8 @@ verus! {
 pub struct Merge2mScanner {
     pub queue: Merge2mCursorQueue,
     pub candidate: Merge2mCandidate,
-    pub initial_pages: Ghost<Set<PagePtr>>,
-    pub consumed_pages: Ghost<Set<PagePtr>>,
+    pub initial_pgs: Ghost<Set<PagePtr>>,
+    pub consumed_pgs: Ghost<Set<PagePtr>>,
     pub returned_heads: Ghost<Set<PageIndex>>,
 }
 
@@ -31,10 +31,10 @@ impl Merge2mScanner {
         &&& list.wf()
         &&& cursor.node is Some ==> {
             &&& list.dom().contains(cursor.node.unwrap())
-            &&& list.map().spec_index(cursor.node.unwrap()) == cursor.page
+            &&& list.map().spec_index(cursor.node.unwrap()) == cursor.pg_ptr
             &&& 0 <= list.addr_list.view().index_of(cursor.node.unwrap()) < list.length
-            &&& list.view().spec_index(list.addr_list.view().index_of(cursor.node.unwrap())) == cursor.page
-            &&& merge_2m_cursor_suffix(allocator_state, cursor).contains(cursor.page)
+            &&& list.view().spec_index(list.addr_list.view().index_of(cursor.node.unwrap())) == cursor.pg_ptr
+            &&& merge_2m_cursor_suffix(allocator_state, cursor).contains(cursor.pg_ptr)
         }
     }
 
@@ -47,26 +47,26 @@ impl Merge2mScanner {
             LinkedList::<PagePtr, 233>::values_sorted(allocator_state.merge_2m_source_list(source).view())
         &&& forall|i: int| #![trigger self.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
             Self::cursor_wf(allocator_state, self.queue.cursors.view().spec_index(i))
-        &&& self.initial_pages.view() == self.consumed_pages.view().union(self.unscanned_pages(allocator_state))
-        &&& self.consumed_pages.view().disjoint(self.unscanned_pages(allocator_state))
-        &&& merge_2m_source_pages(allocator_state).subset_of(self.initial_pages.view())
-        &&& self.returned_heads.view().subset_of(merge_2m_complete_heads(self.initial_pages.view()))
-        &&& forall|page: PagePtr, future: PagePtr| #![trigger self.consumed_pages.view().contains(page), self.unscanned_pages(allocator_state).contains(future)]
-            self.consumed_pages.view().contains(page) && self.unscanned_pages(allocator_state).contains(future) ==> page < future
+        &&& self.initial_pgs.view() == self.consumed_pgs.view().union(self.unscanned_pages(allocator_state))
+        &&& self.consumed_pgs.view().disjoint(self.unscanned_pages(allocator_state))
+        &&& merge_2m_source_pages(allocator_state).subset_of(self.initial_pgs.view())
+        &&& self.returned_heads.view().subset_of(merge_2m_complete_heads(self.initial_pgs.view()))
+        &&& forall|page: PagePtr, future: PagePtr| #![trigger self.consumed_pgs.view().contains(page), self.unscanned_pages(allocator_state).contains(future)]
+            self.consumed_pgs.view().contains(page) && self.unscanned_pages(allocator_state).contains(future) ==> page < future
         &&& forall|head: PageIndex| #![trigger self.returned_heads.view().contains(head)] self.returned_heads.view().contains(head) ==> {
-            &&& self.consumed_pages.view().contains(spec_page_index2page_ptr(head))
-            &&& forall|page: PageIndex| #![trigger self.consumed_pages.view().contains(spec_page_index2page_ptr(page))]
-                head <= page < head + 512 ==> self.consumed_pages.view().contains(spec_page_index2page_ptr(page))
+            &&& self.consumed_pgs.view().contains(spec_page_index2page_ptr(head))
+            &&& forall|page: PageIndex| #![trigger self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))]
+                head <= page < head + 512 ==> self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
         }
-        &&& forall|head: PageIndex| #![trigger merge_2m_complete_heads(self.initial_pages.view()).contains(head)]
-            merge_2m_complete_heads(self.initial_pages.view()).contains(head) && !self.returned_heads.view().contains(head) ==> {
+        &&& forall|head: PageIndex| #![trigger merge_2m_complete_heads(self.initial_pgs.view()).contains(head)]
+            merge_2m_complete_heads(self.initial_pgs.view()).contains(head) && !self.returned_heads.view().contains(head) ==> {
             let progress = if head == self.candidate.head { self.candidate.sources.len() } else { 0usize };
             &&& progress < 512 ==> self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr((head + progress) as usize))
             &&& forall|page: PageIndex| #![trigger self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))]
                 head <= page < head + 512 ==> {
                     ||| self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))
                     ||| head == self.candidate.head && page < head + self.candidate.sources.len()
-                        && self.consumed_pages.view().contains(spec_page_index2page_ptr(page))
+                        && self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
                 }
         }
     }
@@ -76,27 +76,27 @@ impl Merge2mScanner {
             self.wf(allocator_state),
             offset < 512,
         ensures
-            self.returned_heads.view().contains(head) ==> self.consumed_pages.view().contains(spec_page_index2page_ptr((head + offset) as usize)),
-            merge_2m_complete_heads(self.initial_pages.view()).contains(head) && !self.returned_heads.view().contains(head) ==> {
+            self.returned_heads.view().contains(head) ==> self.consumed_pgs.view().contains(spec_page_index2page_ptr((head + offset) as usize)),
+            merge_2m_complete_heads(self.initial_pgs.view()).contains(head) && !self.returned_heads.view().contains(head) ==> {
                 ||| self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr((head + offset) as usize))
                 ||| head == self.candidate.head && offset < self.candidate.sources.len()
-                    && self.consumed_pages.view().contains(spec_page_index2page_ptr((head + offset) as usize))
+                    && self.consumed_pgs.view().contains(spec_page_index2page_ptr((head + offset) as usize))
             },
     {}
 
     pub open spec fn candidate_prefix_valid(&self, krnl: &KernelK, allocator: RwLockPageAllocatorPtr) -> bool {
         forall|index: PageIndex| #![trigger krnl.pg_arr.spec_index(index).view().view().state]
             #![trigger merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(spec_page_index2page_ptr(index))]
-            #![trigger self.consumed_pages.view().contains(spec_page_index2page_ptr(index))]
+            #![trigger self.consumed_pgs.view().contains(spec_page_index2page_ptr(index))]
             self.candidate.head <= index < self.candidate.head + self.candidate.sources.len() ==> {
             let source = self.candidate.sources.view().spec_index(index as int - self.candidate.head as int) as usize;
             let page = krnl.pg_arr.spec_index(index).view().view();
             &&& index_valid(NUM_PAGES, index)
-            &&& self.consumed_pages.view().contains(spec_page_index2page_ptr(index))
+            &&& self.consumed_pgs.view().contains(spec_page_index2page_ptr(index))
             &&& merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(spec_page_index2page_ptr(index))
             &&& krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(source).view().contains(spec_page_index2page_ptr(index))
-            &&& page.owning_container == krnl.allc_4k_mp.spec_index(allocator).owning_container
-            &&& page.state == PageState::Free4k { allocator_ptr: Ghost(allocator), state:
+            &&& page.owning_ctn == krnl.allc_4k_mp.spec_index(allocator).owning_ctn
+            &&& page.state == PageState::Free4k { allc_ptr: Ghost(allocator), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         }
     }
@@ -107,13 +107,13 @@ impl Merge2mScanner {
             self.candidate.head <= index < self.candidate.head + self.candidate.sources.len(),
         ensures
             index_valid(NUM_PAGES, index),
-            self.consumed_pages.view().contains(spec_page_index2page_ptr(index)),
+            self.consumed_pgs.view().contains(spec_page_index2page_ptr(index)),
     {}
 
     pub proof fn consumed_unscanned_order_wf_at(&self, allocator_state: PageAllocator<ALLOCATOR_SIZE_4K>, past: PagePtr, future: PagePtr)
         requires
             self.wf(allocator_state),
-            self.consumed_pages.view().contains(past),
+            self.consumed_pgs.view().contains(past),
             self.unscanned_pages(allocator_state).contains(future),
         ensures
             past < future,
@@ -161,11 +161,11 @@ impl Merge2mScanner {
         ensures
             ret.wf(krnl.allc_4k_mp.spec_index(allocator)),
             ret.candidate.sources.len() == 0,
-            ret.initial_pages.view() == merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)),
-            ret.consumed_pages.view() == Set::<PagePtr>::empty(),
+            ret.initial_pgs.view() == merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)),
+            ret.consumed_pgs.view() == Set::<PagePtr>::empty(),
             ret.returned_heads.view() == Set::<PageIndex>::empty(),
     {
-        let mut cursors: Array<Merge2mCursor, { NUM_CPUS + 1 }> = Array::new_with_init_value(Merge2mCursor { page: usize::MAX, node: None, source: 0 });
+        let mut cursors: Array<Merge2mCursor, { NUM_CPUS + 1 }> = Array::new_with_init_value(Merge2mCursor { pg_ptr: usize::MAX, node: None, source: 0 });
         let mut source = 0usize;
         while source < NUM_CPUS + 1
             invariant
@@ -207,7 +207,7 @@ impl Merge2mScanner {
                 };
                 page
             } else { usize::MAX };
-            let cursor = Merge2mCursor { page, node, source };
+            let cursor = Merge2mCursor { pg_ptr: page, node, source };
             assert(merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), cursor) == list.view().to_set()) by {
                 if node is Some { assert_seqs_equal!(list.view().skip(0), list.view()); }
                 else { list.wf_implies_view_len_eq_len(); assert_seqs_equal!(list.view(), Seq::<PagePtr>::empty()); }
@@ -216,8 +216,8 @@ impl Merge2mScanner {
             source += 1;
         }
         let queue = Merge2mCursorQueue::new(cursors);
-        let scanner = Merge2mScanner { queue, candidate: Merge2mCandidate::new(), initial_pages: Ghost(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator))),
-            consumed_pages: Ghost(Set::<PagePtr>::empty()), returned_heads: Ghost(Set::<PageIndex>::empty()) };
+        let scanner = Merge2mScanner { queue, candidate: Merge2mCandidate::new(), initial_pgs: Ghost(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator))),
+            consumed_pgs: Ghost(Set::<PagePtr>::empty()), returned_heads: Ghost(Set::<PageIndex>::empty()) };
         proof { merge_2m_scanner_constructor_eof_implies_wf(scanner, krnl, allocator, cursors.view()); }
         scanner
     }
@@ -252,12 +252,12 @@ impl Merge2mScanner {
             ret ==> forall|index: PageIndex| #![trigger krnl.pg_arr.lock_id_by_index(index)] final(self).candidate.head <= index < final(self).candidate.head + 512 ==>
                 krnl.pg_arr.lock_id_by_index(index).major == FREE_PAGE_LOCK_MAJOR,
             !ret ==> final(self).queue.cursors.view().spec_index(0).node is None,
-            final(self).initial_pages == old(self).initial_pages,
+            final(self).initial_pgs == old(self).initial_pgs,
             ret ==> final(self).returned_heads.view() == old(self).returned_heads.view().insert(final(self).candidate.head)
                 && !old(self).returned_heads.view().contains(final(self).candidate.head),
             ret ==> forall|head: PageIndex| #![trigger old(self).returned_heads.view().contains(head)] old(self).returned_heads.view().contains(head) ==> head < final(self).candidate.head,
             !ret ==> final(self).returned_heads == old(self).returned_heads
-                && merge_2m_complete_heads(final(self).initial_pages.view()).subset_of(final(self).returned_heads.view()),
+                && merge_2m_complete_heads(final(self).initial_pgs.view()).subset_of(final(self).returned_heads.view()),
             !ret ==> final(self).candidate.sources.len() == 0,
     {
         let ghost before_clear = *self;
@@ -285,7 +285,7 @@ impl Merge2mScanner {
                 self.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) >= 0,
                 self.candidate_prefix_valid(krnl, allocator),
                 self.candidate.sources.len() < 512,
-                self.initial_pages == old(self).initial_pages,
+                self.initial_pgs == old(self).initial_pgs,
                 self.returned_heads == old(self).returned_heads,
             decreases self.remaining_work(krnl.allc_4k_mp.spec_index(allocator)),
         {
@@ -308,10 +308,10 @@ impl Merge2mScanner {
             } else { usize::MAX };
             proof { list.wf_implies_view_len_eq_len(); }
             self.queue.advance_min(next_page, next);
-            self.consumed_pages = Ghost(self.consumed_pages.view().insert(page));
+            self.consumed_pgs = Ghost(self.consumed_pgs.view().insert(page));
             let index = page_ptr2page_index(page);
             assert(index_valid(NUM_PAGES, index)) by { page_ptr_valid_implies_page_index_valid(); }
-            assert(krnl.pg_arr.spec_index(index).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state:
+            assert(krnl.pg_arr.spec_index(index).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allocator), state:
                 if cursor.source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: cursor.source } } else { FreePageAllocatorState::GlobalList } })) by {
                 if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, page); }
                 else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, page); }
@@ -319,7 +319,7 @@ impl Merge2mScanner {
             let complete = self.candidate.feed(index, cursor.source);
             if complete { self.returned_heads = Ghost(self.returned_heads.view().insert(self.candidate.head)); }
             proof {
-                let replacement = Merge2mCursor { page: next_page, node: next, source: cursor.source };
+                let replacement = Merge2mCursor { pg_ptr: next_page, node: next, source: cursor.source };
                 merge_2m_scan_page_eof_implies_scanner_wf(before, *self, krnl, allocator, index, replacement, complete);
             }
             if complete { return true; }

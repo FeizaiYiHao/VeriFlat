@@ -94,11 +94,11 @@ pub proof fn container_owned_1g_head_implies_owned_pages_contain_all_ptrs(krnl: 
         krnl.inv(),
         page_index_1g_valid(head),
         krnl.pg_arr.spec_index(head).view().view().state is Free1g || krnl.pg_arr.spec_index(head).view().view().state is Owned1g || krnl.pg_arr.spec_index(head).view().view().state is Mapped1g,
-        krnl.pg_arr.spec_index(head).view().view().owning_container == ctn_ptr,
+        krnl.pg_arr.spec_index(head).view().view().owning_ctn == ctn_ptr,
     ensures
-        page_1g_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view()),
+        page_1g_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view()),
 {
-    assert(page_1g_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view())) by {
+    assert(page_1g_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view())) by {
         reveal(container_owned_pages_wf); broadcast use page_1g_ptr_prefix_contains_implies_valid_ptr_head_or_tail_index_in_bounds;
         page_ptr_roundtrip();
     };

@@ -8,24 +8,24 @@ verus! {
 /// or thread, a child index past the process's children, and a child already being killed. A kill otherwise succeeds.
 /// A cpu no longer Running or marked by a killer returns CpuIdle first.
 pub open spec fn kill_process_syscall_result(pre: KernelU, cpu_id: CpuId, child_idx: usize) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let process = pre.process_map.spec_index(cpu.current_process->Some_0);
-    if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if process.killed { RetValueType::ErrorProcessKilled }
-    else if pre.thread_map.spec_index(cpu.current_thread->Some_0).killed { RetValueType::ErrorThreadKilled }
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let process = pre.prc_mp.spec_index(cpu.current_prc->Some_0);
+    if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if process.being_killed { RetValueType::ErrorProcessKilled }
+    else if pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed { RetValueType::ErrorThreadKilled }
     else if child_idx >= process.children.len() { RetValueType::ErrorInvalidChild }
-    else if pre.process_map.spec_index(process.children.spec_index(child_idx as int)).killed { RetValueType::ErrorProcessKilled }
+    else if pre.prc_mp.spec_index(process.children.spec_index(child_idx as int)).being_killed { RetValueType::ErrorProcessKilled }
     else { RetValueType::Success }
 }
 
 /// The killing thread: the thread running on `cpu_id`.
-pub open spec fn kill_killer(u: KernelU, cpu_id: CpuId) -> RwLockThreadPtr { u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0 }
+pub open spec fn kill_killer(u: KernelU, cpu_id: CpuId) -> RwLockThreadPtr { u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0 }
 
 /// The marked process a process kill, or a container kill inside its marked container, works on, and where it stands.
 pub open spec fn kill_process_target_and_stage(u: KernelU, cpu_id: CpuId) -> (RwLockProcessPtr, KillStage) {
-    match u.thread_map.spec_index(kill_killer(u, cpu_id)).syscall_progress->Some_0 {
-        SyscallProgress::KillProcess { process: prc_ptr, stage } => (prc_ptr, stage),
-        SyscallProgress::KillContainer { stage: ContainerKillStage::Process { process: prc_ptr, stage }, .. } => (prc_ptr, stage),
+    match u.thrd_mp.spec_index(kill_killer(u, cpu_id)).syscall_progress->Some_0 {
+        SyscallProgress::KillProcess { prc_ptr, stage } => (prc_ptr, stage),
+        SyscallProgress::KillContainer { stage: ContainerKillStage::Process { prc_ptr, stage }, .. } => (prc_ptr, stage),
         _ => arbitrary(),
     }
 }
@@ -37,53 +37,53 @@ pub open spec fn kill_process_target(u: KernelU, cpu_id: CpuId) -> RwLockProcess
 pub open spec fn kill_process_stage(u: KernelU, cpu_id: CpuId) -> KillStage { kill_process_target_and_stage(u, cpu_id).1 }
 
 /// The killer's progress after moving to `prc_ptr` at `stage`.
-pub open spec fn kill_process_progress(prc_ptr: RwLockProcessPtr, stage: KillStage) -> Option<SyscallProgress> { Some(SyscallProgress::KillProcess { process: prc_ptr, stage }) }
+pub open spec fn kill_process_progress(prc_ptr: RwLockProcessPtr, stage: KillStage) -> Option<SyscallProgress> { Some(SyscallProgress::KillProcess { prc_ptr, stage }) }
 
 /// The killer's progress after moving to `prc_ptr` at `stage`, inside the marked container a container kill records.
 pub open spec fn kill_process_progress_at(u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, stage: KillStage) -> Option<SyscallProgress> {
-    match u.thread_map.spec_index(kill_killer(u, cpu_id)).syscall_progress->Some_0 {
-        SyscallProgress::KillContainer { container: ctn_ptr, .. } => Some(SyscallProgress::KillContainer { container: ctn_ptr, stage: ContainerKillStage::Process { process: prc_ptr, stage } }),
+    match u.thrd_mp.spec_index(kill_killer(u, cpu_id)).syscall_progress->Some_0 {
+        SyscallProgress::KillContainer { ctn_ptr, .. } => Some(SyscallProgress::KillContainer { ctn_ptr, stage: ContainerKillStage::Process { prc_ptr, stage } }),
         _ => kill_process_progress(prc_ptr, stage),
     }
 }
 
 /// The killer's thread with its progress replaced by the kill at `prc_ptr` in `stage`.
 pub open spec fn kill_process_killer_at(u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, stage: KillStage) -> ThreadU {
-    ThreadU { syscall_progress: kill_process_progress_at(u, cpu_id, prc_ptr, stage), ..u.thread_map.spec_index(kill_killer(u, cpu_id)) }
+    ThreadU { syscall_progress: kill_process_progress_at(u, cpu_id, prc_ptr, stage), ..u.thrd_mp.spec_index(kill_killer(u, cpu_id)) }
 }
 
 /// The live cpu runs a live thread of a live process that has no syscall in progress, and the process's child at
 /// `child_idx` is live. The cpu, the process, the thread, and that child are unlocked.
 #[verifier::opaque]
 pub open spec fn kill_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let process = old_u.process_map.spec_index(cpu.current_process->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let process = old_u.prc_mp.spec_index(cpu.current_prc->Some_0);
     let child_prc_ptr = process.children.spec_index(child_idx as int);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& process.lock_state is Unlocked
-    &&& !process.killed
-    &&& old_u.thread_map.spec_index(cpu.current_thread->Some_0).lock_state is Unlocked
+    &&& !process.being_killed
+    &&& old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0).lock_state is Unlocked
     &&& child_idx < process.children.len()
-    &&& old_u.process_map.dom().contains(child_prc_ptr)
-    &&& !old_u.process_map.spec_index(child_prc_ptr).killed
-    &&& old_u.process_map.spec_index(child_prc_ptr).lock_state is Unlocked
+    &&& old_u.prc_mp.dom().contains(child_prc_ptr)
+    &&& !old_u.prc_mp.spec_index(child_prc_ptr).being_killed
+    &&& old_u.prc_mp.spec_index(child_prc_ptr).lock_state is Unlocked
 }
 
 /// Entering write-locks the cpu, which enters its kernel step, the process, and the thread, marks the child at
 /// `child_idx` for the kill and write-locks it, and records that the kill walks the child.
 #[verifier::opaque]
 pub open spec fn kill_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thrd_ptr = cpu.current_thread->Some_0;
-    let child_prc_ptr = old_u.process_map.spec_index(prc_ptr).children.spec_index(child_idx as int);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let child_prc_ptr = old_u.prc_mp.spec_index(prc_ptr).children.spec_index(child_idx as int);
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.process_map.spec_index(prc_ptr) }) .insert(child_prc_ptr,
-            ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..old_u.process_map.spec_index(child_prc_ptr) }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_process_progress(child_prc_ptr, KillStage::Walk), ..old_u.thread_map.spec_index(thrd_ptr)
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.prc_mp.spec_index(prc_ptr) }) .insert(child_prc_ptr,
+            ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..old_u.prc_mp.spec_index(child_prc_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
+            lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_process_progress(child_prc_ptr, KillStage::Walk), ..old_u.thrd_mp.spec_index(thrd_ptr)
         }),
         ..old_u
     })
@@ -94,60 +94,60 @@ pub open spec fn kill_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id:
 /// the container the kill records. The target lies in the killer's cpu's container or in a container below it.
 #[verifier::opaque]
 pub open spec fn kill_process_middle_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let killer_thread = old_u.thread_map.spec_index(kill_killer(old_u, cpu_id));
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let killer_thread = old_u.thrd_mp.spec_index(kill_killer(old_u, cpu_id));
     let progress = killer_thread.syscall_progress->Some_0;
-    let target_process = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id));
+    let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_process is Some
-    &&& cpu.current_thread is Some
-    &&& old_u.process_map.dom().contains(cpu.current_process->Some_0)
-    &&& old_u.process_map.spec_index(cpu.current_process->Some_0).lock_state is WriteLocked
-    &&& old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
+    &&& old_u.prc_mp.spec_index(cpu.current_prc->Some_0).lock_state is WriteLocked
+    &&& old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))
     &&& killer_thread.lock_state is WriteLocked
     &&& killer_thread.syscall_progress is Some
     &&& progress is KillProcess || (progress is KillContainer && progress->KillContainer_stage is Process)
-    &&& old_u.process_map.dom().contains(kill_process_target(old_u, cpu_id))
+    &&& old_u.prc_mp.dom().contains(kill_process_target(old_u, cpu_id))
     &&& target_process.lock_state is WriteLocked
-    &&& target_process.killed
-    &&& target_process.owning_container == cpu.owning_container || old_u.container_map.spec_index(target_process.owning_container).uppertree_seq.contains(cpu.owning_container)
-    &&& progress is KillContainer ==> old_u.container_map.dom().contains(progress->KillContainer_container)
-    &&& progress is KillContainer ==> old_u.container_map.spec_index(progress->KillContainer_container).lock_state is WriteLocked
+    &&& target_process.being_killed
+    &&& target_process.owning_ctn == cpu.owning_ctn || old_u.ctn_mp.spec_index(target_process.owning_ctn).uppertree_seq.contains(cpu.owning_ctn)
+    &&& progress is KillContainer ==> old_u.ctn_mp.dom().contains(progress->KillContainer_ctn_ptr)
+    &&& progress is KillContainer ==> old_u.ctn_mp.spec_index(progress->KillContainer_ctn_ptr).lock_state is WriteLocked
 }
 
 /// The kill descends from its target into the target's first child, unlocked and unmarked, which it marks and
 /// write-locks.
 #[verifier::opaque]
 pub open spec fn kill_process_mark_child_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let target_process = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id));
+    let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     let child_prc_ptr = target_process.children.spec_index(0);
-    let child_process = old_u.process_map.spec_index(child_prc_ptr);
+    let child_process = old_u.prc_mp.spec_index(child_prc_ptr);
     &&& kill_process_stage(old_u, cpu_id) is Walk
     &&& 0 < target_process.children.len()
-    &&& old_u.process_map.dom().contains(child_prc_ptr)
+    &&& old_u.prc_mp.dom().contains(child_prc_ptr)
     &&& child_process.lock_state is Unlocked
-    &&& !child_process.killed
+    &&& !child_process.being_killed
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(child_prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..child_process }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, child_prc_ptr, KillStage::Walk)),
+        prc_mp: old_u.prc_mp.insert(child_prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..child_process }),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, child_prc_ptr, KillStage::Walk)),
         ..old_u
     })
 }
 
 /// The target without children works on its first thread.
 pub open spec fn kill_process_target_has_thread(u: KernelU, cpu_id: CpuId) -> bool {
-    let target_process = u.process_map.spec_index(kill_process_target(u, cpu_id));
+    let target_process = u.prc_mp.spec_index(kill_process_target(u, cpu_id));
     &&& kill_process_stage(u, cpu_id) is Walk
     &&& target_process.children.len() == 0
-    &&& 0 < target_process.owned_threads.len()
-    &&& u.thread_map.dom().contains(target_process.owned_threads.spec_index(0))
+    &&& 0 < target_process.owned_thrds.len()
+    &&& u.thrd_mp.dom().contains(target_process.owned_thrds.spec_index(0))
 }
 
 /// `target_process` with its thread `victim_thrd_ptr` removed and the quota of `victim_thread` absorbed.
 pub open spec fn kill_process_absorb_thread(target_process: ProcessU, victim_thrd_ptr: RwLockThreadPtr, victim_thread: ThreadU) -> ProcessU {
     ProcessU {
-        owned_threads: target_process.owned_threads.remove_value(victim_thrd_ptr), quota_4k: (target_process.quota_4k + victim_thread.quota_4k) as usize,
+        owned_thrds: target_process.owned_thrds.remove_value(victim_thrd_ptr), quota_4k: (target_process.quota_4k + victim_thread.quota_4k) as usize,
         quota_2m: (target_process.quota_2m + victim_thread.quota_2m) as usize, quota_1g: (target_process.quota_1g + victim_thread.quota_1g) as usize, ..target_process
     }
 }
@@ -157,15 +157,15 @@ pub open spec fn kill_process_absorb_thread(target_process: ProcessU, victim_thr
 #[verifier::opaque]
 pub open spec fn kill_process_make_dangling_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    let victim_thrd_ptr = target_process.owned_threads.spec_index(0);
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let victim_thrd_ptr = target_process.owned_thrds.spec_index(0);
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     &&& kill_process_target_has_thread(old_u, cpu_id)
     &&& victim.state is WAITING_REPLY
     &&& victim.lock_state is Unlocked
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, kill_process_absorb_thread(target_process, victim_thrd_ptr, victim)),
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, kill_process_absorb_thread(target_process, victim_thrd_ptr, victim)),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
         ..old_u
     })
 }
@@ -175,44 +175,44 @@ pub open spec fn kill_process_make_dangling_step(old_u: KernelU, new_u: KernelU,
 #[verifier::opaque]
 pub open spec fn kill_process_mark_thread_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let victim_thrd_ptr = old_u.process_map.spec_index(prc_ptr).owned_threads.spec_index(0);
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let victim_thrd_ptr = old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0);
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     &&& kill_process_target_has_thread(old_u, cpu_id)
     &&& !victim.state.is_reply_waiting()
     &&& victim.lock_state is Unlocked
     &&& victim.syscall_progress is None
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..victim }) .insert(kill_killer(old_u, cpu_id),
-            kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Thread { thread: victim_thrd_ptr })),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..victim }) .insert(kill_killer(old_u, cpu_id),
+            kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Thread { thrd_ptr: victim_thrd_ptr })),
         ..old_u
     })
 }
 
 /// The kill records a marked victim of its target that it write-holds.
 pub open spec fn kill_process_victim_marked(u: KernelU, cpu_id: CpuId) -> bool {
-    let victim_thrd_ptr = kill_process_stage(u, cpu_id)->Thread_thread;
+    let victim_thrd_ptr = kill_process_stage(u, cpu_id)->Thread_thrd_ptr;
     &&& kill_process_stage(u, cpu_id) is Thread
-    &&& u.thread_map.dom().contains(victim_thrd_ptr)
-    &&& u.thread_map.spec_index(victim_thrd_ptr).lock_state is WriteLocked
-    &&& u.thread_map.spec_index(victim_thrd_ptr).killed
-    &&& u.process_map.spec_index(kill_process_target(u, cpu_id)).owned_threads.contains(victim_thrd_ptr)
+    &&& u.thrd_mp.dom().contains(victim_thrd_ptr)
+    &&& u.thrd_mp.spec_index(victim_thrd_ptr).lock_state is WriteLocked
+    &&& u.thrd_mp.spec_index(victim_thrd_ptr).being_killed
+    &&& u.prc_mp.spec_index(kill_process_target(u, cpu_id)).owned_thrds.contains(victim_thrd_ptr)
 }
 
 /// The marked victim scheduled on a shard leaves the shard and becomes killed.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_scheduled_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     let shard = victim.state->SCHEDULED_cpu_id;
-    let container = old_u.container_map.spec_index(victim.owning_container);
+    let container = old_u.ctn_mp.spec_index(victim.owning_ctn);
     &&& kill_process_victim_marked(old_u, cpu_id)
     &&& victim.state is SCHEDULED
-    &&& old_u.container_map.dom().contains(victim.owning_container)
+    &&& old_u.ctn_mp.dom().contains(victim.owning_ctn)
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(victim.owning_container, ContainerU {
-            scheduler: container.scheduler.update(shard as int, container.scheduler.spec_index(shard as int).remove_value(victim_thrd_ptr)), ..container
+        ctn_mp: old_u.ctn_mp.insert(victim.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(shard as int, container.run_queues.spec_index(shard as int).remove_value(victim_thrd_ptr)), ..container
         }),
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, error_code: None, ..victim }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..victim }),
         ..old_u
     })
 }
@@ -220,18 +220,18 @@ pub open spec fn kill_process_kill_scheduled_victim_step(old_u: KernelU, new_u: 
 /// The marked victim waiting in an unlocked endpoint's queue leaves the queue and becomes killed.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
-    let edp_ptr = victim.blocking_endpoint_ptr->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
+    let edp_ptr = victim.blocking_edp_ptr->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
     &&& kill_process_victim_marked(old_u, cpu_id)
     &&& victim.state.is_endpoint_waiting()
-    &&& victim.blocking_endpoint_ptr is Some
-    &&& old_u.endpoint_map.dom().contains(edp_ptr)
+    &&& victim.blocking_edp_ptr is Some
+    &&& old_u.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.lock_state is Unlocked
     &&& new_u == (KernelU {
-        endpoint_map: old_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.remove_value(victim_thrd_ptr), ..endpoint }),
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..victim }),
+        edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { queue: endpoint.queue.remove_value(victim_thrd_ptr), ..endpoint }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..victim }),
         ..old_u
     })
 }
@@ -240,10 +240,10 @@ pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: Ke
 /// process or thread, and the victim becomes killed.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     let remote_cpu_id = victim.state->RUNNING_cpu_id;
-    let remote_cpu = old_u.cpu_array.spec_index(remote_cpu_id as int);
+    let remote_cpu = old_u.cpu_arr.spec_index(remote_cpu_id as int);
     &&& kill_process_victim_marked(old_u, cpu_id)
     &&& victim.state is RUNNING
     &&& index_valid(NUM_CPUS, remote_cpu_id)
@@ -251,8 +251,8 @@ pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: Ke
     &&& remote_cpu.lock_state is Unlocked
     &&& !(remote_cpu.op is InStep)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..remote_cpu }),
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }),
+        cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..remote_cpu }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }),
         ..old_u
     })
 }
@@ -260,59 +260,59 @@ pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: Ke
 /// The marked victim, a zombie, which no cpu runs and no queue holds, becomes killed.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_zombie_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     &&& kill_process_victim_marked(old_u, cpu_id)
     &&& victim.state is ZOMBIE
-    &&& new_u == (KernelU { thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }), ..old_u })
+    &&& new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }), ..old_u })
 }
 
 /// The killed victim leaves the target, which absorbs its quota, and the kill walks the target again.
 #[verifier::opaque]
 pub open spec fn kill_process_unlink_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let victim = old_u.thread_map.spec_index(victim_thrd_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     &&& kill_process_victim_marked(old_u, cpu_id)
     &&& victim.state is KILLED
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, kill_process_absorb_thread(target_process, victim_thrd_ptr, victim)),
-        thread_map: old_u.thread_map.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }) .insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Walk)),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, kill_process_absorb_thread(target_process, victim_thrd_ptr, victim)),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }) .insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Walk)),
         ..old_u
     })
 }
 
 /// The target has neither children nor threads.
 pub open spec fn kill_process_target_empty(u: KernelU, cpu_id: CpuId) -> bool {
-    let target_process = u.process_map.spec_index(kill_process_target(u, cpu_id));
+    let target_process = u.prc_mp.spec_index(kill_process_target(u, cpu_id));
     &&& target_process.children.len() == 0
-    &&& target_process.owned_threads.len() == 0
+    &&& target_process.owned_thrds.len() == 0
 }
 
 /// The empty live target write-locks its unlocked page table to reclaim it.
 #[verifier::opaque]
 pub open spec fn kill_process_lock_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
     &&& kill_process_stage(old_u, cpu_id) is Walk
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& !target_process.zombie
-    &&& target_process.pagetable is Some
-    &&& target_process.pagetable->Some_0.lock_state is Unlocked
+    &&& target_process.pt is Some
+    &&& target_process.pt->Some_0.lock_state is Unlocked
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target_process.pagetable->Some_0 }), ..target_process }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Reclaim { flushed: false })),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target_process.pt->Some_0 }), ..target_process }),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Reclaim { flushed: false })),
         ..old_u
     })
 }
 
 /// The target's page table is write-locked while the kill reclaims it at `stage`.
 pub open spec fn kill_process_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, stage: KillStage) -> bool {
-    let target_process = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id));
+    let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     &&& kill_process_stage(old_u, cpu_id) == stage
-    &&& target_process.pagetable is Some
-    &&& target_process.pagetable->Some_0.lock_state is WriteLocked
+    &&& target_process.pt is Some
+    &&& target_process.pt->Some_0.lock_state is WriteLocked
 }
 
 /// Hiding an L4 entry of the target's page table drops from that table every 4K, 2M and 1G mapping and every window lock
@@ -325,7 +325,7 @@ pub open spec fn kill_process_hide_table_step(old_u: KernelU, new_u: KernelU, cp
 /// The flush runs once the target's write-locked page table is emptied (`pagetable_emptied`) and before the flush is recorded.
 pub open spec fn kill_process_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
-    &&& pagetable_emptied(old_u.process_map.spec_index(kill_process_target(old_u, cpu_id)).pagetable->Some_0)
+    &&& pagetable_emptied(old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id)).pt->Some_0)
 }
 
 /// The cpu of every TLB entry that changes from `old_u` to `new_u` is inside a kernel step or runs process `prc_ptr`: a flush
@@ -335,14 +335,14 @@ pub open spec fn kill_process_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
 pub open spec fn kill_process_tlb_flushed_cpus_in_step_or_running(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let changed = new_u.cpu_tlb.dom().filter(|key: (CpuId, Pcid)| !old_u.cpu_tlb.dom().contains(key) || old_u.cpu_tlb.spec_index(key) != new_u.cpu_tlb.spec_index(key));
     forall|key: (CpuId, Pcid)| #![trigger changed.contains(key)]
-        changed.contains(key) ==> old_u.cpu_array.spec_index(key.0 as int).op is InStep || old_u.cpu_array.spec_index(key.0 as int).current_process == Some(prc_ptr)
+        changed.contains(key) ==> old_u.cpu_arr.spec_index(key.0 as int).op is InStep || old_u.cpu_arr.spec_index(key.0 as int).current_prc == Some(prc_ptr)
 }
 
 /// A TLB flush step clears one TLB entry for the target's PCID, of a cpu inside a kernel step or running the target.
 #[verifier::opaque]
 pub open spec fn kill_target_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    &&& kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map.spec_index(prc_ptr).pcid, None)
+    &&& kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.prc_mp.spec_index(prc_ptr).pcid, None)
     &&& kill_process_tlb_flushed_cpus_in_step_or_running(old_u, new_u, prc_ptr)
 }
 
@@ -350,7 +350,7 @@ pub open spec fn kill_target_process_tlb_flush_step(old_u: KernelU, new_u: Kerne
 #[verifier::opaque]
 pub open spec fn kill_process_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, kill_process_target(old_u, cpu_id), KillStage::Reclaim { flushed: true })),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, kill_process_target(old_u, cpu_id), KillStage::Reclaim { flushed: true })),
         ..old_u
     })
 }
@@ -361,9 +361,9 @@ pub open spec fn kill_process_record_flush_step(old_u: KernelU, new_u: KernelU, 
 #[verifier::opaque]
 pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    &&& target_process.iommu_table is Some ==> target_process.iommu_table->Some_0.lock_state is Unlocked
-    &&& pagetable_emptied(target_process.pagetable->Some_0)
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    &&& target_process.it is Some ==> target_process.it->Some_0.lock_state is Unlocked
+    &&& pagetable_emptied(target_process.pt->Some_0)
     &&& process_pci_functions_released(old_u, new_u, prc_ptr, cpu_id)
 }
 
@@ -390,28 +390,28 @@ pub open spec fn kill_process_quota_stage_after(stage: KillStage) -> Option<Kill
 #[verifier::opaque]
 pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    let ctn_ptr = target_process.owning_container;
-    let container = old_u.container_map.spec_index(ctn_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let ctn_ptr = target_process.owning_ctn;
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
     let stage = kill_process_stage(old_u, cpu_id);
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
-    &&& old_u.container_map.dom().contains(ctn_ptr)
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
     &&& kill_process_quota_stage_after(stage) is Some
-    &&& target_process.iommu_table is Some ==> target_process.iommu_table->Some_0.lock_state is WriteLocked
-    &&& target_process.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
-    &&& target_process.iommu_table is Some ==> iommu_table_4k_empty(target_process.iommu_table->Some_0)
+    &&& target_process.it is Some ==> target_process.it->Some_0.lock_state is WriteLocked
+    &&& target_process.pt->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
+    &&& target_process.it is Some ==> iommu_table_4k_empty(target_process.it->Some_0)
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(ctn_ptr, match size {
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + target_process.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + target_process.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + target_process.quota_1g) as usize, ..container },
         }),
-        process_map: old_u.process_map.insert(prc_ptr, match size {
+        prc_mp: old_u.prc_mp.insert(prc_ptr, match size {
             PageSize::SZ4k => ProcessU { quota_4k: 0, ..target_process },
             PageSize::SZ2m => ProcessU { quota_2m: 0, ..target_process },
             PageSize::SZ1g => ProcessU { quota_1g: 0, ..target_process },
         }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Quota { returned: size })),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Quota { returned: size })),
         ..old_u
     })
 }
@@ -421,19 +421,19 @@ pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, 
 #[verifier::opaque]
 pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    let pagetable = target_process.pagetable->Some_0;
-    &&& target_process.iommu_table is Some ==> target_process.iommu_table->Some_0.lock_state is WriteLocked
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let pagetable = target_process.pt->Some_0;
+    &&& target_process.it is Some ==> target_process.it->Some_0.lock_state is WriteLocked
     &&& pagetable_emptied(pagetable)
     &&& pagetable.pci_functions == Map::<PciBdf, nat>::empty()
-    &&& target_process.iommu_table is Some ==> iommu_table_4k_empty(target_process.iommu_table->Some_0)
+    &&& target_process.it is Some ==> iommu_table_4k_empty(target_process.it->Some_0)
     &&& new_u == (KernelU {
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU {
-            pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target_process.pagetable->Some_0 }),
-            iommu_table: match target_process.iommu_table { Some(iommu_table) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..iommu_table }), None => None },
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target_process.pt->Some_0 }),
+            it: match target_process.it { Some(iommu_table) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..iommu_table }), None => None },
             ..target_process
         }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::TablesEmptied)),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::TablesEmptied)),
         ..old_u
     })
 }
@@ -443,17 +443,17 @@ pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, 
 #[verifier::opaque]
 pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
-    let ctn_ptr = target_process.owning_container;
-    let container = old_u.container_map.spec_index(ctn_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let ctn_ptr = target_process.owning_ctn;
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
     &&& kill_process_stage(old_u, cpu_id) is TablesEmptied
     &&& !target_process.zombie
-    &&& old_u.container_map.dom().contains(ctn_ptr)
-    &&& container.pcid_allocator_lock is Unlocked
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+    &&& container.pcid_allc_lock is Unlocked
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU { free_pcids: container.free_pcids.insert(target_process.pcid), ..container }),
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..target_process }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Retire)),
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids: container.free_pcids.insert(target_process.pcid), ..container }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..target_process }),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Retire)),
         ..old_u
     })
 }
@@ -461,11 +461,11 @@ pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// An empty target that was already a zombie goes straight to retiring.
 #[verifier::opaque]
 pub open spec fn kill_process_start_retire_zombie_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let target_process = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id));
+    let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     &&& kill_process_stage(old_u, cpu_id) is Walk
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& target_process.zombie
-    &&& new_u == (KernelU { thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, kill_process_target(old_u, cpu_id), KillStage::Retire)), ..old_u })
+    &&& new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, kill_process_target(old_u, cpu_id), KillStage::Retire)), ..old_u })
 }
 
 /// Retiring the empty zombie target removes it from the process map, from its parent's children, from every
@@ -474,26 +474,26 @@ pub open spec fn kill_process_start_retire_zombie_step(old_u: KernelU, new_u: Ke
 #[verifier::opaque]
 pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
-    let target_process = old_u.process_map.spec_index(prc_ptr);
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
     let parent_prc_ptr = target_process.parent->Some_0;
-    let ctn_ptr = target_process.owning_container;
-    let container = old_u.container_map.spec_index(ctn_ptr);
-    let quota_4k = new_u.container_map.spec_index(ctn_ptr).quota_4k;
+    let ctn_ptr = target_process.owning_ctn;
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
+    let quota_4k = new_u.ctn_mp.spec_index(ctn_ptr).quota_4k;
     &&& kill_process_stage(old_u, cpu_id) is Retire
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& target_process.zombie
     &&& target_process.parent is Some
-    &&& old_u.container_map.dom().contains(ctn_ptr)
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
     &&& container.quota_4k < quota_4k
     &&& new_u == (KernelU {
-        container_map: old_u.container_map.insert(ctn_ptr, ContainerU { owned_processes: container.owned_processes.remove(prc_ptr), quota_4k, ..container }),
-        process_map: Map::new(old_u.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-            let process = old_u.process_map.spec_index(p);
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k, ..container }),
+        prc_mp: Map::new(old_u.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
+            let process = old_u.prc_mp.spec_index(p);
             if target_process.uppertree_seq.contains(p) {
                 ProcessU { children: if p == parent_prc_ptr { process.children.remove_value(prc_ptr) } else { process.children }, subtree_set: process.subtree_set.remove(prc_ptr), ..process }
             } else { process }
         }),
-        thread_map: old_u.thread_map.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, parent_prc_ptr, KillStage::Walk)),
+        thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, parent_prc_ptr, KillStage::Walk)),
         ..old_u
     })
 }
@@ -502,7 +502,7 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// of one of its ancestors and changes nothing else.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let ctn_ptr = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id)).owning_container;
+    let ctn_ptr = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id)).owning_ctn;
     &&& kill_process_stage(old_u, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(old_u, cpu_id) is Retire
     &&& kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
 }
@@ -529,7 +529,7 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
         ||| kill_process_kill_running_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_zombie_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_unlink_step(old_u, new_u, cpu_id)
-        ||| killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map.spec_index(prc_ptr).owning_container)
+        ||| killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp.spec_index(prc_ptr).owning_ctn)
         ||| kill_process_lock_table_step(old_u, new_u, cpu_id)
         ||| kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false }) && kill_process_hide_table_step(old_u, new_u, cpu_id)
         ||| kill_process_flush_step_pre(old_u, cpu_id) && kill_target_process_tlb_flush_step(old_u, new_u, cpu_id)
@@ -549,30 +549,30 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
 /// itself.
 #[verifier::opaque]
 pub open spec fn kill_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thrd_ptr = cpu.current_thread->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
-    &&& cpu.current_process is Some
-    &&& cpu.current_thread is Some
-    &&& old_u.process_map.dom().contains(prc_ptr)
-    &&& old_u.process_map.spec_index(prc_ptr).lock_state is WriteLocked
-    &&& old_u.thread_map.dom().contains(thrd_ptr)
-    &&& old_u.thread_map.spec_index(thrd_ptr).lock_state is WriteLocked
-    &&& old_u.thread_map.spec_index(thrd_ptr).syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk)
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is WriteLocked
+    &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+    &&& old_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
+    &&& old_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk)
 }
 
 /// Finishing clears the kill's progress and unlocks the killer's thread, process, and cpu, which leaves its kernel step.
 #[verifier::opaque]
 pub open spec fn kill_process_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let prc_ptr = cpu.current_process->Some_0;
-    let thrd_ptr = cpu.current_thread->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        process_map: old_u.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..old_u.process_map.spec_index(prc_ptr) }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thread_map.spec_index(thrd_ptr) }),
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..old_u.prc_mp.spec_index(prc_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thrd_mp.spec_index(thrd_ptr) }),
         ..old_u
     })
 }
@@ -589,14 +589,14 @@ pub open spec fn kill_process_partial_trace(trace: Seq<KernelStep>, pre: KernelU
 
 /// The kill a partial trace belongs to: `syscall_kill_process` or `syscall_kill_container` of the child at
 /// `child_index`.
-pub ghost enum KillCall { Process { child_index: usize }, Container { child_index: usize } }
+pub ghost enum KillCall { Process { child_idx: usize }, Container { child_idx: usize } }
 
 /// The partial trace before finishing of the kill `call`.
 #[verifier::opaque]
 pub open spec fn kill_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, call: KillCall) -> bool {
     match call {
-        KillCall::Process { child_index } => kill_process_partial_trace(trace, pre, cpu_id, child_index),
-        KillCall::Container { child_index } => kill_container_partial_trace(trace, pre, cpu_id, child_index),
+        KillCall::Process { child_idx: child_index } => kill_process_partial_trace(trace, pre, cpu_id, child_index),
+        KillCall::Container { child_idx: child_index } => kill_container_partial_trace(trace, pre, cpu_id, child_index),
     }
 }
 

@@ -25,7 +25,7 @@ verus! {
 pub open spec fn offline_label(l: StepLabel) -> bool { l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease }
 
 /// `c` is inside `cpu_offline_check`: write-locked by itself without holding its running thread.
-pub open spec fn in_offline_check(u: KernelU, c: CpuId) -> bool { cpu_unbound(u, c) && u.cpu_array[c as int].lock_state == (LockStateU::WriteLocked { writer: c }) }
+pub open spec fn in_offline_check(u: KernelU, c: CpuId) -> bool { cpu_unbound(u, c) && u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: c }) }
 
 /// One call: whether the cpu went Off, and whether it flushed its default-PCID TLB entry.
 pub ghost struct OfflineCall { pub went_off: bool, pub flushed_default_pcid: bool }
@@ -49,7 +49,7 @@ pub proof fn in_offline_check_implies_release_enabled(u: KernelU, c: CpuId)
     ensures cpu_offline_check_release_step_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(cpu_offline_check_release_step_pre);
-    assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
 }
 
 /// The running thread of `d` records no syscall progress before and after a check step, which touches no lock but the
@@ -59,33 +59,33 @@ pub proof fn offline_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), outside_progress_none(u), offline_label(l), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), object_locks_same(u, u2), tables_kept(u, u2), op_in_step_kept(u, u2, d), kill_frame(u, u2, d),
-        u.cpu_array[d as int].current_thread is Some ==> cur_thread(u, d).syscall_progress is None,
-        u2.cpu_array[d as int].current_thread is Some ==> cur_thread(u2, d).syscall_progress is None,
-        u2.cpu_array[d as int].current_thread == u.cpu_array[d as int].current_thread || u2.cpu_array[d as int].current_thread is None,
+        u.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u, d).syscall_progress is None,
+        u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).syscall_progress is None,
+        u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd || u2.cpu_arr[d as int].current_thrd is None,
         index_valid(NUM_CPUS, d), !cpu_outside(u2, d) ==> in_offline_check(u2, d),
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
+    let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_hold_step); assert(u.cpu_array[d as int] == ud); },
+        StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_hold_step); assert(u.cpu_arr[d as int] == ud); },
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => {
             reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off);
-            assert(thread_wf_at(u.thread_map[ud.current_thread->Some_0]) || ud.current_thread is None);
+            assert(thread_wf_at(u.thrd_mp[ud.current_thrd->Some_0]) || ud.current_thrd is None);
         },
         StepLabel::CpuOfflineCheckRelease => {
             reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step);
-            assert(u.cpu_array[d as int] == ud);
+            assert(u.cpu_arr[d as int] == ud);
         },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) && u2.thread_map[t] != u.thread_map[t] { assert(thread_wf_view(u2.thread_map[t]) == thread_wf_view(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) && u2.thrd_mp[t] != u.thrd_mp[t] { assert(thread_wf_view(u2.thrd_mp[t]) == thread_wf_view(u.thrd_mp[t])); }
     };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
 }
 } // verus!

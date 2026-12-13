@@ -85,8 +85,8 @@ pub open spec fn traced_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[
 /// `c` is inside a 4K unmapping: its cpu is write-locked and its running thread records `Unmap4k` progress.
 pub open spec fn in_unmap_4k(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& cur_thread(u, c).syscall_progress->Some_0 is Unmap4k
 }
@@ -115,11 +115,11 @@ pub open spec fn traced_never_blocked_from(b: Execution<Snap>, c: CpuId, i: nat)
 /// An `unmap_4k` step of another cpu `d` leaves the cpu entry of `c` and its running thread unchanged.
 pub proof fn unmap_4k_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
     requires kernel_u_ownership_wf(u), unmap_4k_label(l), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
-    ensures u2.cpu_array[c as int] == u.cpu_array[c as int], u.cpu_array[c as int].current_thread is Some ==> cur_thread(u2, c) == cur_thread(u, c),
+    ensures u2.cpu_arr[c as int] == u.cpu_arr[c as int], u.cpu_arr[c as int].current_thrd is Some ==> cur_thread(u2, c) == cur_thread(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let uc = u.cpu_array[c as int];
-    let ud = u.cpu_array[d as int];
+    let uc = u.cpu_arr[c as int];
+    let ud = u.cpu_arr[d as int];
     match l {
         StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); },
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
@@ -130,15 +130,15 @@ pub proof fn unmap_4k_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Ker
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
         _ => {},
     }
-    if uc.current_thread is Some && ud.current_thread is Some && uc.current_thread == ud.current_thread {
-        assert(u.thread_map[uc.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: c }));
+    if uc.current_thrd is Some && ud.current_thrd is Some && uc.current_thrd == ud.current_thrd {
+        assert(u.thrd_mp[uc.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: c }));
     }
 }
 
 /// A traced step of another cpu `d` leaves the cpu entry of `c` and its running thread unchanged.
 pub proof fn traced_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
     requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
-    ensures u2.cpu_array[c as int] == u.cpu_array[c as int], u.cpu_array[c as int].current_thread is Some ==> cur_thread(u2, c) == cur_thread(u, c),
+    ensures u2.cpu_arr[c as int] == u.cpu_arr[c as int], u.cpu_arr[c as int].current_thrd is Some ==> cur_thread(u2, c) == cur_thread(u, c),
 {
     if pilot_label(l) { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); } else { unmap_4k_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); }
 }
@@ -149,10 +149,10 @@ pub proof fn unmap_4k_own_step_implies_stays_or_exits(u: KernelU, u2: KernelU, l
     requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, c), in_unmap_4k(u, c),
     ensures
         in_unmap_4k(u2, c) || ({
-            let prc = cur_thread(u, c).owning_proc;
+            let prc = cur_thread(u, c).owning_prc;
             &&& l is Unmap4kExit
             &&& !in_traced(u2, c)
-            &&& !u2.process_map[prc].pagetable->Some_0.lock_state.read_held_by(c)
+            &&& !u2.prc_mp[prc].pt->Some_0.lock_state.read_held_by(c)
         }),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -272,7 +272,7 @@ pub proof fn conformant_unmap_4k_holder_fair_implies_read_hold_released(b: Execu
         in_unmap_4k(b(i).u, h), traced_never_blocked_from(b, h, i), weakly_fair_witness(b, h, traced_enabled(h), any_label(), fair),
     ensures
         i <= s, b(s).cpu == h, b(s).label is Unmap4kExit, own_steps(b, h, e, s + 1) <= range + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 4,
-        !b(s + 1).u.process_map[cur_thread(b(s).u, h).owning_proc].pagetable->Some_0.lock_state.read_held_by(h),
+        !b(s + 1).u.prc_mp[cur_thread(b(s).u, h).owning_prc].pt->Some_0.lock_state.read_held_by(h),
 {
     let s = conformant_never_blocked_fair_implies_leaves_within_call_bound(b, h, PilotCall::Unmap4k { va, range }, e, fair, i);
     traced_inside_implies_unmap_4k_kept(b, h, i, s);

@@ -9,13 +9,13 @@ pub open spec fn take_over_dangling_caller_eof_transition_framing(pre: KernelK, 
     &&& post == (KernelK { thrd_mp: post.thrd_mp, ..pre })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|key: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(key)] #![trigger post.thrd_mp.spec_index(key)]
-        #![trigger pre.thrd_mp.spec_index(key).view().temp_alloc_cache_2m] #![trigger post.thrd_mp.spec_index(key).view().temp_alloc_cache_2m]
-        #![trigger pre.thrd_mp.spec_index(key).view().temp_alloc_cache_1g] #![trigger post.thrd_mp.spec_index(key).view().temp_alloc_cache_1g]
+        #![trigger pre.thrd_mp.spec_index(key).view().temp_allc_cache_2m] #![trigger post.thrd_mp.spec_index(key).view().temp_allc_cache_2m]
+        #![trigger pre.thrd_mp.spec_index(key).view().temp_allc_cache_1g] #![trigger post.thrd_mp.spec_index(key).view().temp_allc_cache_1g]
         pre.thrd_mp.dom().contains(key) ==> {
             let before = pre.thrd_mp.spec_index(key);
             let after = post.thrd_mp.spec_index(key);
-            &&& after.view().temp_alloc_cache_2m == before.view().temp_alloc_cache_2m
-            &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
+            &&& after.view().temp_allc_cache_2m == before.view().temp_allc_cache_2m
+            &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
             &&& !(key == thrd_ptr || key == dangling_ptr) ==> after == before
         }
     &&& {

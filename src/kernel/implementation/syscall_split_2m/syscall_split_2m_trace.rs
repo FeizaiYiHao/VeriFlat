@@ -20,7 +20,7 @@ pub proof fn split_2m_step_from_k(pre: &KernelK, post: &KernelK, cpu_id: CpuId, 
         forall|allocator: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(allocator)] pre.allc_4k_mp.dom().contains(allocator) ==>
             post.allc_4k_mp.spec_index(allocator).quota == pre.allc_4k_mp.spec_index(allocator).quota,
         pre.thrd_mp.dom().contains(thread),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thread),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thread),
         post.thrd_mp.dom().contains(thread),
         *post == (KernelK { pg_arr: post.pg_arr, allc_2m_mp: post.allc_2m_mp, allc_4k_mp: post.allc_4k_mp,
             cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, ..*pre }),
@@ -53,7 +53,7 @@ pub proof fn split_2m_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, thread: RwL
         krnl.inv(),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thread),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thread),
         krnl.thrd_mp.dom().contains(thread),
         !krnl.thrd_mp.spec_index(thread).being_killed(),
         krnl.thrd_mp.spec_index(thread).view().quota_2m >= 1,
@@ -102,7 +102,7 @@ pub proof fn split_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, n: usize, ret
             if n > usize::MAX / 512 { ret == RetValueType::Error }
             else if !(cpu.view().view().state is Running) || cpu.being_killed() { ret == RetValueType::CpuIdle }
             else {
-                let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thread->Some_0);
+                let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thrd->Some_0);
                 if thread.being_killed() { ret == RetValueType::ErrorThreadKilled }
                 else if thread.view().quota_2m < n { ret == RetValueType::ErrorNoQuota }
                 else { ret == RetValueType::SuccessUsize { value: n } }
@@ -114,7 +114,7 @@ pub proof fn split_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, n: usize, ret
     kernel_cpu_projection_at(krnl, cpu_id);
     if n <= usize::MAX / 512 && krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !krnl.cpu_arr.spec_index(cpu_id).view().being_killed() {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-        kernel_thread_projection_at(krnl, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
+        kernel_thread_projection_at(krnl, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
     }
 }
 

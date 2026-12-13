@@ -16,25 +16,25 @@ use crate::family_kill::*;
 
 verus! {
 /// `t` waits in a run queue: it exists, is not killed, and is SCHEDULED.
-pub open spec fn waiting(u: KernelU, t: RwLockThreadPtr) -> bool { u.thread_map.dom().contains(t) && !u.thread_map[t].killed && u.thread_map[t].state is SCHEDULED }
+pub open spec fn waiting(u: KernelU, t: RwLockThreadPtr) -> bool { u.thrd_mp.dom().contains(t) && !u.thrd_mp[t].being_killed && u.thrd_mp[t].state is SCHEDULED }
 
 /// `t` runs on a cpu.
-pub open spec fn running(u: KernelU, t: RwLockThreadPtr) -> bool { u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING }
+pub open spec fn running(u: KernelU, t: RwLockThreadPtr) -> bool { u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING }
 
 /// `t` is killed or no longer exists.
-pub open spec fn gone(u: KernelU, t: RwLockThreadPtr) -> bool { !u.thread_map.dom().contains(t) || u.thread_map[t].killed }
+pub open spec fn gone(u: KernelU, t: RwLockThreadPtr) -> bool { !u.thrd_mp.dom().contains(t) || u.thrd_mp[t].being_killed }
 
 /// `t` is not blocked: it exists and is SCHEDULED or RUNNING (blocked = waiting on an endpoint or for a reply, in IPC
 /// transit, or a zombie).
-pub open spec fn unblocked(u: KernelU, t: RwLockThreadPtr) -> bool { u.thread_map.dom().contains(t) && (u.thread_map[t].state is SCHEDULED || u.thread_map[t].state is RUNNING) }
+pub open spec fn unblocked(u: KernelU, t: RwLockThreadPtr) -> bool { u.thrd_mp.dom().contains(t) && (u.thrd_mp[t].state is SCHEDULED || u.thrd_mp[t].state is RUNNING) }
 
 /// The shard a SCHEDULED `t` waits in: the cpu id its state names.
-pub open spec fn shard_of(u: KernelU, t: RwLockThreadPtr) -> CpuId { u.thread_map[t].state->SCHEDULED_cpu_id }
+pub open spec fn shard_of(u: KernelU, t: RwLockThreadPtr) -> CpuId { u.thrd_mp[t].state->SCHEDULED_cpu_id }
 
-pub open spec fn ctn_of(u: KernelU, t: RwLockThreadPtr) -> RwLockContainerPtr { u.thread_map[t].owning_container }
+pub open spec fn ctn_of(u: KernelU, t: RwLockThreadPtr) -> RwLockContainerPtr { u.thrd_mp[t].owning_ctn }
 
 /// Shard `s` of container `c`'s scheduler.
-pub open spec fn shard_queue(u: KernelU, c: RwLockContainerPtr, s: CpuId) -> Seq<RwLockThreadPtr> { u.container_map[c].scheduler[s as int] }
+pub open spec fn shard_queue(u: KernelU, c: RwLockContainerPtr, s: CpuId) -> Seq<RwLockThreadPtr> { u.ctn_mp[c].run_queues[s as int] }
 
 /// The run queue `t` waits in.
 pub open spec fn queue_of(u: KernelU, t: RwLockThreadPtr) -> Seq<RwLockThreadPtr> { shard_queue(u, ctn_of(u, t), shard_of(u, t)) }
@@ -49,29 +49,29 @@ pub open spec fn pos(u: KernelU, t: RwLockThreadPtr) -> nat { seq_pos(queue_of(u
 
 /// `t` stands in its shard, which is a valid shard of an existing container.
 pub open spec fn queued(u: KernelU, t: RwLockThreadPtr) -> bool {
-    index_valid(NUM_CPUS, shard_of(u, t)) && u.container_map.dom().contains(ctn_of(u, t)) && queue_of(u, t).contains(t)
+    index_valid(NUM_CPUS, shard_of(u, t)) && u.ctn_mp.dom().contains(ctn_of(u, t)) && queue_of(u, t).contains(t)
 }
 
 /// Every scheduler has one shard per cpu, every thread's last cpu is a valid cpu id (the wake shard of a cross-container
 /// rendezvous), and every waiting thread stands in its shard.
 #[verifier::opaque]
 pub open spec fn queue_inv(u: KernelU) -> bool {
-    &&& forall|c: RwLockContainerPtr| #![trigger u.container_map[c]] u.container_map.dom().contains(c) ==> u.container_map[c].scheduler.len() == NUM_CPUS
-    &&& forall|x: RwLockThreadPtr| #![trigger u.thread_map[x]] u.thread_map.dom().contains(x) ==> index_valid(NUM_CPUS, u.thread_map[x].last_cpu)
+    &&& forall|c: RwLockContainerPtr| #![trigger u.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> u.ctn_mp[c].run_queues.len() == NUM_CPUS
+    &&& forall|x: RwLockThreadPtr| #![trigger u.thrd_mp[x]] u.thrd_mp.dom().contains(x) ==> index_valid(NUM_CPUS, u.thrd_mp[x].last_cpu)
     &&& forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) ==> queued(u, x)
 }
 
 pub proof fn queue_inv_implies_queued(u: KernelU, t: RwLockThreadPtr)
     requires queue_inv(u), waiting(u, t),
-    ensures queued(u, t), u.container_map[ctn_of(u, t)].scheduler.len() == NUM_CPUS,
+    ensures queued(u, t), u.ctn_mp[ctn_of(u, t)].run_queues.len() == NUM_CPUS,
 { reveal(queue_inv); }
 
 /// The step at `d` with label `l` removes the head of shard `s` of container `c`: a Schedule of cpu `s` while `s` is owned by
 /// `c`, or a pull or orphan pull of a cpu of `c` whose victim is `s`.
 pub open spec fn pops_head(u: KernelU, l: StepLabel, d: CpuId, c: RwLockContainerPtr, s: CpuId) -> bool {
-    u.cpu_array[d as int].owning_container == c && match l {
+    u.cpu_arr[d as int].owning_ctn == c && match l {
         StepLabel::Schedule { .. } => d == s,
-        StepLabel::RebalancePull => first_nonempty_shard(u.container_map[c].scheduler, 0, d) == Some(s),
+        StepLabel::RebalancePull => first_nonempty_shard(u.ctn_mp[c].run_queues, 0, d) == Some(s),
         StepLabel::OrphanPull { cursor } => orphan_victim(u, c, cursor, d) == Some(s),
         _ => false,
     }
@@ -106,70 +106,70 @@ pub open spec fn waiting_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t
     &&& waiting(u2, t) && shard_of(u2, t) == shard_of(u, t) ==> stays_step(u, u2, l, d, t)
     &&& waiting(u2, t) && shard_of(u2, t) != shard_of(u, t) ==> pulled_step(u, u2, l, d, t)
     &&& l is Schedule && pops_head(u, l, d, ctn_of(u, t), shard_of(u, t)) && pos(u, t) == 0
-        ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].state == (ThreadState::RUNNING { cpu_id: d })
+        ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: d })
 }
 
 /// The scheduling frame of a step that touches no run queue: every scheduler is kept, a new container has one shard per
 /// cpu, every thread's last cpu is kept or valid, and a thread waits after the step exactly as it waited before, unless it is now killed or gone.
 pub open spec fn sched_frame(u: KernelU, u2: KernelU) -> bool {
-    &&& u.container_map.dom().subset_of(u2.container_map.dom())
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c)
-        ==> u2.container_map[c].scheduler.len() == NUM_CPUS
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) ==> u2.container_map[c].scheduler == u.container_map[c].scheduler
-    &&& forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x)
-        ==> u.thread_map.dom().contains(x) && u2.thread_map[x].last_cpu == u.thread_map[x].last_cpu || index_valid(NUM_CPUS, u2.thread_map[x].last_cpu)
+    &&& u.ctn_mp.dom().subset_of(u2.ctn_mp.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) && !u.ctn_mp.dom().contains(c)
+        ==> u2.ctn_mp[c].run_queues.len() == NUM_CPUS
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues
+    &&& forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x)
+        ==> u.thrd_mp.dom().contains(x) && u2.thrd_mp[x].last_cpu == u.thrd_mp[x].last_cpu || index_valid(NUM_CPUS, u2.thrd_mp[x].last_cpu)
     &&& forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x)
-        ==> waiting(u, x) && u2.thread_map[x].state == u.thread_map[x].state && u2.thread_map[x].owning_container == u.thread_map[x].owning_container
+        ==> waiting(u, x) && u2.thrd_mp[x].state == u.thrd_mp[x].state && u2.thrd_mp[x].owning_ctn == u.thrd_mp[x].owning_ctn
     &&& forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) ==> waiting(u2, x) || gone(u2, x)
 }
 
 /// Every Off cpu is unlocked. U has no such fact (the kernel write-holds an Off cpu inside a step, under its container's cpu
 /// set), but no world step leaves an Off cpu locked across a step boundary.
 pub open spec fn off_cpus_unlocked(u: KernelU) -> bool {
-    forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && u.cpu_array[x as int].state is Off ==> u.cpu_array[x as int].lock_state is Unlocked
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && u.cpu_arr[x as int].state is Off ==> u.cpu_arr[x as int].lock_state is Unlocked
 }
 
 /// What a step of `d` does to Off cpus: a cpu Off after the step is unlocked or was Off with the same lock, and an Off cpu
 /// leaves its state or container only while its container's cpu set is unlocked, or by the publish step of a container
 /// creation of `d` that recorded it as its transfer cpu.
 pub open spec fn off_cpus_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) ==> {
-        &&& u2.cpu_array[x as int].state is Off ==> u2.cpu_array[x as int].lock_state is Unlocked
-            || u.cpu_array[x as int].state is Off && u2.cpu_array[x as int].lock_state == u.cpu_array[x as int].lock_state
-        &&& u.cpu_array[x as int].state is Off && !(u2.cpu_array[x as int].state is Off && u2.cpu_array[x as int].owning_container == u.cpu_array[x as int].owning_container)
-            ==> u.container_map[u.cpu_array[x as int].owning_container].cpu_set_lock is Unlocked
-                || in_new_container(u, d) && table_progress(u, d) is NewContainer && container_record(u, d).transfer_cpu == x
-                || kc_moving_cpus_of(u, d, u.cpu_array[x as int].owning_container)
+    forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) ==> {
+        &&& u2.cpu_arr[x as int].state is Off ==> u2.cpu_arr[x as int].lock_state is Unlocked
+            || u.cpu_arr[x as int].state is Off && u2.cpu_arr[x as int].lock_state == u.cpu_arr[x as int].lock_state
+        &&& u.cpu_arr[x as int].state is Off && !(u2.cpu_arr[x as int].state is Off && u2.cpu_arr[x as int].owning_ctn == u.cpu_arr[x as int].owning_ctn)
+            ==> u.ctn_mp[u.cpu_arr[x as int].owning_ctn].cpu_set_lock is Unlocked
+                || in_new_container(u, d) && table_progress(u, d) is NewContainer && container_record(u, d).transfer_cpu_id == x
+                || kc_moving_cpus_of(u, d, u.cpu_arr[x as int].owning_ctn)
     }
 }
 
 /// `d` is a container killer at its cpus stage whose target is `ctn`, whose cpu set it write-holds.
 pub open spec fn kc_moving_cpus_of(u: KernelU, d: CpuId, ctn: RwLockContainerPtr) -> bool {
     &&& in_kill(u, d) && kill_ctn(u, d) && kc_stage(u, d) is Cpus && kc_target(u, d) == ctn
-    &&& u.container_map[ctn].cpu_set_lock == (LockStateU::WriteLocked { writer: d })
+    &&& u.ctn_mp[ctn].cpu_set_lock == (LockStateU::WriteLocked { writer: d })
 }
 
 /// A cpu outside every syscall runs a thread that records no syscall progress (read where the thread map has the thread,
 /// which the ownership facts give in every world state).
 pub open spec fn outside_progress_none(u: KernelU) -> bool {
-    forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !(u.cpu_array[x as int].lock_state is WriteLocked)
-        && u.cpu_array[x as int].current_thread is Some && u.thread_map.dom().contains(u.cpu_array[x as int].current_thread->Some_0)
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !(u.cpu_arr[x as int].lock_state is WriteLocked)
+        && u.cpu_arr[x as int].current_thrd is Some && u.thrd_mp.dom().contains(u.cpu_arr[x as int].current_thrd->Some_0)
         ==> cur_thread(u, x).syscall_progress is None
 }
 
 /// What a step of `d` does to syscall progress: a running thread of another cpu keeps its progress.
 pub open spec fn progress_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].state is RUNNING
-        && u.thread_map[t].state->RUNNING_cpu_id != d && u2.thread_map.dom().contains(t) ==> u2.thread_map[t].syscall_progress == u.thread_map[t].syscall_progress
+    forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING
+        && u.thrd_mp[t].state->RUNNING_cpu_id != d && u2.thrd_mp.dom().contains(t) ==> u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress
 }
 
 /// `d`, outside every syscall after its step, runs a thread without progress, or a thread that keeps its progress and was
 /// unlocked before or was already `d`'s running thread while `d` was outside.
 pub open spec fn own_progress_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    let t2 = u2.cpu_array[d as int].current_thread->Some_0;
-    index_valid(NUM_CPUS, d) && !(u2.cpu_array[d as int].lock_state is WriteLocked) && u2.cpu_array[d as int].current_thread is Some
-        && u2.thread_map.dom().contains(t2) ==> u2.thread_map[t2].syscall_progress is None || u.thread_map.dom().contains(t2) && u2.thread_map[t2].syscall_progress == u.thread_map[t2].syscall_progress
-            && (u.thread_map[t2].lock_state is Unlocked || !(u.cpu_array[d as int].lock_state is WriteLocked) && u.cpu_array[d as int].current_thread == Some(t2))
+    let t2 = u2.cpu_arr[d as int].current_thrd->Some_0;
+    index_valid(NUM_CPUS, d) && !(u2.cpu_arr[d as int].lock_state is WriteLocked) && u2.cpu_arr[d as int].current_thrd is Some
+        && u2.thrd_mp.dom().contains(t2) ==> u2.thrd_mp[t2].syscall_progress is None || u.thrd_mp.dom().contains(t2) && u2.thrd_mp[t2].syscall_progress == u.thrd_mp[t2].syscall_progress
+            && (u.thrd_mp[t2].lock_state is Unlocked || !(u.cpu_arr[d as int].lock_state is WriteLocked) && u.cpu_arr[d as int].current_thrd == Some(t2))
 }
 
 /// A step with the Off-cpu frame keeps every Off cpu unlocked.
@@ -177,8 +177,8 @@ pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: Cp
     requires off_cpus_unlocked(u), off_cpus_frame(u, u2, d),
     ensures off_cpus_unlocked(u2),
 {
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && u2.cpu_array[x as int].state is Off
-        implies u2.cpu_array[x as int].lock_state is Unlocked by { assert(u.cpu_array[x as int] == u.cpu_array[x as int]); };
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && u2.cpu_arr[x as int].state is Off
+        implies u2.cpu_arr[x as int].lock_state is Unlocked by { assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
 /// The cpu frame of every world step: no container disappears and a new one carries no cpu-set kill mark, no cpu changes its
@@ -186,15 +186,15 @@ pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: Cp
 /// Schedule or a call or reply handoff of that cpu, Off cpus move as `off_cpus_frame` says, and syscall progress as
 /// `progress_frame` says.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    &&& forall|c: CpuId| #![trigger u2.cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_array[c as int].killed == u.cpu_array[c as int].killed
-        && (u2.cpu_array[c as int].current_thread is Some || u2.cpu_array[c as int].current_process is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
-            || u2.cpu_array[c as int].current_thread == u.cpu_array[c as int].current_thread && u2.cpu_array[c as int].current_process == u.cpu_array[c as int].current_process)
-    &&& !(l is KillContainerRetire) ==> u.container_map.dom().subset_of(u2.container_map.dom())
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) && u2.container_map.dom().contains(c) ==> {
-        &&& u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed || l is KillContainerCpus && u.container_map[c].owned_processes.is_empty()
-        &&& u.container_map[c].owned_processes.is_empty() ==> u2.container_map[c].owned_processes.is_empty()
+    &&& forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_arr[c as int].being_killed == u.cpu_arr[c as int].being_killed
+        && (u2.cpu_arr[c as int].current_thrd is Some || u2.cpu_arr[c as int].current_prc is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
+            || u2.cpu_arr[c as int].current_thrd == u.cpu_arr[c as int].current_thrd && u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc)
+    &&& !(l is KillContainerRetire) ==> u.ctn_mp.dom().subset_of(u2.ctn_mp.dom())
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) && u2.ctn_mp.dom().contains(c) ==> {
+        &&& u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed || l is KillContainerCpus && u.ctn_mp[c].owned_prcs.is_empty()
+        &&& u.ctn_mp[c].owned_prcs.is_empty() ==> u2.ctn_mp[c].owned_prcs.is_empty()
     }
-    &&& forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) && !u.container_map.dom().contains(c) ==> !u2.container_map[c].cpu_set_killed
+    &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) && !u.ctn_mp.dom().contains(c) ==> !u2.ctn_mp[c].cpu_set_killed
     &&& off_cpus_frame(u, u2, d)
     &&& progress_frame(u, u2, d)
     &&& !(l is CpuOfflineCheckRelease) ==> own_progress_frame(u, u2, d)
@@ -290,16 +290,16 @@ pub proof fn sched_frame_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel,
     reveal(queue_inv);
     assert forall|x: RwLockThreadPtr| #![trigger waiting(u2, x)] waiting(u2, x) implies queued(u2, x) by {
         assert(waiting(u, x) && queued(u, x));
-        assert(u2.container_map[ctn_of(u, x)].scheduler == u.container_map[ctn_of(u, x)].scheduler);
+        assert(u2.ctn_mp[ctn_of(u, x)].run_queues == u.ctn_mp[ctn_of(u, x)].run_queues);
     };
-    assert forall|x: RwLockThreadPtr| #![trigger u2.thread_map[x]] u2.thread_map.dom().contains(x) implies index_valid(NUM_CPUS, u2.thread_map[x].last_cpu) by {
-        if u.thread_map.dom().contains(x) { assert(index_valid(NUM_CPUS, u.thread_map[x].last_cpu)); }
+    assert forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) implies index_valid(NUM_CPUS, u2.thrd_mp[x].last_cpu) by {
+        if u.thrd_mp.dom().contains(x) { assert(index_valid(NUM_CPUS, u.thrd_mp[x].last_cpu)); }
     };
-    assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u2.container_map.dom().contains(c) implies u2.container_map[c].scheduler.len() == NUM_CPUS by {
-        if u.container_map.dom().contains(c) { assert(u.container_map[c].scheduler.len() == NUM_CPUS); }
+    assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].run_queues.len() == NUM_CPUS by {
+        if u.ctn_mp.dom().contains(c) { assert(u.ctn_mp[c].run_queues.len() == NUM_CPUS); }
     };
     if waiting(u, t) && waiting(u2, t) {
-        assert(u2.container_map[ctn_of(u, t)].scheduler == u.container_map[ctn_of(u, t)].scheduler);
+        assert(u2.ctn_mp[ctn_of(u, t)].run_queues == u.ctn_mp[ctn_of(u, t)].run_queues);
         assert(queue_of(u2, t) == queue_of(u, t));
     }
 }

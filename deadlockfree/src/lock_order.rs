@@ -45,9 +45,9 @@ pub proof fn lock_id_gt_transitive(a: LockId, b: LockId, c: LockId)
     decreases c.minor.len(),
 {
     reveal_with_fuel(lock_minor_lt, 2);
-    if a.container != b.container && b.container != c.container { lock_owner_id_gt_transitive(a.container, b.container, c.container); }
-    else if a.container == b.container && b.container == c.container && a.process != b.process && b.process != c.process { lock_owner_id_gt_transitive(a.process, b.process, c.process); }
-    else if a.container == b.container && b.container == c.container && a.process == b.process && b.process == c.process && a.major == b.major && b.major == c.major
+    if a.ctn_owner != b.ctn_owner && b.ctn_owner != c.ctn_owner { lock_owner_id_gt_transitive(a.ctn_owner, b.ctn_owner, c.ctn_owner); }
+    else if a.ctn_owner == b.ctn_owner && b.ctn_owner == c.ctn_owner && a.prc_owner != b.prc_owner && b.prc_owner != c.prc_owner { lock_owner_id_gt_transitive(a.prc_owner, b.prc_owner, c.prc_owner); }
+    else if a.ctn_owner == b.ctn_owner && b.ctn_owner == c.ctn_owner && a.prc_owner == b.prc_owner && b.prc_owner == c.prc_owner && a.major == b.major && b.major == c.major
         && c.minor.len() > 1 && b.minor.len() > 1 && c.minor[0] == b.minor[0] && b.minor[0] == a.minor[0] {
         lock_id_gt_transitive(LockId { minor: a.minor.skip(1), ..a }, LockId { minor: b.minor.skip(1), ..b }, LockId { minor: c.minor.skip(1), ..c });
     }
@@ -64,7 +64,7 @@ pub open spec fn kernel_obj_lock_id(krnl: &KernelK, obj: KernelObjId) -> LockId 
         KernelObjId::Container(ctn_ptr) => krnl.ctn_mp.lock_id_by_key(ctn_ptr),
         KernelObjId::Process(prc_ptr) => krnl.prc_mp.lock_id_by_key(prc_ptr),
         KernelObjId::Thread(thrd_ptr) => krnl.thrd_mp.lock_id_by_key(thrd_ptr),
-        KernelObjId::Endpoint(ep_ptr) => krnl.ep_mp.lock_id_by_key(ep_ptr),
+        KernelObjId::Endpoint(ep_ptr) => krnl.edp_mp.lock_id_by_key(ep_ptr),
         KernelObjId::SchedulerShard(sched_ptr, cpu_id) => krnl.sched_mp.spec_index(sched_ptr).shards.lock_id_by_index(cpu_id),
         KernelObjId::PcidAllocator(allc_ptr) => krnl.pcid_allc_mp.lock_id_by_key(allc_ptr),
         KernelObjId::CpuSet(cpu_set_ptr) => krnl.cpu_set_mp.lock_id_by_key(cpu_set_ptr),
@@ -99,7 +99,7 @@ pub proof fn aligned_held_entry_implies_recorded_id_is_kernel_obj_lock_id(krnl: 
         KernelObjId::Container(_) => { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); reveal(LockedMap::typed_lock_map_aligned); },
         KernelObjId::Process(_) => { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); reveal(LockedMap::typed_lock_map_aligned); },
         KernelObjId::Thread(_) => { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); reveal(LockedMap::typed_lock_map_aligned); },
-        KernelObjId::Endpoint(_) => { endpoint_objects_wf_implies_map_perms_wf(krnl.ep_mp); reveal(LockedMap::typed_lock_map_aligned); },
+        KernelObjId::Endpoint(_) => { endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); reveal(LockedMap::typed_lock_map_aligned); },
         KernelObjId::SchedulerShard(_, _) => { reveal(UnLockedMap::typed_shard_lock_map_aligned); },
         KernelObjId::PcidAllocator(_) => { pcid_allocator_objects_wf_implies_map_perms_wf(krnl.pcid_allc_mp); reveal(LockedMap::typed_lock_map_aligned); },
         KernelObjId::CpuSet(_) => { cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); reveal(LockedMap::typed_lock_map_aligned); },
@@ -145,7 +145,7 @@ pub proof fn aligned_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj_lo
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_4k().spec_index(va).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write)
             || typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pt, window_of(va)), TypedLockMode::Write),
-    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
 { mapped_4k_page_pagetable_wf_pagetable_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, va); }
 
 /// As above for the 2M leaf `va` of `pt`, guarded by the table write lock or the leaf's window write lock.
@@ -162,7 +162,7 @@ pub proof fn aligned_2m_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_2m().spec_index(va).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write)
             || typed_lock_map_contains_mode(lctx.pagetable_window_lock_map(), (pt, window_of(va)), TypedLockMode::Write),
-    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
 { reveal(mapped_2m_page_pagetable_wf); }
 
 /// As above for the 1G leaf `va` of `pt`, guarded by the table write lock.
@@ -177,7 +177,7 @@ pub proof fn aligned_1g_leaf_guard_holder_implies_mapped_page_want_is_kernel_obj
         index_valid(NUM_PAGES, pg_idx),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_1g().spec_index(va).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pt, TypedLockMode::Write),
-    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
 { reveal(mapped_1g_page_pagetable_wf); }
 
 /// As above for the 4K leaf `iova` of the IOMMU table `it`, guarded by the IOMMU table write lock.
@@ -192,7 +192,7 @@ pub proof fn aligned_iommu_leaf_guard_holder_implies_mapped_page_want_is_kernel_
         index_valid(NUM_PAGES, pg_idx),
         krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write),
-    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
+    ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
 { page_mappings_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, it, iova); }
 
 /// No lock minor is below itself.

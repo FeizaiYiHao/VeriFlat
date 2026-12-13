@@ -18,7 +18,7 @@ pub open spec fn tlbs_only_changed(u: KernelU, u2: KernelU) -> bool { u2 == (Ker
 
 /// A write-locked cpu runs inside its kernel step.
 pub open spec fn locked_cpus_in_step(u: KernelU) -> bool {
-    forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u, x) ==> u.cpu_array[x as int].op is InStep
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u, x) ==> u.cpu_arr[x as int].op is InStep
 }
 
 /// An environment step of `d` from outside every syscall is a one-step frame; from inside, it is a fill, which changes only
@@ -31,7 +31,7 @@ pub proof fn env_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
         others_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
+    let ud = u.cpu_arr[d as int];
     match l {
         StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step_pre); reveal(kernel_u_trap_enter_step); },
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
@@ -45,10 +45,10 @@ pub proof fn env_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
         StepLabel::IommuContextCacheFilled => { reveal(kernel_u_iommu_context_cache_filled_step); },
         _ => {},
     }
-    if !cpu_outside(u, d) { assert(u.cpu_array[d as int] == ud); }
+    if !cpu_outside(u, d) { assert(u.cpu_arr[d as int] == ud); }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
 }
 } // verus!

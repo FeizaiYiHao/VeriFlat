@@ -43,8 +43,8 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         old(krnl).thrd_mp.spec_index(thread).view().quota_4k >= 512,
         old(krnl).allc_4k_mp.dom().contains(allocator_4k),
         old(krnl).allc_2m_mp.dom().contains(allocator_2m),
-        old(krnl).allc_4k_mp.spec_index(allocator_4k).owning_container == old(krnl).thrd_mp.spec_index(thread).view().owning_container,
-        old(krnl).allc_2m_mp.spec_index(allocator_2m).owning_container == old(krnl).thrd_mp.spec_index(thread).view().owning_container,
+        old(krnl).allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(krnl).thrd_mp.spec_index(thread).view().owning_ctn,
+        old(krnl).allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(krnl).thrd_mp.spec_index(thread).view().owning_ctn,
         forall|source: usize| #![trigger old(krnl).allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source)] source <= NUM_CPUS ==>
             LinkedList::<PagePtr, 233>::values_sorted(old(krnl).allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).view()),
         scanner.wf(old(krnl).allc_4k_mp.spec_index(allocator_4k)),
@@ -57,7 +57,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         forall|index: PageIndex| #![trigger old(krnl).pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& old(krnl).pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& old(krnl).pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         forall|cpu: CpuId| #![trigger cache_perms.spec_index(cpu)] #![trigger cache_perms.dom().contains(cpu)] cpu < NUM_CPUS ==> {
@@ -124,12 +124,12 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, allocator_4k);
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, allocator_2m);
         page_array_wf_implies_page_array_inv(krnl.pg_arr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thread);
-        assert(krnl.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() < usize::MAX && krnl.thrd_mp.spec_index(thread).view().quota_2m < usize::MAX) by {
+        assert(krnl.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() < usize::MAX && krnl.thrd_mp.spec_index(thread).view().quota_2m < usize::MAX) by {
             allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_2m_mp, allocator_2m);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thread);
             container_allocator_2m_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, allocator_2m);
-            container_allocator_quota_sum_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thread).view().owning_container);
-            container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thread).view().owning_container, thread);
+            container_allocator_quota_sum_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn);
+            container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn, thread);
         };
     }
     let head = candidate.head;
@@ -156,8 +156,8 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             old(krnl).thrd_mp.spec_index(thread).view().quota_4k >= 512,
             old(krnl).allc_4k_mp.dom().contains(allocator_4k),
             old(krnl).allc_2m_mp.dom().contains(allocator_2m),
-            old(krnl).allc_4k_mp.spec_index(allocator_4k).owning_container == old(krnl).thrd_mp.spec_index(thread).view().owning_container,
-            old(krnl).allc_2m_mp.spec_index(allocator_2m).owning_container == old(krnl).thrd_mp.spec_index(thread).view().owning_container,
+            old(krnl).allc_4k_mp.spec_index(allocator_4k).owning_ctn == old(krnl).thrd_mp.spec_index(thread).view().owning_ctn,
+            old(krnl).allc_2m_mp.spec_index(allocator_2m).owning_ctn == old(krnl).thrd_mp.spec_index(thread).view().owning_ctn,
             scanner.wf(old(krnl).allc_4k_mp.spec_index(allocator_4k)),
             scanner.candidate == *candidate,
             scanner.returned_heads.view().contains(candidate.head),
@@ -167,7 +167,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             forall|index: PageIndex| #![trigger old(krnl).pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
                 let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
                 &&& index_valid(NUM_PAGES, index)
-                &&& old(krnl).pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+                &&& old(krnl).pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                     if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
             },
             forall|cpu: CpuId| #![trigger cache_perms.spec_index(cpu)] #![trigger cache_perms.dom().contains(cpu)] cpu < NUM_CPUS ==> {
@@ -207,7 +207,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
             page_index_2m_valid(head),
             old(krnl).pg_arr.spec_index(head).view().is_init(),
             old(krnl).pg_arr.spec_index(head).view().view().inv(),
-            old(krnl).allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() < usize::MAX,
+            old(krnl).allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() < usize::MAX,
             old(krnl).thrd_mp.spec_index(thread).view().quota_2m < usize::MAX,
             head_ptr == spec_page_index2page_ptr(head),
             !old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.view().view().contains(head_ptr),

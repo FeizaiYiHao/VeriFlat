@@ -35,11 +35,11 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
         final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(pg_ptr)),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList }, ..old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() }),
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList }, ..old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view() }),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread(),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed(),
         final(krnl).allc_4k_mp.unchanged_except(&old(krnl).allc_4k_mp, allocator),
-        final(krnl).allc_4k_mp.spec_index(allocator).total_free_pages == old(krnl).allc_4k_mp.spec_index(allocator).total_free_pages,
+        final(krnl).allc_4k_mp.spec_index(allocator).total_free_pgs == old(krnl).allc_4k_mp.spec_index(allocator).total_free_pgs,
         final(krnl).allc_4k_mp.spec_index(allocator).quota == old(krnl).allc_4k_mp.spec_index(allocator).quota,
         final(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.entries_unchanged_except(&old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches, cpu_id),
         final(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().view().view() == old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().view().view().skip(1),
@@ -47,7 +47,7 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
         final(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().locking_thread() == old(krnl).allc_4k_mp.spec_index(allocator).cpu_caches.spec_index(cpu_id).view().locking_thread(),
         final(krnl).allc_4k_mp.spec_index(allocator).global_pool.locking_thread() == old(krnl).allc_4k_mp.spec_index(allocator).global_pool.locking_thread(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -55,7 +55,7 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, allocator);
     };
-    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
+    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
         && !krnl.allc_4k_mp.spec_index(allocator).global_pool.view().view().contains(pg_ptr)) by {
         allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cpu_id, pg_ptr); allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, pg_ptr);
     };
@@ -67,7 +67,7 @@ pub fn move_cache_page_to_pool(krnl: &mut KernelK, allocator: RwLockPageAllocato
     krnl.allc_4k_mp.push_global_pool_page_typed(allocator, node_addr, Tracked(node_perm), Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()), Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), pool_perm);
     page_array_move_free_4k_to_global_list(&mut krnl.pg_arr, pg_idx, allocator, cpu_id, Tracked(&*lctx), page_perm);
     proof {
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
         lctx.enter_kernel_view_release();
         assert(move_cache_page_to_pool_eof_transition_framing(*old(krnl), *krnl, allocator, cpu_id, pg_ptr, node_addr)) by { reveal(move_cache_page_to_pool_eof_transition_framing); };

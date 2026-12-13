@@ -46,7 +46,7 @@ pub fn syscall_thread_exit(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
             kernel_k_to_kernel_u(*final(krnl)), cpu_id, thread_exit_step_bound(*old(krnl), cpu_id)),
 {
     let entry = match thread_exit_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) { Ok(entry) => entry, Err(ret) => return ret };
-    let ThreadExitEntered { container_ptr: ctn_ptr, process_ptr: prc_ptr, thread_ptr: thrd_ptr, root, cpu_lock_perm, container_lock_perm, process_lock_perm, thread_lock_perm } = entry;
+    let ThreadExitEntered { ctn_ptr, prc_ptr, thrd_ptr, root, cpu_lock_perm, ctn_lock_perm: container_lock_perm, prc_lock_perm: process_lock_perm, thrd_lock_perm: thread_lock_perm } = entry;
     let Tracked(cpu_lock_perm) = cpu_lock_perm;
     let Tracked(container_lock_perm) = container_lock_perm;
     let Tracked(process_lock_perm) = process_lock_perm;
@@ -58,8 +58,8 @@ pub fn syscall_thread_exit(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
     }
     thread_exit_drop_descriptors(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Tracked(&thread_lock_perm), Ghost(start), Ghost(pre), Ghost(root));
-    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.wf_implies_view_len_eq_len(); }
-    let last = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm)).owned_threads.len() == 1;
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.wf_implies_view_len_eq_len(); }
+    let last = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm)).owned_thrds.len() == 1;
     if last {
         thread_exit_reclaim(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Tracked(&cpu_lock_perm), Tracked(&process_lock_perm),
             Tracked(&thread_lock_perm), Ghost(start), Ghost(pre), Ghost(root));

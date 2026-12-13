@@ -46,23 +46,23 @@ pub proof fn ipc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
         StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => { reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); },
         StepLabel::IpcRendezvous { channel_index, waiting_state, payload } => {
             reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed);
-            let peer = u.endpoint_map[u.thread_map[u.cpu_array[d as int].current_thread->Some_0].endpoint_descriptors[channel_index as int]->Some_0].queue[0];
-            assert(thread_wf_at(u.thread_map[peer]));
-            if payload is Pci { assert(u.process_map[u.thread_map[peer].owning_proc].owned_threads.contains(peer)) by { reveal(kernel_u_thread_ownership_wf); }; }
+            let peer = u.edp_mp[u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].edp_descriptors[channel_index as int]->Some_0].queue[0];
+            assert(thread_wf_at(u.thrd_mp[peer]));
+            if payload is Pci { assert(u.prc_mp[u.thrd_mp[peer].owning_prc].owned_thrds.contains(peer)) by { reveal(kernel_u_thread_ownership_wf); }; }
             reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
-            let caller = u.cpu_array[d as int].current_thread->Some_0;
-            assert(u.thread_map[caller].state is RUNNING);
-            assert(u.container_map[u.thread_map[caller].owning_container].owned_processes.contains(u.thread_map[caller].owning_proc));
-            assert(u.container_map[u.thread_map[peer].owning_container].owned_processes.contains(u.thread_map[peer].owning_proc));
+            let caller = u.cpu_arr[d as int].current_thrd->Some_0;
+            assert(u.thrd_mp[caller].state is RUNNING);
+            assert(u.ctn_mp[u.thrd_mp[caller].owning_ctn].owned_prcs.contains(u.thrd_mp[caller].owning_prc));
+            assert(u.ctn_mp[u.thrd_mp[peer].owning_ctn].owned_prcs.contains(u.thrd_mp[peer].owning_prc));
         },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
 }
 } // verus!

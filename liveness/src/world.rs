@@ -124,8 +124,8 @@ pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world
 /// No cpu is inside a syscall or runs a thread that records syscall progress, every Off cpu is unlocked, every pagetable
 /// and window is unlocked, and no process is marked, as after boot.
 pub open spec fn world_quiescent(u: KernelU) -> bool {
-    &&& forall|x: CpuId| #![trigger u.cpu_array[x as int]] cpu_outside(u, x) && (u.cpu_array[x as int].state is Off ==> u.cpu_array[x as int].lock_state is Unlocked)
-        && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u, x).syscall_progress is None)
+    &&& forall|x: CpuId| #![trigger u.cpu_arr[x as int]] cpu_outside(u, x) && (u.cpu_arr[x as int].state is Off ==> u.cpu_arr[x as int].lock_state is Unlocked)
+        && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u, x).syscall_progress is None)
     &&& pagetables_quiescent(u) && kill_quiescent(u)
 }
 
@@ -135,17 +135,17 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
 {
     assert forall|c: CpuId| #![trigger table_sharer(u, c)] !table_sharer(u, c) by { if index_valid(NUM_CPUS, c) { assert(cpu_outside(u, c)); } };
     pagetables_quiescent_implies_locks_consistent(u);
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_kill(u, c) implies kill_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_exit(u, c) implies exit_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|x: CpuId| #![trigger u.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies {
-        &&& cpu_outside(u, x) ==> !(u.cpu_array[x as int].op is InStep)
-        &&& !cpu_outside(u, x) && u.cpu_array[x as int].current_thread is Some ==> cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u, x).syscall_progress is None
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_kill(u, c) implies kill_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_exit(u, c) implies exit_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) implies {
+        &&& cpu_outside(u, x) ==> !(u.cpu_arr[x as int].op is InStep)
+        &&& !cpu_outside(u, x) && u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u, x).syscall_progress is None
     } by { assert(cpu_outside(u, x)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_iommu(u, c) implies iommu_op_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_unmap_caller(u, c) implies unmap_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_ipc_endpoint(u, c) implies ipc_endpoint_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_share_caller(u, c) implies share_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_ipc_pages(u, c) implies ipc_pages_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_iommu(u, c) implies iommu_op_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_unmap_caller(u, c) implies unmap_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_ipc_endpoint(u, c) implies ipc_endpoint_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_share_caller(u, c) implies share_caller_holds(u, c) by { assert(cpu_outside(u, c)); };
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_ipc_pages(u, c) implies ipc_pages_holds(u, c) by { assert(cpu_outside(u, c)); };
 }
 
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
@@ -184,8 +184,8 @@ proof fn op_in_step_kept_implies_locked_cpus_in_step(u: KernelU, u2: KernelU, d:
     requires locked_cpus_in_step(u), others_kept(u, u2, d), op_in_step_kept(u, u2, d),
     ensures locked_cpus_in_step(u2),
 {
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u2, x) implies u2.cpu_array[x as int].op is InStep by {
-        if x != d { assert(cpu_kept(u, u2, x)); } else { assert(u.cpu_array[d as int] == u.cpu_array[d as int]); }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u2, x) implies u2.cpu_arr[x as int].op is InStep by {
+        if x != d { assert(cpu_kept(u, u2, x)); } else { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); }
     };
 }
 
@@ -194,11 +194,11 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
     requires world_base_inv(u), tlbs_only_changed(u, u2),
     ensures world_base_inv(u2),
 {
-    assert(u2.cpu_array == u.cpu_array && u2.thread_map == u.thread_map && u2.process_map == u.process_map);
-    assert(u2.container_map == u.container_map && u2.endpoint_map == u.endpoint_map);
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) implies table_locks_held_by_ops_at(u2, p) by {
         assert(pagetable_locks_consistent(u));
-        assert(u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some);
+        assert(u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some);
         assert(table_present(u, p));
         assert(table_locks_held_by_ops_at(u, p));
         assert forall|w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)] table_windows(u2, p).dom().contains(w) implies window_held_by_op(u2, p, w) by {
@@ -218,11 +218,11 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
         assert(op_holds_range_windows(u2, c));
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by { assert(table_op(u, c)); };
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by { assert(in_iommu(u, c)); };
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by { assert(in_unmap_caller(u, c)); };
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_ipc_endpoint(u2, c) implies ipc_endpoint_holds(u2, c) by { assert(in_ipc_endpoint(u, c)); };
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_share_caller(u2, c) implies share_caller_holds(u2, c) by { assert(in_share_caller(u, c)); };
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_ipc_pages(u2, c) implies ipc_pages_holds(u2, c) by {
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by { assert(in_iommu(u, c)); };
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by { assert(in_unmap_caller(u, c)); };
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_ipc_endpoint(u2, c) implies ipc_endpoint_holds(u2, c) by { assert(in_ipc_endpoint(u, c)); };
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_share_caller(u2, c) implies share_caller_holds(u2, c) by { assert(in_share_caller(u, c)); };
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_ipc_pages(u2, c) implies ipc_pages_holds(u2, c) by {
         assert(in_ipc_pages(u, c) && ipc_pages_holds(u, c));
         let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, c, i);
         assert(ipc_pages_channel_held(u2, c, i));
@@ -343,7 +343,7 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
         tables_kept_implies_fill_quota_kept(u, u2, d);
         tables_kept_implies_fill_quota_2m_kept(u, u2, d);
     } else {
-        kill_target_table_step_implies_table_invariants_kept(u, u2, d, u.cpu_array[d as int].current_process->Some_0);
+        kill_target_table_step_implies_table_invariants_kept(u, u2, d, u.cpu_arr[d as int].current_prc->Some_0);
     }
     kill_d_frame_implies_iommu_tables_kept(u, u2, d);
     frame_implies_iommu_ops_hold_kept(u, u2, d);
@@ -371,10 +371,10 @@ proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: 
     assert(!in_exit(u2, d) && !in_kill(u2, d) && !in_exit(u, d) && !in_kill(u, d));
     kill_d_frame_outside_kill_implies_killed_ctns_held(u, u2, d);
     frame_implies_exit_locks_held_kept(u, u2, d);
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) implies {
-        &&& cpu_outside(u2, x) ==> !(u2.cpu_array[x as int].op is InStep)
-        &&& !cpu_outside(u2, x) && u2.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_kill(u2, c) implies kill_holds(u2, c) by {};
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) implies {
+        &&& cpu_outside(u2, x) ==> !(u2.cpu_arr[x as int].op is InStep)
+        &&& !cpu_outside(u2, x) && u2.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
     } by {};
     assert(!table_op(u, d) && !table_op(u2, d) && !in_new_endpoint(u2, d) && !in_new_thread(u2, d) && !table_sharer(u, d) && !table_sharer(u2, d));
     assert(!table_killer(u, d) && !table_killer(u2, d));
@@ -404,20 +404,20 @@ proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, 
 {
     reveal(kernel_u_cpu_ownership_wf);
     world_step_implies_others_kept(u, u2, l, d);
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && !(u2.cpu_array[x as int].lock_state is WriteLocked)
-        && u2.cpu_array[x as int].current_thread is Some && u2.thread_map.dom().contains(u2.cpu_array[x as int].current_thread->Some_0)
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !(u2.cpu_arr[x as int].lock_state is WriteLocked)
+        && u2.cpu_arr[x as int].current_thrd is Some && u2.thrd_mp.dom().contains(u2.cpu_arr[x as int].current_thrd->Some_0)
         implies cur_thread(u2, x).syscall_progress is None by {
         if x != d {
             assert(cpu_kept(u, u2, x));
-            assert(u.cpu_array[x as int] == u.cpu_array[x as int]);
-            let t = u.cpu_array[x as int].current_thread->Some_0;
-            assert(u.thread_map[t].state == (ThreadState::RUNNING { cpu_id: x }));
+            assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
+            let t = u.cpu_arr[x as int].current_thrd->Some_0;
+            assert(u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: x }));
         } else if l is CpuOfflineCheckRelease {
             offline_step_implies_frame(u, u2, l, d);
         } else {
-            let t2 = u2.cpu_array[d as int].current_thread->Some_0;
-            assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
-            if u.thread_map.dom().contains(t2) { assert(thread_wf_at(u.thread_map[t2])); }
+            let t2 = u2.cpu_arr[d as int].current_thrd->Some_0;
+            assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+            if u.thrd_mp.dom().contains(t2) { assert(thread_wf_at(u.thrd_mp[t2])); }
         }
     };
 }
@@ -542,8 +542,8 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         } else { tlbs_only_changed_implies_world_inv_kept(u, u2); }
         kill_frame_implies_held_procs_kept(u, u2, d);
         if !cpu_outside(u, d) {
-            assert(u2.cpu_array == u.cpu_array && u2.thread_map == u.thread_map && u2.process_map == u.process_map);
-            assert(u2.container_map == u.container_map && u2.endpoint_map == u.endpoint_map);
+            assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+            assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
             if in_exit(u, d) { exit_holds_at(u, d); }
         }
         object_locks_same_implies_foreign_holds_kept(u, u2, d);
@@ -935,7 +935,7 @@ pub open spec fn world_call_prefix_ok(call: WorldCall, p: Seq<KernelStep>, c: Cp
 /// What a step of another cpu must leave alone for `c` inside a world syscall: its cpu entry, and its running thread when
 /// that records progress or `c` write-holds it; a cpu inside the offline check holds no thread, which other cpus may lock.
 pub open spec fn world_slice(u: KernelU, c: CpuId) -> (CpuU, Option<ThreadU>) {
-    (u.cpu_array[c as int], if u.cpu_array[c as int].current_thread is Some && (cur_thread(u, c).syscall_progress is Some || cur_thread(u, c).lock_state == (LockStateU::WriteLocked { writer: c })) { Some(cur_thread(u, c)) } else { None })
+    (u.cpu_arr[c as int], if u.cpu_arr[c as int].current_thrd is Some && (cur_thread(u, c).syscall_progress is Some || cur_thread(u, c).lock_state == (LockStateU::WriteLocked { writer: c })) { Some(cur_thread(u, c)) } else { None })
 }
 
 /// Index `k` is a syscall step of `c`: `c` takes it and it is no environment event.
@@ -998,7 +998,7 @@ pub proof fn world_noncall_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kern
     ensures world_slice(u2, c) == world_slice(u, c),
 {
     world_step_implies_others_kept(u, u2, l, d);
-    if d != c { assert(cpu_kept(u, u2, c)); } else { assert(u2.cpu_array == u.cpu_array && u2.thread_map == u.thread_map); }
+    if d != c { assert(cpu_kept(u, u2, c)); } else { assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp); }
 }
 
 /// While `c` stays inside after entering `call` at `e`, it has taken at most `world_call_bound(call)` syscall steps since `e`.

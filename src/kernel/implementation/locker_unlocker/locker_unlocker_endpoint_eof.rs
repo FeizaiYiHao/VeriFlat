@@ -6,12 +6,12 @@ verus! {
 pub(super) proof fn endpoint_lock_op_eof(pre: KernelK, post: KernelK, edp_ptr: RwLockEndpointPtr)
     requires
         pre.inv(),
-        pre.ep_mp.dom().contains(edp_ptr),
-        post == (KernelK { ep_mp: post.ep_mp, ..pre }),
-        post.ep_mp.perms_wf(),
-        post.ep_mp.unchanged_except(&pre.ep_mp, edp_ptr),
-        post.ep_mp.spec_index(edp_ptr).inv(),
-        post.ep_mp.spec_index(edp_ptr).view() == pre.ep_mp.spec_index(edp_ptr).view(),
+        pre.edp_mp.dom().contains(edp_ptr),
+        post == (KernelK { edp_mp: post.edp_mp, ..pre }),
+        post.edp_mp.perms_wf(),
+        post.edp_mp.unchanged_except(&pre.edp_mp, edp_ptr),
+        post.edp_mp.spec_index(edp_ptr).inv(),
+        post.edp_mp.spec_index(edp_ptr).view() == pre.edp_mp.spec_index(edp_ptr).view(),
     ensures
         post.inv(),
 {

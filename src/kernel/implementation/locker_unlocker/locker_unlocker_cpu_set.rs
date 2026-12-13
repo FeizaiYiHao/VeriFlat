@@ -25,7 +25,7 @@ impl KernelK {
         ensures
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             final(self).cpu_set_mp.spec_index(cpu_set_ptr).is_init() == old(self).cpu_set_mp.spec_index(cpu_set_ptr).is_init(),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
@@ -51,7 +51,7 @@ impl KernelK {
         let ret = self.cpu_set_mp.wlock_unless_killed(cpu_set_ptr, Tracked(&mut *lctx), Ghost(KernelObjId::CpuSet(cpu_set_ptr))).unwrap();
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }
@@ -79,7 +79,7 @@ impl KernelK {
         ensures
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             final(self).cpu_set_mp.spec_index(cpu_set_ptr).is_init() == old(self).cpu_set_mp.spec_index(cpu_set_ptr).is_init(),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
@@ -111,7 +111,7 @@ impl KernelK {
         let ret = self.cpu_set_mp.wlock_unless_killed(cpu_set_ptr, Tracked(&mut *lctx), Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }
@@ -127,9 +127,9 @@ impl KernelK {
             old(self).ctn_mp.dom().contains(ctn_ptr),
             old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
             old(self).ctn_mp.spec_index(ctn_ptr).killer_info() == Some(killer_info),
-            old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
-            old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().is_empty(),
-            typed_lock_map_contains_mode(old(lctx).process_lock_map(), killer_info.process, TypedLockMode::Write),
+            old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
+            old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().is_empty(),
+            typed_lock_map_contains_mode(old(lctx).process_lock_map(), killer_info.prc_ptr, TypedLockMode::Write),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).lock_phase() is Acquire,
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -157,7 +157,7 @@ impl KernelK {
             !old(self).cpu_set_mp.spec_index(cpu_set_ptr).locked(),
             final(self).cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
             final(self).cpu_set_mp.spec_index(cpu_set_ptr).killer_info() == Some(killer_info),
-            final(self).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() == (RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.view().token() }),
+            final(self).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.view().token() }),
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::CpuSet(cpu_set_ptr), TypedHeldLock { lock_id: final(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr), mode: TypedLockMode::Write }),
@@ -166,7 +166,7 @@ impl KernelK {
             container_cpu_set_wf_container_at(old(self).ctn_mp, old(self).cpu_set_mp, ctn_ptr);
             assert(old(self).cpu_set_mp.perms_wf() && old(self).cpu_set_mp.spec_index(cpu_set_ptr).inv()) by { cpu_set_objects_wf_implies_map_perms_wf(old(self).cpu_set_mp); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr); };
             assert(!old(self).cpu_set_mp.spec_index(cpu_set_ptr).being_killed()) by {
-                old(self).prc_mp.typed_lock_map_aligned_write_at(old(lctx).process_lock_map(), old(lctx).thread_id(), killer_info.process);
+                old(self).prc_mp.typed_lock_map_aligned_write_at(old(lctx).process_lock_map(), old(lctx).thread_id(), killer_info.prc_ptr);
                 cpu_set_kill_mark_wf_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).prc_mp, cpu_set_ptr);
                 old(self).cpu_set_mp.typed_lock_map_aligned_locked_at(old(lctx).cpu_set_lock_map(), old(lctx).thread_id(), cpu_set_ptr);
             };
@@ -203,7 +203,7 @@ impl KernelK {
         ensures
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
             final(self).cpu_set_mp.unchanged_except(&old(self).cpu_set_mp, cpu_set_ptr),
@@ -223,7 +223,7 @@ impl KernelK {
         self.cpu_set_mp.wunlock(cpu_set_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }
@@ -254,7 +254,7 @@ impl KernelK {
             final(lctx).lock_phase() is Acquire,
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
             final(self).cpu_set_mp.unchanged_except(&old(self).cpu_set_mp, cpu_set_ptr),
@@ -277,7 +277,7 @@ impl KernelK {
         let ret = self.cpu_set_mp.rlock(cpu_id, cpu_set_ptr, Tracked(&mut *lctx), Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }
@@ -312,7 +312,7 @@ impl KernelK {
             final(lctx).lock_phase() is Acquire,
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
             final(self).cpu_set_mp.unchanged_except(&old(self).cpu_set_mp, cpu_set_ptr),
@@ -341,7 +341,7 @@ impl KernelK {
         let ret = self.cpu_set_mp.rlock_unless_killed(cpu_id, cpu_set_ptr, Tracked(&mut *lctx), Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }
@@ -366,7 +366,7 @@ impl KernelK {
             final(lctx).lock_phase() is Release,
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_set_mp: final(self).cpu_set_mp, ..*old(self) }),
             final(self).cpu_set_mp.unchanged_except(&old(self).cpu_set_mp, cpu_set_ptr),
@@ -386,7 +386,7 @@ impl KernelK {
         self.cpu_set_mp.runlock(cpu_id, cpu_set_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             cpu_set_lock_op_eof(*old(self), *self, cpu_set_ptr);
         }

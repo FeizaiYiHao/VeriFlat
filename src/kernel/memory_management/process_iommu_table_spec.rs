@@ -8,25 +8,25 @@ pub open spec fn process_iommu_table_wf(prc_mp: ProcessLockedMap, it_mp: IommuTa
     // Process -> IOMMU table; the read-only `iommu_table_ptr` and `iommu_cr3` mirror the table object and its root so
     // readers never lock the process or the table.
     &&& forall|p: RwLockProcessPtr|
-        #![trigger prc_mp.spec_index(p).view().iommu_table]
+        #![trigger prc_mp.spec_index(p).view().it_ptr]
         prc_mp.dom().contains(p) ==> {
             let process_lock = prc_mp.spec_index(p);
-            &&& process_lock.view_rodata().view().iommu_table_ptr == process_lock.view().iommu_table
-            &&& (process_lock.view().iommu_table is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
-            &&& process_lock.view().iommu_table is Some ==> {
-                let it_ptr = process_lock.view().iommu_table->Some_0;
+            &&& process_lock.view_rodata().view().it_ptr == process_lock.view().it_ptr
+            &&& (process_lock.view().it_ptr is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
+            &&& process_lock.view().it_ptr is Some ==> {
+                let it_ptr = process_lock.view().it_ptr->Some_0;
                 &&& it_mp.dom().contains(it_ptr)
-                &&& it_mp.spec_index(it_ptr).view().proc_ptr == p
+                &&& it_mp.spec_index(it_ptr).view().prc_ptr == p
                 &&& process_lock.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
             }
         }
     // IOMMU table -> process.
     &&& forall|it: RwLockPageTableRoot|
-        #![trigger it_mp.spec_index(it).view().proc_ptr]
+        #![trigger it_mp.spec_index(it).view().prc_ptr]
         it_mp.dom().contains(it) ==> {
-            let prc_ptr = it_mp.spec_index(it).view().proc_ptr;
+            let prc_ptr = it_mp.spec_index(it).view().prc_ptr;
             &&& prc_mp.dom().contains(prc_ptr)
-            &&& prc_mp.spec_index(prc_ptr).view().iommu_table == Some(it)
+            &&& prc_mp.spec_index(prc_ptr).view().it_ptr == Some(it)
         }
 }
 
@@ -36,12 +36,12 @@ pub proof fn process_iommu_table_wf_process_at(prc_mp: ProcessLockedMap, it_mp: 
     ensures
         prc_mp.dom().contains(prc_ptr) ==> ({
             let process_lock = prc_mp.spec_index(prc_ptr);
-            &&& process_lock.view_rodata().view().iommu_table_ptr == process_lock.view().iommu_table
-            &&& (process_lock.view().iommu_table is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
-            &&& process_lock.view().iommu_table is Some ==> {
-                let it_ptr = process_lock.view().iommu_table.unwrap();
+            &&& process_lock.view_rodata().view().it_ptr == process_lock.view().it_ptr
+            &&& (process_lock.view().it_ptr is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
+            &&& process_lock.view().it_ptr is Some ==> {
+                let it_ptr = process_lock.view().it_ptr.unwrap();
                 &&& it_mp.dom().contains(it_ptr)
-                &&& it_mp.spec_index(it_ptr).view().proc_ptr == prc_ptr
+                &&& it_mp.spec_index(it_ptr).view().prc_ptr == prc_ptr
                 &&& process_lock.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
             }
         }),
@@ -52,9 +52,9 @@ pub proof fn process_iommu_table_wf_table_at(prc_mp: ProcessLockedMap, it_mp: Io
         process_iommu_table_wf(prc_mp, it_mp),
     ensures
         it_mp.dom().contains(it_ptr) ==> {
-            let prc_ptr = it_mp.spec_index(it_ptr).view().proc_ptr;
+            let prc_ptr = it_mp.spec_index(it_ptr).view().prc_ptr;
             &&& prc_mp.dom().contains(prc_ptr)
-            &&& prc_mp.spec_index(prc_ptr).view().iommu_table == Some(it_ptr)
+            &&& prc_mp.spec_index(prc_ptr).view().it_ptr == Some(it_ptr)
         },
 { reveal(process_iommu_table_wf); }
 }

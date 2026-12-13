@@ -32,10 +32,10 @@ pub(crate) fn kill_container_retire_commit_and_record(
         old(lctx).lock_phase() is Acquire,
         ({
             let snap = old(steps).snapshot_k();
-            let pcid_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+            let pcid_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
             let mid = KernelK { pcid_allc_mp: snap.pcid_allc_mp, ..*old(krnl) };
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &mid)
-            &&& kernel_endpoint_nonlock_fields_unchanged(snap.ep_mp, mid.ep_mp)
+            &&& kernel_endpoint_nonlock_fields_unchanged(snap.edp_mp, mid.edp_mp)
             &&& mid.irt.view().owners() == snap.irt.view().owners() && mid.irt.view().iommu_roots() == snap.irt.view().iommu_roots()
             &&& mid.cpu_tlb.view() == snap.cpu_tlb.view() && mid.iommu_tlb.view() == snap.iommu_tlb.view() && mid.cpu_op.view().view() == snap.cpu_op.view().view()
             &&& kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &mid)
@@ -47,14 +47,14 @@ pub(crate) fn kill_container_retire_commit_and_record(
                 mid.prc_mp.dom().contains(p) && snap.prc_mp.dom().contains(p) ==> mid.prc_mp.spec_index(p).lock_state_u() == snap.prc_mp.spec_index(p).lock_state_u()
             &&& forall|p: RwLockPageTableRoot| #![trigger mid.pt_mp.spec_index(p)] mid.pt_mp.dom().contains(p) && snap.pt_mp.dom().contains(p) ==> {
                 &&& mid.pt_mp.spec_index(p).lock_state_u() == snap.pt_mp.spec_index(p).lock_state_u()
-                &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), p).lower.pagetable_window_locks
+                &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), p).lower.pt_window_locks
             }
             &&& forall|p: RwLockPageTableRoot| #![trigger mid.it_mp.spec_index(p)]
                 mid.it_mp.dom().contains(p) && snap.it_mp.dom().contains(p) ==> mid.it_mp.spec_index(p).lock_state_u() == snap.it_mp.spec_index(p).lock_state_u()
             &&& forall|p: RwLockThreadPtr| #![trigger mid.thrd_mp.spec_index(p)]
                 mid.thrd_mp.dom().contains(p) && snap.thrd_mp.dom().contains(p) ==> mid.thrd_mp.spec_index(p).lock_state_u() == snap.thrd_mp.spec_index(p).lock_state_u()
-            &&& forall|p: RwLockEndpointPtr| #![trigger mid.ep_mp.spec_index(p)]
-                mid.ep_mp.dom().contains(p) && snap.ep_mp.dom().contains(p) ==> mid.ep_mp.spec_index(p).lock_state_u() == snap.ep_mp.spec_index(p).lock_state_u()
+            &&& forall|p: RwLockEndpointPtr| #![trigger mid.edp_mp.spec_index(p)]
+                mid.edp_mp.dom().contains(p) && snap.edp_mp.dom().contains(p) ==> mid.edp_mp.spec_index(p).lock_state_u() == snap.edp_mp.spec_index(p).lock_state_u()
             &&& forall|i: CpuId| #![trigger mid.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> mid.cpu_arr.spec_index(i).value.lock_state_u() == snap.cpu_arr.spec_index(i).value.lock_state_u()
             &&& old(krnl).pcid_allc_mp.unchanged_except(&snap.pcid_allc_mp, pcid_ptr)
             &&& old(krnl).pcid_allc_mp.spec_index(pcid_ptr).view() == snap.pcid_allc_mp.spec_index(pcid_ptr).view()
@@ -77,12 +77,12 @@ pub(crate) fn kill_container_retire_commit_and_record(
             &&& ro.cpu_set == cpu_set_ptr
             &&& target.view().uppertree_seq.view().contains(owner_ptr)
             &&& target.view().children.view().len() == 0
-            &&& target.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
+            &&& target.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
             &&& old(krnl).ctn_mp.spec_index(owner_ptr).view_rodata().view().depth < ro.depth
             &&& old(krnl).cpu_set_mp.spec_index(ro.cpu_set).being_killed()
             &&& old(krnl).cpu_set_mp.spec_index(ro.cpu_set).view().owned_cpus.view().is_empty()
-            &&& forall|i: CpuId| #![trigger old(krnl).sched_mp.spec_index(ro.scheduler).shards.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> old(krnl).sched_mp.spec_index(ro.scheduler).shards.spec_index(i).view().view().queue.view().len() == 0
+            &&& forall|i: CpuId| #![trigger old(krnl).sched_mp.spec_index(ro.sched_ptr).shards.spec_index(i)]
+                index_valid(NUM_CPUS, i) ==> old(krnl).sched_mp.spec_index(ro.sched_ptr).shards.spec_index(i).view().view().queue.view().len() == 0
         }),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         container_perm.state() is WriteLock && container_perm.thread_id() == old(lctx).thread_id(),
@@ -101,9 +101,9 @@ pub(crate) fn kill_container_retire_commit_and_record(
         ({
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& cpu.state is Running
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
-            &&& cpu.owning_container == owner_ptr
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
+            &&& cpu.owning_ctn == owner_ptr
         }),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
         old(krnl).prc_mp.dom().contains(prc_ptr) && old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -148,7 +148,7 @@ pub(crate) fn kill_container_retire_commit_and_record(
             &&& new_c.killer_info() == old_c.killer_info()
             &&& new_c.view_rodata() == old_c.view_rodata()
             &&& new_c.view().uppertree_seq == old_c.view().uppertree_seq
-            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> new_c.view().root_process_removed.view() == old_c.view().root_process_removed.view()
+            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> new_c.view().root_prc_removed.view() == old_c.view().root_prc_removed.view()
             &&& new_c.view().retire_ready.view() == old_c.view().retire_ready.view()
             &&& c == parent_ptr ==> new_c.view().children.view() == old_c.view().children.view().remove_value(ctn_ptr)
             &&& c != parent_ptr ==> new_c.view().children.view() == old_c.view().children.view()
@@ -181,14 +181,14 @@ pub(crate) fn kill_container_retire_commit_and_record(
     proof {
         let post_u = kernel_k_to_kernel_u(*krnl);
         let mid = KernelK { pcid_allc_mp: snap.pcid_allc_mp, ..base };
-        base.pcid_allc_mp.typed_lock_map_aligned_write_at(base_lctx.pcid_allocator_lock_map(), base_lctx.thread_id(), base.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator);
+        base.pcid_allc_mp.typed_lock_map_aligned_write_at(base_lctx.pcid_allocator_lock_map(), base_lctx.thread_id(), base.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &mid); kernel_pcid_allocator_lock_mode_changed_implies_u_step(&mid, &base, ctn_ptr);
         let owner_ro = base.ctn_mp.spec_index(owner_ptr).view_rodata().view();
         kill_container_retire_pre_from_k(&base, &base_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr);
         kernel_container_retired_implies_u_step(&base, &retired_k, ctn_ptr, parent_ptr, owner_ptr);
         kernel_thread_syscall_progress_changed_implies_u_step(&retired_k, &*krnl, thrd_ptr);
         kill_container_retire_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(base), kernel_k_to_kernel_u(retired_k), post_u, cpu_id, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr,
-            retired_k.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k).quota.view().view(), retired_k.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m).quota.view().view());
+            retired_k.allc_4k_mp.spec_index(owner_ro.allc_ptr_4k).quota.view().view(), retired_k.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m).quota.view().view());
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_container_trace_push(&*steps, base_steps, start, pre, kernel_k_to_kernel_u(snap), post_u, cpu_id, ctx);
     }

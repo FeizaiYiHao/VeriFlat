@@ -12,18 +12,18 @@ pub(super) proof fn unmap_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VA
         !(range == 0 || range > usize::MAX / 0x200000 || !spec_va_2m_valid(va) || va >= usize::MAX - range * 0x200000 || !spec_va_2m_range_valid(va, range)),
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
-            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
-            let process = krnl.prc_mp.spec_index(thread.view().owning_proc);
-            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
+            let process = krnl.prc_mp.spec_index(thread.view().owning_prc);
+            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pt_ptr);
             let va_range = spec_va_range_2m(va, range);
             let mapped = spec_v2l4index(va) >= table.kernel_l4_end() && forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range
                 ==> table.mapping_2m().dom().contains(va_range.view()[j]) && table.mapping_2m()[va_range.view()[j]].present && !table.mapping_2m()[va_range.view()[j]].is_io;
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
-            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thread is Some
-            &&& !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_proc)
+            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thrd is Some
+            &&& !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_prc)
             &&& ret is ErrorThreadKilled ==> thread.being_killed()
-            &&& (ret is Success || ret is Error) ==> !thread.being_killed() && !process.view().zombie && krnl.pt_mp.dom().contains(process.view().pagetable)
+            &&& (ret is Success || ret is Error) ==> !thread.being_killed() && !process.view().zombie && krnl.pt_mp.dom().contains(process.view().pt_ptr)
             &&& ret is Success ==> mapped
             &&& ret is Error ==> !mapped
             &&& ret is CpuIdle || ret is ErrorThreadKilled || ret is Success || ret is Error
@@ -32,12 +32,12 @@ pub(super) proof fn unmap_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VA
         unmap_2m_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, range) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).value.view().view();
-    let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0).view();
+    let thread = krnl.thrd_mp.spec_index(c.current_thrd->Some_0).view();
     kernel_cpu_projection_at(krnl, cpu_id);
     if !(ret is CpuIdle) {
-        kernel_cpu_thread_projection_at(krnl, cpu_id, thread.owning_proc, c.current_thread->Some_0, None);
+        kernel_cpu_thread_projection_at(krnl, cpu_id, thread.owning_prc, c.current_thrd->Some_0, None);
         if ret is Success || ret is Error {
-            kernel_l4_end_projection_at(krnl, krnl.prc_mp.spec_index(thread.owning_proc).view().pagetable); kernel_process_projection_at(krnl, thread.owning_proc);
+            kernel_l4_end_projection_at(krnl, krnl.prc_mp.spec_index(thread.owning_prc).view().pt_ptr); kernel_process_projection_at(krnl, thread.owning_prc);
         }
     }
 }
@@ -50,12 +50,12 @@ pub(super) proof fn unmap_2m_lock_rejected_result_from_k(krnl: &KernelK, cpu_id:
         !(range == 0 || range > usize::MAX / 0x200000 || !spec_va_2m_valid(va) || va >= usize::MAX - range * 0x200000 || !spec_va_2m_range_valid(va, range)),
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
-            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
             &&& ret is CpuIdle || ret is ErrorThreadKilled
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
-            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thread is Some
-            &&& !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_proc)
+            &&& !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thrd is Some
+            &&& !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_prc)
             &&& ret is ErrorThreadKilled ==> thread.being_killed()
         }),
     ensures
@@ -79,30 +79,30 @@ pub(super) proof fn unmap_2m_enter_step_from_u(
         unmap_2m_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, len) is Success,
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
-        krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
+        krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
         krnl.pt_mp.dom().contains(pagetable_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container),
-        windows == pagetable_window_locks_after_locking_range(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, range.covering_4k_range(), cpu_id),
-        pagetable_range_windows_unlocked(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, range.covering_4k_range()),
+        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
+        windows == pagetable_window_locks_after_locking_range(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, range.covering_4k_range(), cpu_id),
+        pagetable_range_windows_unlocked(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, range.covering_4k_range()),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            let cpu = pre.cpu_array[cpu_id as int];
-            let thread = pre.thread_map.spec_index(thrd_ptr);
-            let process = pre.process_map.spec_index(prc_ptr);
-            let pagetable = process.pagetable->Some_0;
+            let cpu = pre.cpu_arr[cpu_id as int];
+            let thread = pre.thrd_mp.spec_index(thrd_ptr);
+            let process = pre.prc_mp.spec_index(prc_ptr);
+            let pagetable = process.pt->Some_0;
             &&& cpu.lock_state is Unlocked
-            &&& cpu.current_thread == Some(thrd_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
             &&& thread.lock_state is Unlocked
             &&& thread.syscall_progress is None
-            &&& thread.owning_proc == prc_ptr
+            &&& thread.owning_prc == prc_ptr
             &&& !(pagetable.lock_state is WriteLocked)
             &&& post == (KernelU {
-                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::Unmap2m { range, unmapped: 0, flushed: false }), ..thread }),
-                process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }), ..process }),
+                cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::Unmap2m { range, unmapped: 0, flushed: false }), ..thread }),
+                prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: windows, ..pagetable }), ..process }),
                 ..pre
             })
         }),
@@ -130,31 +130,31 @@ pub(super) proof fn unmap_2m_exit_step_from_u(
         krnl.pt_mp.spec_index(pagetable_ptr).rlocked_by_thread(cpu_id),
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
-        krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
+        krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
         krnl.pt_mp.dom().contains(pagetable_ptr),
-        windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, range.covering_4k_range()),
+        windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, range.covering_4k_range()),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            let thread = pre.thread_map.spec_index(thrd_ptr);
-            let process = pre.process_map.spec_index(prc_ptr);
+            let thread = pre.thrd_mp.spec_index(thrd_ptr);
+            let process = pre.prc_mp.spec_index(prc_ptr);
             let progress = thread.syscall_progress->Some_0;
-            &&& pre.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.thread_map.dom().contains(thrd_ptr)
+            &&& pre.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
             &&& thread.lock_state is WriteLocked
-            &&& thread.owning_proc == prc_ptr
-            &&& !(process.pagetable->Some_0.lock_state is Unlocked)
-            &&& process.pagetable->Some_0.lock_state == krnl.pt_mp.spec_index(pagetable_ptr).lock_state_u()
+            &&& thread.owning_prc == prc_ptr
+            &&& !(process.pt->Some_0.lock_state is Unlocked)
+            &&& process.pt->Some_0.lock_state == krnl.pt_mp.spec_index(pagetable_ptr).lock_state_u()
             &&& thread.syscall_progress is Some
             &&& progress is Unmap2m
             &&& progress->Unmap2m_range == range
             &&& progress->Unmap2m_unmapped == progress->Unmap2m_range.len
             &&& progress->Unmap2m_flushed
             &&& post == (KernelU {
-                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_array[cpu_id as int] }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
-                process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: process.pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: windows,
-                    ..process.pagetable->Some_0 }), ..process }),
+                cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+                prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: process.pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: windows,
+                    ..process.pt->Some_0 }), ..process }),
                 ..pre
             })
         }),
@@ -174,7 +174,7 @@ pub(super) proof fn unmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<K
         unmap_2m_trace_after_enter(steps.view(), cpu_id, range),
 { reveal(unmap_2m_trace_after_enter); }
 
-/// The range steps appended after the enter step give the partial trace after unmapping the range.
+/// The middle steps appended after the enter step give the partial trace after unmapping the range.
 pub(super) proof fn unmap_2m_trace_middle_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m)
     requires
         unmap_2m_trace_after_enter(before, cpu_id, range),
@@ -198,7 +198,7 @@ pub(super) proof fn unmap_2m_trace_exit_step(steps: &KernelSteps, before: Seq<Ke
 
 /// Removing `va`, the `unmapped`-th page of the range, from `pre`'s projection to `post` while the caller write-holds its cpu
 /// and thread and holds the pagetable of the thread's present process in either mode, as `clear_2m_mapping_present_in_window`
-/// records it, after range steps that start at `start` leaves only range steps.
+/// records it, after middle steps that start at `start` leaves only middle steps.
 pub(super) proof fn unmap_2m_leaf_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange2m, unmapped: usize, va: VAddr,
@@ -216,12 +216,12 @@ pub(super) proof fn unmap_2m_leaf_middle_steps_from_k(
         lctx.pagetable_lock_map().dom().contains(pagetable),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         pre.pt_mp.dom().contains(pagetable),
-        pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped, flushed: false }),
         unmapped < range.len,
         range.view()[unmapped as int] == va,
@@ -237,7 +237,7 @@ pub(super) proof fn unmap_2m_leaf_middle_steps_from_k(
             == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m().insert(va, MapEntry { present: false, ..whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m().spec_index(va) }),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pagetable_window_locks,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pt_window_locks,
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -273,19 +273,19 @@ pub(super) proof fn unmap_2m_flush_step_pre_from_k(
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.ctn_mp.dom().contains(ctn_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
-        krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
     ensures
         unmap_2m_flush_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-        kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_proc == prc_ptr,
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == ctn_ptr,
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
-        kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pcid == pcid,
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].owning_prc == prc_ptr,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].syscall_progress == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
+        kernel_k_to_kernel_u(*krnl).prc_mp[prc_ptr].pcid == pcid,
 {
     reveal(unmap_2m_flush_step_pre);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
@@ -297,9 +297,9 @@ pub(super) proof fn unmap_2m_flush_step_pre_from_k(
     kernel_pagetable_mappings_projection_at(krnl, prc_ptr);
 }
 
-/// TLB flushes of the caller's PCID recorded from `entry` after range steps that start at `start`, while the caller write-holds
+/// TLB flushes of the caller's PCID recorded from `entry` after middle steps that start at `start`, while the caller write-holds
 /// its cpu and thread and holds the pagetable of the thread's present process with the whole range cleared and the thread's
-/// container exists, leave only range steps.
+/// container exists, leave only middle steps.
 pub(super) proof fn unmap_2m_tlb_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
@@ -316,28 +316,28 @@ pub(super) proof fn unmap_2m_tlb_flush_middle_steps_from_k(
         entry.prc_mp.dom().contains(prc_ptr),
         entry.ctn_mp.dom().contains(ctn_ptr),
         !entry.prc_mp.spec_index(prc_ptr).view().zombie,
-        entry.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        entry.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
-        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
         TLB_FLUSH_VA_RANGE_MAX_PAGES_2M < range.len,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
-            let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.container_map[ctn_ptr] }), ..old_u };
+            let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
-            &&& !(old_u.container_map[ctn_ptr].cpu_set_lock is WriteLocked)
-            &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].pagetable is Some
-            &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
-            &&& old_u.process_map[prc_ptr].pcid == entry_u.process_map[prc_ptr].pcid
-            &&& old_u.container_map.dom().contains(ctn_ptr)
+            &&& !(old_u.ctn_mp[ctn_ptr].cpu_set_lock is WriteLocked)
+            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
+            &&& old_u.prc_mp.dom().contains(prc_ptr)
+            &&& old_u.prc_mp[prc_ptr].pt is Some
+            &&& !(old_u.prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked)
+            &&& old_u.prc_mp[prc_ptr].pcid == entry_u.prc_mp[prc_ptr].pcid
+            &&& old_u.ctn_mp.dom().contains(ctn_ptr)
         },
     ensures
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
@@ -346,10 +346,10 @@ pub(super) proof fn unmap_2m_tlb_flush_middle_steps_from_k(
     reveal(unmap_2m_middle_step); reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
-/// Per-address TLB flushes of the range's 2M addresses under the caller's PCID recorded from `entry` after range steps that
+/// Per-address TLB flushes of the range's 2M addresses under the caller's PCID recorded from `entry` after middle steps that
 /// start at `start`, while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process
 /// with the whole range of at most `TLB_FLUSH_VA_RANGE_MAX_PAGES_2M` pages cleared and the thread's container exists, leave
-/// only range steps.
+/// only middle steps.
 pub(super) proof fn unmap_2m_tlb_va_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
@@ -366,26 +366,26 @@ pub(super) proof fn unmap_2m_tlb_va_flush_middle_steps_from_k(
         entry.prc_mp.dom().contains(prc_ptr),
         entry.ctn_mp.dom().contains(ctn_ptr),
         !entry.prc_mp.spec_index(prc_ptr).view().zombie,
-        entry.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        entry.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
-        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        entry.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        entry.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
         range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_2M,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
             &&& current_process_tlb_va_flush_step(old_u, steps.view()[j].new_u, cpu_id, range.start, range.len, true)
-            &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr] == entry_u.thread_map[thrd_ptr]
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].pagetable is Some
-            &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
-            &&& old_u.process_map[prc_ptr].pcid == entry_u.process_map[prc_ptr].pcid
-            &&& old_u.container_map.dom().contains(ctn_ptr)
+            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
+            &&& old_u.prc_mp.dom().contains(prc_ptr)
+            &&& old_u.prc_mp[prc_ptr].pt is Some
+            &&& !(old_u.prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked)
+            &&& old_u.prc_mp[prc_ptr].pcid == entry_u.prc_mp[prc_ptr].pcid
+            &&& old_u.ctn_mp.dom().contains(ctn_ptr)
         },
     ensures
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
@@ -394,10 +394,10 @@ pub(super) proof fn unmap_2m_tlb_va_flush_middle_steps_from_k(
     reveal(unmap_2m_middle_step); reveal(unmap_2m_flush_step_pre);
 }
 
-/// Recording the flush in the progress from `pre` to `post` after range steps that start at `start`, where `pre` extends the
+/// Recording the flush in the progress from `pre` to `post` after middle steps that start at `start`, where `pre` extends the
 /// step's start `snap` by page-table ghost state and by this cpu's released read hold on the cpu set of its container,
 /// while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process with the whole
-/// range cleared, leaves only range steps.
+/// range cleared, leaves only middle steps.
 pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
@@ -414,11 +414,11 @@ pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
         lctx.pagetable_lock_map().dom().contains(pagetable),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: false }),
         *pre == (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, cpu_set_mp: pre.cpu_set_mp, ..*snap }),
         pre.pt_mp.dom() == snap.pt_mp.dom(),
@@ -428,7 +428,7 @@ pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
             &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_2m() == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), pt).mapping_2m()
             &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_1g() == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), pt).mapping_1g()
             &&& pre.pt_mp.spec_index(pt).view().higher.pci.mapping_counts() == snap.pt_mp.spec_index(pt).view().higher.pci.mapping_counts()
-            &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).lower.pagetable_window_locks == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), pt).lower.pagetable_window_locks
+            &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(snap.pt_mp, snap.pt_lower.view(), pt).lower.pt_window_locks
         },
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.cpu_set_mp.unchanged_except(&snap.cpu_set_mp, pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set),
@@ -454,8 +454,8 @@ pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
 }
 
 /// 2M quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
-/// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
-/// leave only range steps.
+/// amount `direct` and only when it would take the thread's quota `quota` past the cap, after middle steps that start at `start`
+/// leave only middle steps.
 pub(super) proof fn unmap_2m_middle_steps_from_refund(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     progress: Option<SyscallProgress>, quota: usize, direct: usize,
@@ -473,18 +473,18 @@ pub(super) proof fn unmap_2m_middle_steps_from_refund(
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& old_u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
-            &&& old_u.thread_map[thrd_ptr].owning_container == ctn_ptr
-            &&& old_u.thread_map[thrd_ptr].quota_2m == quota
-            &&& steps.view()[j].new_u.container_map[ctn_ptr] != old_u.container_map[ctn_ptr] ==> 0 < direct && steps.view()[j].new_u.container_map[ctn_ptr].quota_2m == old_u.container_map[ctn_ptr].quota_2m + direct
-            &&& old_u.thread_map[thrd_ptr].owning_proc == prc_ptr
-            &&& old_u.thread_map[thrd_ptr].syscall_progress == progress
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].pagetable is Some
-            &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
+            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
+            &&& old_u.thrd_mp[thrd_ptr].owning_ctn == ctn_ptr
+            &&& old_u.thrd_mp[thrd_ptr].quota_2m == quota
+            &&& steps.view()[j].new_u.ctn_mp[ctn_ptr] != old_u.ctn_mp[ctn_ptr] ==> 0 < direct && steps.view()[j].new_u.ctn_mp[ctn_ptr].quota_2m == old_u.ctn_mp[ctn_ptr].quota_2m + direct
+            &&& old_u.thrd_mp[thrd_ptr].owning_prc == prc_ptr
+            &&& old_u.thrd_mp[thrd_ptr].syscall_progress == progress
+            &&& old_u.prc_mp.dom().contains(prc_ptr)
+            &&& old_u.prc_mp[prc_ptr].pt is Some
+            &&& !(old_u.prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked)
         },
     ensures
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
@@ -492,7 +492,7 @@ pub(super) proof fn unmap_2m_middle_steps_from_refund(
 
 /// Moving the direct pending 2M quota of the running thread `thrd_ptr` into its 2M quota, which stays at most
 /// `THREAD_QUOTA_2M_REFUND_CAP`, from `pre` to `post` after the flush is recorded and under the unmap locks, and recording it after
-/// range steps that start at `start` leaves only range steps.
+/// middle steps that start at `start` leaves only middle steps.
 pub(super) proof fn unmap_2m_thread_refund_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange2m,
@@ -508,10 +508,10 @@ pub(super) proof fn unmap_2m_thread_refund_middle_steps_from_k(
         lctx.pagetable_lock_map().dom().contains(pagetable),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         pre.pt_mp.dom().contains(pagetable),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: true }),
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*pre }),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
@@ -533,7 +533,7 @@ pub(super) proof fn unmap_2m_thread_refund_middle_steps_from_k(
     kernel_pagetable_mappings_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, prc_ptr); kernel_thread_projection_at(pre, thrd_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u(*pre);
-    assert_maps_equal!(kernel_k_to_kernel_u(*post).thread_map, pre_u.thread_map.insert(thrd_ptr, ThreadU { quota_2m: post.thrd_mp.spec_index(thrd_ptr).view().quota_2m, ..pre_u.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_2m: post.thrd_mp.spec_index(thrd_ptr).view().quota_2m, ..pre_u.thrd_mp[thrd_ptr] }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);

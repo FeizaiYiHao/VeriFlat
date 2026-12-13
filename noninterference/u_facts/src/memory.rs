@@ -6,18 +6,18 @@ verus! {
 /// Every 4K, 2M, and 1G page-table leaf and every 4K IOMMU-table leaf of a live process has an address aligned to its size.
 #[verifier::opaque]
 pub open spec fn kernel_u_leaf_addr_aligned_wf(u: KernelU) -> bool {
-    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_4k[va]]
-        u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_4k.dom().contains(va)
-            ==> u.process_map[p].pagetable->Some_0.mapping_4k[va].addr % 0x1000 == 0
-    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_2m[va]]
-        u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_2m.dom().contains(va)
-            ==> u.process_map[p].pagetable->Some_0.mapping_2m[va].addr % 0x200000 == 0
-    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_1g[va]]
-        u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_1g.dom().contains(va)
-            ==> u.process_map[p].pagetable->Some_0.mapping_1g[va].addr % 0x40000000 == 0
-    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].iommu_table->Some_0.mapping_4k[va]]
-        u.process_map.dom().contains(p) && u.process_map[p].iommu_table is Some && u.process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(va)
-            ==> u.process_map[p].iommu_table->Some_0.mapping_4k[va].addr % 0x1000 == 0
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.prc_mp[p].pt->Some_0.mapping_4k[va]]
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some && u.prc_mp[p].pt->Some_0.mapping_4k.dom().contains(va)
+            ==> u.prc_mp[p].pt->Some_0.mapping_4k[va].addr % 0x1000 == 0
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.prc_mp[p].pt->Some_0.mapping_2m[va]]
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some && u.prc_mp[p].pt->Some_0.mapping_2m.dom().contains(va)
+            ==> u.prc_mp[p].pt->Some_0.mapping_2m[va].addr % 0x200000 == 0
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.prc_mp[p].pt->Some_0.mapping_1g[va]]
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some && u.prc_mp[p].pt->Some_0.mapping_1g.dom().contains(va)
+            ==> u.prc_mp[p].pt->Some_0.mapping_1g[va].addr % 0x40000000 == 0
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.prc_mp[p].it->Some_0.mapping_4k[va]]
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].it is Some && u.prc_mp[p].it->Some_0.mapping_4k.dom().contains(va)
+            ==> u.prc_mp[p].it->Some_0.mapping_4k[va].addr % 0x1000 == 0
 }
 
 /// The IO-leaf facts give every leaf an address aligned to its size: a RAM leaf names a valid page of its size, a 4K IO leaf
@@ -29,10 +29,10 @@ pub proof fn kernel_u_io_leaf_wf_implies_leaf_addr_aligned_wf(u: KernelU)
     reveal(kernel_u_io_leaf_wf);
     reveal(kernel_u_leaf_addr_aligned_wf);
     assert(PAGE_SZ_2M == 0x200000) by (compute);
-    assert forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_4k[va]]
-        u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_4k.dom().contains(va)
-        implies u.process_map[p].pagetable->Some_0.mapping_4k[va].addr % 0x1000 == 0 by {
-        let e = u.process_map[p].pagetable->Some_0.mapping_4k[va];
+    assert forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.prc_mp[p].pt->Some_0.mapping_4k[va]]
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some && u.prc_mp[p].pt->Some_0.mapping_4k.dom().contains(va)
+        implies u.prc_mp[p].pt->Some_0.mapping_4k[va].addr % 0x1000 == 0 by {
+        let e = u.prc_mp[p].pt->Some_0.mapping_4k[va];
         if e.is_io { bar_page_implies_aligned(u.pci_bars, e.addr); }
     };
 }
@@ -55,8 +55,8 @@ pub open spec fn kernel_u_iotlb_matches_present_wf(u: KernelU) -> bool {
     &&& forall|did: VtdDomainId, iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb.dom().contains(did) && u.iommu_tlb[did].tlb_4k.dom().contains(iova) ==> {
         let anchor = pci_bdf_of_did(did);
         let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
-        let t = u.process_map[q->Some_0].iommu_table;
-        &&& q is Some && u.process_map.dom().contains(q->Some_0)
+        let t = u.prc_mp[q->Some_0].it;
+        &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
         &&& t is Some ==> t->Some_0.did == Some(did)
         &&& t is Some && t->Some_0.mapping_4k.dom().contains(iova) ==> spec_tlb_entry_equal_to_map_entry(u.iommu_tlb[did].tlb_4k[iova], t->Some_0.mapping_4k[iova])
     }
@@ -71,10 +71,10 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
             let u = kernel_k_to_kernel_u(*krnl);
             let anchor = pci_bdf_of_did(did);
             let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
-            let t = u.process_map[q->Some_0].iommu_table;
+            let t = u.prc_mp[q->Some_0].it;
             &&& u.iommu_tlb[did].tlb_2m.dom().is_empty() && u.iommu_tlb[did].tlb_1g.dom().is_empty()
             &&& forall|iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb[did].tlb_4k.dom().contains(iova) ==> {
-                &&& q is Some && u.process_map.dom().contains(q->Some_0)
+                &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
                 &&& t is Some ==> t->Some_0.did == Some(did)
                 &&& t is Some && t->Some_0.mapping_4k.dom().contains(iova) ==> spec_tlb_entry_equal_to_map_entry(u.iommu_tlb[did].tlb_4k[iova], t->Some_0.mapping_4k[iova])
             }
@@ -98,13 +98,13 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
         assert forall|iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] !u.iommu_tlb[did].tlb_4k.dom().contains(iova) by { assert(!dtlb.tlb_4k().dom().contains(iova)); };
     } else {
         let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-        let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+        let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
         assert(krnl.it_mp.spec_index(it).view().did == Some(did));
         assert(single_iotlb_subset_of_iommu_table(dtlb, krnl.it_mp.spec_index(it).view()));
         assert forall|iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb[did].tlb_4k.dom().contains(iova) implies {
             let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
-            let t = u.process_map[q->Some_0].iommu_table;
-            &&& q is Some && u.process_map.dom().contains(q->Some_0)
+            let t = u.prc_mp[q->Some_0].it;
+            &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
             &&& t is Some ==> t->Some_0.did == Some(did)
             &&& t is Some && t->Some_0.mapping_4k.dom().contains(iova) ==> spec_tlb_entry_equal_to_map_entry(u.iommu_tlb[did].tlb_4k[iova], t->Some_0.mapping_4k[iova])
         } by {
@@ -127,8 +127,8 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_wf(krnl: &KernelK)
     assert forall|did: VtdDomainId, iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb.dom().contains(did) && u.iommu_tlb[did].tlb_4k.dom().contains(iova) implies {
         let anchor = pci_bdf_of_did(did);
         let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
-        let t = u.process_map[q->Some_0].iommu_table;
-        &&& q is Some && u.process_map.dom().contains(q->Some_0)
+        let t = u.prc_mp[q->Some_0].it;
+        &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
         &&& t is Some ==> t->Some_0.did == Some(did)
         &&& t is Some && t->Some_0.mapping_4k.dom().contains(iova) ==> spec_tlb_entry_equal_to_map_entry(u.iommu_tlb[did].tlb_4k[iova], t->Some_0.mapping_4k[iova])
     } by { kernel_inv_implies_u_iotlb_matches_present_at(krnl, did); assert(u.iommu_tlb[did].tlb_4k[iova] == u.iommu_tlb[did].tlb_4k[iova]); };

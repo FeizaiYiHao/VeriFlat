@@ -66,11 +66,11 @@ pub proof fn traced_step_implies_object_locks_same(u: KernelU, u2: KernelU, l: S
         StepLabel::Unmap4kFlushed => { reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => {
             reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            let ctn = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].owning_container;
-            let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            let ctn = u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn;
+            let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_exit_step); },
@@ -87,7 +87,7 @@ pub proof fn traced_step_implies_foreign_holds_kept(u: KernelU, u2: KernelU, l: 
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => {
             reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
-            assert(in_new_endpoint(u, d) && u.cpu_array[d as int] == u.cpu_array[d as int]);
+            assert(in_new_endpoint(u, d) && u.cpu_arr[d as int] == u.cpu_arr[d as int]);
         },
         _ => {
             traced_step_implies_object_locks_same(u, u2, l, d);
@@ -107,16 +107,16 @@ pub proof fn traced_step_implies_new_endpoint_locks_held_kept(u: KernelU, u2: Ke
         traced_step_implies_others_kept(u, u2, l, d);
         traced_step_implies_object_locks_same(u, u2, l, d);
         reveal(kernel_u_cpu_ownership_wf);
-        assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] in_new_endpoint(u2, x) implies {
-            let cpu = u2.cpu_array[x as int];
-            &&& u2.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: x })
-            &&& u2.process_map[cpu.current_process->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
+        assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] in_new_endpoint(u2, x) implies {
+            let cpu = u2.cpu_arr[x as int];
+            &&& u2.ctn_mp[cpu.owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+            &&& u2.prc_mp[cpu.current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
             &&& cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x })
-            &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_slot)
+            &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_edp_idx)
         } by {
             if x != d {
                 assert(cpu_kept(u, u2, x));
-                assert(in_new_endpoint(u, x) && u.cpu_array[x as int] == u.cpu_array[x as int]);
+                assert(in_new_endpoint(u, x) && u.cpu_arr[x as int] == u.cpu_arr[x as int]);
             }
         };
     }
@@ -129,18 +129,18 @@ pub proof fn frame_implies_new_endpoint_locks_held_kept(u: KernelU, u2: KernelU,
     ensures new_endpoint_locks_held(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] in_new_endpoint(u2, x) implies {
-        let cpu = u2.cpu_array[x as int];
-        &&& u2.container_map[cpu.owning_container].lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& u2.process_map[cpu.current_process->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] in_new_endpoint(u2, x) implies {
+        let cpu = u2.cpu_arr[x as int];
+        &&& u2.ctn_mp[cpu.owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+        &&& u2.prc_mp[cpu.current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: x })
         &&& cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x })
-        &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_slot)
+        &&& edp_idx_valid(cur_thread(u2, x).syscall_progress->Some_0->NewEndpoint_edp_idx)
     } by {
         assert(cpu_kept(u, u2, x));
-        let ux = u.cpu_array[x as int];
-        assert(in_new_endpoint(u, x) && u.cpu_array[x as int] == ux);
-        assert(u2.container_map[ux.owning_container].lock_state == u.container_map[ux.owning_container].lock_state);
-        assert(u2.process_map[ux.current_process->Some_0].lock_state == u.process_map[ux.current_process->Some_0].lock_state);
+        let ux = u.cpu_arr[x as int];
+        assert(in_new_endpoint(u, x) && u.cpu_arr[x as int] == ux);
+        assert(u2.ctn_mp[ux.owning_ctn].lock_state == u.ctn_mp[ux.owning_ctn].lock_state);
+        assert(u2.prc_mp[ux.current_prc->Some_0].lock_state == u.prc_mp[ux.current_prc->Some_0].lock_state);
     };
 }
 } // verus!

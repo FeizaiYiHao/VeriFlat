@@ -60,20 +60,20 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         &&& krnl.prc_mp.dom().contains(cpu.current_process().unwrap())
         &&& krnl.thrd_mp.dom().contains(cpu.current_thread().unwrap())
         &&& krnl.ctn_mp.dom().contains(cpu.owning_container())
-        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().container_depth
-        &&& process.view_rodata().view().owning_container == cpu.owning_container()
-        &&& process.view().owned_threads.view().len() != 0
-        &&& thread.owning_proc == cpu.current_process().unwrap()
-        &&& thread.owning_container == cpu.owning_container()
+        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().ctn_depth
+        &&& process.view_rodata().view().owning_ctn == cpu.owning_container()
+        &&& process.view().owned_thrds.view().len() != 0
+        &&& thread.owning_prc == cpu.current_process().unwrap()
+        &&& thread.owning_ctn == cpu.owning_container()
         &&& thread.state == (ThreadState::RUNNING { cpu_id })
-        &&& cpu.view().process_depth == process.view_rodata().view().depth
-        &&& cpu.view().container_depth == process.view_rodata().view().container_depth
-        &&& thread.container_depth == process.view_rodata().view().container_depth
-        &&& thread.process_depth == process.view_rodata().view().depth
+        &&& cpu.view().prc_depth == process.view_rodata().view().depth
+        &&& cpu.view().ctn_depth == process.view_rodata().view().ctn_depth
+        &&& thread.ctn_depth == process.view_rodata().view().ctn_depth
+        &&& thread.prc_depth == process.view_rodata().view().depth
     }) by {
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_process->Some_0); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thread->Some_0);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_prc->Some_0); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thrd->Some_0);
     };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
@@ -148,7 +148,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     }
     let child_ptr = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm)).children.get(child_idx);
     let ghost process_ro = krnl.prc_mp.spec_index(prc_ptr).view_rodata().view();
-    let ghost killer_info = KillerInfo { container: ctn_ptr, container_depth: process_ro.container_depth, process: prc_ptr, process_depth: process_ro.depth, thread: thrd_ptr, cpu_id };
+    let ghost killer_info = KillerInfo { ctn_ptr, ctn_depth: process_ro.ctn_depth, prc_ptr, prc_depth: process_ro.depth, thrd_ptr, cpu_id };
     let ghost locked_k = *krnl;
     let ghost locked_lctx = *lctx;
     proof {
@@ -193,7 +193,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &locked_k)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &locked_k)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, locked_k.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, locked_k.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(old(krnl), &locked_k, &locked_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, Some(ctn_ptr), false, None);
         kernel_container_locked_and_marked_implies_u_step(&locked_k, &marked_k, child_ptr, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&marked_k, &entered_k, thrd_ptr);

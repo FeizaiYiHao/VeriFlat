@@ -6,11 +6,11 @@ verus! {
 /// Every cpu slot of the user projection, without unfolding the other projected maps.
 pub proof fn kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(krnl: &KernelK)
     ensures
-        kernel_k_to_kernel_u(*krnl).cpu_array.len() == NUM_CPUS,
-        forall|c: CpuId| #![trigger kernel_k_to_kernel_u(*krnl).cpu_array[c as int]] index_valid(NUM_CPUS, c) ==> kernel_k_to_kernel_u(*krnl).cpu_array[c as int] == (CpuU {
-            lock_state: krnl.cpu_arr.spec_index(c).value.lock_state_u(), owning_container: krnl.cpu_arr.spec_index(c).value.view().view().owning_container,
-            state: krnl.cpu_arr.spec_index(c).value.view().view().state, current_process: krnl.cpu_arr.spec_index(c).value.view().view().current_process,
-            current_thread: krnl.cpu_arr.spec_index(c).value.view().view().current_thread, killed: krnl.cpu_arr.spec_index(c).value.being_killed(),
+        kernel_k_to_kernel_u(*krnl).cpu_arr.len() == NUM_CPUS,
+        forall|c: CpuId| #![trigger kernel_k_to_kernel_u(*krnl).cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> kernel_k_to_kernel_u(*krnl).cpu_arr[c as int] == (CpuU {
+            lock_state: krnl.cpu_arr.spec_index(c).value.lock_state_u(), owning_ctn: krnl.cpu_arr.spec_index(c).value.view().view().owning_ctn,
+            state: krnl.cpu_arr.spec_index(c).value.view().view().state, current_prc: krnl.cpu_arr.spec_index(c).value.view().view().current_prc,
+            current_thrd: krnl.cpu_arr.spec_index(c).value.view().view().current_thrd, being_killed: krnl.cpu_arr.spec_index(c).value.being_killed(),
             op: krnl.cpu_op.view().view()[c as int],
         }),
 { reveal(kernel_k_to_kernel_u); }
@@ -22,7 +22,7 @@ pub proof fn kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_
         process_pagetable_wf(krnl.prc_mp, krnl.pt_mp),
         process_iommu_table_wf(krnl.prc_mp, krnl.it_mp),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
-        kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp),
         krnl.irt.view().owners() == steps.snapshot_k().irt.view().owners(),
         krnl.irt.view().iommu_roots() == steps.snapshot_k().irt.view().iommu_roots(),
         krnl.cpu_tlb.view() == steps.snapshot_k().cpu_tlb.view(),
@@ -39,14 +39,14 @@ pub proof fn kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_
         forall|p: RwLockPageTableRoot| #![trigger krnl.pt_mp.spec_index(p)]
             krnl.pt_mp.dom().contains(p) && steps.snapshot_k().pt_mp.dom().contains(p) ==> {
                 &&& krnl.pt_mp.spec_index(p).lock_state_u() == steps.snapshot_k().pt_mp.spec_index(p).lock_state_u()
-                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), p).lower.pagetable_window_locks
+                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), p).lower.pt_window_locks
             },
         forall|p: RwLockPageTableRoot| #![trigger krnl.it_mp.spec_index(p)]
             krnl.it_mp.dom().contains(p) && steps.snapshot_k().it_mp.dom().contains(p) ==> krnl.it_mp.spec_index(p).lock_state_u() == steps.snapshot_k().it_mp.spec_index(p).lock_state_u(),
         forall|p: RwLockThreadPtr| #![trigger krnl.thrd_mp.spec_index(p)]
             krnl.thrd_mp.dom().contains(p) && steps.snapshot_k().thrd_mp.dom().contains(p) ==> krnl.thrd_mp.spec_index(p).lock_state_u() == steps.snapshot_k().thrd_mp.spec_index(p).lock_state_u(),
-        forall|p: RwLockEndpointPtr| #![trigger krnl.ep_mp.spec_index(p)]
-            krnl.ep_mp.dom().contains(p) && steps.snapshot_k().ep_mp.dom().contains(p) ==> krnl.ep_mp.spec_index(p).lock_state_u() == steps.snapshot_k().ep_mp.spec_index(p).lock_state_u(),
+        forall|p: RwLockEndpointPtr| #![trigger krnl.edp_mp.spec_index(p)]
+            krnl.edp_mp.dom().contains(p) && steps.snapshot_k().edp_mp.dom().contains(p) ==> krnl.edp_mp.spec_index(p).lock_state_u() == steps.snapshot_k().edp_mp.spec_index(p).lock_state_u(),
         forall|i: CpuId| #![trigger krnl.cpu_arr.spec_index(i)]
             index_valid(NUM_CPUS, i) ==> krnl.cpu_arr.spec_index(i).value.lock_state_u() == steps.snapshot_k().cpu_arr.spec_index(i).value.lock_state_u(),
     ensures

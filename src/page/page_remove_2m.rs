@@ -29,7 +29,7 @@ pub fn remove_last_2m_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPag
         index_valid(NUM_CPUS, cpu_id),
     ensures
         final(page).inv(),
-        final(page).state == (PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).state == (PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
         final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
         final(page).ref_count == 0,
@@ -45,7 +45,7 @@ pub fn remove_last_2m_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPag
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.mappings = Ghost(Set::empty());
     page.ref_count = 0;
-    page.state = PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    page.state = PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     (node_addr, node_perm)
 }
 }

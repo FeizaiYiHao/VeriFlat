@@ -6,20 +6,20 @@ verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn kill_process_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
     let target = kill_process_target(old_u, cpu_id);
-    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     let thrd_ptr = kill_process_least_usize(changed);
-    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[thrd_ptr].endpoint_descriptors[j] != old_u.thread_map[thrd_ptr].endpoint_descriptors[j]);
-    let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is WAITING_REPLY && new_u.thread_map[t].state is SCHEDULED);
-    let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is DANGLING && new_u.thread_map[t].state is KILLED);
-    let in_b = new_u.container_map.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
-    let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.container_map[c].quota_4k, new_u.container_map[c].quota_2m, new_u.container_map[c].quota_1g));
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[thrd_ptr].edp_descriptors[j] != old_u.thrd_mp[thrd_ptr].edp_descriptors[j]);
+    let woken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is WAITING_REPLY && new_u.thrd_mp[t].state is SCHEDULED);
+    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
+    let in_b = new_u.ctn_mp.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
+    let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.ctn_mp[c].quota_4k, new_u.ctn_mp[c].quota_2m, new_u.ctn_mp[c].quota_1g));
     match label {
         StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessEndpointReleased =>
             StepChoice::Reclaim(thrd_ptr, kill_process_least_from(dropped.to_iset(), 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int)),
-        StepLabel::KillProcessCallerWoken => StepChoice::Reclaim(old_u.thread_map[kill_process_least_usize(woken)].callee->Some_0, 0),
-        StepLabel::KillProcessCallerTakenOver => StepChoice::Reclaim(old_u.thread_map[kill_process_least_usize(taken)].callee->Some_0, 0),
-        StepLabel::KillProcessDanglingReclaimed => StepChoice::Reclaim(kill_process_least_usize(old_u.thread_map.dom().difference(new_u.thread_map.dom())), 0),
-        StepLabel::KillProcessTableHidden => StepChoice::Held(new_u.process_map[target].pagetable != old_u.process_map[target].pagetable),
+        StepLabel::KillProcessCallerWoken => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(woken)].callee->Some_0, 0),
+        StepLabel::KillProcessCallerTakenOver => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(taken)].callee->Some_0, 0),
+        StepLabel::KillProcessDanglingReclaimed => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom())), 0),
+        StepLabel::KillProcessTableHidden => StepChoice::Held(new_u.prc_mp[target].pt != old_u.prc_mp[target].pt),
         StepLabel::KillProcessRefund | StepLabel::KillProcessRetire => StepChoice::Quotas(quotas, None),
         _ => StepChoice::None,
     }
@@ -62,7 +62,7 @@ pub open spec fn kill_process_lowest_l4_hidden(t: PageTableU) -> PageTableU {
         mapping_4k: t.mapping_4k.restrict(t.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) as int != l)),
         mapping_2m: t.mapping_2m.restrict(t.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) as int != l)),
         mapping_1g: t.mapping_1g.restrict(t.mapping_1g.dom().filter(|va: VAddr| spec_v2l4index(va) as int != l)),
-        pagetable_window_locks: t.pagetable_window_locks.restrict(t.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) as int != l)),
+        pt_window_locks: t.pt_window_locks.restrict(t.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) as int != l)),
         ..t
     }
 }
@@ -70,8 +70,8 @@ pub open spec fn kill_process_lowest_l4_hidden(t: PageTableU) -> PageTableU {
 /// The marked process and stage that the killer's progress `progress` records (`kill_process_target_and_stage`).
 pub open spec fn kill_process_record_of(progress: SyscallProgress) -> (RwLockProcessPtr, KillStage) {
     match progress {
-        SyscallProgress::KillProcess { process, stage } => (process, stage),
-        SyscallProgress::KillContainer { stage: ContainerKillStage::Process { process, stage }, .. } => (process, stage),
+        SyscallProgress::KillProcess { prc_ptr: process, stage } => (process, stage),
+        SyscallProgress::KillContainer { stage: ContainerKillStage::Process { prc_ptr: process, stage }, .. } => (process, stage),
         _ => arbitrary(),
     }
 }
@@ -80,7 +80,7 @@ pub open spec fn kill_process_record_of(progress: SyscallProgress) -> (RwLockPro
 pub open spec fn kill_process_killer_moved(killer: ThreadU, process: RwLockProcessPtr, stage: KillStage) -> ThreadU {
     ThreadU {
         syscall_progress: match killer.syscall_progress->Some_0 {
-            SyscallProgress::KillContainer { container, .. } => Some(SyscallProgress::KillContainer { container, stage: ContainerKillStage::Process { process, stage } }),
+            SyscallProgress::KillContainer { ctn_ptr: container, .. } => Some(SyscallProgress::KillContainer { ctn_ptr: container, stage: ContainerKillStage::Process { prc_ptr: process, stage } }),
             _ => kill_process_progress(process, stage),
         },
         ..killer
@@ -122,29 +122,29 @@ pub proof fn kill_process_nonempty_implies_least_usize_member(s: Set<usize>)
 
 /// Equal views of `b` give the second state the container `b` and the same stepping cpu of `b`.
 pub proof fn kill_process_equal_views_implies_steps_in_domain(u1: KernelU, u2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
-    requires u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b), domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures u2.container_map.dom().contains(b), steps_in_domain(u2, cpu_id, b), u2.cpu_array[cpu_id as int] == u1.cpu_array[cpu_id as int],
+    requires u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b), domain_view(u1, b) =~~= domain_view(u2, b),
+    ensures u2.ctn_mp.dom().contains(b), steps_in_domain(u2, cpu_id, b), u2.cpu_arr[cpu_id as int] == u1.cpu_arr[cpu_id as int],
 {
-    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b));
 }
 
 /// The killer and the target of a process kill on a cpu of `b` lie in `b`.
 pub proof fn kill_process_step_pre_implies_killer_and_target_in_domain(u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b), kill_process_middle_step_pre(u, cpu_id),
+    requires kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), kill_process_middle_step_pre(u, cpu_id),
     ensures
-        u.thread_map.dom().contains(kill_killer(u, cpu_id)), in_domain(u, b, u.thread_map[kill_killer(u, cpu_id)].owning_container),
-        u.process_map.dom().contains(kill_process_target(u, cpu_id)), in_domain(u, b, u.process_map[kill_process_target(u, cpu_id)].owning_container),
-        u.container_map.dom().contains(u.process_map[kill_process_target(u, cpu_id)].owning_container),
+        u.thrd_mp.dom().contains(kill_killer(u, cpu_id)), in_domain(u, b, u.thrd_mp[kill_killer(u, cpu_id)].owning_ctn),
+        u.prc_mp.dom().contains(kill_process_target(u, cpu_id)), in_domain(u, b, u.prc_mp[kill_process_target(u, cpu_id)].owning_ctn),
+        u.ctn_mp.dom().contains(u.prc_mp[kill_process_target(u, cpu_id)].owning_ctn),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
-    let owner = u.cpu_array[cpu_id as int].owning_container;
-    let container = u.process_map[kill_process_target(u, cpu_id)].owning_container;
+    let owner = u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = u.prc_mp[kill_process_target(u, cpu_id)].owning_ctn;
     assert(in_domain(u, b, container)) by {
         reveal(kernel_u_container_tree_wf);
         if container != owner {
-            if owner != b { assert(u.container_map[owner].uppertree_seq.contains(b)); }
-            assert(u.container_map[container].uppertree_seq.contains(b));
+            if owner != b { assert(u.ctn_mp[owner].uppertree_seq.contains(b)); }
+            assert(u.ctn_mp[container].uppertree_seq.contains(b));
         }
     };
 }
@@ -153,23 +153,23 @@ pub proof fn kill_process_step_pre_implies_killer_and_target_in_domain(u: Kernel
 pub proof fn kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(u: KernelU, n: KernelU, cpu_id: CpuId)
     requires kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_thread_last_descriptor_released(u, n, cpu_id),
     ensures ({
-        let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| n.thread_map[t] != u.thread_map[t]);
+        let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| n.thrd_mp[t] != u.thrd_mp[t]);
         let thrd_ptr = kill_process_least_usize(changed);
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thread_map[thrd_ptr].endpoint_descriptors[j] != u.thread_map[thrd_ptr].endpoint_descriptors[j]);
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thrd_mp[thrd_ptr].edp_descriptors[j] != u.thrd_mp[thrd_ptr].edp_descriptors[j]);
         let index = kill_process_least_from(dropped.to_iset(), 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
         &&& changed.contains(thrd_ptr)
         &&& dropped.contains(index)
-        &&& index < u.thread_map[thrd_ptr].endpoint_descriptors.len()
+        &&& index < u.thrd_mp[thrd_ptr].edp_descriptors.len()
     }),
 {
     reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released);
-    let changed = u.thread_map.dom().filter(|t: RwLockThreadPtr| n.thread_map[t] != u.thread_map[t]);
+    let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| n.thrd_mp[t] != u.thrd_mp[t]);
     kill_process_nonempty_implies_least_usize_member(changed);
     let thrd_ptr = kill_process_least_usize(changed);
-    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thread_map[thrd_ptr].endpoint_descriptors[j] != u.thread_map[thrd_ptr].endpoint_descriptors[j]);
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thrd_mp[thrd_ptr].edp_descriptors[j] != u.thrd_mp[thrd_ptr].edp_descriptors[j]);
     kill_process_nonempty_implies_least_from_member(dropped, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
     let index = kill_process_least_from(dropped.to_iset(), 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
-    let descriptors = u.thread_map[thrd_ptr].endpoint_descriptors;
+    let descriptors = u.thrd_mp[thrd_ptr].edp_descriptors;
     if index >= descriptors.len() { assert(descriptors.update(index, None) =~= descriptors); }
 }
 
@@ -177,12 +177,12 @@ pub proof fn kill_process_descriptor_release_implies_least_thread_and_descriptor
 pub proof fn kill_process_table_hidden_implies_lowest_l4_hidden(u: KernelU, n: KernelU, prc_ptr: RwLockProcessPtr)
     requires process_pagetable_lowest_l4_hidden(u, n, prc_ptr),
     ensures
-        n.process_map[prc_ptr].pagetable != u.process_map[prc_ptr].pagetable
-            ==> n.process_map[prc_ptr].pagetable == Some(kill_process_lowest_l4_hidden(u.process_map[prc_ptr].pagetable->Some_0)),
+        n.prc_mp[prc_ptr].pt != u.prc_mp[prc_ptr].pt
+            ==> n.prc_mp[prc_ptr].pt == Some(kill_process_lowest_l4_hidden(u.prc_mp[prc_ptr].pt->Some_0)),
 {
     reveal(process_pagetable_lowest_l4_hidden);
-    let o = u.process_map[prc_ptr].pagetable->Some_0;
-    let t = n.process_map[prc_ptr].pagetable->Some_0;
+    let o = u.prc_mp[prc_ptr].pt->Some_0;
+    let t = n.prc_mp[prc_ptr].pt->Some_0;
     let l = kill_process_lowest_l4_index(o);
     assert forall|a: VAddr| #![trigger pagetable_key_dropped(o, t, a)] pagetable_key_dropped(o, t, a) implies l == spec_v2l4index(a) as int by {
         assert(kill_process_l4_keys(o, spec_v2l4index(a) as int).contains(a));
@@ -199,8 +199,8 @@ pub proof fn kill_process_table_hidden_implies_lowest_l4_hidden(u: KernelU, n: K
         assert(o.mapping_1g.restrict(t.mapping_1g.dom()) =~= o.mapping_1g) by {
             assert forall|va: VAddr| #![trigger o.mapping_1g.dom().contains(va)] o.mapping_1g.dom().contains(va) implies t.mapping_1g.dom().contains(va) by { assert(!pagetable_key_dropped(o, t, va)); };
         };
-        assert(o.pagetable_window_locks.restrict(t.pagetable_window_locks.dom()) =~= o.pagetable_window_locks) by {
-            assert forall|w: WindowVa| #![trigger o.pagetable_window_locks.dom().contains(w)] o.pagetable_window_locks.dom().contains(w) implies t.pagetable_window_locks.dom().contains(w) by {
+        assert(o.pt_window_locks.restrict(t.pt_window_locks.dom()) =~= o.pt_window_locks) by {
+            assert forall|w: WindowVa| #![trigger o.pt_window_locks.dom().contains(w)] o.pt_window_locks.dom().contains(w) implies t.pt_window_locks.dom().contains(w) by {
                 assert(!pagetable_key_dropped(o, t, w.va));
             };
         };
@@ -227,9 +227,9 @@ pub proof fn kill_process_table_hidden_implies_lowest_l4_hidden(u: KernelU, n: K
                 assert(pagetable_key_dropped(o, t, va) || pagetable_has_key(t, va));
             };
         };
-        assert(t.pagetable_window_locks.dom() =~= o.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) as int != l)) by {
-            assert forall|w: WindowVa| #![trigger o.pagetable_window_locks.dom().contains(w)] o.pagetable_window_locks.dom().contains(w)
-                implies (t.pagetable_window_locks.dom().contains(w) <==> spec_v2l4index(w.va) as int != l) by {
+        assert(t.pt_window_locks.dom() =~= o.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) as int != l)) by {
+            assert forall|w: WindowVa| #![trigger o.pt_window_locks.dom().contains(w)] o.pt_window_locks.dom().contains(w)
+                implies (t.pt_window_locks.dom().contains(w) <==> spec_v2l4index(w.va) as int != l) by {
                 assert(w == WindowVa { va: w.va }); assert(pagetable_key_dropped(o, t, w.va) || pagetable_has_key(t, w.va));
             };
         };
@@ -240,14 +240,14 @@ pub proof fn kill_process_table_hidden_implies_lowest_l4_hidden(u: KernelU, n: K
 pub proof fn kill_process_iommu_leaf_removed_implies_least_iova_removed(u: KernelU, n: KernelU, prc_ptr: RwLockProcessPtr)
     requires process_iommu_leaf_removed(u, n, prc_ptr),
     ensures ({
-        let iommu_table = u.process_map[prc_ptr].iommu_table->Some_0;
+        let iommu_table = u.prc_mp[prc_ptr].it->Some_0;
         let m = iommu_table.mapping_4k;
-        n.process_map[prc_ptr] == (ProcessU { iommu_table: Some(PageTableU { mapping_4k: m.remove(kill_process_least_usize(m.dom())), ..iommu_table }), ..u.process_map[prc_ptr] })
+        n.prc_mp[prc_ptr] == (ProcessU { it: Some(PageTableU { mapping_4k: m.remove(kill_process_least_usize(m.dom())), ..iommu_table }), ..u.prc_mp[prc_ptr] })
     }),
 {
-    let iommu_table = u.process_map[prc_ptr].iommu_table->Some_0;
+    let iommu_table = u.prc_mp[prc_ptr].it->Some_0;
     let m = iommu_table.mapping_4k;
-    let kept = n.process_map[prc_ptr].iommu_table->Some_0.mapping_4k.dom();
+    let kept = n.prc_mp[prc_ptr].it->Some_0.mapping_4k.dom();
     let removed = m.dom().difference(kept);
     kill_process_nonempty_implies_least_usize_member(removed);
     let r = kill_process_least_usize(removed);
@@ -272,7 +272,7 @@ pub proof fn kill_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_children_wf);
-    let process = old_u.process_map[old_u.cpu_array[cpu_id as int].current_process->Some_0];
+    let process = old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0];
     assert(process.children.contains(process.children[child_index as int]));
 }
 
@@ -281,7 +281,7 @@ pub proof fn kill_process_enter_steps_from_equal_views_implies_equal_views(u1: K
     child_index: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_enter_step_pre(u1, cpu_id, child_index), kill_process_enter_step(u1, n1, cpu_id, child_index),
         kill_process_enter_step_pre(u2, cpu_id, child_index), kill_process_enter_step(u2, n2, cpu_id, child_index),
@@ -291,13 +291,13 @@ pub proof fn kill_process_enter_steps_from_equal_views_implies_equal_views(u1: K
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let prc_ptr = cpu.current_process->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let prc_ptr = cpu.current_prc->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         let child_ptr = v.processes[prc_ptr].children[child_index as int];
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
             processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..v.processes[prc_ptr] })
-                .insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..v.processes[child_ptr] }),
+                .insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.processes[child_ptr] }),
             threads: v.threads.insert(thrd_ptr, ThreadU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_process_progress(child_ptr, KillStage::Walk), ..v.threads[thrd_ptr]
             }),
@@ -306,12 +306,12 @@ pub proof fn kill_process_enter_steps_from_equal_views_implies_equal_views(u1: K
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let process = u1.process_map[u1.cpu_array[cpu_id as int].current_process->Some_0];
+        let process = u1.prc_mp[u1.cpu_arr[cpu_id as int].current_prc->Some_0];
         reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_children_wf);
         assert(process.children.contains(process.children[child_index as int]));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let process = u2.process_map[u2.cpu_array[cpu_id as int].current_process->Some_0];
+        let process = u2.prc_mp[u2.cpu_arr[cpu_id as int].current_prc->Some_0];
         reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_children_wf);
         assert(process.children.contains(process.children[child_index as int]));
     };
@@ -328,12 +328,12 @@ pub proof fn kill_process_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures isolated(new_u, a, b),
 {
     assert({
-        &&& new_u.process_map.dom() =~= old_u.process_map.dom() && new_u.thread_map.dom() =~= old_u.thread_map.dom()
-        &&& new_u.container_map == old_u.container_map && new_u.endpoint_map == old_u.endpoint_map
-        &&& forall|p: RwLockProcessPtr| #![trigger new_u.process_map[p]] new_u.process_map[p].owning_container == old_u.process_map[p].owning_container
-            && new_u.process_map[p].pagetable == old_u.process_map[p].pagetable && new_u.process_map[p].iommu_table == old_u.process_map[p].iommu_table
-        &&& forall|t: RwLockThreadPtr| #![trigger new_u.thread_map[t]] new_u.thread_map[t].owning_container == old_u.thread_map[t].owning_container
-            && new_u.thread_map[t].state == old_u.thread_map[t].state
+        &&& new_u.prc_mp.dom() =~= old_u.prc_mp.dom() && new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom()
+        &&& new_u.ctn_mp == old_u.ctn_mp && new_u.edp_mp == old_u.edp_mp
+        &&& forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp[p]] new_u.prc_mp[p].owning_ctn == old_u.prc_mp[p].owning_ctn
+            && new_u.prc_mp[p].pt == old_u.prc_mp[p].pt && new_u.prc_mp[p].it == old_u.prc_mp[p].it
+        &&& forall|t: RwLockThreadPtr| #![trigger new_u.thrd_mp[t]] new_u.thrd_mp[t].owning_ctn == old_u.thrd_mp[t].owning_ctn
+            && new_u.thrd_mp[t].state == old_u.thrd_mp[t].state
     }) by { reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -351,13 +351,13 @@ pub proof fn kill_process_mark_child_step_lr(old_u: KernelU, new_u: KernelU, cpu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_mark_child_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_children_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
     assert(target.children.contains(target.children[0]));
@@ -369,7 +369,7 @@ pub proof fn kill_process_mark_child_steps_from_equal_views_implies_equal_views(
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_mark_child_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_mark_child_step(u2, n2, cpu_id),
@@ -378,22 +378,22 @@ pub proof fn kill_process_mark_child_steps_from_equal_views_implies_equal_views(
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let child_ptr = v.processes[kill_process_record_of(killer.syscall_progress->Some_0).0].children[0];
         DomainView {
-            processes: v.processes.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..v.processes[child_ptr] }),
+            processes: v.processes.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.processes[child_ptr] }),
             threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, child_ptr, KillStage::Walk)), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let target = u1.process_map[kill_process_target(u1, cpu_id)];
+        let target = u1.prc_mp[kill_process_target(u1, cpu_id)];
         reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
         assert(target.children.contains(target.children[0]));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let target = u2.process_map[kill_process_target(u2, cpu_id)];
+        let target = u2.prc_mp[kill_process_target(u2, cpu_id)];
         reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
         assert(target.children.contains(target.children[0]));
     };
@@ -409,7 +409,7 @@ pub proof fn kill_process_mark_child_step_iso(old_u: KernelU, new_u: KernelU, cp
         kill_process_mark_child_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_process_mark_child_step); assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    reveal(kill_process_mark_child_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -426,16 +426,16 @@ pub proof fn kill_process_dangling_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
-    assert(target.owned_threads.contains(target.owned_threads[0]));
+    assert(target.owned_thrds.contains(target.owned_thrds[0]));
 }
 
 /// Equal views of `b` and the same turn of a thread of a process kill's target into a dangling thread, taken by a cpu of `b` in
@@ -444,7 +444,7 @@ pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_make_dangling_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_make_dangling_step(u2, n2, cpu_id),
@@ -453,9 +453,9 @@ pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).0;
+        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
-        let victim_ptr = target.owned_threads[0];
+        let victim_ptr = target.owned_thrds[0];
         let victim = v.threads[victim_ptr];
         DomainView {
             processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(target, victim_ptr, victim)),
@@ -464,14 +464,14 @@ pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let target = u1.process_map[kill_process_target(u1, cpu_id)];
+        let target = u1.prc_mp[kill_process_target(u1, cpu_id)];
         reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        assert(target.owned_threads.contains(target.owned_threads[0]));
+        assert(target.owned_thrds.contains(target.owned_thrds[0]));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let target = u2.process_map[kill_process_target(u2, cpu_id)];
+        let target = u2.prc_mp[kill_process_target(u2, cpu_id)];
         reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        assert(target.owned_threads.contains(target.owned_threads[0]));
+        assert(target.owned_thrds.contains(target.owned_thrds[0]));
     };
 }
 
@@ -502,16 +502,16 @@ pub proof fn kill_process_mark_thread_step_lr(old_u: KernelU, new_u: KernelU, cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_mark_thread_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
-    assert(target.owned_threads.contains(target.owned_threads[0]));
+    assert(target.owned_thrds.contains(target.owned_thrds[0]));
 }
 
 /// Equal views of `b` and the same marking of a thread of a process kill's target, taken by a cpu of `b` in both states, give
@@ -520,7 +520,7 @@ pub proof fn kill_process_mark_thread_steps_from_equal_views_implies_equal_views
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_mark_thread_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_mark_thread_step(u2, n2, cpu_id),
@@ -529,25 +529,25 @@ pub proof fn kill_process_mark_thread_steps_from_equal_views_implies_equal_views
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
-        let victim_ptr = v.processes[prc_ptr].owned_threads[0];
+        let victim_ptr = v.processes[prc_ptr].owned_thrds[0];
         DomainView {
-            threads: v.threads.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..v.threads[victim_ptr] })
-                .insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Thread { thread: victim_ptr })), ..v
+            threads: v.threads.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.threads[victim_ptr] })
+                .insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Thread { thrd_ptr: victim_ptr })), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let target = u1.process_map[kill_process_target(u1, cpu_id)];
+        let target = u1.prc_mp[kill_process_target(u1, cpu_id)];
         reveal(kill_process_mark_thread_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        assert(target.owned_threads.contains(target.owned_threads[0]));
+        assert(target.owned_thrds.contains(target.owned_thrds[0]));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let target = u2.process_map[kill_process_target(u2, cpu_id)];
+        let target = u2.prc_mp[kill_process_target(u2, cpu_id)];
         reveal(kill_process_mark_thread_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        assert(target.owned_threads.contains(target.owned_threads[0]));
+        assert(target.owned_thrds.contains(target.owned_thrds[0]));
     };
 }
 
@@ -561,7 +561,7 @@ pub proof fn kill_process_mark_thread_step_iso(old_u: KernelU, new_u: KernelU, c
         kill_process_mark_thread_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_process_mark_thread_step); assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    reveal(kill_process_mark_thread_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -578,13 +578,13 @@ pub proof fn kill_process_dequeue_scheduled_step_lr(old_u: KernelU, new_u: Kerne
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_kill_scheduled_victim_step); reveal(kernel_u_process_threads_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -595,7 +595,7 @@ pub proof fn kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_kill_scheduled_victim_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_kill_scheduled_victim_step(u2, n2, cpu_id),
@@ -604,15 +604,15 @@ pub proof fn kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).1->Thread_thread;
+        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
         let victim = v.threads[victim_ptr];
         let shard = victim.state->SCHEDULED_cpu_id;
-        let container = v.containers[victim.owning_container];
+        let container = v.containers[victim.owning_ctn];
         DomainView {
-            containers: v.containers.insert(victim.owning_container, ContainerU {
-                scheduler: container.scheduler.update(shard as int, container.scheduler[shard as int].remove_value(victim_ptr)), ..container
+            containers: v.containers.insert(victim.owning_ctn, ContainerU {
+                run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
             }),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, error_code: None, ..victim }), ..v
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..victim }), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
@@ -653,42 +653,42 @@ pub proof fn kill_process_dequeue_endpoint_step_lr(old_u: KernelU, new_u: Kernel
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_kill_waiting_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_wait_wf); reveal(kernel_u_endpoint_holder_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    let victim_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let ep_ptr = old_u.thread_map[victim_ptr].blocking_endpoint_ptr->Some_0;
-    let endpoint = old_u.endpoint_map[ep_ptr];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    let victim_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let ep_ptr = old_u.thrd_mp[victim_ptr].blocking_edp_ptr->Some_0;
+    let endpoint = old_u.edp_mp[ep_ptr];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
-    assert(old_u.thread_map[victim_ptr].owning_container == target.owning_container);
+    assert(old_u.thrd_mp[victim_ptr].owning_ctn == target.owning_ctn);
     assert(endpoint.queue.contains(victim_ptr));
     endpoint.queue.index_of_first_ensures(victim_ptr);
     let j = endpoint.queue.index_of_first(victim_ptr)->Some_0;
-    assert forall|h: (RwLockThreadPtr, EndpointIdx)| #![trigger endpoint.owning_threads.contains(h)] endpoint.owning_threads.contains(h)
-        implies !in_domain(old_u, b, endpoint.owning_container) by {
-        let holder = old_u.thread_map[h.0].owning_container;
+    assert forall|h: (RwLockThreadPtr, EndpointIdx)| #![trigger endpoint.owning_thrds.contains(h)] endpoint.owning_thrds.contains(h)
+        implies !in_domain(old_u, b, endpoint.owning_ctn) by {
+        let holder = old_u.thrd_mp[h.0].owning_ctn;
         assert(h == (h.0, h.1));
         assert(endpoint.queue[j] == victim_ptr);
-        assert(old_u.thread_map[h.0].endpoint_descriptors[h.1 as int] == Some(ep_ptr));
+        assert(old_u.thrd_mp[h.0].edp_descriptors[h.1 as int] == Some(ep_ptr));
         assert(!in_domain(old_u, b, holder));
-        if in_domain(old_u, b, endpoint.owning_container) && endpoint.owning_container != holder && endpoint.owning_container != b {
+        if in_domain(old_u, b, endpoint.owning_ctn) && endpoint.owning_ctn != holder && endpoint.owning_ctn != b {
             reveal(kernel_u_container_tree_wf);
-            assert(old_u.container_map[endpoint.owning_container].uppertree_seq.contains(b));
-            assert(old_u.container_map[holder].uppertree_seq.contains(endpoint.owning_container));
-            assert(old_u.container_map[holder].uppertree_seq.contains(b));
+            assert(old_u.ctn_mp[endpoint.owning_ctn].uppertree_seq.contains(b));
+            assert(old_u.ctn_mp[holder].uppertree_seq.contains(endpoint.owning_ctn));
+            assert(old_u.ctn_mp[holder].uppertree_seq.contains(b));
         }
     };
-    if in_domain(old_u, b, endpoint.owning_container) { assert(endpoint.owning_threads =~= Set::<(RwLockThreadPtr, EndpointIdx)>::empty()); }
-    assert forall|t: RwLockThreadPtr, i: int| #![trigger old_u.thread_map[t].endpoint_descriptors[i]]
-        old_u.thread_map.dom().contains(t) && in_domain(old_u, b, old_u.thread_map[t].owning_container) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
-        implies old_u.thread_map[t].endpoint_descriptors[i] != Some(ep_ptr) by {
-        if old_u.thread_map[t].endpoint_descriptors[i] == Some(ep_ptr) {
-            assert(endpoint.owning_threads.contains((t, i as EndpointIdx)));
+    if in_domain(old_u, b, endpoint.owning_ctn) { assert(endpoint.owning_thrds =~= Set::<(RwLockThreadPtr, EndpointIdx)>::empty()); }
+    assert forall|t: RwLockThreadPtr, i: int| #![trigger old_u.thrd_mp[t].edp_descriptors[i]]
+        old_u.thrd_mp.dom().contains(t) && in_domain(old_u, b, old_u.thrd_mp[t].owning_ctn) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
+        implies old_u.thrd_mp[t].edp_descriptors[i] != Some(ep_ptr) by {
+        if old_u.thrd_mp[t].edp_descriptors[i] == Some(ep_ptr) {
+            assert(endpoint.owning_thrds.contains((t, i as EndpointIdx)));
             assert(endpoint.queue[j] == victim_ptr);
         }
     };
@@ -700,7 +700,7 @@ pub proof fn kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_kill_waiting_victim_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_kill_waiting_victim_step(u2, n2, cpu_id),
@@ -709,16 +709,16 @@ pub proof fn kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).1->Thread_thread;
+        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
         let victim = v.threads[victim_ptr];
-        let ep_ptr = victim.blocking_endpoint_ptr->Some_0;
+        let ep_ptr = victim.blocking_edp_ptr->Some_0;
         DomainView {
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..victim }),
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..victim }),
             endpoints: if v.endpoints.dom().contains(ep_ptr) {
                 v.endpoints.insert(ep_ptr, EndpointU { queue: v.endpoints[ep_ptr].queue.remove_value(victim_ptr), ..v.endpoints[ep_ptr] })
             } else { v.endpoints },
             held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
-                if v.threads[t].endpoint_descriptors[i] == Some(ep_ptr) {
+                if v.threads[t].edp_descriptors[i] == Some(ep_ptr) {
                     Some(EndpointU { queue: v.held_endpoints[t][i]->Some_0.queue.remove_value(victim_ptr), ..v.held_endpoints[t][i]->Some_0 })
                 } else { v.held_endpoints[t][i] })),
             ..v
@@ -744,9 +744,9 @@ pub proof fn kill_process_dequeue_endpoint_step_iso(old_u: KernelU, new_u: Kerne
     ensures isolated(new_u, a, b),
 {
     reveal(kill_process_kill_waiting_victim_step); reveal(kernel_u_endpoint_ownership_wf);
-    let victim_ptr = kill_process_stage(old_u, cpu_id)->Thread_thread;
-    let ep_ptr = old_u.thread_map[victim_ptr].blocking_endpoint_ptr->Some_0;
-    let queue = old_u.endpoint_map[ep_ptr].queue;
+    let victim_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let ep_ptr = old_u.thrd_mp[victim_ptr].blocking_edp_ptr->Some_0;
+    let queue = old_u.edp_mp[ep_ptr].queue;
     queue.index_of_first_ensures(victim_ptr);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -764,13 +764,13 @@ pub proof fn kill_process_cpu_to_idle_step_lr(old_u: KernelU, new_u: KernelU, cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -781,7 +781,7 @@ pub proof fn kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_kill_running_victim_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_kill_running_victim_step(u2, n2, cpu_id),
@@ -790,12 +790,12 @@ pub proof fn kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).1->Thread_thread;
+        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
         let victim = v.threads[victim_ptr];
         let remote = victim.state->RUNNING_cpu_id;
         DomainView {
             cpus: v.cpus.update(remote as int, Some(CpuU {
-                state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..v.cpus[remote as int]->Some_0
+                state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..v.cpus[remote as int]->Some_0
             })),
             threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..victim }), ..v
         }
@@ -838,13 +838,13 @@ pub proof fn kill_process_zombie_victim_step_lr(old_u: KernelU, new_u: KernelU, 
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_kill_zombie_victim_step); reveal(kernel_u_process_threads_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -855,7 +855,7 @@ pub proof fn kill_process_zombie_victim_steps_from_equal_views_implies_equal_vie
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_kill_zombie_victim_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_kill_zombie_victim_step(u2, n2, cpu_id),
@@ -864,7 +864,7 @@ pub proof fn kill_process_zombie_victim_steps_from_equal_views_implies_equal_vie
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).1->Thread_thread;
+        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
         DomainView { threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..v.threads[victim_ptr] }), ..v }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
@@ -902,13 +902,13 @@ pub proof fn kill_process_unlink_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_unlink_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -919,7 +919,7 @@ pub proof fn kill_process_unlink_steps_from_equal_views_implies_equal_views(u1: 
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_unlink_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_unlink_step(u2, n2, cpu_id),
@@ -928,10 +928,10 @@ pub proof fn kill_process_unlink_steps_from_equal_views_implies_equal_views(u1: 
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let (prc_ptr, stage) = kill_process_record_of(killer.syscall_progress->Some_0);
-        let victim_ptr = stage->Thread_thread;
+        let victim_ptr = stage->Thread_thrd_ptr;
         let victim = v.threads[victim_ptr];
         DomainView {
             processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(v.processes[prc_ptr], victim_ptr, victim)),
@@ -971,30 +971,30 @@ pub proof fn kill_process_descriptor_dropped_step_lr(old_u: KernelU, new_u: Kern
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
-    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
-        let thread = old_u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
-            let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
-            assert forall|t2: RwLockThreadPtr, i: int| #![trigger old_u.thread_map[t2].endpoint_descriptors[i]]
-                old_u.thread_map.dom().contains(t2) && in_domain(old_u, b, old_u.thread_map[t2].owning_container) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
-                implies old_u.thread_map[t2].endpoint_descriptors[i] != Some(ep_ptr) by {
-                if old_u.thread_map[t2].endpoint_descriptors[i] == Some(ep_ptr) { assert(old_u.endpoint_map[ep_ptr].owning_threads.contains((t2, i as EndpointIdx))); }
+            let ep_ptr = thread.edp_descriptors[index]->Some_0;
+            assert forall|t2: RwLockThreadPtr, i: int| #![trigger old_u.thrd_mp[t2].edp_descriptors[i]]
+                old_u.thrd_mp.dom().contains(t2) && in_domain(old_u, b, old_u.thrd_mp[t2].owning_ctn) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
+                implies old_u.thrd_mp[t2].edp_descriptors[i] != Some(ep_ptr) by {
+                if old_u.thrd_mp[t2].edp_descriptors[i] == Some(ep_ptr) { assert(old_u.edp_mp[ep_ptr].owning_thrds.contains((t2, i as EndpointIdx))); }
             };
         };
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(dropped =~= Set::<int>::empty()); }
@@ -1009,15 +1009,15 @@ pub open spec fn kill_process_descriptor_dropped_post_view(v: DomainView, cpu_id
     let thrd_ptr = choice->Reclaim_0;
     let index = choice->Reclaim_1;
     let thread = v.threads[thrd_ptr];
-    let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
+    let ep_ptr = thread.edp_descriptors[index]->Some_0;
     DomainView {
-        threads: v.threads.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread }),
         endpoints: if v.endpoints.dom().contains(ep_ptr) {
-            v.endpoints.insert(ep_ptr, EndpointU { owning_threads: v.endpoints[ep_ptr].owning_threads.remove((thrd_ptr, index as EndpointIdx)), ..v.endpoints[ep_ptr] })
+            v.endpoints.insert(ep_ptr, EndpointU { owning_thrds: v.endpoints[ep_ptr].owning_thrds.remove((thrd_ptr, index as EndpointIdx)), ..v.endpoints[ep_ptr] })
         } else { v.endpoints },
         held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
-            if t == thrd_ptr && i == index { None } else if v.threads[t].endpoint_descriptors[i] == Some(ep_ptr) {
-                Some(EndpointU { owning_threads: v.held_endpoints[t][i]->Some_0.owning_threads.remove((thrd_ptr, index as EndpointIdx)), ..v.held_endpoints[t][i]->Some_0 })
+            if t == thrd_ptr && i == index { None } else if v.threads[t].edp_descriptors[i] == Some(ep_ptr) {
+                Some(EndpointU { owning_thrds: v.held_endpoints[t][i]->Some_0.owning_thrds.remove((thrd_ptr, index as EndpointIdx)), ..v.held_endpoints[t][i]->Some_0 })
             } else { v.held_endpoints[t][i] })),
         ..v
     }
@@ -1028,22 +1028,22 @@ pub open spec fn kill_process_descriptor_dropped_post_view(v: DomainView, cpu_id
 pub proof fn kill_process_descriptor_dropped_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
-        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        kill_process_middle_step_pre(u, cpu_id), killed_thread_reclaim_within_container(u, n, cpu_id, u.process_map[kill_process_target(u, cpu_id)].owning_container),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), killed_thread_reclaim_within_container(u, n, cpu_id, u.prc_mp[kill_process_target(u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id),
     ensures domain_view(n, b) == kill_process_descriptor_dropped_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessDescriptorDropped, u, n, cpu_id, b)),
 {
     let choice = step_choice(StepLabel::KillProcessDescriptorDropped, u, n, cpu_id, b);
     let thrd_ptr = choice->Reclaim_0;
     let index = choice->Reclaim_1;
-    let thread = u.thread_map[thrd_ptr];
-    let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
-    let endpoint = u.endpoint_map[ep_ptr];
+    let thread = u.thrd_mp[thrd_ptr];
+    let ep_ptr = thread.edp_descriptors[index]->Some_0;
+    let endpoint = u.edp_mp[ep_ptr];
     kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(u, n, cpu_id);
     kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
-    assert(u.endpoint_map.dom().contains(ep_ptr) && n == (KernelU {
-        thread_map: u.thread_map.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread }),
-        endpoint_map: u.endpoint_map.insert(ep_ptr, EndpointU { owning_threads: endpoint.owning_threads.remove((thrd_ptr, index as EndpointIdx)), ..endpoint }),
+    assert(u.edp_mp.dom().contains(ep_ptr) && n == (KernelU {
+        thrd_mp: u.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread }),
+        edp_mp: u.edp_mp.insert(ep_ptr, EndpointU { owning_thrds: endpoint.owning_thrds.remove((thrd_ptr, index as EndpointIdx)), ..endpoint }),
         ..u
     })) by { reveal(kernel_u_killed_thread_descriptor_dropped); };
     assert(domain_view(n, b) =~~= kill_process_descriptor_dropped_post_view(domain_view(u, b), cpu_id, choice)) by { reveal(kill_process_descriptor_dropped_post_view); };
@@ -1055,11 +1055,11 @@ pub proof fn kill_process_descriptor_dropped_steps_from_equal_views_and_reclaime
     n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.process_map[kill_process_target(u1, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
         kernel_u_killed_thread_descriptor_dropped(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.process_map[kill_process_target(u2, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
         kernel_u_killed_thread_descriptor_dropped(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessDescriptorDropped, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessDescriptorDropped, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessDescriptorDropped, u1, u2, cpu_id),
@@ -1077,15 +1077,15 @@ pub proof fn kill_process_descriptor_dropped_step_iso(old_u: KernelU, new_u: Ker
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
-    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
-        let thread = old_u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
             process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
             memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1104,21 +1104,21 @@ pub proof fn kill_process_caller_woken_step_lr(old_u: KernelU, new_u: KernelU, c
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_caller_woken);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
-    let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is WAITING_REPLY && new_u.thread_map[t].state is SCHEDULED);
+    let woken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is WAITING_REPLY && new_u.thrd_mp[t].state is SCHEDULED);
     assert forall|caller_ptr: RwLockThreadPtr| #![trigger woken.contains(caller_ptr)] woken.contains(caller_ptr) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {};
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(woken =~= Set::<RwLockThreadPtr>::empty()); }
 }
@@ -1131,13 +1131,13 @@ pub open spec fn kill_process_caller_woken_post_view(v: DomainView, cpu_id: CpuI
     let thread = v.threads[thrd_ptr];
     let caller_ptr = thread.caller->Some_0;
     let caller = v.threads[caller_ptr];
-    let container = v.containers[caller.owning_container];
+    let container = v.containers[caller.owning_ctn];
     DomainView {
-        containers: v.containers.insert(caller.owning_container, ContainerU {
-            scheduler: container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(caller_ptr)), ..container
+        containers: v.containers.insert(caller.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(caller_ptr)), ..container
         }),
         threads: v.threads.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller
         }),
         ..v
     }
@@ -1148,26 +1148,26 @@ pub open spec fn kill_process_caller_woken_post_view(v: DomainView, cpu_id: CpuI
 pub proof fn kill_process_caller_woken_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
-        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        kill_process_middle_step_pre(u, cpu_id), killed_thread_reclaim_within_container(u, n, cpu_id, u.process_map[kill_process_target(u, cpu_id)].owning_container),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), killed_thread_reclaim_within_container(u, n, cpu_id, u.prc_mp[kill_process_target(u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_caller_woken(u, n, cpu_id),
     ensures domain_view(n, b) == kill_process_caller_woken_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessCallerWoken, u, n, cpu_id, b)),
 {
-    let woken = u.thread_map.dom().filter(|t: RwLockThreadPtr| u.thread_map[t].state is WAITING_REPLY && n.thread_map[t].state is SCHEDULED);
+    let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && n.thrd_mp[t].state is SCHEDULED);
     let caller_ptr = kill_process_least_usize(woken);
-    let caller = u.thread_map[caller_ptr];
+    let caller = u.thrd_mp[caller_ptr];
     let thrd_ptr = caller.callee->Some_0;
-    let thread = u.thread_map[thrd_ptr];
-    let container = u.container_map[caller.owning_container];
+    let thread = u.thrd_mp[thrd_ptr];
+    let container = u.ctn_mp[caller.owning_ctn];
     assert(woken.len() == 1) by { reveal(kernel_u_killed_thread_caller_woken); };
     kill_process_nonempty_implies_least_usize_member(woken);
     kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
-    assert(u.thread_map.dom().contains(thrd_ptr) && thread.caller == Some(caller_ptr) && thread.state is KILLED && n == (KernelU {
-        container_map: u.container_map.insert(caller.owning_container, ContainerU {
-            scheduler: container.scheduler.update(cpu_id as int, container.scheduler[cpu_id as int].push(caller_ptr)), ..container
+    assert(u.thrd_mp.dom().contains(thrd_ptr) && thread.caller == Some(caller_ptr) && thread.state is KILLED && n == (KernelU {
+        ctn_mp: u.ctn_mp.insert(caller.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(caller_ptr)), ..container
         }),
-        thread_map: u.thread_map.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(callee_exited_result(caller.state)), ..caller
+        thrd_mp: u.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller
         }),
         ..u
     })) by { reveal(kernel_u_killed_thread_caller_woken); };
@@ -1182,11 +1182,11 @@ pub proof fn kill_process_caller_woken_steps_from_equal_views_and_reclaimed_thre
     n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.process_map[kill_process_target(u1, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
         kernel_u_killed_thread_caller_woken(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.process_map[kill_process_target(u2, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
         kernel_u_killed_thread_caller_woken(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessCallerWoken, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessCallerWoken, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessCallerWoken, u1, u2, cpu_id),
@@ -1204,12 +1204,12 @@ pub proof fn kill_process_caller_woken_step_iso(old_u: KernelU, new_u: KernelU, 
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_killed_thread_caller_woken);
-    let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is WAITING_REPLY && new_u.thread_map[t].state is SCHEDULED);
+    let woken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is WAITING_REPLY && new_u.thrd_mp[t].state is SCHEDULED);
     assert forall|t: RwLockThreadPtr| #![trigger woken.contains(t)] woken.contains(t) implies isolated(new_u, a, b) by {
         process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
         memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1225,21 +1225,21 @@ pub proof fn kill_process_caller_taken_over_step_lr(old_u: KernelU, new_u: Kerne
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_dangling_caller_taken_over);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
-    let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is DANGLING && new_u.thread_map[t].state is KILLED);
+    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
     assert forall|caller_ptr: RwLockThreadPtr| #![trigger taken.contains(caller_ptr)] taken.contains(caller_ptr) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {};
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(taken =~= Set::<RwLockThreadPtr>::empty()); }
 }
@@ -1250,11 +1250,11 @@ pub proof fn kill_process_caller_taken_over_steps_from_equal_views_and_reclaimed
     n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.process_map[kill_process_target(u1, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
         kernel_u_killed_thread_dangling_caller_taken_over(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.process_map[kill_process_target(u2, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
         kernel_u_killed_thread_dangling_caller_taken_over(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessCallerTakenOver, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessCallerTakenOver, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessCallerTakenOver, u1, u2, cpu_id),
@@ -1274,11 +1274,11 @@ pub proof fn kill_process_caller_taken_over_steps_from_equal_views_and_reclaimed
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessCallerTakenOver, u1, n1, cpu_id, b))) by {
         reveal(kernel_u_killed_thread_dangling_caller_taken_over); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u1.thread_map.dom().filter(|t: RwLockThreadPtr| u1.thread_map[t].state is DANGLING && n1.thread_map[t].state is KILLED));
+        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().filter(|t: RwLockThreadPtr| u1.thrd_mp[t].state is DANGLING && n1.thrd_mp[t].state is KILLED));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessCallerTakenOver, u2, n2, cpu_id, b))) by {
         reveal(kernel_u_killed_thread_dangling_caller_taken_over); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u2.thread_map.dom().filter(|t: RwLockThreadPtr| u2.thread_map[t].state is DANGLING && n2.thread_map[t].state is KILLED));
+        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t].state is DANGLING && n2.thrd_mp[t].state is KILLED));
     };
 }
 
@@ -1289,12 +1289,12 @@ pub proof fn kill_process_caller_taken_over_step_iso(old_u: KernelU, new_u: Kern
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_killed_thread_dangling_caller_taken_over);
-    let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map[t].state is DANGLING && new_u.thread_map[t].state is KILLED);
+    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
     assert forall|t: RwLockThreadPtr| #![trigger taken.contains(t)] taken.contains(t) implies isolated(new_u, a, b) by {
         process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
         memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1311,21 +1311,21 @@ pub proof fn kill_process_dangling_reclaimed_step_lr(old_u: KernelU, new_u: Kern
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_u_object_page_owner_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
-    let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
+    let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
     assert forall|dangling_ptr: RwLockThreadPtr| #![trigger removed.contains(dangling_ptr)] removed.contains(dangling_ptr) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {};
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
 }
@@ -1336,11 +1336,11 @@ pub proof fn kill_process_dangling_reclaimed_steps_from_equal_views_and_reclaime
     n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.process_map[kill_process_target(u1, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
         kernel_u_dangling_thread_reclaimed(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.process_map[kill_process_target(u2, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
         kernel_u_dangling_thread_reclaimed(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessDanglingReclaimed, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessDanglingReclaimed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessDanglingReclaimed, u1, u2, cpu_id),
@@ -1351,8 +1351,8 @@ pub proof fn kill_process_dangling_reclaimed_steps_from_equal_views_and_reclaime
         let dangling = v.threads[dangling_ptr];
         DomainView {
             containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
-                owned_threads: if c == dangling.owning_container { v.containers[c].owned_threads.remove(dangling_ptr) } else { v.containers[c].owned_threads },
-                quota_4k: if v.containers[c].owned_pages.contains(dangling_ptr) { (v.containers[c].quota_4k + 1) as usize } else { v.containers[c].quota_4k },
+                owned_thrds: if c == dangling.owning_ctn { v.containers[c].owned_thrds.remove(dangling_ptr) } else { v.containers[c].owned_thrds },
+                quota_4k: if v.containers[c].owned_pgs.contains(dangling_ptr) { (v.containers[c].quota_4k + 1) as usize } else { v.containers[c].quota_4k },
                 ..v.containers[c]
             }),
             threads: v.threads.remove(dangling_ptr), held_endpoints: v.held_endpoints.remove(dangling_ptr), ..v
@@ -1361,11 +1361,11 @@ pub proof fn kill_process_dangling_reclaimed_steps_from_equal_views_and_reclaime
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessDanglingReclaimed, u1, n1, cpu_id, b))) by {
         reveal(kernel_u_dangling_thread_reclaimed); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u1.thread_map.dom().difference(n1.thread_map.dom()));
+        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessDanglingReclaimed, u2, n2, cpu_id, b))) by {
         reveal(kernel_u_dangling_thread_reclaimed); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u2.thread_map.dom().difference(n2.thread_map.dom()));
+        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().difference(n2.thrd_mp.dom()));
     };
 }
 
@@ -1378,12 +1378,12 @@ pub proof fn kill_process_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Ker
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_u_endpoint_ownership_wf);
-    let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
+    let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
     assert forall|t: RwLockThreadPtr| #![trigger removed.contains(t)] removed.contains(t) implies isolated(new_u, a, b) by {
         process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
         memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1400,31 +1400,31 @@ pub proof fn kill_process_endpoint_released_step_lr(old_u: KernelU, new_u: Kerne
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
-    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
-        let thread = old_u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
-            let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
-            assert forall|t2: RwLockThreadPtr, i: int| #![trigger old_u.thread_map[t2].endpoint_descriptors[i]]
-                old_u.thread_map.dom().contains(t2) && in_domain(old_u, b, old_u.thread_map[t2].owning_container) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
-                implies old_u.thread_map[t2].endpoint_descriptors[i] != Some(ep_ptr) by {
-                if old_u.thread_map[t2].endpoint_descriptors[i] == Some(ep_ptr) { assert(old_u.endpoint_map[ep_ptr].owning_threads.contains((t2, i as EndpointIdx))); }
+            let ep_ptr = thread.edp_descriptors[index]->Some_0;
+            assert forall|t2: RwLockThreadPtr, i: int| #![trigger old_u.thrd_mp[t2].edp_descriptors[i]]
+                old_u.thrd_mp.dom().contains(t2) && in_domain(old_u, b, old_u.thrd_mp[t2].owning_ctn) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
+                implies old_u.thrd_mp[t2].edp_descriptors[i] != Some(ep_ptr) by {
+                if old_u.thrd_mp[t2].edp_descriptors[i] == Some(ep_ptr) { assert(old_u.edp_mp[ep_ptr].owning_thrds.contains((t2, i as EndpointIdx))); }
             };
         };
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(dropped =~= Set::<int>::empty()); }
@@ -1436,16 +1436,16 @@ pub proof fn kill_process_endpoint_released_step_lr(old_u: KernelU, new_u: Kerne
 pub proof fn kill_process_endpoint_released_implies_no_other_holder(u: KernelU, n: KernelU, thrd_ptr: RwLockThreadPtr, index: int)
     requires kernel_u_endpoint_ownership_wf(u), kernel_u_endpoint_released(u, n, thrd_ptr, index), 0 <= index < MAX_NUM_ENDPOINT_DESCRIPTORS,
     ensures
-        forall|t: RwLockThreadPtr, i: int| #![trigger u.thread_map[t].endpoint_descriptors[i]]
-            u.thread_map.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
-            ==> u.thread_map[t].endpoint_descriptors[i] != u.thread_map[thrd_ptr].endpoint_descriptors[index],
+        forall|t: RwLockThreadPtr, i: int| #![trigger u.thrd_mp[t].edp_descriptors[i]]
+            u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+            ==> u.thrd_mp[t].edp_descriptors[i] != u.thrd_mp[thrd_ptr].edp_descriptors[index],
 {
     reveal(kernel_u_endpoint_released); reveal(kernel_u_endpoint_ownership_wf);
-    let ep_ptr = u.thread_map[thrd_ptr].endpoint_descriptors[index]->Some_0;
-    assert forall|t: RwLockThreadPtr, i: int| #![trigger u.thread_map[t].endpoint_descriptors[i]]
-        u.thread_map.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
-        implies u.thread_map[t].endpoint_descriptors[i] != u.thread_map[thrd_ptr].endpoint_descriptors[index] by {
-        if u.thread_map[t].endpoint_descriptors[i] == Some(ep_ptr) { assert(u.endpoint_map[ep_ptr].owning_threads.contains((t, i as EndpointIdx))); }
+    let ep_ptr = u.thrd_mp[thrd_ptr].edp_descriptors[index]->Some_0;
+    assert forall|t: RwLockThreadPtr, i: int| #![trigger u.thrd_mp[t].edp_descriptors[i]]
+        u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+        implies u.thrd_mp[t].edp_descriptors[i] != u.thrd_mp[thrd_ptr].edp_descriptors[index] by {
+        if u.thrd_mp[t].edp_descriptors[i] == Some(ep_ptr) { assert(u.edp_mp[ep_ptr].owning_thrds.contains((t, i as EndpointIdx))); }
     };
 }
 
@@ -1455,11 +1455,11 @@ pub proof fn kill_process_endpoint_released_steps_from_equal_views_and_reclaimed
     n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.process_map[kill_process_target(u1, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
         kernel_u_killed_thread_last_descriptor_released(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.process_map[kill_process_target(u2, cpu_id)].owning_container),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
         kernel_u_killed_thread_last_descriptor_released(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessEndpointReleased, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessEndpointReleased, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessEndpointReleased, u1, u2, cpu_id),
@@ -1469,15 +1469,15 @@ pub proof fn kill_process_endpoint_released_steps_from_equal_views_and_reclaimed
         let thrd_ptr = choice->Reclaim_0;
         let index = choice->Reclaim_1;
         let thread = v.threads[thrd_ptr];
-        let ep_ptr = thread.endpoint_descriptors[index]->Some_0;
+        let ep_ptr = thread.edp_descriptors[index]->Some_0;
         let endpoint = v.held_endpoints[thrd_ptr][index]->Some_0;
         DomainView {
             containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
-                owned_endpoints: if c == endpoint.owning_container { v.containers[c].owned_endpoints.remove(ep_ptr) } else { v.containers[c].owned_endpoints },
-                quota_4k: if v.containers[c].owned_pages.contains(ep_ptr) { (v.containers[c].quota_4k + 1) as usize } else { v.containers[c].quota_4k },
+                owned_edps: if c == endpoint.owning_ctn { v.containers[c].owned_edps.remove(ep_ptr) } else { v.containers[c].owned_edps },
+                quota_4k: if v.containers[c].owned_pgs.contains(ep_ptr) { (v.containers[c].quota_4k + 1) as usize } else { v.containers[c].quota_4k },
                 ..v.containers[c]
             }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { endpoint_descriptors: thread.endpoint_descriptors.update(index, None), ..thread }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread }),
             endpoints: v.endpoints.remove(ep_ptr), held_endpoints: v.held_endpoints.insert(thrd_ptr, v.held_endpoints[thrd_ptr].update(index, None)), ..v
         }
     };
@@ -1504,15 +1504,15 @@ pub proof fn kill_process_endpoint_released_step_iso(old_u: KernelU, new_u: Kern
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
-        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
         kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_endpoint_ownership_wf);
-    let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map[t] != old_u.thread_map[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
-        let thread = old_u.thread_map[t];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thread_map[t].endpoint_descriptors[j] != thread.endpoint_descriptors[j]);
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
             process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
             memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1535,21 +1535,21 @@ pub proof fn kill_process_unown_functions_step_lr(old_u: KernelU, new_u: KernelU
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_unown_functions_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
     let target_ptr = kill_process_target(old_u, cpu_id);
-    let target = old_u.process_map[target_ptr];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let target = old_u.prc_mp[target_ptr];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
-    assert forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger old_u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)]
-        old_u.process_map.dom().contains(q) && in_domain(old_u, b, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some
-            && old_u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)
+    assert forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger old_u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)]
+        old_u.prc_mp.dom().contains(q) && in_domain(old_u, b, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some
+            && old_u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)
         implies new_u.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] == old_u.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] by {
-        if target.pagetable->Some_0.pci_functions.dom().contains(bdf) {
+        if target.pt->Some_0.pci_functions.dom().contains(bdf) {
             assert(old_u.iommu_root_table.owners[bdf.0 as int][bdf.1 as int][bdf.2 as int] == Some(target_ptr));
         }
     };
@@ -1559,16 +1559,16 @@ pub proof fn kill_process_unown_functions_step_lr(old_u: KernelU, new_u: KernelU
 pub proof fn kill_process_unown_functions_implies_other_functions_attached_unchanged(u: KernelU, n: KernelU, cpu_id: CpuId)
     requires kernel_u_ownership_wf(u), kill_process_middle_step_pre(u, cpu_id), kill_process_unown_functions_step(u, n, cpu_id),
     ensures
-        forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)]
-            u.process_map.dom().contains(q) && q != kill_process_target(u, cpu_id) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)
+        forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)]
+            u.prc_mp.dom().contains(q) && q != kill_process_target(u, cpu_id) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)
             ==> n.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] == u.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int],
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_unown_functions_step); reveal(kernel_u_pci_ownership_wf);
     let target_ptr = kill_process_target(u, cpu_id);
-    assert forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)]
-        u.process_map.dom().contains(q) && q != target_ptr && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.pci_functions.dom().contains(bdf)
+    assert forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)]
+        u.prc_mp.dom().contains(q) && q != target_ptr && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)
         implies n.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] == u.iommu_root_table.attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] by {
-        if u.process_map[target_ptr].pagetable->Some_0.pci_functions.dom().contains(bdf) { assert(u.iommu_root_table.owners[bdf.0 as int][bdf.1 as int][bdf.2 as int] == Some(target_ptr)); }
+        if u.prc_mp[target_ptr].pt->Some_0.pci_functions.dom().contains(bdf) { assert(u.iommu_root_table.owners[bdf.0 as int][bdf.1 as int][bdf.2 as int] == Some(target_ptr)); }
     };
 }
 
@@ -1578,7 +1578,7 @@ pub proof fn kill_process_unown_functions_steps_from_equal_views_implies_equal_v
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_unown_functions_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_unown_functions_step(u2, n2, cpu_id),
@@ -1587,12 +1587,12 @@ pub proof fn kill_process_unown_functions_steps_from_equal_views_implies_equal_v
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).0;
+        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         DomainView {
             processes: v.processes.insert(prc_ptr, ProcessU {
-                pagetable: Some(PageTableU { pci_functions: Map::empty(), ..target.pagetable->Some_0 }),
-                iommu_table: match target.iommu_table { Some(t) => Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, ..t }), None => None },
+                pt: Some(PageTableU { pci_functions: Map::empty(), ..target.pt->Some_0 }),
+                it: match target.it { Some(t) => Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, ..t }), None => None },
                 ..target
             }),
             pci_attached: v.pci_attached.insert(prc_ptr, Map::empty()), ..v
@@ -1620,17 +1620,17 @@ pub proof fn kill_process_unown_functions_step_iso(old_u: KernelU, new_u: Kernel
     ensures isolated(new_u, a, b),
 {
     assert({
-        &&& new_u.process_map.dom() =~= old_u.process_map.dom()
-        &&& new_u.container_map == old_u.container_map && new_u.thread_map == old_u.thread_map && new_u.endpoint_map == old_u.endpoint_map
-        &&& forall|p: RwLockProcessPtr| #![trigger new_u.process_map[p]] old_u.process_map.dom().contains(p) ==> new_u.process_map[p].owning_container == old_u.process_map[p].owning_container
-            && (new_u.process_map[p].pagetable is Some) == (old_u.process_map[p].pagetable is Some)
-            && new_u.process_map[p].pagetable->Some_0.mapping_4k == old_u.process_map[p].pagetable->Some_0.mapping_4k
-            && new_u.process_map[p].pagetable->Some_0.mapping_2m == old_u.process_map[p].pagetable->Some_0.mapping_2m
-            && new_u.process_map[p].pagetable->Some_0.mapping_1g == old_u.process_map[p].pagetable->Some_0.mapping_1g
-            && (new_u.process_map[p].iommu_table is Some) == (old_u.process_map[p].iommu_table is Some)
-            && new_u.process_map[p].iommu_table->Some_0.mapping_4k == old_u.process_map[p].iommu_table->Some_0.mapping_4k
-            && new_u.process_map[p].iommu_table->Some_0.mapping_2m == old_u.process_map[p].iommu_table->Some_0.mapping_2m
-            && new_u.process_map[p].iommu_table->Some_0.mapping_1g == old_u.process_map[p].iommu_table->Some_0.mapping_1g
+        &&& new_u.prc_mp.dom() =~= old_u.prc_mp.dom()
+        &&& new_u.ctn_mp == old_u.ctn_mp && new_u.thrd_mp == old_u.thrd_mp && new_u.edp_mp == old_u.edp_mp
+        &&& forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp[p]] old_u.prc_mp.dom().contains(p) ==> new_u.prc_mp[p].owning_ctn == old_u.prc_mp[p].owning_ctn
+            && (new_u.prc_mp[p].pt is Some) == (old_u.prc_mp[p].pt is Some)
+            && new_u.prc_mp[p].pt->Some_0.mapping_4k == old_u.prc_mp[p].pt->Some_0.mapping_4k
+            && new_u.prc_mp[p].pt->Some_0.mapping_2m == old_u.prc_mp[p].pt->Some_0.mapping_2m
+            && new_u.prc_mp[p].pt->Some_0.mapping_1g == old_u.prc_mp[p].pt->Some_0.mapping_1g
+            && (new_u.prc_mp[p].it is Some) == (old_u.prc_mp[p].it is Some)
+            && new_u.prc_mp[p].it->Some_0.mapping_4k == old_u.prc_mp[p].it->Some_0.mapping_4k
+            && new_u.prc_mp[p].it->Some_0.mapping_2m == old_u.prc_mp[p].it->Some_0.mapping_2m
+            && new_u.prc_mp[p].it->Some_0.mapping_1g == old_u.prc_mp[p].it->Some_0.mapping_1g
     }) by { reveal(kill_process_middle_step_pre); reveal(kill_process_unown_functions_step); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1648,13 +1648,13 @@ pub proof fn kill_process_lock_table_step_lr(old_u: KernelU, new_u: KernelU, cpu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_lock_table_step); reveal(kernel_u_cpu_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -1665,7 +1665,7 @@ pub proof fn kill_process_lock_table_steps_from_equal_views_implies_equal_views(
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_lock_table_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_lock_table_step(u2, n2, cpu_id),
@@ -1674,12 +1674,12 @@ pub proof fn kill_process_lock_table_steps_from_equal_views_implies_equal_views(
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         DomainView {
-            processes: v.processes.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target.pagetable->Some_0 }), ..target }),
+            processes: v.processes.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target.pt->Some_0 }), ..target }),
             threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Reclaim { flushed: false })), ..v
         }
     };
@@ -1715,13 +1715,13 @@ pub proof fn kill_process_table_hidden_step_lr(old_u: KernelU, new_u: KernelU, c
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -1732,7 +1732,7 @@ pub proof fn kill_process_table_hidden_steps_from_equal_views_and_hiding_implies
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_hide_table_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_hide_table_step(u2, n2, cpu_id),
@@ -1741,10 +1741,10 @@ pub proof fn kill_process_table_hidden_steps_from_equal_views_and_hiding_implies
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).0;
+        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         DomainView {
-            processes: if choice->Held_0 { v.processes.insert(prc_ptr, ProcessU { pagetable: Some(kill_process_lowest_l4_hidden(target.pagetable->Some_0)), ..target }) }
+            processes: if choice->Held_0 { v.processes.insert(prc_ptr, ProcessU { pt: Some(kill_process_lowest_l4_hidden(target.pt->Some_0)), ..target }) }
                 else { v.processes },
             ..v
         }
@@ -1782,7 +1782,7 @@ pub proof fn kill_process_tlb_cleared_step_lr(old_u: KernelU, new_u: KernelU, cp
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
         kill_process_flush_step_pre(old_u, cpu_id),
-        kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map[kill_process_target(old_u, cpu_id)].pcid, None),
+        kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.prc_mp[kill_process_target(old_u, cpu_id)].pcid, None),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_cpu_tlb_pcid_flushed); }
 
@@ -1792,12 +1792,12 @@ pub proof fn kill_process_tlb_cleared_steps_from_equal_views_implies_equal_views
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_flush_step_pre(u1, cpu_id),
-        kernel_u_cpu_tlb_pcid_flushed(u1, n1, u1.process_map[kill_process_target(u1, cpu_id)].pcid, None), kill_process_tlb_flushed_cpus_in_step_or_running(u1, n1, kill_process_target(u1, cpu_id)),
+        kernel_u_cpu_tlb_pcid_flushed(u1, n1, u1.prc_mp[kill_process_target(u1, cpu_id)].pcid, None), kill_process_tlb_flushed_cpus_in_step_or_running(u1, n1, kill_process_target(u1, cpu_id)),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_flush_step_pre(u2, cpu_id),
-        kernel_u_cpu_tlb_pcid_flushed(u2, n2, u2.process_map[kill_process_target(u2, cpu_id)].pcid, None), kill_process_tlb_flushed_cpus_in_step_or_running(u2, n2, kill_process_target(u2, cpu_id)),
+        kernel_u_cpu_tlb_pcid_flushed(u2, n2, u2.prc_mp[kill_process_target(u2, cpu_id)].pcid, None), kill_process_tlb_flushed_cpus_in_step_or_running(u2, n2, kill_process_target(u2, cpu_id)),
         step_choice(StepLabel::KillProcessTlbCleared, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessTlbCleared, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessTlbCleared, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1814,7 +1814,7 @@ pub proof fn kill_process_tlb_cleared_step_iso(old_u: KernelU, new_u: KernelU, c
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
         kill_process_flush_step_pre(old_u, cpu_id),
-        kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map[kill_process_target(old_u, cpu_id)].pcid, None),
+        kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.prc_mp[kill_process_target(old_u, cpu_id)].pcid, None),
     ensures isolated(new_u, a, b),
 {
     reveal(kernel_u_cpu_tlb_pcid_flushed);
@@ -1840,7 +1840,7 @@ pub proof fn kill_process_flushed_steps_from_equal_views_implies_equal_views(u1:
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_flush_step_pre(u1, cpu_id), kill_process_record_flush_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_flush_step_pre(u2, cpu_id), kill_process_record_flush_step(u2, n2, cpu_id),
@@ -1849,7 +1849,7 @@ pub proof fn kill_process_flushed_steps_from_equal_views_implies_equal_views(u1:
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         DomainView { threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Reclaim { flushed: true })), ..v }
@@ -1870,7 +1870,7 @@ pub proof fn kill_process_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
         kill_process_record_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_process_record_flush_step); assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    reveal(kill_process_record_flush_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -1887,13 +1887,13 @@ pub proof fn kill_process_iommu_leaf_step_lr(old_u: KernelU, new_u: KernelU, cpu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_iommu_leaf_step);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -1904,7 +1904,7 @@ pub proof fn kill_process_iommu_leaf_steps_from_equal_views_implies_equal_views(
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_iommu_leaf_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_iommu_leaf_step(u2, n2, cpu_id),
@@ -1913,12 +1913,12 @@ pub proof fn kill_process_iommu_leaf_steps_from_equal_views_implies_equal_views(
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].syscall_progress->Some_0).0;
+        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
-        let iommu_table = target.iommu_table->Some_0;
+        let iommu_table = target.it->Some_0;
         DomainView {
             processes: v.processes.insert(prc_ptr, ProcessU {
-                iommu_table: Some(PageTableU { mapping_4k: iommu_table.mapping_4k.remove(kill_process_least_usize(iommu_table.mapping_4k.dom())), ..iommu_table }), ..target
+                it: Some(PageTableU { mapping_4k: iommu_table.mapping_4k.remove(kill_process_least_usize(iommu_table.mapping_4k.dom())), ..iommu_table }), ..target
             }),
             ..v
         }
@@ -1961,13 +1961,13 @@ pub proof fn kill_process_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_tree_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
 }
@@ -1978,7 +1978,7 @@ pub proof fn kill_process_refund_steps_from_equal_views_and_quotas_implies_equal
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_refund_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_refund_step(u2, n2, cpu_id),
@@ -2028,13 +2028,13 @@ pub proof fn kill_process_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
 }
@@ -2042,14 +2042,14 @@ pub proof fn kill_process_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// The view of `b` after a process kill on a cpu of `b` returns one size of its target's quota, from its view `v` before.
 #[verifier::opaque]
 pub open spec fn kill_process_quota_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
-    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
     let killer = v.threads[killer_ptr];
     let (prc_ptr, stage) = kill_process_record_of(killer.syscall_progress->Some_0);
     let target = v.processes[prc_ptr];
-    let container = v.containers[target.owning_container];
+    let container = v.containers[target.owning_ctn];
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
     DomainView {
-        containers: v.containers.insert(target.owning_container, match size {
+        containers: v.containers.insert(target.owning_ctn, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + target.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + target.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + target.quota_1g) as usize, ..container },
@@ -2066,7 +2066,7 @@ pub open spec fn kill_process_quota_post_view(v: DomainView, cpu_id: CpuId) -> D
 pub proof fn kill_process_quota_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
-        u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
         kill_process_middle_step_pre(u, cpu_id), kill_process_return_quota_step(u, n, cpu_id),
     ensures domain_view(n, b) == kill_process_quota_post_view(domain_view(u, b), cpu_id),
 {
@@ -2081,7 +2081,7 @@ pub proof fn kill_process_quota_steps_from_equal_views_implies_equal_views(u1: K
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_return_quota_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_return_quota_step(u2, n2, cpu_id),
@@ -2121,13 +2121,13 @@ pub proof fn kill_process_unlock_table_step_lr(old_u: KernelU, new_u: KernelU, c
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_unlock_table_step); reveal(kernel_u_cpu_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let target = old_u.process_map[kill_process_target(old_u, cpu_id)];
-    assert(in_domain(old_u, a, target.owning_container)) by {
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if target.owning_container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[target.owning_container].uppertree_seq.contains(a));
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
         }
     };
 }
@@ -2138,7 +2138,7 @@ pub proof fn kill_process_unlock_table_steps_from_equal_views_implies_equal_view
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_unlock_table_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_unlock_table_step(u2, n2, cpu_id),
@@ -2147,14 +2147,14 @@ pub proof fn kill_process_unlock_table_steps_from_equal_views_implies_equal_view
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         DomainView {
             processes: v.processes.insert(prc_ptr, ProcessU {
-                pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target.pagetable->Some_0 }),
-                iommu_table: match target.iommu_table { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..target
+                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target.pt->Some_0 }),
+                it: match target.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..target
             }),
             threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::TablesEmptied)), ..v
         }
@@ -2191,13 +2191,13 @@ pub proof fn kill_process_zombify_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_zombify_step); reveal(kernel_u_cpu_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
 }
@@ -2208,7 +2208,7 @@ pub proof fn kill_process_zombify_steps_from_equal_views_implies_equal_views(u1:
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_zombify_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_zombify_step(u2, n2, cpu_id),
@@ -2217,14 +2217,14 @@ pub proof fn kill_process_zombify_steps_from_equal_views_implies_equal_views(u1:
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
-        let container = v.containers[target.owning_container];
+        let container = v.containers[target.owning_ctn];
         DomainView {
-            containers: v.containers.insert(target.owning_container, ContainerU { free_pcids: container.free_pcids.insert(target.pcid), ..container }),
-            processes: v.processes.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..target }),
+            containers: v.containers.insert(target.owning_ctn, ContainerU { free_pcids: container.free_pcids.insert(target.pcid), ..container }),
+            processes: v.processes.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..target }),
             pci_attached: v.pci_attached.insert(prc_ptr, Map::empty()),
             threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Retire)), ..v
         }
@@ -2244,7 +2244,7 @@ pub proof fn kill_process_zombify_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
         kill_process_zombify_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_process_zombify_step); assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    reveal(kill_process_zombify_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }
 
@@ -2266,7 +2266,7 @@ pub proof fn kill_process_zombie_retire_steps_from_equal_views_implies_equal_vie
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_start_retire_zombie_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_start_retire_zombie_step(u2, n2, cpu_id),
@@ -2275,7 +2275,7 @@ pub proof fn kill_process_zombie_retire_steps_from_equal_views_implies_equal_vie
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         DomainView { threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, kill_process_record_of(killer.syscall_progress->Some_0).0, KillStage::Retire)), ..v }
     };
@@ -2294,7 +2294,7 @@ pub proof fn kill_process_zombie_retire_step_iso(old_u: KernelU, new_u: KernelU,
         kill_process_start_retire_zombie_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_process_start_retire_zombie_step); assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    reveal(kill_process_start_retire_zombie_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -2311,13 +2311,13 @@ pub proof fn kill_process_retire_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_retire_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
-    let owner = old_u.cpu_array[cpu_id as int].owning_container;
-    let container = old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container;
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
         reveal(kernel_u_container_tree_wf);
         if container != owner {
-            if owner != a { assert(old_u.container_map[owner].uppertree_seq.contains(a)); }
-            assert(old_u.container_map[container].uppertree_seq.contains(a));
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
         }
     };
 }
@@ -2328,7 +2328,7 @@ pub proof fn kill_process_retire_steps_from_equal_views_and_quotas_implies_equal
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_middle_step_pre(u1, cpu_id), kill_process_retire_step(u1, n1, cpu_id),
         kill_process_middle_step_pre(u2, cpu_id), kill_process_retire_step(u2, n2, cpu_id),
@@ -2337,15 +2337,15 @@ pub proof fn kill_process_retire_steps_from_equal_views_and_quotas_implies_equal
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView, choice: StepChoice| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let killer = v.threads[killer_ptr];
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         let parent_ptr = target.parent->Some_0;
-        let container = v.containers[target.owning_container];
+        let container = v.containers[target.owning_ctn];
         DomainView {
-            containers: v.containers.insert(target.owning_container, ContainerU {
-                owned_processes: container.owned_processes.remove(prc_ptr), quota_4k: choice->Quotas_0[target.owning_container].0, ..container
+            containers: v.containers.insert(target.owning_ctn, ContainerU {
+                owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: choice->Quotas_0[target.owning_ctn].0, ..container
             }),
             processes: Map::new(v.processes.dom().remove(prc_ptr), |p: RwLockProcessPtr| if target.uppertree_seq.contains(p) {
                 ProcessU {
@@ -2376,7 +2376,7 @@ pub proof fn kill_process_retire_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
         kill_process_retire_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    assert(old_u.thread_map.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
     reveal(kill_process_retire_step);
     memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }
@@ -2398,7 +2398,7 @@ pub proof fn kill_process_finish_steps_from_equal_views_implies_equal_views(u1: 
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         kill_process_exit_step_pre(u1, cpu_id), kill_process_exit_step(u1, n1, cpu_id),
         kill_process_exit_step_pre(u2, cpu_id), kill_process_exit_step(u2, n2, cpu_id),
@@ -2408,8 +2408,8 @@ pub proof fn kill_process_finish_steps_from_equal_views_implies_equal_views(u1: 
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let prc_ptr = cpu.current_process->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let prc_ptr = cpu.current_prc->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
             processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..v.processes[prc_ptr] }),
@@ -2445,14 +2445,14 @@ pub proof fn kill_process_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: Cp
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures kill_process_syscall_result(u1, cpu_id, child_index) == kill_process_syscall_result(u2, cpu_id, child_index),
 {
-    let cpu = u1.cpu_array[cpu_id as int];
-    let process = u1.process_map[cpu.current_process->Some_0];
+    let cpu = u1.cpu_arr[cpu_id as int];
+    let process = u1.prc_mp[cpu.current_prc->Some_0];
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
         &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& cpu.state is Running ==> v1.processes.dom().contains(cpu.current_process->Some_0) && v1.processes[cpu.current_process->Some_0] == v2.processes[cpu.current_process->Some_0]
-        &&& cpu.state is Running ==> v1.threads.dom().contains(cpu.current_thread->Some_0) && v1.threads[cpu.current_thread->Some_0] == v2.threads[cpu.current_thread->Some_0]
+        &&& cpu.state is Running ==> v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+        &&& cpu.state is Running ==> v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
     if cpu.state is Running && child_index < process.children.len() {
         let child = process.children[child_index as int];

@@ -38,32 +38,32 @@ use crate::world::*;
 verus! {
 /// Thread `t` is reclaimed: killed, or gone.
 pub open spec fn zombie_reclaimed(t: RwLockThreadPtr) -> StatePred<Snap> {
-    |s: Snap| !s.u.thread_map.dom().contains(t) || s.u.thread_map[t].state is KILLED
+    |s: Snap| !s.u.thrd_mp.dom().contains(t) || s.u.thrd_mp[t].state is KILLED
 }
 
 /// Thread `t` is absent at some index from `i` to `k`: a killed-thread reclaim step removed it. A later thread creation may
 /// reuse the pointer, so absence at one index is not absence at every later one.
 pub open spec fn removed_between(b: Execution<Snap>, t: RwLockThreadPtr, i: nat, k: nat) -> bool {
-    exists|m: nat| #![trigger b(m)] i <= m <= k && !b(m).u.thread_map.dom().contains(t)
+    exists|m: nat| #![trigger b(m)] i <= m <= k && !b(m).u.thrd_mp.dom().contains(t)
 }
 
 /// `t` is a thread of `p` that is killed, or a zombie of the non-root, marked process `p` that `w` write-holds.
 pub open spec fn zombie_held_or_killed(u: KernelU, t: RwLockThreadPtr, p: RwLockProcessPtr, w: CpuId) -> bool {
-    &&& u.thread_map.dom().contains(t) && u.thread_map[t].owning_proc == p
-    &&& u.thread_map[t].state is KILLED || u.thread_map[t].state is ZOMBIE && u.process_map.dom().contains(p) && u.process_map[p].depth != 0
-        && u.process_map[p].killed && u.process_map[p].lock_state == (LockStateU::WriteLocked { writer: w })
+    &&& u.thrd_mp.dom().contains(t) && u.thrd_mp[t].owning_prc == p
+    &&& u.thrd_mp[t].state is KILLED || u.thrd_mp[t].state is ZOMBIE && u.prc_mp.dom().contains(p) && u.prc_mp[p].depth != 0
+        && u.prc_mp[p].being_killed && u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: w })
 }
 
 /// A world step keeps a zombie or killed thread with its process; a zombie stays a zombie or becomes killed, and a killed
 /// thread stays killed or is removed by a killed-thread reclaim step.
 pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), u.thread_map.dom().contains(t),
-        u.thread_map[t].state is ZOMBIE || u.thread_map[t].state is KILLED,
+        kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), u.thrd_mp.dom().contains(t),
+        u.thrd_mp[t].state is ZOMBIE || u.thrd_mp[t].state is KILLED,
     ensures
-        u2.thread_map.dom().contains(t) && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc
-            && (u2.thread_map[t].state is KILLED || u.thread_map[t].state is ZOMBIE && u2.thread_map[t].state is ZOMBIE)
-        || !u2.thread_map.dom().contains(t) && u.thread_map[t].state is KILLED,
+        u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
+            && (u2.thrd_mp[t].state is KILLED || u.thrd_mp[t].state is ZOMBIE && u2.thrd_mp[t].state is ZOMBIE)
+        || !u2.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is KILLED,
 {
     if kill_label(l) || kc_label(l) { kill_step_implies_d_frame(u, u2, l, d); return; }
     if exit_label(l) { exit_step_implies_d_frame(u, u2, l, d); return; }
@@ -95,7 +95,7 @@ pub proof fn world_step_implies_zombie_killed_threads_kept(u: KernelU, u2: Kerne
 /// write-holds, or removes the killed `t`.
 proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: nat, t: RwLockThreadPtr, p: RwLockProcessPtr, w: CpuId)
     requires world_behavior(b), world_inv(b(n).u), in_kill(b(n).u, w), zombie_held_or_killed(b(n).u, t, p, w),
-    ensures zombie_held_or_killed(b(n + 1).u, t, p, w) || !b(n + 1).u.thread_map.dom().contains(t),
+    ensures zombie_held_or_killed(b(n + 1).u, t, p, w) || !b(n + 1).u.thrd_mp.dom().contains(t),
 {
     let u = b(n).u;
     let u2 = b(n + 1).u;
@@ -103,7 +103,7 @@ proof fn zombie_held_implies_zombie_held_or_killed_next(b: Execution<Snap>, n: n
     let d = b(n).cpu;
     assert(world_step(b(n), b(n + 1)) && world_step(b(n + 1), b(n + 1 + 1)));
     world_step_implies_zombie_killed_threads_kept(u, u2, l, d, t);
-    if u2.thread_map.dom().contains(t) && u2.thread_map[t].state is ZOMBIE {
+    if u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].state is ZOMBIE {
         reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_zombie_wf);
         if kill_label(l) || kc_label(l) || exit_label(l) || reply_dangling_label(l) {
             if kill_label(l) || kc_label(l) { kill_step_implies_d_frame(u, u2, l, d); }
@@ -148,14 +148,14 @@ proof fn killer_inside_implies_zombie_held_or_killed(b: Execution<Snap>, t: RwLo
         let m = (n - 1) as nat;
         killer_inside_implies_zombie_held_or_killed(b, t, p, w, i, m);
         if removed_between(b, t, i, m) {
-            let m0 = choose|m0: nat| #![trigger b(m0)] i <= m0 <= m && !b(m0).u.thread_map.dom().contains(t);
-            assert(i <= m0 <= n && !b(m0).u.thread_map.dom().contains(t));
+            let m0 = choose|m0: nat| #![trigger b(m0)] i <= m0 <= m && !b(m0).u.thrd_mp.dom().contains(t);
+            assert(i <= m0 <= n && !b(m0).u.thrd_mp.dom().contains(t));
         } else {
             world_quiescent_implies_world_inv(b(0).u);
             world_behavior_implies_world_inv_kept(b, 0, m);
             assert(in_kill(b(m).u, w));
             zombie_held_implies_zombie_held_or_killed_next(b, m, t, p, w);
-            if !b(n).u.thread_map.dom().contains(t) { assert(i <= n <= n && !b(n).u.thread_map.dom().contains(t)); }
+            if !b(n).u.thrd_mp.dom().contains(t) { assert(i <= n <= n && !b(n).u.thrd_mp.dom().contains(t)); }
         }
     }
 }
@@ -170,22 +170,22 @@ proof fn first_outside_kill(b: Execution<Snap>, w: CpuId, i: nat, k: nat) -> (j:
 /// A killed thread stays killed at every later index of a world behaviour from a quiescent start, unless it is removed at
 /// some index in between.
 pub proof fn killed_thread_implies_killed_later(b: Execution<Snap>, t: RwLockThreadPtr, n: nat, k: nat)
-    requires world_behavior(b), world_quiescent(b(0).u), n <= k, b(n).u.thread_map.dom().contains(t), b(n).u.thread_map[t].state is KILLED,
-    ensures b(k).u.thread_map.dom().contains(t) && b(k).u.thread_map[t].state is KILLED || removed_between(b, t, n, k),
+    requires world_behavior(b), world_quiescent(b(0).u), n <= k, b(n).u.thrd_mp.dom().contains(t), b(n).u.thrd_mp[t].state is KILLED,
+    ensures b(k).u.thrd_mp.dom().contains(t) && b(k).u.thrd_mp[t].state is KILLED || removed_between(b, t, n, k),
     decreases k - n,
 {
     if k > n {
         let m = (k - 1) as nat;
         killed_thread_implies_killed_later(b, t, n, m);
         if removed_between(b, t, n, m) {
-            let m0 = choose|m0: nat| #![trigger b(m0)] n <= m0 <= m && !b(m0).u.thread_map.dom().contains(t);
-            assert(n <= m0 <= k && !b(m0).u.thread_map.dom().contains(t));
+            let m0 = choose|m0: nat| #![trigger b(m0)] n <= m0 <= m && !b(m0).u.thrd_mp.dom().contains(t);
+            assert(n <= m0 <= k && !b(m0).u.thrd_mp.dom().contains(t));
         } else {
             world_quiescent_implies_world_inv(b(0).u);
             world_behavior_implies_world_inv_kept(b, 0, m);
             assert(world_step(b(m), b(m + 1)));
             world_step_implies_zombie_killed_threads_kept(b(m).u, b(m + 1).u, b(m).label, b(m).cpu, t);
-            if !b(k).u.thread_map.dom().contains(t) { assert(n <= k <= k && !b(k).u.thread_map.dom().contains(t)); }
+            if !b(k).u.thrd_mp.dom().contains(t) { assert(n <= k <= k && !b(k).u.thrd_mp.dom().contains(t)); }
         }
     }
 }
@@ -203,28 +203,28 @@ pub proof fn killed_thread_implies_killed_later(b: Execution<Snap>, t: RwLockThr
 pub proof fn world_zombie_killer_returned_implies_zombie_reclaimed(b: Execution<Snap>, t: RwLockThreadPtr, w: CpuId, i: nat, j: nat, k: nat)
     requires
         world_behavior(b), world_quiescent(b(0).u), i <= j, j <= k,
-        b(i).u.thread_map.dom().contains(t), b(i).u.thread_map[t].state is ZOMBIE,
-        b(i).u.process_map[b(i).u.thread_map[t].owning_proc].depth != 0,
-        b(i).u.process_map[b(i).u.thread_map[t].owning_proc].lock_state == (LockStateU::WriteLocked { writer: w }),
+        b(i).u.thrd_mp.dom().contains(t), b(i).u.thrd_mp[t].state is ZOMBIE,
+        b(i).u.prc_mp[b(i).u.thrd_mp[t].owning_prc].depth != 0,
+        b(i).u.prc_mp[b(i).u.thrd_mp[t].owning_prc].lock_state == (LockStateU::WriteLocked { writer: w }),
         !in_kill(b(j).u, w),
     ensures zombie_reclaimed(t)(b(k)) || removed_between(b, t, i, k),
 {
-    let p = b(i).u.thread_map[t].owning_proc;
+    let p = b(i).u.thrd_mp[t].owning_prc;
     world_quiescent_implies_world_inv(b(0).u);
     world_behavior_implies_world_inv_kept(b, 0, i);
     assert(world_step(b(i), b(i + 1)));
-    assert(b(i).u.process_map.dom().contains(p) && b(i).u.process_map[p].killed) by { reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_zombie_wf); };
+    assert(b(i).u.prc_mp.dom().contains(p) && b(i).u.prc_mp[p].being_killed) by { reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_zombie_wf); };
     let j0 = first_outside_kill(b, w, i, j);
     killer_inside_implies_zombie_held_or_killed(b, t, p, w, i, j0);
     if removed_between(b, t, i, j0) {
-        let m0 = choose|m0: nat| #![trigger b(m0)] i <= m0 <= j0 && !b(m0).u.thread_map.dom().contains(t);
-        assert(i <= m0 <= k && !b(m0).u.thread_map.dom().contains(t));
+        let m0 = choose|m0: nat| #![trigger b(m0)] i <= m0 <= j0 && !b(m0).u.thrd_mp.dom().contains(t);
+        assert(i <= m0 <= k && !b(m0).u.thrd_mp.dom().contains(t));
     } else {
         world_behavior_implies_world_inv_kept(b, 0, j0);
         killed_thread_implies_killed_later(b, t, j0, k);
         if removed_between(b, t, j0, k) {
-            let m0 = choose|m0: nat| #![trigger b(m0)] j0 <= m0 <= k && !b(m0).u.thread_map.dom().contains(t);
-            assert(i <= m0 <= k && !b(m0).u.thread_map.dom().contains(t));
+            let m0 = choose|m0: nat| #![trigger b(m0)] j0 <= m0 <= k && !b(m0).u.thrd_mp.dom().contains(t);
+            assert(i <= m0 <= k && !b(m0).u.thrd_mp.dom().contains(t));
         }
     }
 }

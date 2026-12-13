@@ -36,7 +36,7 @@ pub proof fn unmap_1g_enter_steps_from_equal_views_implies_equal_views(u1: Kerne
     range_1g: VaRange1g, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_enter_step_pre(u1, cpu_id, range_1g), unmap_1g_enter_step(u1, n1, cpu_id, range_1g),
         unmap_1g_enter_step_pre(u2, cpu_id, range_1g), unmap_1g_enter_step(u2, n2, cpu_id, range_1g),
@@ -46,12 +46,12 @@ pub proof fn unmap_1g_enter_steps_from_equal_views_implies_equal_views(u1: Kerne
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
+        let process = v.processes[thread.owning_prc];
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
-            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process.pagetable->Some_0 }), ..process }),
+            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process.pt->Some_0 }), ..process }),
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::Unmap1g { range: range_1g, unmapped: 0, flushed: false }), ..thread }), ..v
         }
     };
@@ -90,7 +90,7 @@ pub proof fn unmap_1g_leaf_steps_from_equal_views_implies_equal_views(u1: Kernel
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_leaf_step_pre(u1, cpu_id), unmap_1g_leaf_step(u1, n1, cpu_id),
         unmap_1g_leaf_step_pre(u2, cpu_id), unmap_1g_leaf_step(u2, n2, cpu_id),
@@ -99,15 +99,15 @@ pub proof fn unmap_1g_leaf_steps_from_equal_views_implies_equal_views(u1: Kernel
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
-        let table = process.pagetable->Some_0;
+        let process = v.processes[thread.owning_prc];
+        let table = process.pt->Some_0;
         let progress = thread.syscall_progress->Some_0;
         let range = progress->Unmap1g_range;
         let unmapped = progress->Unmap1g_unmapped;
         DomainView {
-            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { mapping_1g: table.mapping_1g.remove(range.view()[unmapped as int]), ..table }), ..process }),
+            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_1g: table.mapping_1g.remove(range.view()[unmapped as int]), ..table }), ..process }),
             threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::Unmap1g { range, unmapped: (unmapped + 1) as usize, flushed: false }), ..thread }), ..v
         }
     };
@@ -146,7 +146,7 @@ pub proof fn unmap_1g_tlb_flush_steps_from_equal_views_implies_equal_views(u1: K
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_flush_step_pre(u1, cpu_id), current_process_tlb_flush_step(u1, n1, cpu_id),
         unmap_1g_flush_step_pre(u2, cpu_id), current_process_tlb_flush_step(u2, n2, cpu_id),
@@ -155,7 +155,7 @@ pub proof fn unmap_1g_tlb_flush_steps_from_equal_views_implies_equal_views(u1: K
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let ctn_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thread->Some_0].owning_container;
+        let ctn_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].owning_ctn;
         DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: v.containers[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..v.containers[ctn_ptr] }), ..v }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
@@ -198,7 +198,7 @@ pub proof fn unmap_1g_flushed_steps_from_equal_views_implies_equal_views(u1: Ker
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_flush_step_pre(u1, cpu_id), unmap_1g_record_flush_step(u1, n1, cpu_id),
         unmap_1g_flush_step_pre(u2, cpu_id), unmap_1g_record_flush_step(u2, n2, cpu_id),
@@ -207,12 +207,12 @@ pub proof fn unmap_1g_flushed_steps_from_equal_views_implies_equal_views(u1: Ker
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thread->Some_0;
+        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
         let progress = thread.syscall_progress->Some_0;
-        let container = v.containers[thread.owning_container];
+        let container = v.containers[thread.owning_ctn];
         DomainView {
-            containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: container.cpu_set_lock.without_reader(cpu_id), ..container }),
+            containers: v.containers.insert(thread.owning_ctn, ContainerU { cpu_set_lock: container.cpu_set_lock.without_reader(cpu_id), ..container }),
             threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::Unmap1g { range: progress->Unmap1g_range, unmapped: progress->Unmap1g_unmapped, flushed: true }), ..thread }), ..v
         }
     };
@@ -253,7 +253,7 @@ pub proof fn unmap_1g_refund_steps_from_equal_views_and_quotas_implies_equal_vie
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_refund_step_pre(u1, cpu_id), unmap_1g_refund_step(u1, n1, cpu_id),
         unmap_1g_refund_step_pre(u2, cpu_id), unmap_1g_refund_step(u2, n2, cpu_id),
@@ -263,7 +263,7 @@ pub proof fn unmap_1g_refund_steps_from_equal_views_and_quotas_implies_equal_vie
 {
     let post = |v: DomainView, choice: StepChoice| DomainView {
         containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU { quota_1g: choice->Quotas_0[c].2, ..v.containers[c] }),
-        threads: v.threads.insert(v.cpus[cpu_id as int]->Some_0.current_thread->Some_0, choice->Quotas_1->Some_0), ..v
+        threads: v.threads.insert(v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0, choice->Quotas_1->Some_0), ..v
     };
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Unmap1gRefund, u1, n1, cpu_id, b))) by {
@@ -305,7 +305,7 @@ pub proof fn unmap_1g_exit_steps_from_equal_views_implies_equal_views(u1: Kernel
     b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
         unmap_1g_refund_step_pre(u1, cpu_id), unmap_1g_exit_step(u1, n1, cpu_id),
         unmap_1g_refund_step_pre(u2, cpu_id), unmap_1g_exit_step(u2, n2, cpu_id),
@@ -315,12 +315,12 @@ pub proof fn unmap_1g_exit_steps_from_equal_views_implies_equal_views(u1: Kernel
 {
     let post = |v: DomainView| {
         let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thread->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_proc];
+        let process = v.processes[thread.owning_prc];
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
-            processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pagetable->Some_0 }), ..process }),
+            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pt->Some_0 }), ..process }),
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
         }
     };
@@ -348,18 +348,18 @@ pub proof fn unmap_1g_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId,
     requires
         kernel_u_ownership_wf(u1),
         steps_in_domain(u1, cpu_id, b),
-        u1.cpu_array[cpu_id as int].state is Running,
+        u1.cpu_arr[cpu_id as int].state is Running,
         domain_view(u1, b) =~~= domain_view(u2, b),
     ensures unmap_1g_syscall_result(u1, cpu_id, va, range) == unmap_1g_syscall_result(u2, cpu_id, va, range),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
-        let cpu = u1.cpu_array[cpu_id as int];
-        let thread = u1.thread_map[cpu.current_thread->Some_0];
+        let cpu = u1.cpu_arr[cpu_id as int];
+        let thread = u1.thrd_mp[cpu.current_thrd->Some_0];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.threads.dom().contains(cpu.current_thread->Some_0) && v1.threads[cpu.current_thread->Some_0] == v2.threads[cpu.current_thread->Some_0]
-        &&& v1.processes.dom().contains(thread.owning_proc) && v1.processes[thread.owning_proc] == v2.processes[thread.owning_proc]
+        &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
+        &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 } // verus!

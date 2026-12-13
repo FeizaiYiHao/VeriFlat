@@ -14,15 +14,15 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         pre.thrd_mp.dom().contains(thread),
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         candidate.wf(),
         candidate.sources.len() == 512,
         page_index_2m_valid(candidate.head),
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
@@ -84,8 +84,8 @@ pub proof fn merge_2m_commit_eof_implies_allocator_quota_wf(pre: KernelK, post: 
         pre.thrd_mp.spec_index(thread).view().quota_2m < usize::MAX,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
     ensures
         container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
@@ -116,15 +116,15 @@ pub proof fn merge_2m_commit_eof_implies_allocator_and_quota_wf(pre: KernelK, po
         pre.thrd_mp.spec_index(thread).view().quota_2m < usize::MAX,
         pre.allc_4k_mp.dom().contains(allocator_4k),
         pre.allc_2m_mp.dom().contains(allocator_2m),
-        pre.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
-        pre.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.thrd_mp.spec_index(thread).view().owning_container,
+        pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
+        pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.thrd_mp.spec_index(thread).view().owning_ctn,
         candidate.wf(),
         candidate.sources.len() == 512,
         page_index_2m_valid(candidate.head),
         forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
-            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),

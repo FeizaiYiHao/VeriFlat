@@ -15,10 +15,10 @@ pub fn create_thread_from_staged_page_merged(
         page_ptr_valid(pg_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Creating || old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.dom().contains(staging_thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         old(krnl).prc_mp.spec_index(prc_ptr).being_killed() == false,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
@@ -30,9 +30,9 @@ pub fn create_thread_from_staged_page_merged(
         scheduler_lock_perm.state() is WriteLock,
         scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
         scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k >= 1,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
@@ -40,8 +40,8 @@ pub fn create_thread_from_staged_page_merged(
         staging_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         staging_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed() == false,
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == old(lctx).thread_id(),
         page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
@@ -68,17 +68,17 @@ pub fn create_thread_from_staged_page_merged(
         !final(krnl).thrd_mp.spec_index(pg_ptr).view().exited.view(),
         final(krnl).thrd_mp.spec_index(pg_ptr).view().state == (ThreadState::SCHEDULED { cpu_id }),
         final(krnl).thrd_mp.spec_index(pg_ptr).view().trap_frame.view() == Some(*initial_regs),
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().owning_container == ctn_ptr,
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().owning_proc == prc_ptr,
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().endpoint_descriptors.spec_index(0) is None,
-        final(krnl).thrd_mp.spec_index(pg_ptr).view().endpoint_descriptors.wf(),
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().owning_ctn == ctn_ptr,
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().owning_prc == prc_ptr,
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().edp_descriptors.spec_index(0) is None,
+        final(krnl).thrd_mp.spec_index(pg_ptr).view().edp_descriptors.wf(),
         final(krnl).thrd_mp.spec_index(pg_ptr).being_killed() == false,
         final(krnl).prc_mp.dom().contains(prc_ptr),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom(),
         final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata(),
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         final(krnl).prc_mp.spec_index(prc_ptr).being_killed() == false,
-        final(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view() == old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().push(pg_ptr),
+        final(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view() == old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().push(pg_ptr),
         final(krnl).prc_mp.spec_index(prc_ptr).view().state.view() == ProcessState::Running,
         final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k == old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k,
         forall|p: RwLockProcessPtr|
@@ -94,15 +94,15 @@ pub fn create_thread_from_staged_page_merged(
             #![trigger final(krnl).prc_mp.spec_index(p).view().state]
             old(krnl).prc_mp.dom().contains(p) && p != prc_ptr ==> final(krnl).prc_mp.spec_index(p).view().state == old(krnl).prc_mp.spec_index(p).view().state,
         forall|p: RwLockProcessPtr|
-            #![trigger final(krnl).prc_mp.spec_index(p).view().owned_threads]
-            old(krnl).prc_mp.dom().contains(p) && p != prc_ptr ==> final(krnl).prc_mp.spec_index(p).view().owned_threads == old(krnl).prc_mp.spec_index(p).view().owned_threads,
+            #![trigger final(krnl).prc_mp.spec_index(p).view().owned_thrds]
+            old(krnl).prc_mp.dom().contains(p) && p != prc_ptr ==> final(krnl).prc_mp.spec_index(p).view().owned_thrds == old(krnl).prc_mp.spec_index(p).view().owned_thrds,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 1,
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state,
-        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_container,
-        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors,
+        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_ctn,
+        final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().edp_descriptors == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().edp_descriptors,
         final(krnl).thrd_mp.dom().contains(staging_thrd_ptr),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost(),
@@ -149,14 +149,14 @@ pub fn create_thread_from_staged_page_merged(
                 &&& final(krnl).ctn_mp.spec_index(c).view() == old(krnl).ctn_mp.spec_index(c).view()
                 &&& final(krnl).ctn_mp.spec_index(c).view_rodata() == old(krnl).ctn_mp.spec_index(c).view_rodata()
                 &&& final(krnl).ctn_mp.spec_index(c).view_ghost().subtree_set == old(krnl).ctn_mp.spec_index(c).view_ghost().subtree_set
-                &&& final(krnl).ctn_mp.spec_index(c).view_ghost().owned_endpoints == old(krnl).ctn_mp.spec_index(c).view_ghost().owned_endpoints
-                &&& final(krnl).ctn_mp.spec_index(c).view_ghost().owned_threads.view() == if c == ctn_ptr { old(krnl).ctn_mp.spec_index(c).view_ghost().owned_threads.view().insert(pg_ptr) }
-                        else { old(krnl).ctn_mp.spec_index(c).view_ghost().owned_threads.view() }
+                &&& final(krnl).ctn_mp.spec_index(c).view_ghost().owned_edps == old(krnl).ctn_mp.spec_index(c).view_ghost().owned_edps
+                &&& final(krnl).ctn_mp.spec_index(c).view_ghost().owned_thrds.view() == if c == ctn_ptr { old(krnl).ctn_mp.spec_index(c).view_ghost().owned_thrds.view().insert(pg_ptr) }
+                        else { old(krnl).ctn_mp.spec_index(c).view_ghost().owned_thrds.view() }
                 &&& final(krnl).ctn_mp.spec_index(c).control() == old(krnl).ctn_mp.spec_index(c).control()
             },
         forall|c: RwLockContainerPtr|
-            #![trigger final(krnl).ctn_mp.spec_index(c).view_ghost().owned_processes]
-            old(krnl).ctn_mp.dom().contains(c) ==> final(krnl).ctn_mp.spec_index(c).view_ghost().owned_processes == old(krnl).ctn_mp.spec_index(c).view_ghost().owned_processes,
+            #![trigger final(krnl).ctn_mp.spec_index(c).view_ghost().owned_prcs]
+            old(krnl).ctn_mp.dom().contains(c) ==> final(krnl).ctn_mp.spec_index(c).view_ghost().owned_prcs == old(krnl).ctn_mp.spec_index(c).view_ghost().owned_prcs,
         forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(c).locking_thread()] old(krnl).ctn_mp.dom().contains(c) ==> final(krnl).ctn_mp.spec_index(c).locking_thread() == old(krnl).ctn_mp.spec_index(c).locking_thread(),
 {
     let ghost uppers = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
@@ -164,18 +164,18 @@ pub fn create_thread_from_staged_page_merged(
         process_objects_wf_at(krnl.prc_mp, prc_ptr);
         container_objects_wf_implies_map_perms_wf(krnl.ctn_mp);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
-        assert(krnl.sched_mp.spec_index(sched_ptr).owning_container == ctn_ptr) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); };
-        assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth == krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); };
-        assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == krnl.prc_mp.spec_index(prc_ptr).view().pagetable) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); };
+        assert(krnl.sched_mp.spec_index(sched_ptr).owning_ctn == ctn_ptr) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); };
+        assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth == krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); };
+        assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); };
         assert(!krnl.thrd_mp.dom().contains(pg_ptr)) by { thread_pages_wf_page_at(krnl.thrd_mp, krnl.pg_arr, pg_ptr); };
         assert(uppers.to_set().subset_of(krnl.ctn_mp.dom()) && !uppers.to_set().contains(ctn_ptr)) by {
             uppers.to_set_ensures(); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_uppertree_seq_not_self(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         };
         assert({
-            &&& krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() < usize::MAX
-            &&& !krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(pg_ptr)
+            &&& krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() < usize::MAX
+            &&& !krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(pg_ptr)
         }) by {
-            let threads = krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view();
+            let threads = krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view();
             process_thread_wf_implies_owned_threads_in_map(krnl.prc_mp, krnl.thrd_mp, prc_ptr);
             distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&*krnl, threads);
         };
@@ -192,7 +192,7 @@ pub fn create_thread_from_staged_page_merged(
     let process_rodata = krnl.prc_mp.borrow_rodata(prc_ptr);
     let process_ro = process_rodata.borrow();
     let process_depth = process_ro.depth;
-    let proc_pagetable = process_ro.pagetable;
+    let proc_pagetable = process_ro.pt_ptr;
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost page_locks = lctx.page_lock_map();
     let Tracked(page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsThread }, Ghost(page_locks), Tracked(&*lctx), Tracked(page_lock_perm));

@@ -55,7 +55,7 @@ pub fn split_2m_head(page: &mut Page, Ghost(head): Ghost<PageIndex>, Ghost(alloc
     let Tracked(mut children) = retype_managed_2m_region_to_4k(Ghost(head), Ghost(source), Tracked(parent));
     let tracked child = children.tracked_remove(0);
     page.perm_4k = Tracked(Some(child));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList };
     proof { split_2m_head_eof_implies_page_inv(*old(page), *page, allocator); }
     Tracked(children)
 }
@@ -80,8 +80,8 @@ pub fn split_2m_tail(page: &mut Page, _allocator: RwLockPageAllocatorPtr, owner:
     let (node_addr, mut node_perm) = page.free_list_node_storage.take();
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.perm_4k = Tracked(Some(perm));
-    page.owning_container = owner;
-    page.state = PageState::Free4k { allocator_ptr: Ghost(_allocator), state: FreePageAllocatorState::GlobalList };
+    page.owning_ctn = owner;
+    page.state = PageState::Free4k { allc_ptr: Ghost(_allocator), state: FreePageAllocatorState::GlobalList };
     proof { split_2m_tail_eof_implies_page_inv(*old(page), *page, _allocator, owner); }
     (node_addr, node_perm)
 }

@@ -23,7 +23,7 @@ pub proof fn merge_2m_tail_eof_implies_page_inv(pre: Page, post: Page)
 }
 
 pub open spec fn merge_2m_head_eof_transition_framing(pre: Page, post: Page, allocator: RwLockPageAllocatorPtr) -> bool {
-    &&& post == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
+    &&& post == (Page { state: PageState::Free2m { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
         perm_4k: post.perm_4k, perm_2m: post.perm_2m, ..pre })
     &&& post.perm_4k.view().is_none()
     &&& post.perm_2m.view().is_some()

@@ -33,8 +33,8 @@ pub open spec fn iommu_label(l: StepLabel) -> bool {
 /// progress.
 pub open spec fn in_iommu(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& cur_thread(u, c).syscall_progress->Some_0 is IommuMap4k || cur_thread(u, c).syscall_progress->Some_0 is IommuUnmap4k
 }
@@ -44,27 +44,27 @@ pub open spec fn in_iommu(u: KernelU, c: CpuId) -> bool {
 /// mapped in that IOMMU table.
 pub open spec fn iommu_op_holds(u: KernelU, c: CpuId) -> bool {
     let t = cur_thread(u, c);
-    let p = t.owning_proc;
+    let p = t.owning_prc;
     let prog = t.syscall_progress->Some_0;
     let r = prog->IommuUnmap4k_iova_range;
-    &&& u.process_map.dom().contains(p) && u.process_map[p].lock_state == (LockStateU::WriteLocked { writer: c })
-    &&& u.process_map[p].iommu_table is Some && u.process_map[p].iommu_table->Some_0.lock_state == (LockStateU::WriteLocked { writer: c })
-    &&& prog is IommuUnmap4k ==> u.container_map[t.owning_container].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& u.prc_mp.dom().contains(p) && u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& u.prc_mp[p].it is Some && u.prc_mp[p].it->Some_0.lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& prog is IommuUnmap4k ==> u.ctn_mp[t.owning_ctn].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& prog is IommuUnmap4k ==> r.wf() && prog->IommuUnmap4k_unmapped <= r.len && (prog->IommuUnmap4k_flushed ==> prog->IommuUnmap4k_unmapped == r.len)
     &&& prog is IommuUnmap4k ==> forall|k: int| #![trigger r.view()[k]] prog->IommuUnmap4k_unmapped <= k < r.len
-        ==> u.process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(r.view()[k])
+        ==> u.prc_mp[p].it->Some_0.mapping_4k.dom().contains(r.view()[k])
 }
 
 /// Every cpu inside an IOMMU call holds what `iommu_op_holds` says.
-pub open spec fn iommu_ops_hold(u: KernelU) -> bool { forall|c: CpuId| #![trigger u.cpu_array[c as int]] in_iommu(u, c) ==> iommu_op_holds(u, c) }
+pub open spec fn iommu_ops_hold(u: KernelU) -> bool { forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_iommu(u, c) ==> iommu_op_holds(u, c) }
 
 /// An IOMMU table that a cpu other than `d` write-holds together with its process keeps its lock and its 4K mapping.
 pub open spec fn iommu_tables_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] u.process_map.dom().contains(p) && u.process_map[p].iommu_table is Some
-        && held_by_other(u.process_map[p].lock_state, d) && u.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].lock_state
-        ==> u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table is Some
-            && u2.process_map[p].iommu_table->Some_0.lock_state == u.process_map[p].iommu_table->Some_0.lock_state
-            && u2.process_map[p].iommu_table->Some_0.mapping_4k == u.process_map[p].iommu_table->Some_0.mapping_4k
+    forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && u.prc_mp[p].it is Some
+        && held_by_other(u.prc_mp[p].lock_state, d) && u.prc_mp[p].it->Some_0.lock_state == u.prc_mp[p].lock_state
+        ==> u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it is Some
+            && u2.prc_mp[p].it->Some_0.lock_state == u.prc_mp[p].it->Some_0.lock_state
+            && u2.prc_mp[p].it->Some_0.mapping_4k == u.prc_mp[p].it->Some_0.mapping_4k
 }
 
 /// Some step of `c` inside an IOMMU call is enabled.
@@ -102,15 +102,15 @@ pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
     requires kernel_u_ownership_wf(u), iommu_ops_hold(u), iommu_label(l), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), foreign_holds_kept(u, u2, d), iommu_tables_kept(u, u2, d),
-        u2.container_map.dom() == u.container_map.dom(), u2.process_map.dom() == u.process_map.dom(),
-        cpu_outside(u, d) ==> u.process_map[cur_thread(u, d).owning_proc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d), cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        u2.ctn_mp.dom() == u.ctn_mp.dom(), u2.prc_mp.dom() == u.prc_mp.dom(),
+        cpu_outside(u, d) ==> u.prc_mp[cur_thread(u, d).owning_prc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d), cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    let ud = u.cpu_array[d as int];
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
-    if in_iommu(u, d) { assert(u.cpu_array[d as int] == u.cpu_array[d as int]); assert(iommu_op_holds(u, d)); assert(u.thread_map.dom().contains(ud.current_thread->Some_0)); }
+    let ud = u.cpu_arr[d as int];
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); assert(u.thrd_mp.dom().contains(ud.current_thrd->Some_0)); }
     match l {
         StepLabel::IommuMap4kEnter { va_range, iova_range } => { reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step); },
         StepLabel::IommuMap4kDirectory => { reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); },
@@ -121,20 +121,20 @@ pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
         StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); },
         StepLabel::IommuUnmap4kRefund => {
             reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
-                && u2.container_map[c].pcid_allocator_lock == u.container_map[c].pcid_allocator_lock && u2.container_map[c].free_pcids == u.container_map[c].free_pcids by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
+                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); },
         _ => {},
     }
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
-        let ux = u.cpu_array[x as int];
-        if ux.current_thread is Some && ux.current_thread == ud.current_thread { assert(u.thread_map[ux.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && ux.current_thrd == ud.current_thrd { assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x })); }
     };
-    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_array[x as int] == u.cpu_array[x as int]); };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
 /// An IOMMU step keeps the kill frame: it changes only its own cpu, thread, process, which it holds, and container, and the
@@ -145,7 +145,7 @@ pub proof fn iommu_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel
 {
     reveal(kernel_u_cpu_ownership_wf);
     iommu_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if in_iommu(u, d) { assert(iommu_op_holds(u, d)); }
     match l {
         StepLabel::IommuMap4kEnter { va_range, iova_range } => { reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step); },
@@ -159,8 +159,8 @@ pub proof fn iommu_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel
         StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); },
         _ => {},
     }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u2.thread_map.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thread_map.dom().contains(t) { assert(thread_wf_at(u.thread_map[t])); }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
 }
 
@@ -170,7 +170,7 @@ pub proof fn iommu_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
     match l {
         StepLabel::IommuMap4kEnter { va_range, iova_range } => { reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step); },
         StepLabel::IommuMap4kDirectory => { reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); },
@@ -181,9 +181,9 @@ pub proof fn iommu_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); },
         StepLabel::IommuUnmap4kRefund => {
             reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
-                implies u2.container_map[c].scheduler == u.container_map[c].scheduler && u2.container_map[c].cpu_set_killed == u.container_map[c].cpu_set_killed by {
-                if u.container_map[c] != u2.container_map[c] { assert(changed.contains(c)); }
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
+                implies u2.ctn_mp[c].run_queues == u.ctn_mp[c].run_queues && u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed by {
+                if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
         StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); },
@@ -208,17 +208,17 @@ pub proof fn frame_implies_iommu_ops_hold_kept(u: KernelU, u2: KernelU, d: CpuId
         in_iommu(u2, d) ==> iommu_op_holds(u2, d),
     ensures iommu_ops_hold(u2),
 {
-    assert forall|c: CpuId| #![trigger u2.cpu_array[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by {
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by {
         if c != d {
             assert(cpu_kept(u, u2, c));
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int] && cur_thread(u2, c) == cur_thread(u, c));
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int] && cur_thread(u2, c) == cur_thread(u, c));
             assert(in_iommu(u, c) && iommu_op_holds(u, c));
             let t = cur_thread(u, c);
-            assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0)) by { reveal(kernel_u_cpu_ownership_wf); };
-            assert(u.container_map.dom().contains(t.owning_container)) by { reveal(kernel_u_thread_ownership_wf); };
-            assert(u2.process_map[t.owning_proc].lock_state == u.process_map[t.owning_proc].lock_state);
-            assert(u2.process_map[t.owning_proc].iommu_table->Some_0.mapping_4k == u.process_map[t.owning_proc].iommu_table->Some_0.mapping_4k);
-            if t.syscall_progress->Some_0 is IommuUnmap4k { assert(u2.container_map[t.owning_container].lock_state == u.container_map[t.owning_container].lock_state); }
+            assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0)) by { reveal(kernel_u_cpu_ownership_wf); };
+            assert(u.ctn_mp.dom().contains(t.owning_ctn)) by { reveal(kernel_u_thread_ownership_wf); };
+            assert(u2.prc_mp[t.owning_prc].lock_state == u.prc_mp[t.owning_prc].lock_state);
+            assert(u2.prc_mp[t.owning_prc].it->Some_0.mapping_4k == u.prc_mp[t.owning_prc].it->Some_0.mapping_4k);
+            if t.syscall_progress->Some_0 is IommuUnmap4k { assert(u2.ctn_mp[t.owning_ctn].lock_state == u.ctn_mp[t.owning_ctn].lock_state); }
         }
     };
 }
@@ -229,7 +229,7 @@ pub proof fn iommu_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel,
     ensures in_iommu(u2, d) ==> iommu_op_holds(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    if in_iommu(u, d) { assert(u.cpu_array[d as int] == u.cpu_array[d as int]); assert(iommu_op_holds(u, d)); }
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
     match l {
         StepLabel::IommuMap4kEnter { va_range, iova_range } => { reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step); },
         StepLabel::IommuMap4kDirectory => { reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); },
@@ -241,7 +241,7 @@ pub proof fn iommu_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel,
             let prog = cur_thread(u, d).syscall_progress->Some_0;
             let r = prog->IommuUnmap4k_iova_range;
             let m = prog->IommuUnmap4k_unmapped as int;
-            let it2 = u2.process_map[cur_thread(u, d).owning_proc].iommu_table->Some_0;
+            let it2 = u2.prc_mp[cur_thread(u, d).owning_prc].it->Some_0;
             assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len implies it2.mapping_4k.dom().contains(r.view()[k]) by { assert(r.view()[k] != r.view()[m]); };
         },
         StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); },
@@ -266,8 +266,8 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
     iommu_step_implies_kill_frame(u, u2, l, d);
     kill_frames_implies_holder_refs_kept(u, u2, d);
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let p0 = cur_thread(u, d).owning_proc;
-    if in_iommu(u, d) { assert(u.cpu_array[d as int] == u.cpu_array[d as int]); assert(iommu_op_holds(u, d)); }
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
     match l {
         StepLabel::IommuMap4kEnter { va_range, iova_range } => {
@@ -281,7 +281,7 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
             let r = prog->IommuMap4k_iova_range;
             let m = prog->IommuMap4k_mapped as int;
             assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
-                implies !u2.process_map[p0].iommu_table->Some_0.mapping_4k.dom().contains(r.view()[k]) by {
+                implies !u2.prc_mp[p0].it->Some_0.mapping_4k.dom().contains(r.view()[k]) by {
                 assert(r.view()[k] != r.view()[m]);
                 assert(table_mapping(u, d).dom().contains(prog->IommuMap4k_va_range.view()[k]));
             };
@@ -311,7 +311,7 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
     // The VA progress: only the IOMMU table of `p0` changes, which only an IOMMU map on `p0` reads, and `d` holds `p0`.
     assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c));
         assert(sharer_vas(u, c) && table_progress(u2, c) == table_progress(u, c));
@@ -319,11 +319,11 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
         assert(table_mapping(u2, c) == table_mapping(u, c));
         if sharer_child(u, c) is Some {
             let ch = sharer_child(u, c)->Some_0;
-            assert(u2.process_map[ch].pagetable->Some_0.mapping_4k == u.process_map[ch].pagetable->Some_0.mapping_4k);
+            assert(u2.prc_mp[ch].pt->Some_0.mapping_4k == u.prc_mp[ch].pt->Some_0.mapping_4k);
         }
     };
     assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
-    assert(!held_by_other(u.process_map[p0].lock_state, d));
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
     iommu_table_step_implies_other_ops_vas_kept(u, u2, d, p0);
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by { if c != d { assert(table_op(u2, c) && c != d); } };
     windows_grown_implies_fill_quotas_kept(u, u2, d);
@@ -337,19 +337,19 @@ proof fn iommu_table_step_implies_other_ops_vas_kept(u: KernelU, u2: KernelU, d:
         pagetable_locks_consistent(u), table_ops_vas(u), iommu_ops_hold(u), others_unchanged(u, u2, d), others_kept(u, u2, d),
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 ==> table_maps(u2, p) == table_maps(u, p),
         table_maps(u2, p0).0 == table_maps(u, p0).0, table_maps(u2, p0).1 == table_maps(u, p0).1, table_maps(u2, p0).2 == table_maps(u, p0).2,
-        !held_by_other(u.process_map[p0].lock_state, d),
+        !held_by_other(u.prc_mp[p0].lock_state, d),
     ensures forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && c != d ==> table_op_vas(u2, c),
 {
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && c != d implies table_op_vas(u2, c) by {
         assert(cpu_kept(u, u2, c));
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_op(u, c));
         assert(table_op_vas(u, c));
         if table_proc(u, c) != p0 { assert(table_maps(u2, table_proc(u, c)) == table_maps(u, table_proc(u, c))); }
         else if table_progress(u, c) is IommuMap4k {
             assert(in_iommu(u, c) && iommu_op_holds(u, c));
-            assert(u.process_map[p0].lock_state == (LockStateU::WriteLocked { writer: c }));
+            assert(u.prc_mp[p0].lock_state == (LockStateU::WriteLocked { writer: c }));
         }
         else {
             assert(table_mapping(u2, c) == table_mapping(u, c));
@@ -367,9 +367,9 @@ pub proof fn invariants_implies_iommu_never_blocked(u: KernelU, c: CpuId)
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_exit_step_pre); reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_flush_step_pre);
     reveal(iommu_unmap_4k_exit_step_pre);
-    assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
     assert(iommu_op_holds(u, c));
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog is IommuMap4k {
         assert(table_op(u, c));
@@ -380,7 +380,7 @@ pub proof fn invariants_implies_iommu_never_blocked(u: KernelU, c: CpuId)
             assert(table_mapping(u, c).dom().contains(prog->IommuMap4k_va_range.view()[prog->IommuMap4k_mapped as int]));
         }
     } else if prog->IommuUnmap4k_unmapped < prog->IommuUnmap4k_iova_range.len {
-        assert(u.process_map[cur_thread(u, c).owning_proc].iommu_table->Some_0.mapping_4k.dom().contains(
+        assert(u.prc_mp[cur_thread(u, c).owning_prc].it->Some_0.mapping_4k.dom().contains(
             prog->IommuUnmap4k_iova_range.view()[prog->IommuUnmap4k_unmapped as int]));
     }
 }

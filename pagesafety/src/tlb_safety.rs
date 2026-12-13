@@ -18,7 +18,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
         !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k();
             let leaf = c.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -32,7 +32,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m();
             let leaf = c.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
@@ -46,7 +46,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
             let tlb = k.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g();
             let leaf = c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
@@ -59,7 +59,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
 {
-    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     let tlb = k.cpu_tlb.spec_index((cpu_id, pcid));
     let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -100,7 +100,7 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_page_at(k: Kernel
     ensures
         ({
             let anchor = pci_bdf_of_did(did);
-            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
             let frame = k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr;
             let page = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view();
             &&& k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().did == Some(did)
@@ -109,7 +109,7 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_page_at(k: Kernel
         }),
 {
     let anchor = pci_bdf_of_did(did);
-    let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+    let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
     assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)) by { reveal(iommu_tlb_wf); };
     k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2);
     process_iommu_root_table_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
@@ -155,23 +155,23 @@ pub proof fn kernel_inv_implies_user_mode_cpu_translates_under_current_process_p
     ensures
         ({
             let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
-            let prc = cpu.current_process->Some_0;
-            let pt = k.prc_mp.spec_index(prc).view().pagetable;
+            let prc = cpu.current_prc->Some_0;
+            let pt = k.prc_mp.spec_index(prc).view().pt_ptr;
             let slot = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
             let st = k.pg_arr.spec_index(page_ptr2page_index(cpu.current_cr3)).view().view().state;
             &&& k.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
             &&& pcid_valid(cpu.current_pcid) && cpu.current_pcid != KERNEL_DEFAULT_PCID
-            &&& cpu.current_process is Some && k.prc_mp.dom().contains(prc) && !k.prc_mp.spec_index(prc).view().zombie
+            &&& cpu.current_prc is Some && k.prc_mp.dom().contains(prc) && !k.prc_mp.spec_index(prc).view().zombie
             &&& k.prc_mp.spec_index(prc).view().pcid == cpu.current_pcid
-            &&& cpu.current_pagetable == Some(pt) && k.pt_mp.dom().contains(pt) && cpu.current_cr3 == k.pt_mp.spec_index(pt).view().higher.cr3
-            &&& slot is Some && slot->Some_0.process_ptr == prc && slot->Some_0.pagetable_ptr == pt
+            &&& cpu.current_pt == Some(pt) && k.pt_mp.dom().contains(pt) && cpu.current_cr3 == k.pt_mp.spec_index(pt).view().higher.cr3
+            &&& slot is Some && slot->Some_0.prc_ptr == prc && slot->Some_0.pt_ptr == pt
             &&& page_ptr_valid(cpu.current_cr3) && st is Allocated4k && st->Allocated4k_state is PageTable
-            &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+            &&& st->Allocated4k_state->PageTable_pt_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
         }),
 {
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
-    let prc = cpu.current_process->Some_0;
-    let pt = k.prc_mp.spec_index(prc).view().pagetable;
+    let prc = cpu.current_prc->Some_0;
+    let pt = k.prc_mp.spec_index(prc).view().pt_ptr;
     cpu_op_wf_at(k.cpu_op.view().view(), k.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(k.thrd_mp, k.cpu_arr, cpu_id); process_cpu_wf_at(k.prc_mp, k.cpu_arr, cpu_id);
     process_objects_wf_at(k.prc_mp, prc); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, prc);
     cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), cpu_id);
@@ -191,62 +191,62 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
         !k.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e[l4i];
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).l4_entries[l4i];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e.dom().contains(l4i) ==> {
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).l4_entries.dom().contains(l4i) ==> {
                 &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l4(l4i) is Some && c.spec_nonempty_l4(l4i)->0.addr == page && c.higher.l3_tables.view().dom().contains(page)
                 &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
-                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& st->Allocated4k_state->PageTable_pt_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
                 &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte[(l4i, l3i)];
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).l3_entries[(l4i, l3i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte.dom().contains((l4i, l3i)) ==> {
-                &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l3(l4i, l3i) is Some && c.spec_nonempty_l3(l4i, l3i)->0.addr == page && c.lower.l2_perms.dom().contains(page)
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).l3_entries.dom().contains((l4i, l3i)) ==> {
+                &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l3(l4i, l3i) is Some && c.spec_nonempty_l3(l4i, l3i)->0.addr == page && c.lower.l2_tables.dom().contains(page)
                 &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
-                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& st->Allocated4k_state->PageTable_pt_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
                 &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
             }
         }),
         ({
-            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+            let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
             let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).pde[(l4i, l3i, l2i)];
+            let page = k.cpu_tlb.structure_cache((cpu_id, pcid)).l2_entries[(l4i, l3i, l2i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.cpu_tlb.structure_cache((cpu_id, pcid)).pde.dom().contains((l4i, l3i, l2i)) ==> {
+            k.cpu_tlb.structure_cache((cpu_id, pcid)).l2_entries.dom().contains((l4i, l3i, l2i)) ==> {
                 &&& k.pt_mp.dom().contains(pt) && c.spec_nonempty_l2(l4i, l3i, l2i) is Some && c.spec_nonempty_l2(l4i, l3i, l2i)->0.addr == page
-                    && c.lower.l1_rev_map.dom().contains(page)
+                    && c.lower.l1_rev_mp.dom().contains(page)
                 &&& page_ptr_valid(page) && st is Allocated4k && st->Allocated4k_state is PageTable
-                &&& st->Allocated4k_state->PageTable_pagetable_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
+                &&& st->Allocated4k_state->PageTable_pt_root == pt && st->Allocated4k_state->PageTable_table_type == PT_TYPE
                 &&& k.pt_mp.dom().contains(other) && whole_pagetable(k.pt_mp, k.pt_lower.view(), other).page_closure().contains(page) ==> other == pt
             }
         }),
 {
-    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
     let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
     let oc = whole_pagetable(k.pt_mp, k.pt_lower.view(), other);
     cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
     if !cache.is_empty() {
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
-        if cache.pml4e.dom().contains(l4i) {
-            let page = cache.pml4e[l4i];
+        if cache.l4_entries.dom().contains(l4i) {
+            let page = cache.l4_entries[l4i];
             c.higher.wf_l4_at(l4i); pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
             if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
         }
-        if cache.pdpte.dom().contains((l4i, l3i)) {
-            let page = cache.pdpte[(l4i, l3i)];
+        if cache.l3_entries.dom().contains((l4i, l3i)) {
+            let page = cache.l3_entries[(l4i, l3i)];
             c.higher.wf_l4_at(l4i); c.l3_links_l2_wf_at(c.spec_nonempty_l4(l4i)->0.addr, l3i); pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
             if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
         }
-        if cache.pde.dom().contains((l4i, l3i, l2i)) {
-            let page = cache.pde[(l4i, l3i, l2i)];
+        if cache.l2_entries.dom().contains((l4i, l3i, l2i)) {
+            let page = cache.l2_entries[(l4i, l3i, l2i)];
             c.higher.wf_l4_at(l4i); c.l3_links_l2_wf_at(c.spec_nonempty_l4(l4i)->0.addr, l3i); c.wf_l2_at(c.spec_nonempty_l3(l4i, l3i)->0.addr, l2i);
             pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, page);
             if k.pt_mp.dom().contains(other) && oc.page_closure().contains(page) { pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, other, page); }
@@ -263,62 +263,62 @@ pub proof fn kernel_inv_implies_iommu_cached_directory_entry_names_table_page_at
     ensures
         ({
             let anchor = pci_bdf_of_did(did);
-            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
             let t = k.it_mp.spec_index(it).view();
-            let page = k.iommu_tlb.structure_cache(did).pml4e[l4i];
+            let page = k.iommu_tlb.structure_cache(did).l4_entries[l4i];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.iommu_tlb.structure_cache(did).pml4e.dom().contains(l4i) ==> {
+            k.iommu_tlb.structure_cache(did).l4_entries.dom().contains(l4i) ==> {
                 &&& k.it_mp.dom().contains(it) && t.did == Some(did)
                 &&& t.spec_resolve_mapping_l4(l4i) is Some && t.spec_resolve_mapping_l4(l4i)->0.addr == page && t.l3_tables.view().dom().contains(page)
-                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pt_root == it
                 &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
             }
         }),
         ({
             let anchor = pci_bdf_of_did(did);
-            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
             let t = k.it_mp.spec_index(it).view();
-            let page = k.iommu_tlb.structure_cache(did).pdpte[(l4i, l3i)];
+            let page = k.iommu_tlb.structure_cache(did).l3_entries[(l4i, l3i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.iommu_tlb.structure_cache(did).pdpte.dom().contains((l4i, l3i)) ==> {
+            k.iommu_tlb.structure_cache(did).l3_entries.dom().contains((l4i, l3i)) ==> {
                 &&& k.it_mp.dom().contains(it) && t.did == Some(did)
                 &&& t.spec_resolve_mapping_l3(l4i, l3i) is Some && t.spec_resolve_mapping_l3(l4i, l3i)->0.addr == page && t.l2_tables.view().dom().contains(page)
-                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pt_root == it
                 &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
             }
         }),
         ({
             let anchor = pci_bdf_of_did(did);
-            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+            let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
             let t = k.it_mp.spec_index(it).view();
-            let page = k.iommu_tlb.structure_cache(did).pde[(l4i, l3i, l2i)];
+            let page = k.iommu_tlb.structure_cache(did).l2_entries[(l4i, l3i, l2i)];
             let st = k.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state;
-            k.iommu_tlb.structure_cache(did).pde.dom().contains((l4i, l3i, l2i)) ==> {
+            k.iommu_tlb.structure_cache(did).l2_entries.dom().contains((l4i, l3i, l2i)) ==> {
                 &&& k.it_mp.dom().contains(it) && t.did == Some(did)
                 &&& t.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && t.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == page && t.l1_tables.view().dom().contains(page)
-                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+                &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pt_root == it
                 &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
             }
         }),
 {
     let irt = k.irt.view();
     let anchor = pci_bdf_of_did(did);
-    let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+    let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
     let t = k.it_mp.spec_index(it).view();
     let cache = k.iommu_tlb.structure_cache(did);
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
     if !cache.is_empty() {
         irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
         iommu_table_objects_wf_at(k.it_mp, it);
-        if cache.pml4e.dom().contains(l4i) {
-            t.wf_l4_at(l4i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pml4e[l4i]);
+        if cache.l4_entries.dom().contains(l4i) {
+            t.wf_l4_at(l4i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.l4_entries[l4i]);
         }
-        if cache.pdpte.dom().contains((l4i, l3i)) {
-            t.wf_l4_at(l4i); t.wf_l3_at(t.l4_entry(l4i).addr, l3i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pdpte[(l4i, l3i)]);
+        if cache.l3_entries.dom().contains((l4i, l3i)) {
+            t.wf_l4_at(l4i); t.wf_l3_at(t.l4_entry(l4i).addr, l3i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.l3_entries[(l4i, l3i)]);
         }
-        if cache.pde.dom().contains((l4i, l3i, l2i)) {
+        if cache.l2_entries.dom().contains((l4i, l3i, l2i)) {
             t.wf_l4_at(l4i); t.wf_l3_at(t.l4_entry(l4i).addr, l3i); t.wf_l2_at(t.l3_entry(t.l4_entry(l4i).addr, l3i).addr, l2i);
-            iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pde[(l4i, l3i, l2i)]);
+            iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.l2_entries[(l4i, l3i, l2i)]);
         }
     }
 }
@@ -332,20 +332,20 @@ pub proof fn kernel_inv_implies_cached_context_entry_names_table_root_at(k: Kern
     ensures
         ({
             let prc = k.irt.view().spec_index_owner(bdf.0, bdf.1, bdf.2)->Some_0;
-            let it = k.prc_mp.spec_index(prc).view().iommu_table->Some_0;
+            let it = k.prc_mp.spec_index(prc).view().it_ptr->Some_0;
             let root = k.iommu_tlb.context_cache()[bdf].0;
             let st = k.pg_arr.spec_index(page_ptr2page_index(root)).view().view().state;
             &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
             &&& k.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(root) && k.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)
-            &&& k.prc_mp.dom().contains(prc) && k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().proc_ptr == prc
+            &&& k.prc_mp.dom().contains(prc) && k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().prc_ptr == prc
             &&& k.it_mp.spec_index(it).view().cr3 == root && k.it_mp.spec_index(it).view().did == Some(k.iommu_tlb.context_cache()[bdf].1)
-            &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pagetable_root == it
+            &&& st is Allocated4k && st->Allocated4k_state is PageTable && st->Allocated4k_state->PageTable_pt_root == it
             &&& st->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
         }),
 {
     let irt = k.irt.view();
     let prc = irt.spec_index_owner(bdf.0, bdf.1, bdf.2)->Some_0;
-    let it = k.prc_mp.spec_index(prc).view().iommu_table->Some_0;
+    let it = k.prc_mp.spec_index(prc).view().it_ptr->Some_0;
     assert(pci_bdf_valid(bdf.0, bdf.1, bdf.2) && irt.spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].0)
         && irt.spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, bdf.0, bdf.1, bdf.2);

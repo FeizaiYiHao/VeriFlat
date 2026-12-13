@@ -8,9 +8,9 @@ verus! {
 /// Cpu `c` is neither inside a kernel step nor off, and `s` goes through a writable translation of its current process's
 /// PCID, which is not the default PCID and keys a TLB of `c`, and lies inside its page.
 pub open spec fn store_covered(u: KernelU, c: CpuId, s: PendingStore) -> bool {
-    let cpu = u.cpu_array[c as int];
+    let cpu = u.cpu_arr[c as int];
     &&& !(cpu.op is InStep) && !(cpu.op is Off)
-    &&& cpu.current_process is Some && u.process_map[cpu.current_process->Some_0].pcid == s.pcid
+    &&& cpu.current_prc is Some && u.prc_mp[cpu.current_prc->Some_0].pcid == s.pcid
     &&& s.pcid != KERNEL_DEFAULT_PCID
     &&& u.cpu_tlb.dom().contains((c, s.pcid)) && tlb_writable_at(u.cpu_tlb[(c, s.pcid)], s.size, s.base_va, s.frame)
     &&& 0 < s.bytes.len() && s.offset + s.bytes.len() <= page_size_bytes(s.size)
@@ -30,8 +30,8 @@ pub proof fn cpu_view_kept_implies_store_covered(u: KernelU, u2: KernelU, c: Cpu
     ensures store_covered(u2, c, s),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let p = u.cpu_array[c as int].current_process->Some_0;
-    assert(u.process_map.dom().contains(p) && u2.process_map.dom().contains(p));
+    let p = u.cpu_arr[c as int].current_prc->Some_0;
+    assert(u.prc_mp.dom().contains(p) && u2.prc_mp.dom().contains(p));
     assert(u2.cpu_tlb[(c, s.pcid)] == u.cpu_tlb[(c, s.pcid)]);
 }
 
@@ -66,19 +66,19 @@ pub proof fn current_tlb_matches_present_implies_fill_keeps_cached_translations(
 {
     if l is CpuTlbFilled && l->CpuTlbFilled_pcid != KERNEL_DEFAULT_PCID {
         let (c, pcid, added) = (l->CpuTlbFilled_cpu_id, l->CpuTlbFilled_pcid, l->CpuTlbFilled_added);
-        let p = u.cpu_array[c as int].current_process;
+        let p = u.cpu_arr[c as int].current_prc;
         let tlb = u.cpu_tlb[(c, pcid)];
         reveal(kernel_u_cpu_tlb_filled_step);
         reveal(kernel_u_current_tlb_matches_present_wf);
-        if p is Some && u.process_map.dom().contains(p->Some_0) && u.process_map[p->Some_0].pcid == pcid && u.process_map[p->Some_0].pagetable is Some {
+        if p is Some && u.prc_mp.dom().contains(p->Some_0) && u.prc_mp[p->Some_0].pcid == pcid && u.prc_mp[p->Some_0].pt is Some {
             assert forall|va: VAddr| #![trigger added.tlb_4k[va]] tlb.tlb_4k.dom().contains(va) && added.tlb_4k.dom().contains(va) implies added.tlb_4k[va] == tlb.tlb_4k[va] by {
-                assert(added.tlb_4k().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k[va], u.process_map[p->Some_0].pagetable->Some_0.mapping_4k[va]));
+                assert(added.tlb_4k().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k[va], u.prc_mp[p->Some_0].pt->Some_0.mapping_4k[va]));
             };
             assert forall|va: VAddr| #![trigger added.tlb_2m[va]] tlb.tlb_2m.dom().contains(va) && added.tlb_2m.dom().contains(va) implies added.tlb_2m[va] == tlb.tlb_2m[va] by {
-                assert(added.tlb_2m().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m[va], u.process_map[p->Some_0].pagetable->Some_0.mapping_2m[va]));
+                assert(added.tlb_2m().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m[va], u.prc_mp[p->Some_0].pt->Some_0.mapping_2m[va]));
             };
             assert forall|va: VAddr| #![trigger added.tlb_1g[va]] tlb.tlb_1g.dom().contains(va) && added.tlb_1g.dom().contains(va) implies added.tlb_1g[va] == tlb.tlb_1g[va] by {
-                assert(added.tlb_1g().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g[va], u.process_map[p->Some_0].pagetable->Some_0.mapping_1g[va]));
+                assert(added.tlb_1g().dom().contains(va)); assert(spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g[va], u.prc_mp[p->Some_0].pt->Some_0.mapping_1g[va]));
             };
         }
     }
@@ -97,7 +97,7 @@ pub proof fn kernel_step_implies_store_buffers_covered(old: MemState, new: MemSt
         assert forall|c: CpuId, j: int| #![trigger new.bufs[c as int][j]] index_valid(NUM_CPUS, c) && 0 <= j < new.bufs[c as int].len() implies store_covered(new.u, c, new.bufs[c as int][j]) by {
             let s = old.bufs[c as int][j];
             assert(store_covered(old.u, c, s));
-            assert(new.u.cpu_array[c as int].current_process == old.u.cpu_array[c as int].current_process);
+            assert(new.u.cpu_arr[c as int].current_prc == old.u.cpu_arr[c as int].current_prc);
             if l is CpuTlbFilled { fill_keeps_cached_translations_implies_writable_kept(old.u, l, s, c); }
         };
     } else {
@@ -156,7 +156,7 @@ pub proof fn mem_behavior_implies_store_buffers_covered(b: Execution<MemSnap>, i
 
 /// A cpu inside a kernel step or off has an empty buffer.
 pub proof fn store_buffers_covered_implies_kernel_or_off_buffer_empty(st: MemState, c: CpuId)
-    requires store_buffers_covered(st), index_valid(NUM_CPUS, c), st.u.cpu_array[c as int].op is InStep || st.u.cpu_array[c as int].op is Off,
+    requires store_buffers_covered(st), index_valid(NUM_CPUS, c), st.u.cpu_arr[c as int].op is InStep || st.u.cpu_arr[c as int].op is Off,
     ensures st.bufs[c as int].len() == 0,
 { if st.bufs[c as int].len() > 0 { assert(store_covered(st.u, c, st.bufs[c as int][0])); } }
 

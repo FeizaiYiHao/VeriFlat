@@ -59,8 +59,8 @@ pub(super) fn release_new_container_publish_staging(
             #![trigger funding_page_lock_perms.dom().contains(pg_ptr)]
             funding_page_lock_perms.dom().contains(pg_ptr) ==> {
                 &&& page_ptr_valid(pg_ptr)
-                &&& old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(pages_4k.view().spec_index(0)), state: FreePageAllocatorState::GlobalList })
-                &&& old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == container_page
+                &&& old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(pages_4k.view().spec_index(0)), state: FreePageAllocatorState::GlobalList })
+                &&& old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == container_page
                 &&& typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                 &&& funding_page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                 &&& funding_page_lock_perms.spec_index(pg_ptr).thread_id() == old(lctx).thread_id()

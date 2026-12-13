@@ -14,12 +14,12 @@ verus! {
 /// write-locked and holds its thread, so this keeps every cpu inside. A cpu in its offline-check window holds no thread,
 /// which other cpus may lock and mark.
 pub open spec fn cpu_kept(u: KernelU, u2: KernelU, x: CpuId) -> bool {
-    (u.cpu_array[x as int].lock_state is WriteLocked || u2.cpu_array[x as int].lock_state is WriteLocked) ==> {
-        &&& u2.cpu_array[x as int] == u.cpu_array[x as int]
-        &&& u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x).syscall_progress == cur_thread(u, x).syscall_progress
-        &&& u.cpu_array[x as int].current_thread is Some && (cur_thread(u, x).syscall_progress is Some || cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x }))
+    (u.cpu_arr[x as int].lock_state is WriteLocked || u2.cpu_arr[x as int].lock_state is WriteLocked) ==> {
+        &&& u2.cpu_arr[x as int] == u.cpu_arr[x as int]
+        &&& u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).syscall_progress == cur_thread(u, x).syscall_progress
+        &&& u.cpu_arr[x as int].current_thrd is Some && (cur_thread(u, x).syscall_progress is Some || cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x }))
             ==> cur_thread(u2, x) == cur_thread(u, x)
-        &&& u.cpu_array[x as int].current_thread is Some && cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x })
+        &&& u.cpu_arr[x as int].current_thrd is Some && cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x })
             ==> cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: x })
     }
 }
@@ -28,8 +28,8 @@ pub open spec fn cpu_kept(u: KernelU, u2: KernelU, x: CpuId) -> bool {
 /// step, the only stretch in which a write-locked cpu does not write-hold its running thread.
 pub open spec fn cpu_unbound(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is None || cur_thread(u, c).lock_state != (LockStateU::WriteLocked { writer: c })
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is None || cur_thread(u, c).lock_state != (LockStateU::WriteLocked { writer: c })
 }
 
 /// Every cpu but `d` is kept.
@@ -38,38 +38,38 @@ pub open spec fn others_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 }
 
 /// `c` is not write-locked, so it is inside no syscall.
-pub open spec fn cpu_outside(u: KernelU, c: CpuId) -> bool { !(u.cpu_array[c as int].lock_state is WriteLocked) }
+pub open spec fn cpu_outside(u: KernelU, c: CpuId) -> bool { !(u.cpu_arr[c as int].lock_state is WriteLocked) }
 
 /// A container, process, or endpoint that a cpu other than `d` write-holds keeps its lock, and a PCID allocator that a cpu
 /// other than `d` write-holds keeps its lock and its free PCIDs.
 pub open spec fn foreign_holds_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) && u.container_map[ctn].pcid_allocator_lock is WriteLocked
-        && u.container_map[ctn].pcid_allocator_lock->WriteLocked_writer != d ==> u2.container_map[ctn].pcid_allocator_lock == u.container_map[ctn].pcid_allocator_lock
-            && u2.container_map[ctn].free_pcids == u.container_map[ctn].free_pcids
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) && u.container_map[ctn].lock_state is WriteLocked
-        && u.container_map[ctn].lock_state->WriteLocked_writer != d ==> u2.container_map[ctn].lock_state == u.container_map[ctn].lock_state
-    &&& forall|prc: RwLockProcessPtr| #![trigger u2.process_map[prc]] u.process_map.dom().contains(prc) && u.process_map[prc].lock_state is WriteLocked
-        && u.process_map[prc].lock_state->WriteLocked_writer != d ==> u2.process_map[prc].lock_state == u.process_map[prc].lock_state
-    &&& forall|ep: RwLockEndpointPtr| #![trigger u2.endpoint_map[ep]] u.endpoint_map.dom().contains(ep) && u.endpoint_map[ep].lock_state is WriteLocked
-        && u.endpoint_map[ep].lock_state->WriteLocked_writer != d ==> u2.endpoint_map[ep].lock_state == u.endpoint_map[ep].lock_state
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) && u.container_map[ctn].cpu_set_lock is WriteLocked
-        && u.container_map[ctn].cpu_set_lock->WriteLocked_writer != d ==> u2.container_map[ctn].cpu_set_lock == u.container_map[ctn].cpu_set_lock
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].pcid_allc_lock is WriteLocked
+        && u.ctn_mp[ctn].pcid_allc_lock->WriteLocked_writer != d ==> u2.ctn_mp[ctn].pcid_allc_lock == u.ctn_mp[ctn].pcid_allc_lock
+            && u2.ctn_mp[ctn].free_pcids == u.ctn_mp[ctn].free_pcids
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].lock_state is WriteLocked
+        && u.ctn_mp[ctn].lock_state->WriteLocked_writer != d ==> u2.ctn_mp[ctn].lock_state == u.ctn_mp[ctn].lock_state
+    &&& forall|prc: RwLockProcessPtr| #![trigger u2.prc_mp[prc]] u.prc_mp.dom().contains(prc) && u.prc_mp[prc].lock_state is WriteLocked
+        && u.prc_mp[prc].lock_state->WriteLocked_writer != d ==> u2.prc_mp[prc].lock_state == u.prc_mp[prc].lock_state
+    &&& forall|ep: RwLockEndpointPtr| #![trigger u2.edp_mp[ep]] u.edp_mp.dom().contains(ep) && u.edp_mp[ep].lock_state is WriteLocked
+        && u.edp_mp[ep].lock_state->WriteLocked_writer != d ==> u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_lock is WriteLocked
+        && u.ctn_mp[ctn].cpu_set_lock->WriteLocked_writer != d ==> u2.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock
 }
 
 /// The step changes no container, process, endpoint, or PCID allocator lock, no free PCID, and no write-held cpu set lock.
 pub open spec fn object_locks_same(u: KernelU, u2: KernelU) -> bool {
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.container_map[ctn]] u.container_map.dom().contains(ctn) ==> u2.container_map[ctn].lock_state == u.container_map[ctn].lock_state
-        && u2.container_map[ctn].pcid_allocator_lock == u.container_map[ctn].pcid_allocator_lock && u2.container_map[ctn].free_pcids == u.container_map[ctn].free_pcids
-        && (u.container_map[ctn].cpu_set_lock is WriteLocked ==> u2.container_map[ctn].cpu_set_lock == u.container_map[ctn].cpu_set_lock)
-    &&& forall|prc: RwLockProcessPtr| #![trigger u2.process_map[prc]] u.process_map.dom().contains(prc) ==> u2.process_map[prc].lock_state == u.process_map[prc].lock_state
-    &&& forall|ep: RwLockEndpointPtr| #![trigger u2.endpoint_map[ep]] u.endpoint_map.dom().contains(ep) ==> u2.endpoint_map[ep].lock_state == u.endpoint_map[ep].lock_state
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) ==> u2.ctn_mp[ctn].lock_state == u.ctn_mp[ctn].lock_state
+        && u2.ctn_mp[ctn].pcid_allc_lock == u.ctn_mp[ctn].pcid_allc_lock && u2.ctn_mp[ctn].free_pcids == u.ctn_mp[ctn].free_pcids
+        && (u.ctn_mp[ctn].cpu_set_lock is WriteLocked ==> u2.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock)
+    &&& forall|prc: RwLockProcessPtr| #![trigger u2.prc_mp[prc]] u.prc_mp.dom().contains(prc) ==> u2.prc_mp[prc].lock_state == u.prc_mp[prc].lock_state
+    &&& forall|ep: RwLockEndpointPtr| #![trigger u2.edp_mp[ep]] u.edp_mp.dom().contains(ep) ==> u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state
 }
 
 /// The step changes no pagetable lock, window lock, 4K, 2M or 1G mapping, or IOMMU 4K mapping, and creates or removes no
 /// pagetable.
 pub open spec fn tables_kept(u: KernelU, u2: KernelU) -> bool {
     &&& forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] table_view(u2, p) == table_view(u, p)
-    &&& forall|p: RwLockProcessPtr| #![trigger u2.process_map[p]] table_maps(u2, p) == table_maps(u, p)
+    &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] table_maps(u2, p) == table_maps(u, p)
 }
 
 /// The frame of a one-step syscall of `d`: every other cpu, every lock, and every pagetable are kept, and `d` is outside
@@ -84,7 +84,7 @@ pub open spec fn single_step_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 
 /// After the step `d` is outside, or runs inside its kernel step, or kept the mode it had inside.
 pub open spec fn op_in_step_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    !cpu_outside(u2, d) ==> u2.cpu_array[d as int].op is InStep || (!cpu_outside(u, d) && u2.cpu_array[d as int].op == u.cpu_array[d as int].op)
+    !cpu_outside(u2, d) ==> u2.cpu_arr[d as int].op is InStep || (!cpu_outside(u, d) && u2.cpu_arr[d as int].op == u.cpu_arr[d as int].op)
 }
 
 /// A step that changes no lock gives up no foreign hold.

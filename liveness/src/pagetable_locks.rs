@@ -27,8 +27,8 @@ pub open spec fn table_op_progress(p: SyscallProgress) -> bool {
 /// records the call's progress.
 pub open spec fn table_op(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
-    &&& u.cpu_array[c as int].lock_state is WriteLocked
-    &&& u.cpu_array[c as int].current_thread is Some
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].current_thrd is Some
     &&& cur_thread(u, c).syscall_progress is Some
     &&& table_op_progress(cur_thread(u, c).syscall_progress->Some_0)
 }
@@ -57,28 +57,28 @@ pub open spec fn ipc_pages_peer(u: KernelU, c: CpuId) -> RwLockThreadPtr {
 }
 
 /// The pages rendezvous on `c` sends: its peer was dequeued while receiving.
-pub open spec fn ipc_pages_sends(u: KernelU, c: CpuId) -> bool { u.thread_map[ipc_pages_peer(u, c)].state->IPC_TRANSIT_wait is Receive }
+pub open spec fn ipc_pages_sends(u: KernelU, c: CpuId) -> bool { u.thrd_mp[ipc_pages_peer(u, c)].state->IPC_TRANSIT_wait is Receive }
 
 /// The process the pages rendezvous on `c` shares from: the sender's.
 pub open spec fn ipc_pages_source(u: KernelU, c: CpuId) -> RwLockProcessPtr {
-    if ipc_pages_sends(u, c) { cur_thread(u, c).owning_proc } else { u.thread_map[ipc_pages_peer(u, c)].owning_proc }
+    if ipc_pages_sends(u, c) { cur_thread(u, c).owning_prc } else { u.thrd_mp[ipc_pages_peer(u, c)].owning_prc }
 }
 
 /// The process the pages rendezvous on `c` shares into: the receiver's.
 pub open spec fn ipc_pages_target(u: KernelU, c: CpuId) -> RwLockProcessPtr {
-    if ipc_pages_sends(u, c) { u.thread_map[ipc_pages_peer(u, c)].owning_proc } else { cur_thread(u, c).owning_proc }
+    if ipc_pages_sends(u, c) { u.thrd_mp[ipc_pages_peer(u, c)].owning_prc } else { cur_thread(u, c).owning_prc }
 }
 
 /// The process `share_caller_4k` on `c` shares into: its recorded caller's.
-pub open spec fn pager_target(u: KernelU, c: CpuId) -> RwLockProcessPtr { u.thread_map[cur_thread(u, c).caller->Some_0].owning_proc }
+pub open spec fn pager_target(u: KernelU, c: CpuId) -> RwLockProcessPtr { u.thrd_mp[cur_thread(u, c).caller->Some_0].owning_prc }
 
 /// The process whose pagetable `c` works on, or, sharing, shares from: the recorded caller's inside `unmap_caller_4k`, the
 /// sender's inside a pages rendezvous, and the running thread's otherwise.
 pub open spec fn table_proc(u: KernelU, c: CpuId) -> RwLockProcessPtr {
     let p = table_progress(u, c);
-    if p is UnmapCaller4k { u.thread_map[cur_thread(u, c).caller->Some_0].owning_proc }
+    if p is UnmapCaller4k { u.thrd_mp[cur_thread(u, c).caller->Some_0].owning_prc }
     else if p is IpcPages || p is Share4k && p->Share4k_origin is IpcPages { ipc_pages_source(u, c) }
-    else { cur_thread(u, c).owning_proc }
+    else { cur_thread(u, c).owning_prc }
 }
 
 /// The 4K range `c` records in the table of `table_proc`: its range, the 4K pages of a 2M or 1G range, the one page of a BAR
@@ -138,7 +138,7 @@ pub open spec fn table_windows_required(u: KernelU, c: CpuId) -> bool {
 /// page tables.
 pub open spec fn sharer_progress(p: SyscallProgress) -> bool {
     ||| p is NewProcess || p is NewContainer || p is Share4k
-    ||| p is IpcPages && (p->IpcPages_tables is Read || p->IpcPages_tables is Fill) && p->IpcPages_released is None
+    ||| p is IpcPages && (p->IpcPages_phase is Read || p->IpcPages_phase is Fill) && p->IpcPages_result is None
 }
 
 /// `x` holds two page tables across steps: it is inside `new_process` or `new_container` (`creation_sharer`), inside
@@ -146,8 +146,8 @@ pub open spec fn sharer_progress(p: SyscallProgress) -> bool {
 /// tables (`ipc_pages_tables_holder`). It read-holds its source table and write-holds or reads the table it shares into.
 pub open spec fn table_sharer(u: KernelU, x: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, x)
-    &&& u.cpu_array[x as int].lock_state is WriteLocked
-    &&& u.cpu_array[x as int].current_thread is Some
+    &&& u.cpu_arr[x as int].lock_state is WriteLocked
+    &&& u.cpu_arr[x as int].current_thrd is Some
     &&& cur_thread(u, x).syscall_progress is Some
     &&& sharer_progress(table_progress(u, x))
 }
@@ -184,7 +184,7 @@ pub open spec fn sharer_into_child_container(u: KernelU, x: CpuId) -> bool {
 }
 
 /// The child container sharer `x` has published.
-pub open spec fn sharer_child_container(u: KernelU, x: CpuId) -> RwLockContainerPtr { table_progress(u, x)->Share4k_origin->NewContainer_0.child_container->Some_0 }
+pub open spec fn sharer_child_container(u: KernelU, x: CpuId) -> RwLockContainerPtr { table_progress(u, x)->Share4k_origin->NewContainer_0.child_ctn->Some_0 }
 
 /// The process sharer `x` shares into, if any: the published child of a creation, the root process of a published child
 /// container, the receiver of a pages rendezvous, or a pager's caller.
@@ -194,18 +194,18 @@ pub open spec fn sharer_child(u: KernelU, x: CpuId) -> Option<RwLockProcessPtr> 
     else if p is Share4k {
         match p->Share4k_origin {
             Share4kOrigin::NewProcess(r) => r.child,
-            Share4kOrigin::NewContainer(r) => if u.container_map.dom().contains(r.child_container->Some_0) { Some(u.container_map[r.child_container->Some_0].root_process) } else { None },
+            Share4kOrigin::NewContainer(r) => if u.ctn_mp.dom().contains(r.child_ctn->Some_0) { Some(u.ctn_mp[r.child_ctn->Some_0].root_prc) } else { None },
             Share4kOrigin::IpcPages { peer } => Some(ipc_pages_target(u, x)),
             Share4kOrigin::ShareCaller4k => Some(pager_target(u, x)),
         }
     } else { None }
 }
 
-pub open spec fn table_present(u: KernelU, p: RwLockProcessPtr) -> bool { u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some }
+pub open spec fn table_present(u: KernelU, p: RwLockProcessPtr) -> bool { u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some }
 
-pub open spec fn table_lock(u: KernelU, p: RwLockProcessPtr) -> LockStateU { u.process_map[p].pagetable->Some_0.lock_state }
+pub open spec fn table_lock(u: KernelU, p: RwLockProcessPtr) -> LockStateU { u.prc_mp[p].pt->Some_0.lock_state }
 
-pub open spec fn table_windows(u: KernelU, p: RwLockProcessPtr) -> Map<WindowVa, LockStateU> { u.process_map[p].pagetable->Some_0.pagetable_window_locks }
+pub open spec fn table_windows(u: KernelU, p: RwLockProcessPtr) -> Map<WindowVa, LockStateU> { u.prc_mp[p].pt->Some_0.pt_window_locks }
 
 /// What the lock invariants read of process `p`.
 pub open spec fn table_view(u: KernelU, p: RwLockProcessPtr) -> (bool, LockStateU, Map<WindowVa, LockStateU>) { (table_present(u, p), table_lock(u, p), table_windows(u, p)) }
@@ -225,8 +225,8 @@ pub open spec fn window_held_by_op(u: KernelU, p: RwLockProcessPtr, w: WindowVa)
 /// `x` is inside `kill_process` at a reclaim or quota stage, where it write-holds its target's page table.
 pub open spec fn table_killer(u: KernelU, x: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, x)
-    &&& u.cpu_array[x as int].lock_state is WriteLocked
-    &&& u.cpu_array[x as int].current_thread is Some
+    &&& u.cpu_arr[x as int].lock_state is WriteLocked
+    &&& u.cpu_arr[x as int].current_thrd is Some
     &&& cur_thread(u, x).syscall_progress is Some
     &&& {
         let prog = cur_thread(u, x).syscall_progress->Some_0;
@@ -240,9 +240,9 @@ pub open spec fn table_killer(u: KernelU, x: CpuId) -> bool {
 /// The target whose page table killer `x` holds.
 pub open spec fn table_killer_proc(u: KernelU, x: CpuId) -> RwLockProcessPtr {
     let prog = cur_thread(u, x).syscall_progress->Some_0;
-    if prog is KillProcess { prog->KillProcess_process }
-    else if prog is KillContainer { prog->KillContainer_stage->Process_process }
-    else { cur_thread(u, x).owning_proc }
+    if prog is KillProcess { prog->KillProcess_prc_ptr }
+    else if prog is KillContainer { prog->KillContainer_stage->Process_prc_ptr }
+    else { cur_thread(u, x).owning_prc }
 }
 
 /// Lock holder consistency of process `p`: the writer of its pagetable is a table op on `p` that fills it or writes it for
@@ -272,15 +272,15 @@ pub open spec fn reader_ok(u: KernelU, p: RwLockProcessPtr, x: CpuId) -> bool {
 pub open spec fn cpu_refs_held(u: KernelU, c: CpuId) -> bool {
     &&& table_op(u, c) && table_progress(u, c) is UnmapCaller4k || pager_sharer(u, c) ==> {
         let f = cur_thread(u, c).caller->Some_0;
-        &&& cur_thread(u, c).caller is Some && u.thread_map.dom().contains(f)
-        &&& u.thread_map[f].lock_state == (LockStateU::WriteLocked { writer: c })
-        &&& u.thread_map[f].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+        &&& cur_thread(u, c).caller is Some && u.thrd_mp.dom().contains(f)
+        &&& u.thrd_mp[f].lock_state == (LockStateU::WriteLocked { writer: c })
+        &&& u.thrd_mp[f].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
     }
     &&& ipc_pages_tables_holder(u, c) ==> {
         let peer = ipc_pages_peer(u, c);
-        &&& u.thread_map.dom().contains(peer)
-        &&& u.thread_map[peer].lock_state == (LockStateU::WriteLocked { writer: c })
-        &&& u.thread_map[peer].state is IPC_TRANSIT
+        &&& u.thrd_mp.dom().contains(peer)
+        &&& u.thrd_mp[peer].lock_state == (LockStateU::WriteLocked { writer: c })
+        &&& u.thrd_mp[peer].state is IPC_TRANSIT
     }
 }
 
@@ -307,11 +307,11 @@ pub open spec fn sharer_holds_tables(u: KernelU, c: CpuId) -> bool {
 pub open spec fn sharer_payer(u: KernelU, c: CpuId) -> RwLockThreadPtr {
     if pager_sharer(u, c) { cur_thread(u, c).caller->Some_0 }
     else if ipc_pages_sends(u, c) { ipc_pages_peer(u, c) }
-    else { u.cpu_array[c as int].current_thread->Some_0 }
+    else { u.cpu_arr[c as int].current_thrd->Some_0 }
 }
 
 /// The 4K quota of `sharer_payer`.
-pub open spec fn sharer_payer_quota(u: KernelU, c: CpuId) -> usize { u.thread_map[sharer_payer(u, c)].quota_4k }
+pub open spec fn sharer_payer_quota(u: KernelU, c: CpuId) -> usize { u.thrd_mp[sharer_payer(u, c)].quota_4k }
 
 /// A sharer that downgrades (a pager or a pages rendezvous) has shared at most its range, and nothing while it still
 /// write-holds the table it shares into; holding windows and reading that table it finds every 2M window of its target range
@@ -326,7 +326,7 @@ pub open spec fn downgrader_fill_ok(u: KernelU, c: CpuId) -> bool {
         ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c))
     &&& sharer_downgrades(u, c) && prog is Share4k && table_lock(u, ch) is WriteLocked
         ==> pagetable_range_windows_exist(table_windows(u, ch), sharer_target_range(u, c)) || sharer_payer_quota(u, c) > 0
-    &&& prog is IpcPages ==> (table_lock(u, ch) is WriteLocked <==> prog->IpcPages_tables is Fill)
+    &&& prog is IpcPages ==> (table_lock(u, ch) is WriteLocked <==> prog->IpcPages_phase is Fill)
 }
 
 /// A downgrading sharer `c` keeps how much it has shared and the quota of its payer.
@@ -354,13 +354,13 @@ pub open spec fn sharer_vas(u: KernelU, c: CpuId) -> bool {
     let ch = sharer_child(u, c)->Some_0;
     &&& !(table_progress(u, c) is IpcPages) ==> forall|k: int| #![trigger r.view()[k]] sharer_shared(u, c) <= k < r.len ==> table_mapping(u, c).dom().contains(r.view()[k])
     &&& !(table_progress(u, c) is IpcPages) && sharer_child(u, c) is Some ==> forall|k: int| #![trigger rt.view()[k]] sharer_shared(u, c) <= k < r.len
-        ==> !u.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k])
+        ==> !u.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k])
 }
 
 /// Every creation sharer write-holds the process of the child it has published.
 pub open spec fn sharer_children_held(u: KernelU) -> bool {
     forall|c: CpuId| #![trigger table_sharer(u, c)] table_sharer(u, c) && creation_sharer(u, c) && sharer_child(u, c) is Some
-        ==> u.process_map[sharer_child(u, c)->Some_0].lock_state == (LockStateU::WriteLocked { writer: c })
+        ==> u.prc_mp[sharer_child(u, c)->Some_0].lock_state == (LockStateU::WriteLocked { writer: c })
 }
 
 /// The table op `c` keeps its thread write-locked and, holding windows, a well-formed non-empty range, and its progress is in
@@ -409,10 +409,10 @@ pub open spec fn op_holds_range_windows(u: KernelU, c: CpuId) -> bool {
 }
 
 /// The 4K mapping of the pagetable `c` works on.
-pub open spec fn table_mapping(u: KernelU, c: CpuId) -> Map<VAddr, MapEntry> { u.process_map[table_proc(u, c)].pagetable->Some_0.mapping_4k }
+pub open spec fn table_mapping(u: KernelU, c: CpuId) -> Map<VAddr, MapEntry> { u.prc_mp[table_proc(u, c)].pt->Some_0.mapping_4k }
 
 /// The pagetable `c` works on.
-pub open spec fn table_pagetable(u: KernelU, c: CpuId) -> PageTableU { u.process_map[table_proc(u, c)].pagetable->Some_0 }
+pub open spec fn table_pagetable(u: KernelU, c: CpuId) -> PageTableU { u.prc_mp[table_proc(u, c)].pt->Some_0 }
 
 /// The pages the table op `c` has still to map are free for its leaf, and those it has still to clear are mapped to RAM;
 /// an IOMMU map's pages still to map are mapped to RAM in the pagetable and unmapped in the IOMMU table.
@@ -435,7 +435,7 @@ pub open spec fn table_op_vas(u: KernelU, c: CpuId) -> bool {
         ==> pt.mapping_1g.dom().contains(prog->Unmap1g_range.view()[k])
     &&& prog is IommuMap4k ==> forall|k: int| #![trigger prog->IommuMap4k_va_range.view()[k]] prog->IommuMap4k_mapped <= k < prog->IommuMap4k_va_range.len
         ==> table_mapping(u, c).dom().contains(prog->IommuMap4k_va_range.view()[k]) && !table_mapping(u, c)[prog->IommuMap4k_va_range.view()[k]].is_io
-            && !u.process_map[table_proc(u, c)].iommu_table->Some_0.mapping_4k.dom().contains(prog->IommuMap4k_iova_range.view()[k])
+            && !u.prc_mp[table_proc(u, c)].it->Some_0.mapping_4k.dom().contains(prog->IommuMap4k_iova_range.view()[k])
 }
 
 /// VA progress of every cpu inside.
@@ -495,22 +495,22 @@ pub open spec fn window_kept_or_new(u: KernelU, u2: KernelU, d: CpuId, p: RwLock
 
 /// The mappings the VA progress reads of process `p`: its pagetable's 4K, 2M and 1G mappings and its IOMMU table's 4K mapping.
 pub open spec fn table_maps(u: KernelU, p: RwLockProcessPtr) -> (Map<VAddr, MapEntry>, Map<VAddr, MapEntry>, Map<VAddr, MapEntry>, Map<VAddr, MapEntry>) {
-    let pt = u.process_map[p].pagetable->Some_0;
-    (pt.mapping_4k, pt.mapping_2m, pt.mapping_1g, u.process_map[p].iommu_table->Some_0.mapping_4k)
+    let pt = u.prc_mp[p].pt->Some_0;
+    (pt.mapping_4k, pt.mapping_2m, pt.mapping_1g, u.prc_mp[p].it->Some_0.mapping_4k)
 }
 
 /// What the status of a cpu other than `d` reads beyond its own entry and running thread stays: a thread that a cpu other
 /// than `d` write-holds and that runs nowhere keeps its lock, process, and state; a cpu other than `d` sharing into a child
 /// container finds it in the container map exactly when it was, with the same root process; and the user-VA bound stays.
 pub open spec fn holder_refs_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& forall|t: RwLockThreadPtr| #![trigger u2.thread_map[t]] u.thread_map.dom().contains(t) && u.thread_map[t].lock_state is WriteLocked
-        && u.thread_map[t].lock_state->WriteLocked_writer != d && !(u.thread_map[t].state is RUNNING)
-        ==> u2.thread_map.dom().contains(t) && u2.thread_map[t].lock_state == u.thread_map[t].lock_state && u2.thread_map[t].owning_proc == u.thread_map[t].owning_proc
-            && u2.thread_map[t].state == u.thread_map[t].state && u2.thread_map[t].quota_4k == u.thread_map[t].quota_4k
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].lock_state is WriteLocked
+        && u.thrd_mp[t].lock_state->WriteLocked_writer != d && !(u.thrd_mp[t].state is RUNNING)
+        ==> u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].lock_state == u.thrd_mp[t].lock_state && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
+            && u2.thrd_mp[t].state == u.thrd_mp[t].state && u2.thrd_mp[t].quota_4k == u.thrd_mp[t].quota_4k
     &&& forall|x: CpuId| #![trigger table_sharer(u, x)] x != d && table_sharer(u, x) && sharer_into_child_container(u, x)
-        ==> u2.container_map.dom().contains(sharer_child_container(u, x)) == u.container_map.dom().contains(sharer_child_container(u, x))
-            && (u.container_map.dom().contains(sharer_child_container(u, x))
-                ==> u2.container_map[sharer_child_container(u, x)].root_process == u.container_map[sharer_child_container(u, x)].root_process)
+        ==> u2.ctn_mp.dom().contains(sharer_child_container(u, x)) == u.ctn_mp.dom().contains(sharer_child_container(u, x))
+            && (u.ctn_mp.dom().contains(sharer_child_container(u, x))
+                ==> u2.ctn_mp[sharer_child_container(u, x)].root_prc == u.ctn_mp[sharer_child_container(u, x)].root_prc)
     &&& u2.kernel_l4_end == u.kernel_l4_end
 }
 
@@ -534,8 +534,8 @@ pub proof fn cpu_and_refs_kept_implies_other_cpu_unchanged(u: KernelU, u2: Kerne
         assert(sharer_holds_tables(u, x));
         if sharer_downgrades(u, x) {
             let y = sharer_payer(u, x);
-            if pager_sharer(u, x) || ipc_pages_sends(u, x) { assert(u2.thread_map[y].quota_4k == u.thread_map[y].quota_4k); }
-            assert(u2.thread_map[ipc_pages_peer(u, x)].state == u.thread_map[ipc_pages_peer(u, x)].state || !ipc_pages_tables_holder(u, x));
+            if pager_sharer(u, x) || ipc_pages_sends(u, x) { assert(u2.thrd_mp[y].quota_4k == u.thrd_mp[y].quota_4k); }
+            assert(u2.thrd_mp[ipc_pages_peer(u, x)].state == u.thrd_mp[ipc_pages_peer(u, x)].state || !ipc_pages_tables_holder(u, x));
         }
     }
 }
@@ -685,7 +685,7 @@ pub proof fn table_view_same_implies_held_by_ops_kept(u: KernelU, u2: KernelU, d
 pub proof fn other_table_op_kept(u: KernelU, u2: KernelU, d: CpuId, c: CpuId, p0: RwLockProcessPtr)
     requires
         pagetable_locks_consistent(u), others_unchanged(u, u2, d), c != d, table_op(u2, c), table_proc(u2, c) != p0,
-        forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 && u.process_map.dom().contains(p) ==> table_view(u2, p) == table_view(u, p),
+        forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 && u.prc_mp.dom().contains(p) ==> table_view(u2, p) == table_view(u, p),
     ensures table_op(u, c), table_op_holds_locks(u, c), table_op_holds_locks(u2, c), table_op_shape(u2, c),
 {
     assert(other_cpu_unchanged(u, u2, c));
@@ -926,9 +926,9 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
     ensures holder_refs_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    let ud = u.cpu_array[d as int];
-    if index_valid(NUM_CPUS, d) && ud.current_thread is Some && u.thread_map.dom().contains(ud.current_thread->Some_0) {
-        assert(u.thread_map[ud.current_thread->Some_0].state == (ThreadState::RUNNING { cpu_id: d }));
+    let ud = u.cpu_arr[d as int];
+    if index_valid(NUM_CPUS, d) && ud.current_thrd is Some && u.thrd_mp.dom().contains(ud.current_thrd->Some_0) {
+        assert(u.thrd_mp[ud.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: d }));
     }
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
@@ -951,12 +951,12 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
         _ => {},
     }
     assert forall|x: CpuId| #![trigger table_sharer(u, x)] x != d && table_sharer(u, x) && sharer_into_child_container(u, x)
-        implies u2.container_map.dom().contains(sharer_child_container(u, x)) == u.container_map.dom().contains(sharer_child_container(u, x))
-            && (u.container_map.dom().contains(sharer_child_container(u, x))
-                ==> u2.container_map[sharer_child_container(u, x)].root_process == u.container_map[sharer_child_container(u, x)].root_process) by {
+        implies u2.ctn_mp.dom().contains(sharer_child_container(u, x)) == u.ctn_mp.dom().contains(sharer_child_container(u, x))
+            && (u.ctn_mp.dom().contains(sharer_child_container(u, x))
+                ==> u2.ctn_mp[sharer_child_container(u, x)].root_prc == u.ctn_mp[sharer_child_container(u, x)].root_prc) by {
         let cc = sharer_child_container(u, x);
-        if l is Unmap4kRefund && u.container_map.dom().contains(cc) && u2.container_map[cc] != u.container_map[cc] {
-            assert(u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]).contains(cc));
+        if l is Unmap4kRefund && u.ctn_mp.dom().contains(cc) && u2.ctn_mp[cc] != u.ctn_mp[cc] {
+            assert(u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]).contains(cc));
         }
     };
 }
@@ -977,7 +977,7 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
             cpu_and_refs_kept_implies_other_cpu_unchanged(u, u2, d, x);
         }
     };
-    let pd = cur_thread(u, d).owning_proc;
+    let pd = cur_thread(u, d).owning_prc;
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::NewEndpointFinish => {
@@ -1055,9 +1055,9 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
 
 /// Every cpu other than `d` that is write-locked before or after keeps its cpu entry and running thread.
 pub open spec fn others_slices_same(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        && (u.cpu_array[x as int].lock_state is WriteLocked || u2.cpu_array[x as int].lock_state is WriteLocked)
-        ==> u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x))
+    forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        && (u.cpu_arr[x as int].lock_state is WriteLocked || u2.cpu_arr[x as int].lock_state is WriteLocked)
+        ==> u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x))
 }
 
 /// A step that changes no mapping keeps the VA progress of every cpu inside but `d`, and of `d` when given.
@@ -1069,7 +1069,7 @@ pub proof fn table_mappings_same_implies_vas_kept(u: KernelU, u2: KernelU, d: Cp
 {
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_sharer(u, c));
             assert(sharer_vas(u, c) && table_progress(u2, c) == table_progress(u, c) && table_proc(u2, c) == table_proc(u, c));
@@ -1084,8 +1084,8 @@ pub proof fn table_mappings_same_implies_vas_kept(u: KernelU, u2: KernelU, d: Cp
                 let rt = sharer_target_range(u, c);
                 assert(table_maps(u2, ch) == table_maps(u, ch));
                 assert forall|k: int| #![trigger rt.view()[k]] sharer_shared(u2, c) <= k < r.len && !(table_progress(u2, c) is IpcPages)
-                    implies !u2.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
-                    assert(!u.process_map[ch].pagetable->Some_0.mapping_4k.dom().contains(rt.view()[k]));
+                    implies !u2.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]) by {
+                    assert(!u.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k]));
                 };
             }
             assert(sharer_vas(u2, c));
@@ -1093,7 +1093,7 @@ pub proof fn table_mappings_same_implies_vas_kept(u: KernelU, u2: KernelU, d: Cp
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_op(u, c));
             assert(table_op_vas(u, c));
@@ -1144,15 +1144,15 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
         table_progress(u, d) is Mmap4k || table_progress(u, d) is Unmap4k, table_index(u, d) < table_range(u, d).len, map == table_progress(u, d) is Mmap4k,
         map ==> !table_mapping(u, d).dom().contains(table_range(u, d).view()[table_index(u, d) as int]),
         forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != table_proc(u, d) ==> table_maps(u2, p) == table_maps(u, p),
-        u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_2m == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_2m,
-        u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_1g == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_1g,
-        u2.process_map[table_proc(u, d)].iommu_table == u.process_map[table_proc(u, d)].iommu_table,
-        map ==> u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k.dom()
-            == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[table_index(u, d) as int]),
-        !map ==> u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k.dom()
-            == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k.dom().remove(table_range(u, d).view()[table_index(u, d) as int]),
-        forall|va: VAddr| #![trigger u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va]] va != table_range(u, d).view()[table_index(u, d) as int]
-            ==> u2.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va] == u.process_map[table_proc(u, d)].pagetable->Some_0.mapping_4k[va],
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m,
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g,
+        u2.prc_mp[table_proc(u, d)].it == u.prc_mp[table_proc(u, d)].it,
+        map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[table_index(u, d) as int]),
+        !map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().remove(table_range(u, d).view()[table_index(u, d) as int]),
+        forall|va: VAddr| #![trigger u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va]] va != table_range(u, d).view()[table_index(u, d) as int]
+            ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va] == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va],
         table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
     ensures table_ops_vas(u2),
 {
@@ -1164,7 +1164,7 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
     assert(va_range_2m_windows(rd).contains(window_of(v)));
     assert(table_lock(u, p0).read_held_by(d));
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
-        assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+        assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c));
         assert(sharer_vas(u, c) && sharer_holds_tables(u, c));
@@ -1201,7 +1201,7 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         if c != d {
-            assert(u2.cpu_array[c as int] == u.cpu_array[c as int]);
+            assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
             assert(other_cpu_unchanged(u, u2, c));
             assert(table_op(u, c));
             assert(table_op_vas(u, c));
@@ -1223,13 +1223,13 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
                 if prog is Mmap2m && map {
                     let r2 = prog->Mmap2m_range;
                     assert forall|k: int| #![trigger r2.view()[k]] prog->Mmap2m_mapped <= k < r2.len
-                        implies mmap_2m_page_unmapped(u2.process_map[p0].pagetable->Some_0, r2.view()[k]) by {
+                        implies mmap_2m_page_unmapped(u2.prc_mp[p0].pt->Some_0, r2.view()[k]) by {
                         let va2m = r2.view()[k];
                         let idx = spec_va2index(va2m);
-                        assert(mmap_2m_page_unmapped(u.process_map[p0].pagetable->Some_0, va2m));
+                        assert(mmap_2m_page_unmapped(u.prc_mp[p0].pt->Some_0, va2m));
                         range_2m_page_implies_covering_window(r2, k);
-                        assert forall|l1i: L1Index| #![trigger u2.process_map[p0].pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
-                            pei_valid(l1i) implies !u2.process_map[p0].pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i))) by {
+                        assert forall|l1i: L1Index| #![trigger u2.prc_mp[p0].pt->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
+                            pei_valid(l1i) implies !u2.prc_mp[p0].pt->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i))) by {
                             if spec_index2va((idx.0, idx.1, idx.2, l1i)) == v {
                                 page_in_2m_window_implies_window_of(va2m, l1i);
                                 assert(table_windows(u, p0)[window_of(v)] == (LockStateU::WriteLocked { writer: c }));
@@ -1250,19 +1250,19 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
         table_op(u, c), table_op_vas(u, c), table_op_holds_locks(u, c), table_op_shape(u, c), table_proc(u, c) == p, !table_op_writes(u, c),
         table_op(u2, c), table_progress(u2, c) == table_progress(u, c), table_proc(u2, c) == p,
         forall|k: int| #![trigger table_range(u, c).view()[k]] 0 <= k < table_range(u, c).len && table_windowed(u, c) ==> table_range(u, c).view()[k] != v,
-        u2.process_map[p].pagetable->Some_0.mapping_2m == u.process_map[p].pagetable->Some_0.mapping_2m,
-        u2.process_map[p].pagetable->Some_0.mapping_1g == u.process_map[p].pagetable->Some_0.mapping_1g,
-        u2.process_map[p].iommu_table == u.process_map[p].iommu_table,
-        map ==> u2.process_map[p].pagetable->Some_0.mapping_4k.dom() == u.process_map[p].pagetable->Some_0.mapping_4k.dom().insert(v),
-        !map ==> u2.process_map[p].pagetable->Some_0.mapping_4k.dom() == u.process_map[p].pagetable->Some_0.mapping_4k.dom().remove(v),
-        forall|va: VAddr| #![trigger u2.process_map[p].pagetable->Some_0.mapping_4k[va]] va != v
-            ==> u2.process_map[p].pagetable->Some_0.mapping_4k[va] == u.process_map[p].pagetable->Some_0.mapping_4k[va],
+        u2.prc_mp[p].pt->Some_0.mapping_2m == u.prc_mp[p].pt->Some_0.mapping_2m,
+        u2.prc_mp[p].pt->Some_0.mapping_1g == u.prc_mp[p].pt->Some_0.mapping_1g,
+        u2.prc_mp[p].it == u.prc_mp[p].it,
+        map ==> u2.prc_mp[p].pt->Some_0.mapping_4k.dom() == u.prc_mp[p].pt->Some_0.mapping_4k.dom().insert(v),
+        !map ==> u2.prc_mp[p].pt->Some_0.mapping_4k.dom() == u.prc_mp[p].pt->Some_0.mapping_4k.dom().remove(v),
+        forall|va: VAddr| #![trigger u2.prc_mp[p].pt->Some_0.mapping_4k[va]] va != v
+            ==> u2.prc_mp[p].pt->Some_0.mapping_4k[va] == u.prc_mp[p].pt->Some_0.mapping_4k[va],
         map ==> table_windows(u, p).dom().contains(window_of(v)) && table_windows(u, p)[window_of(v)] != (LockStateU::WriteLocked { writer: c }),
     ensures table_op_vas(u2, c),
 {
     let prog = table_progress(u, c);
-    let m1 = u.process_map[p].pagetable->Some_0.mapping_4k;
-    let m2 = u2.process_map[p].pagetable->Some_0.mapping_4k;
+    let m1 = u.prc_mp[p].pt->Some_0.mapping_4k;
+    let m2 = u2.prc_mp[p].pt->Some_0.mapping_4k;
     assert(table_mapping(u, c) == m1 && table_mapping(u2, c) == m2);
     if prog is Mmap4k {
         let r = prog->Mmap4k_range;
@@ -1285,10 +1285,10 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
     } else if prog is Mmap2m {
         let r2 = prog->Mmap2m_range;
         assert forall|k: int| #![trigger r2.view()[k]] prog->Mmap2m_mapped <= k < r2.len
-            implies mmap_2m_page_unmapped(u2.process_map[p].pagetable->Some_0, r2.view()[k]) by {
+            implies mmap_2m_page_unmapped(u2.prc_mp[p].pt->Some_0, r2.view()[k]) by {
             let va2m = r2.view()[k];
             let idx = spec_va2index(va2m);
-            assert(mmap_2m_page_unmapped(u.process_map[p].pagetable->Some_0, va2m));
+            assert(mmap_2m_page_unmapped(u.prc_mp[p].pt->Some_0, va2m));
             if map {
                 range_2m_page_implies_covering_window(r2, k);
                 assert forall|l1i: L1Index| #![trigger m2.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
@@ -1313,8 +1313,8 @@ pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: 
 {
     reveal(kernel_u_cpu_ownership_wf);
     traced_step_implies_holder_refs_kept(u, u2, l, d);
-    assert forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d
-        implies u2.cpu_array[x as int] == u.cpu_array[x as int] && (u.cpu_array[x as int].current_thread is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
         traced_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x);
     };
     assert forall|x: CpuId| #![trigger other_cpu_unchanged(u, u2, x)] x != d implies other_cpu_unchanged(u, u2, x) by {
@@ -1414,7 +1414,7 @@ pub proof fn table_invariants_implies_unmap_4k_never_blocked(u: KernelU, c: CpuI
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_refund_step_pre);
     assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog->Unmap4k_unmapped < prog->Unmap4k_range.len { assert(table_mapping(u, c).dom().contains(prog->Unmap4k_range.view()[prog->Unmap4k_unmapped as int])); }
 }
@@ -1439,7 +1439,7 @@ pub proof fn table_invariants_implies_mmap_4k_never_blocked_steps(u: KernelU, c:
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_release_step_pre); reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_directory_step_pre);
-    assert(u.thread_map.dom().contains(u.cpu_array[c as int].current_thread->Some_0));
+    assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     if cur_thread(u, c).syscall_progress is Some {
         assert(table_op(u, c));
         assert(table_op_holds_locks(u, c));

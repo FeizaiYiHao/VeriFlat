@@ -38,11 +38,11 @@ pub open spec fn kernel_frame_mapped_by_pagetable_at(krnl: KernelK, pt: RwLockPa
 /// execute-disable bits.
 #[verifier::opaque]
 pub open spec fn kernel_u_current_tlb_matches_present_wf(u: KernelU) -> bool {
-    forall|c: CpuId| #![trigger u.cpu_array[c as int].current_process] index_valid(NUM_CPUS, c) && u.cpu_array[c as int].current_process is Some ==> {
-        let p = u.cpu_array[c as int].current_process->Some_0;
-        let tlb = u.cpu_tlb[(c, u.process_map[p].pcid)];
-        let table = u.process_map[p].pagetable->Some_0;
-        u.process_map.dom().contains(p) && u.process_map[p].pcid != KERNEL_DEFAULT_PCID && u.process_map[p].pagetable is Some ==> {
+    forall|c: CpuId| #![trigger u.cpu_arr[c as int].current_prc] index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some ==> {
+        let p = u.cpu_arr[c as int].current_prc->Some_0;
+        let tlb = u.cpu_tlb[(c, u.prc_mp[p].pcid)];
+        let table = u.prc_mp[p].pt->Some_0;
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pcid != KERNEL_DEFAULT_PCID && u.prc_mp[p].pt is Some ==> {
             &&& forall|va: VAddr| #![trigger tlb.tlb_4k[va]] tlb.tlb_4k.dom().contains(va) && table.mapping_4k.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k[va], table.mapping_4k[va])
             &&& forall|va: VAddr| #![trigger tlb.tlb_2m[va]] tlb.tlb_2m.dom().contains(va) && table.mapping_2m.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m[va], table.mapping_2m[va])
             &&& forall|va: VAddr| #![trigger tlb.tlb_1g[va]] tlb.tlb_1g.dom().contains(va) && table.mapping_1g.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g[va], table.mapping_1g[va])
@@ -54,24 +54,24 @@ pub open spec fn kernel_u_current_tlb_matches_present_wf(u: KernelU) -> bool {
 /// current page table and the dirty-bitmap slot of that PCID both name `p`'s page table, and `p`'s user page table is the
 /// user view of that table.
 pub proof fn kernel_inv_implies_current_pcid_names_current_pagetable(krnl: &KernelK, c: CpuId)
-    requires krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_array[c as int].current_process is Some,
+    requires krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_arr[c as int].current_prc is Some,
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let p = u.cpu_array[c as int].current_process->Some_0;
+            let p = u.cpu_arr[c as int].current_prc->Some_0;
             let cpu = krnl.cpu_arr.spec_index(c).view().view();
-            let pt = krnl.prc_mp.spec_index(p).view().pagetable;
-            &&& u.process_map.dom().contains(p) && krnl.prc_mp.dom().contains(p)
-            &&& cpu.view().current_process == Some(p)
-            &&& cpu.view().current_pcid == u.process_map[p].pcid && pcid_valid(u.process_map[p].pcid)
-            &&& cpu.view().current_pagetable == Some(pt)
-            &&& cpu.tlb_dirty_map().spec_index(u.process_map[p].pcid) is Some && cpu.tlb_dirty_map().spec_index(u.process_map[p].pcid)->Some_0.pagetable_ptr == pt
+            let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
+            &&& u.prc_mp.dom().contains(p) && krnl.prc_mp.dom().contains(p)
+            &&& cpu.view().current_prc == Some(p)
+            &&& cpu.view().current_pcid == u.prc_mp[p].pcid && pcid_valid(u.prc_mp[p].pcid)
+            &&& cpu.view().current_pt == Some(pt)
+            &&& cpu.tlb_dirty_map().spec_index(u.prc_mp[p].pcid) is Some && cpu.tlb_dirty_map().spec_index(u.prc_mp[p].pcid)->Some_0.pt_ptr == pt
             &&& krnl.pt_mp.dom().contains(pt)
-            &&& u.process_map[p].pagetable == Some(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).to_u(krnl.pt_mp.spec_index(pt).lock_state_u()))
+            &&& u.prc_mp[p].pt == Some(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).to_u(krnl.pt_mp.spec_index(pt).lock_state_u()))
         }),
 {
     reveal(kernel_k_to_kernel_u);
-    let p = kernel_k_to_kernel_u(*krnl).cpu_array[c as int].current_process->Some_0;
+    let p = kernel_k_to_kernel_u(*krnl).cpu_arr[c as int].current_prc->Some_0;
     process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, c);
     process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, p);
     cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), c);
@@ -81,22 +81,22 @@ pub proof fn kernel_inv_implies_current_pcid_names_current_pagetable(krnl: &Kern
 /// leaves of `p`'s well-formed page table, present or hidden, with their frame and permissions.
 pub proof fn kernel_inv_implies_current_tlb_subset_of_whole_pagetable(krnl: &KernelK, c: CpuId)
     requires
-        krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_array[c as int].current_process is Some,
-        kernel_k_to_kernel_u(*krnl).process_map[kernel_k_to_kernel_u(*krnl).cpu_array[c as int].current_process->Some_0].pcid != KERNEL_DEFAULT_PCID,
+        krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_arr[c as int].current_prc is Some,
+        kernel_k_to_kernel_u(*krnl).prc_mp[kernel_k_to_kernel_u(*krnl).cpu_arr[c as int].current_prc->Some_0].pcid != KERNEL_DEFAULT_PCID,
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let p = u.cpu_array[c as int].current_process->Some_0;
-            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(p).view().pagetable);
+            let p = u.cpu_arr[c as int].current_prc->Some_0;
+            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(p).view().pt_ptr);
             &&& table.wf()
-            &&& u.cpu_tlb[(c, u.process_map[p].pcid)] == krnl.cpu_tlb.spec_index((c, u.process_map[p].pcid))
-            &&& single_tlb_subset_of_whole_pagetable(krnl.cpu_tlb.spec_index((c, u.process_map[p].pcid)), table)
+            &&& u.cpu_tlb[(c, u.prc_mp[p].pcid)] == krnl.cpu_tlb.spec_index((c, u.prc_mp[p].pcid))
+            &&& single_tlb_subset_of_whole_pagetable(krnl.cpu_tlb.spec_index((c, u.prc_mp[p].pcid)), table)
         }),
 {
     kernel_inv_implies_current_pcid_names_current_pagetable(krnl, c);
     let u = kernel_k_to_kernel_u(*krnl);
-    let p = u.cpu_array[c as int].current_process->Some_0;
-    let pt = krnl.prc_mp.spec_index(p).view().pagetable;
+    let p = u.cpu_arr[c as int].current_prc->Some_0;
+    let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
     pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
     reveal(kernel_k_to_kernel_u);
     reveal(cpu_tlb_wf);
@@ -109,22 +109,22 @@ pub proof fn kernel_inv_implies_u_current_tlb_matches_present_wf(krnl: &KernelK)
 {
     let u = kernel_k_to_kernel_u(*krnl);
     reveal(kernel_u_current_tlb_matches_present_wf);
-    assert forall|c: CpuId| #![trigger u.cpu_array[c as int].current_process] index_valid(NUM_CPUS, c) && u.cpu_array[c as int].current_process is Some implies {
-        let p = u.cpu_array[c as int].current_process->Some_0;
-        let tlb = u.cpu_tlb[(c, u.process_map[p].pcid)];
-        let table = u.process_map[p].pagetable->Some_0;
-        u.process_map.dom().contains(p) && u.process_map[p].pcid != KERNEL_DEFAULT_PCID && u.process_map[p].pagetable is Some ==> {
+    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int].current_prc] index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some implies {
+        let p = u.cpu_arr[c as int].current_prc->Some_0;
+        let tlb = u.cpu_tlb[(c, u.prc_mp[p].pcid)];
+        let table = u.prc_mp[p].pt->Some_0;
+        u.prc_mp.dom().contains(p) && u.prc_mp[p].pcid != KERNEL_DEFAULT_PCID && u.prc_mp[p].pt is Some ==> {
             &&& forall|va: VAddr| #![trigger tlb.tlb_4k[va]] tlb.tlb_4k.dom().contains(va) && table.mapping_4k.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k[va], table.mapping_4k[va])
             &&& forall|va: VAddr| #![trigger tlb.tlb_2m[va]] tlb.tlb_2m.dom().contains(va) && table.mapping_2m.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_2m[va], table.mapping_2m[va])
             &&& forall|va: VAddr| #![trigger tlb.tlb_1g[va]] tlb.tlb_1g.dom().contains(va) && table.mapping_1g.dom().contains(va) ==> spec_tlb_entry_equal_to_map_entry(tlb.tlb_1g[va], table.mapping_1g[va])
         }
     } by {
-        let p = u.cpu_array[c as int].current_process->Some_0;
-        let pcid = u.process_map[p].pcid;
+        let p = u.cpu_arr[c as int].current_prc->Some_0;
+        let pcid = u.prc_mp[p].pcid;
         if pcid != KERNEL_DEFAULT_PCID {
             kernel_inv_implies_current_pcid_names_current_pagetable(krnl, c);
             kernel_inv_implies_current_tlb_subset_of_whole_pagetable(krnl, c);
-            let pt = krnl.prc_mp.spec_index(p).view().pagetable;
+            let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
             let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
             let tlb = u.cpu_tlb[(c, pcid)];
             let table = whole.to_u(krnl.pt_mp.spec_index(pt).lock_state_u());
@@ -158,28 +158,28 @@ pub proof fn kernel_inv_implies_u_current_tlb_matches_present_wf(krnl: &KernelK)
 /// page in the mapped state of that size whose mappings list `(p's page table, va)`.
 pub proof fn kernel_inv_implies_usable_tlb_entry_names_mapped_page(krnl: &KernelK, c: CpuId, size: PageSize, va: VAddr)
     requires
-        krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_array[c as int].current_process is Some,
+        krnl.inv(), index_valid(NUM_CPUS, c), kernel_k_to_kernel_u(*krnl).cpu_arr[c as int].current_prc is Some,
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let p = u.cpu_array[c as int].current_process->Some_0;
-            &&& u.process_map[p].pcid != KERNEL_DEFAULT_PCID
-            &&& single_tlb_entries_of_size(u.cpu_tlb[(c, u.process_map[p].pcid)], size).dom().contains(va)
+            let p = u.cpu_arr[c as int].current_prc->Some_0;
+            &&& u.prc_mp[p].pcid != KERNEL_DEFAULT_PCID
+            &&& single_tlb_entries_of_size(u.cpu_tlb[(c, u.prc_mp[p].pcid)], size).dom().contains(va)
         }),
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let p = u.cpu_array[c as int].current_process->Some_0;
-            let frame = single_tlb_entries_of_size(u.cpu_tlb[(c, u.process_map[p].pcid)], size)[va].addr;
-            kernel_frame_mapped_by_pagetable_at(*krnl, krnl.prc_mp.spec_index(p).view().pagetable, size, va, frame)
+            let p = u.cpu_arr[c as int].current_prc->Some_0;
+            let frame = single_tlb_entries_of_size(u.cpu_tlb[(c, u.prc_mp[p].pcid)], size)[va].addr;
+            kernel_frame_mapped_by_pagetable_at(*krnl, krnl.prc_mp.spec_index(p).view().pt_ptr, size, va, frame)
         }),
 {
     kernel_inv_implies_current_pcid_names_current_pagetable(krnl, c);
     kernel_inv_implies_current_tlb_subset_of_whole_pagetable(krnl, c);
     let u = kernel_k_to_kernel_u(*krnl);
-    let p = u.cpu_array[c as int].current_process->Some_0;
-    let pt = krnl.prc_mp.spec_index(p).view().pagetable;
+    let p = u.cpu_arr[c as int].current_prc->Some_0;
+    let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
     let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
-    let tlb = krnl.cpu_tlb.spec_index((c, u.process_map[p].pcid));
+    let tlb = krnl.cpu_tlb.spec_index((c, u.prc_mp[p].pcid));
     let bars = krnl.pci_bars.view();
     let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
     match size {
@@ -221,11 +221,11 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
             let irt = krnl.irt.view();
             let anchor = pci_bdf_of_did(did);
             let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-            let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+            let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
             let frame = kernel_k_to_kernel_u(*krnl).iommu_tlb[did].tlb_4k[iova].addr;
             let pg = page_ptr2page_index(frame);
             &&& vtd_domain_id_valid(did) && pci_bdf_valid(anchor.0, anchor.1, anchor.2) && irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)
-            &&& irt.spec_index_owner(anchor.0, anchor.1, anchor.2) is Some && krnl.prc_mp.dom().contains(owner) && krnl.prc_mp.spec_index(owner).view().iommu_table is Some
+            &&& irt.spec_index_owner(anchor.0, anchor.1, anchor.2) is Some && krnl.prc_mp.dom().contains(owner) && krnl.prc_mp.spec_index(owner).view().it_ptr is Some
             &&& krnl.it_mp.dom().contains(it) && krnl.it_mp.spec_index(it).view().did == Some(did)
             &&& index_valid(NUM_PAGES, pg) && page_index2page_ptr(pg) == frame
             &&& krnl.pg_arr.spec_index(pg).view().view().state == PageState::Mapped4k
@@ -243,7 +243,7 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
     assert(krnl.iommu_tlb.spec_index(did).tlb_4k().dom().contains(iova));
     irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
     let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-    let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+    let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
     assert(krnl.it_mp.spec_index(it).view().mapping_4k().contains_key(iova));
     iommu_table_objects_wf_at(krnl.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     let pg = page_ptr2page_index(krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr);

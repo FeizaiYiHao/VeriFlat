@@ -62,7 +62,7 @@ pub struct MapEntry {
     pub write: bool,
     pub execute_disable: bool,
     pub present: bool,
-    pub owning_container: Ghost<RwLockContainerPtr>,
+    pub owning_ctn: Ghost<RwLockContainerPtr>,
 }
 
 pub struct TLBEntry {
@@ -89,7 +89,7 @@ pub open spec fn mapping_2m_target_valid(addr: PAddr, is_io: bool) -> bool {
 }
 
 pub open spec fn spec_page_entry_to_map_entry(p: &PageEntry, owning_ctn_ptr: Ghost<RwLockContainerPtr>) -> MapEntry {
-    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_container: owning_ctn_ptr }
+    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_ctn: owning_ctn_ptr }
 }
 
 #[verifier(when_used_as_spec(spec_page_entry_to_map_entry))]
@@ -97,7 +97,7 @@ pub fn page_entry_to_map_entry(p: &PageEntry, owning_container: Ghost<RwLockCont
     ensures
         ret =~= spec_page_entry_to_map_entry(p, owning_container),
 {
-    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_container }
+    MapEntry { is_io: p.perm.is_io, addr: p.addr, write: p.perm.write, execute_disable: p.perm.execute_disable, present: p.perm.present, owning_ctn: owning_container }
 }
 
 pub open spec fn usize2is_io(v: usize) -> bool { (v & PAGE_ENTRY_IO_MASK as usize) != 0 }

@@ -98,10 +98,10 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::Mmap4kRelease => mmap_release_step_pre(old_u, cpu_id) && mmap_release_step(old_u, new_u, cpu_id),
         StepLabel::Unmap4kEnter { range } => unmap_4k_enter_step_pre(old_u, cpu_id, range) && unmap_4k_enter_step(old_u, new_u, cpu_id, range),
         StepLabel::Unmap4kLeaf => unmap_4k_leaf_step_pre(old_u, cpu_id) && unmap_4k_leaf_step(old_u, new_u, cpu_id),
-        StepLabel::Unmap4kTlbFlush => unmap_4k_flush_step_pre(old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range.len
+        StepLabel::Unmap4kTlbFlush => unmap_4k_flush_step_pre(old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->Unmap4k_range.len
             && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::Unmap4kTlbVaFlush => {
-            let range = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range;
+            let range = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->Unmap4k_range;
             &&& unmap_4k_flush_step_pre(old_u, cpu_id)
             &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
             &&& current_process_tlb_va_flush_step(old_u, new_u, cpu_id, range.start, range.len, false)
@@ -115,16 +115,16 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::Mmap2mDowngrade => mmap_2m_downgrade_step_pre(old_u, cpu_id) && mmap_2m_downgrade_step(old_u, new_u, cpu_id),
         StepLabel::Mmap2mFlush => mmap_2m_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::Mmap2mFlushed => mmap_2m_flush_step_pre(old_u, cpu_id) && mmap_2m_record_flush_step(old_u, new_u, cpu_id),
-        StepLabel::Mmap2mL1Reclaim => mmap_2m_reclaim_step_pre(old_u, cpu_id) && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        StepLabel::Mmap2mL1Reclaim => mmap_2m_reclaim_step_pre(old_u, cpu_id) && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
         StepLabel::Mmap2mLeaf => mmap_2m_leaf_step_pre(old_u, cpu_id) && mmap_2m_leaf_step(old_u, new_u, cpu_id),
         StepLabel::Mmap2mExit => mmap_2m_exit_step_pre(old_u, cpu_id) && mmap_2m_exit_step(old_u, new_u, cpu_id),
         StepLabel::Mmap2mRelease => mmap_release_step_pre(old_u, cpu_id) && mmap_release_step(old_u, new_u, cpu_id),
         StepLabel::Unmap2mEnter { range_2m: range } => unmap_2m_enter_step_pre(old_u, cpu_id, range) && unmap_2m_enter_step(old_u, new_u, cpu_id, range),
         StepLabel::Unmap2mLeaf => unmap_2m_leaf_step_pre(old_u, cpu_id) && unmap_2m_leaf_step(old_u, new_u, cpu_id),
-        StepLabel::Unmap2mTlbFlush => unmap_2m_flush_step_pre(old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_2M < old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap2m_range.len
+        StepLabel::Unmap2mTlbFlush => unmap_2m_flush_step_pre(old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_2M < old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->Unmap2m_range.len
             && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::Unmap2mTlbVaFlush => {
-            let range = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->Unmap2m_range;
+            let range = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->Unmap2m_range;
             &&& unmap_2m_flush_step_pre(old_u, cpu_id)
             &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_2M
             &&& current_process_tlb_va_flush_step(old_u, new_u, cpu_id, range.start, range.len, true)
@@ -136,7 +136,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::Mmap1gHide => mmap_1g_hide_step_pre(old_u, cpu_id) && mmap_1g_hide_step(old_u, new_u, cpu_id),
         StepLabel::Mmap1gFlush => mmap_1g_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::Mmap1gFlushed => mmap_1g_flush_step_pre(old_u, cpu_id) && mmap_1g_record_flush_step(old_u, new_u, cpu_id),
-        StepLabel::Mmap1gReclaim => mmap_1g_reclaim_step_pre(old_u, cpu_id) && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+        StepLabel::Mmap1gReclaim => mmap_1g_reclaim_step_pre(old_u, cpu_id) && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
         StepLabel::Mmap1gDirectory => mmap_1g_directory_step_pre(old_u, cpu_id) && mmap_1g_directory_step(old_u, new_u, cpu_id),
         StepLabel::Mmap1gLeaf => mmap_1g_leaf_step_pre(old_u, cpu_id) && mmap_1g_leaf_step(old_u, new_u, cpu_id),
         StepLabel::Mmap1gExit => mmap_1g_exit_step_pre(old_u, cpu_id) && mmap_1g_exit_step(old_u, new_u, cpu_id),
@@ -182,12 +182,12 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
             map_pci_bar_4k_enter_step_pre(old_u, cpu_id, slot, page_index, va) && map_pci_bar_4k_enter_step(old_u, new_u, cpu_id, va),
         StepLabel::MapPciBar4kDirectory => map_pci_bar_4k_directory_step_pre(old_u, cpu_id) && map_pci_bar_4k_directory_step(old_u, new_u, cpu_id),
         StepLabel::MapPciBar4kExit { bar_slot: slot, page_index } => {
-            let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+            let thread = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0];
             let va = thread.syscall_progress->Some_0->MapPciBar4k_va;
             &&& map_pci_bar_4k_exit_step_pre(old_u, cpu_id, va)
             &&& slot < old_u.pci_bars.len()
             &&& old_u.pci_bars[slot as int].spec_page_4k(page_index) is Some
-            &&& map_pci_bar_4k_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_4k_page(old_u, slot, page_index), thread.owning_container))
+            &&& map_pci_bar_4k_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_4k_page(old_u, slot, page_index), thread.owning_ctn))
         },
         StepLabel::MapPciBar2mEnter { bar_slot: slot, chunk_index, va } =>
             map_pci_bar_2m_enter_step_pre(old_u, cpu_id, slot, chunk_index, va) && map_pci_bar_2m_enter_step(old_u, new_u, cpu_id, va),
@@ -195,14 +195,14 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::MapPciBar2mFlush => map_pci_bar_2m_l1_step_pre(old_u, cpu_id, false) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::MapPciBar2mFlushed => map_pci_bar_2m_l1_step_pre(old_u, cpu_id, false) && map_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
         StepLabel::MapPciBar2mL1Reclaim => map_pci_bar_2m_l1_step_pre(old_u, cpu_id, true)
-            && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+            && kernel_u_container_quota_4k_increased(old_u, new_u, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
         StepLabel::MapPciBar2mExit { bar_slot: slot, chunk_index } => {
-            let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+            let thread = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0];
             let va = thread.syscall_progress->Some_0->MapPciBar2m_va;
             &&& map_pci_bar_2m_exit_step_pre(old_u, cpu_id, va)
             &&& slot < old_u.pci_bars.len()
             &&& old_u.pci_bars[slot as int].spec_page_2m(chunk_index) is Some
-            &&& map_pci_bar_2m_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_page(old_u, slot, chunk_index), thread.owning_container))
+            &&& map_pci_bar_2m_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_page(old_u, slot, chunk_index), thread.owning_ctn))
         },
         StepLabel::UnmapPciBar4kHide { va } => unmap_pci_bar_4k_hide_step_pre(old_u, cpu_id, va) && unmap_pci_bar_4k_hide_step(old_u, new_u, cpu_id, va),
         StepLabel::UnmapPciBar4kFlush => unmap_pci_bar_4k_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
@@ -240,7 +240,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } =>
             ipc_reply_and_receive_take_over_step_pre(old_u, cpu_id, channel_index) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
         StepLabel::IpcReplyDanglingReclaimed => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id)
-            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_container),
+            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
         StepLabel::IpcReplyDanglingCallerReleased => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_release_step(old_u, new_u, cpu_id),
         StepLabel::IpcReplyWake { payload } => ipc_reply_wake_step_pre(old_u, cpu_id) && ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
         StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_take_over_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
@@ -254,10 +254,10 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::UnmapCaller4kEnter { range } => unmap_caller_4k_enter_step_pre(old_u, cpu_id, range) && unmap_caller_4k_enter_step(old_u, new_u, cpu_id, range),
         StepLabel::UnmapCaller4kLeaf => unmap_caller_4k_leaf_step_pre(old_u, cpu_id) && unmap_caller_4k_leaf_step(old_u, new_u, cpu_id),
         StepLabel::UnmapCaller4kTlbFlush => unmap_caller_4k_flush_step_pre(old_u, cpu_id)
-            && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range.len
+            && TLB_FLUSH_VA_RANGE_MAX_PAGES_4K < old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->UnmapCaller4k_range.len
             && caller_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::UnmapCaller4kTlbVaFlush => {
-            let range = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
+            let range = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
             &&& unmap_caller_4k_flush_step_pre(old_u, cpu_id)
             &&& range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_4K
             &&& caller_process_tlb_va_flush_step(old_u, new_u, cpu_id, range.start, range.len, false)
@@ -297,14 +297,14 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessDequeueEndpoint => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_kill_waiting_victim_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessCpuToIdle => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_kill_running_victim_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessUnlink => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unlink_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessDescriptorDropped => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
-        StepLabel::KillProcessCallerWoken => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
-        StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container) && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
-        StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
-        StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map[kill_process_target(old_u, cpu_id)].owning_container) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDescriptorDropped => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
+        StepLabel::KillProcessCallerWoken => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
+        StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
+        StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
         StepLabel::KillProcessLockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_lock_table_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessTableHidden => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_hide_table_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessTlbCleared => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_flush_step_pre(old_u, cpu_id) && kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map[kill_process_target(old_u, cpu_id)].pcid, None)
+        StepLabel::KillProcessTlbCleared => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_flush_step_pre(old_u, cpu_id) && kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.prc_mp[kill_process_target(old_u, cpu_id)].pcid, None)
             && kill_process_tlb_flushed_cpus_in_step_or_running(old_u, new_u, kill_process_target(old_u, cpu_id)),
         StepLabel::KillProcessFlushed => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_flush_step_pre(old_u, cpu_id) && kill_process_record_flush_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessUnownFunctions => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unown_functions_step(old_u, new_u, cpu_id),
@@ -327,7 +327,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::ThreadExitRelease => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_release_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitLockTable => thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitTableHidden => thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: false })
-            && process_pagetable_lowest_l4_hidden(old_u, new_u, old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].owning_proc),
+            && process_pagetable_lowest_l4_hidden(old_u, new_u, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_prc),
         StepLabel::ThreadExitTlbFlush => thread_exit_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitFlushed => thread_exit_flush_step_pre(old_u, cpu_id) && thread_exit_record_flush_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitUnown => thread_exit_unown_functions_step_pre(old_u, cpu_id) && thread_exit_unown_functions_step(old_u, new_u, cpu_id),
@@ -373,35 +373,35 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             let u = us[i];
             let x = steppers[i];
             let y = if x == a { b } else { a };
-            let progress = u.thread_map[u.cpu_array[cpus[i] as int].current_thread->Some_0].syscall_progress->Some_0;
+            let progress = u.thrd_mp[u.cpu_arr[cpus[i] as int].current_thrd->Some_0].syscall_progress->Some_0;
             let peer = progress->IpcEndpoint_peer;
-            let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-            let source = u.thread_map[share_4k_objects(u, cpus[i]).source_thread].owning_proc;
+            let payload = u.thrd_mp[peer].edp_descriptors[u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+            let source = u.thrd_mp[share_4k_objects(u, cpus[i]).source_thrd].owning_prc;
             &&& x == a || x == b
             &&& kernel_u_ownership_wf(u)
             &&& kernel_u_ownership_wf(us[i + 1])
             &&& steps_in_domain(u, cpus[i], x)
             &&& labeled_step(labels[i], u, us[i + 1], cpus[i])
-            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
-                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
-                    u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
-                &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
-                    0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+            &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thrd_mp[peer].owning_ctn) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.edp_mp[payload].owning_thrds.contains((t, j))]
+                    u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(u, y, u.thrd_mp[t].owning_ctn)
+                &&& forall|j: int| #![trigger u.edp_mp[payload].queue[j]]
+                    0 <= j < u.edp_mp[payload].queue.len() ==> !in_domain(u, y, u.thrd_mp[u.edp_mp[payload].queue[j]].owning_ctn)
             }
-            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
-                let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                        ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                        ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                        ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-                    u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                        ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.prc_mp[source].owning_ctn) ==> {
+                let shared = u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].it->Some_0.mapping_4k[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].it is Some && u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                        ==> u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+                    u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
             }
         },
     ensures
@@ -414,10 +414,10 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
         let (old_u, new_u, cpu_id) = (us[i], us[n], cpus[i]);
         let x = steppers[i];
         let y = if x == a { b } else { a };
-        let progress = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
+        let progress = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
         let peer = progress->IpcEndpoint_peer;
-        let payload = old_u.thread_map[peer].endpoint_descriptors[old_u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-        let source = old_u.thread_map[share_4k_objects(old_u, cpu_id).source_thread].owning_proc;
+        let payload = old_u.thrd_mp[peer].edp_descriptors[old_u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+        let source = old_u.thrd_mp[share_4k_objects(old_u, cpu_id).source_thrd].owning_prc;
         trace_ni_at(us, labels, cpus, steppers, a, b, m, i);
         if x != a { isolated_symmetric(old_u, a, b); }
         match labels[i] {
@@ -513,9 +513,9 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             },
             StepLabel::MapPciBar4kDirectory => { map_pci_bar_4k_directory_step_lr(old_u, new_u, cpu_id, x, y); map_pci_bar_4k_directory_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::MapPciBar4kExit { bar_slot: slot, page_index } => {
-                let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+                let thread = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0];
                 map_pci_bar_4k_exit_step_lr(old_u, new_u, cpu_id, thread.syscall_progress->Some_0->MapPciBar4k_va, old_u.pci_bars[slot as int].bdf,
-                    map_pci_bar_io_entry(map_pci_bar_4k_page(old_u, slot, page_index), thread.owning_container), x, y);
+                    map_pci_bar_io_entry(map_pci_bar_4k_page(old_u, slot, page_index), thread.owning_ctn), x, y);
                 map_pci_bar_4k_exit_step_iso(old_u, new_u, cpu_id, slot, page_index, x, y);
             },
             StepLabel::MapPciBar2mEnter { bar_slot: slot, chunk_index, va } => {
@@ -526,9 +526,9 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::MapPciBar2mFlushed => { map_pci_bar_2m_flushed_step_lr(old_u, new_u, cpu_id, x, y); map_pci_bar_2m_flushed_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::MapPciBar2mL1Reclaim => { map_pci_bar_2m_l1_reclaim_step_lr(old_u, new_u, cpu_id, x, y); map_pci_bar_2m_l1_reclaim_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::MapPciBar2mExit { bar_slot: slot, chunk_index } => {
-                let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+                let thread = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0];
                 map_pci_bar_2m_exit_step_lr(old_u, new_u, cpu_id, thread.syscall_progress->Some_0->MapPciBar2m_va, old_u.pci_bars[slot as int].bdf,
-                    map_pci_bar_io_entry(map_pci_bar_2m_page(old_u, slot, chunk_index), thread.owning_container), x, y);
+                    map_pci_bar_io_entry(map_pci_bar_2m_page(old_u, slot, chunk_index), thread.owning_ctn), x, y);
                 map_pci_bar_2m_exit_step_iso(old_u, new_u, cpu_id, slot, chunk_index, x, y);
             },
             StepLabel::UnmapPciBar4kHide { va } => { unmap_pci_bar_4k_hide_step_lr(old_u, new_u, cpu_id, va, x, y); unmap_pci_bar_4k_hide_step_iso(old_u, new_u, cpu_id, va, x, y); },
@@ -713,51 +713,51 @@ pub proof fn third_domain_step_implies_isolated_preserved(old_u: KernelU, new_u:
         steps_in_domain(old_u, cpu_id, c),
         labeled_step(label, old_u, new_u, cpu_id),
         ({
-            let progress = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
+            let progress = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
             let peer = progress->IpcEndpoint_peer;
-            let payload = old_u.thread_map[peer].endpoint_descriptors[old_u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-            let source = old_u.thread_map[share_4k_objects(old_u, cpu_id).source_thread].owning_proc;
-            &&& label is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(old_u, c, old_u.thread_map[peer].owning_container) ==> {
-                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger old_u.endpoint_map[payload].owning_threads.contains((t, j))]
-                    old_u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(old_u, a, old_u.thread_map[t].owning_container)
-                &&& forall|j: int| #![trigger old_u.endpoint_map[payload].queue[j]]
-                    0 <= j < old_u.endpoint_map[payload].queue.len() ==> !in_domain(old_u, a, old_u.thread_map[old_u.endpoint_map[payload].queue[j]].owning_container)
+            let payload = old_u.thrd_mp[peer].edp_descriptors[old_u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+            let source = old_u.thrd_mp[share_4k_objects(old_u, cpu_id).source_thrd].owning_prc;
+            &&& label is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(old_u, c, old_u.thrd_mp[peer].owning_ctn) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger old_u.edp_mp[payload].owning_thrds.contains((t, j))]
+                    old_u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(old_u, a, old_u.thrd_mp[t].owning_ctn)
+                &&& forall|j: int| #![trigger old_u.edp_mp[payload].queue[j]]
+                    0 <= j < old_u.edp_mp[payload].queue.len() ==> !in_domain(old_u, a, old_u.thrd_mp[old_u.edp_mp[payload].queue[j]].owning_ctn)
             }
-            &&& label is Share4kLeaf && !in_domain(old_u, c, old_u.process_map[source].owning_container) ==> {
-                let shared = old_u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, a, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                        ==> old_u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, a, old_u.process_map[q].owning_container) && old_u.process_map[q].iommu_table is Some && old_u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                        ==> old_u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, a, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                        ==> !(old_u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < old_u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, a, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                        ==> !(old_u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < old_u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            &&& label is Share4kLeaf && !in_domain(old_u, c, old_u.prc_mp[source].owning_ctn) ==> {
+                let shared = old_u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, a, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                        ==> old_u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].it->Some_0.mapping_4k[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, a, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].it is Some && old_u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                        ==> old_u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, a, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(old_u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < old_u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, a, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(old_u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < old_u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
             }
-            &&& label is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(old_u, c, old_u.thread_map[peer].owning_container) ==> {
-                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger old_u.endpoint_map[payload].owning_threads.contains((t, j))]
-                    old_u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(old_u, b, old_u.thread_map[t].owning_container)
-                &&& forall|j: int| #![trigger old_u.endpoint_map[payload].queue[j]]
-                    0 <= j < old_u.endpoint_map[payload].queue.len() ==> !in_domain(old_u, b, old_u.thread_map[old_u.endpoint_map[payload].queue[j]].owning_container)
+            &&& label is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(old_u, c, old_u.thrd_mp[peer].owning_ctn) ==> {
+                &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger old_u.edp_mp[payload].owning_thrds.contains((t, j))]
+                    old_u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(old_u, b, old_u.thrd_mp[t].owning_ctn)
+                &&& forall|j: int| #![trigger old_u.edp_mp[payload].queue[j]]
+                    0 <= j < old_u.edp_mp[payload].queue.len() ==> !in_domain(old_u, b, old_u.thrd_mp[old_u.edp_mp[payload].queue[j]].owning_ctn)
             }
-            &&& label is Share4kLeaf && !in_domain(old_u, c, old_u.process_map[source].owning_container) ==> {
-                let shared = old_u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, b, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                        ==> old_u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, b, old_u.process_map[q].owning_container) && old_u.process_map[q].iommu_table is Some && old_u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                        ==> old_u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, b, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                        ==> !(old_u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < old_u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-                    old_u.process_map.dom().contains(q) && in_domain(old_u, b, old_u.process_map[q].owning_container) && old_u.process_map[q].pagetable is Some && old_u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                        ==> !(old_u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < old_u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+            &&& label is Share4kLeaf && !in_domain(old_u, c, old_u.prc_mp[source].owning_ctn) ==> {
+                let shared = old_u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, b, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                        ==> old_u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].it->Some_0.mapping_4k[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, b, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].it is Some && old_u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                        ==> old_u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, b, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                        ==> !(old_u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < old_u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+                &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger old_u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+                    old_u.prc_mp.dom().contains(q) && in_domain(old_u, b, old_u.prc_mp[q].owning_ctn) && old_u.prc_mp[q].pt is Some && old_u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                        ==> !(old_u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < old_u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
             }
         }),
     ensures
@@ -789,36 +789,36 @@ pub proof fn pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged
         forall|i: int| #![trigger labels[i]] 0 <= i < labels.len() ==> {
             let u = us[i];
             let x = steppers[i];
-            let progress = u.thread_map[u.cpu_array[cpus[i] as int].current_thread->Some_0].syscall_progress->Some_0;
+            let progress = u.thrd_mp[u.cpu_arr[cpus[i] as int].current_thrd->Some_0].syscall_progress->Some_0;
             let peer = progress->IpcEndpoint_peer;
-            let payload = u.thread_map[peer].endpoint_descriptors[u.thread_map[peer].ipc_payload->Endpoint_endpoint_index as int]->Some_0;
-            let source = u.thread_map[share_4k_objects(u, cpus[i]).source_thread].owning_proc;
+            let payload = u.thrd_mp[peer].edp_descriptors[u.thrd_mp[peer].ipc_payload->Endpoint_edp_idx as int]->Some_0;
+            let source = u.thrd_mp[share_4k_objects(u, cpus[i]).source_thrd].owning_prc;
             &&& domains.contains(x)
             &&& kernel_u_ownership_wf(u)
             &&& kernel_u_ownership_wf(us[i + 1])
             &&& steps_in_domain(u, cpus[i], x)
             &&& labeled_step(labels[i], u, us[i + 1], cpus[i])
             &&& forall|y: RwLockContainerPtr| #![trigger domains.contains(y)] domains.contains(y) && y != x ==> {
-                &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thread_map[peer].owning_container) ==> {
-                    &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.endpoint_map[payload].owning_threads.contains((t, j))]
-                        u.endpoint_map[payload].owning_threads.contains((t, j)) ==> !in_domain(u, y, u.thread_map[t].owning_container)
-                    &&& forall|j: int| #![trigger u.endpoint_map[payload].queue[j]]
-                        0 <= j < u.endpoint_map[payload].queue.len() ==> !in_domain(u, y, u.thread_map[u.endpoint_map[payload].queue[j]].owning_container)
+                &&& labels[i] is IpcEndpointFinish && !progress->IpcEndpoint_caller_sends && !in_domain(u, x, u.thrd_mp[peer].owning_ctn) ==> {
+                    &&& forall|t: RwLockThreadPtr, j: EndpointIdx| #![trigger u.edp_mp[payload].owning_thrds.contains((t, j))]
+                        u.edp_mp[payload].owning_thrds.contains((t, j)) ==> !in_domain(u, y, u.thrd_mp[t].owning_ctn)
+                    &&& forall|j: int| #![trigger u.edp_mp[payload].queue[j]]
+                        0 <= j < u.edp_mp[payload].queue.len() ==> !in_domain(u, y, u.thrd_mp[u.edp_mp[payload].queue[j]].owning_ctn)
                 }
-                &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.process_map[source].owning_container) ==> {
-                    let shared = u.process_map[source].pagetable->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
-                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
-                        u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v)
-                            ==> u.process_map[q].pagetable->Some_0.mapping_4k[v].addr != shared
-                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].iommu_table->Some_0.mapping_4k[v]]
-                        u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].iommu_table is Some && u.process_map[q].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                            ==> u.process_map[q].iommu_table->Some_0.mapping_4k[v].addr != shared
-                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_2m[v]]
-                        u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_2m.dom().contains(v)
-                            ==> !(u.process_map[q].pagetable->Some_0.mapping_2m[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_2m[v].addr + 0x200000)
-                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_1g[v]]
-                        u.process_map.dom().contains(q) && in_domain(u, y, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some && u.process_map[q].pagetable->Some_0.mapping_1g.dom().contains(v)
-                            ==> !(u.process_map[q].pagetable->Some_0.mapping_1g[v].addr <= shared < u.process_map[q].pagetable->Some_0.mapping_1g[v].addr + 0x4000_0000)
+                &&& labels[i] is Share4kLeaf && !in_domain(u, x, u.prc_mp[source].owning_ctn) ==> {
+                    let shared = u.prc_mp[source].pt->Some_0.mapping_4k[progress->Share4k_source_range.view()[progress->Share4k_shared as int]].addr;
+                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_4k[v]]
+                        u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(v)
+                            ==> u.prc_mp[q].pt->Some_0.mapping_4k[v].addr != shared
+                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].it->Some_0.mapping_4k[v]]
+                        u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].it is Some && u.prc_mp[q].it->Some_0.mapping_4k.dom().contains(v)
+                            ==> u.prc_mp[q].it->Some_0.mapping_4k[v].addr != shared
+                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_2m[v]]
+                        u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_2m.dom().contains(v)
+                            ==> !(u.prc_mp[q].pt->Some_0.mapping_2m[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_2m[v].addr + 0x200000)
+                    &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.prc_mp[q].pt->Some_0.mapping_1g[v]]
+                        u.prc_mp.dom().contains(q) && in_domain(u, y, u.prc_mp[q].owning_ctn) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.mapping_1g.dom().contains(v)
+                            ==> !(u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
                 }
             }
         },

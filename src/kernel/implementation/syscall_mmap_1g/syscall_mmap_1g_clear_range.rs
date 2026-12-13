@@ -42,7 +42,7 @@ pub(super) fn mmap_1g_clear_range(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         page_ptr_valid(cr3),
         pcid_valid(pcid),
@@ -52,9 +52,9 @@ pub(super) fn mmap_1g_clear_range(
         thread_perm.view().state() is WriteLock,
         thread_perm.view().thread_id() == old(lctx).thread_id(),
         thread_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden: false, flushed: false }),
@@ -68,14 +68,14 @@ pub(super) fn mmap_1g_clear_range(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
-        old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).leaves_present(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
+            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
             ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         range.wf(),
@@ -116,7 +116,7 @@ pub(super) fn mmap_1g_clear_range(
         final(krnl).prc_mp.dom().contains(prc_ptr),
         !final(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         !(final(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied),
-        final(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        final(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         final(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
         final(krnl).ctn_mp.dom().contains(ctn_ptr),
         final(krnl).pt_mp.dom().contains(pagetable),
@@ -124,7 +124,7 @@ pub(super) fn mmap_1g_clear_range(
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
         final(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
-        final(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        final(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         ({
@@ -171,16 +171,16 @@ pub(super) fn mmap_1g_clear_range(
             pagetable_perm.view().thread_id() == old(lctx).thread_id(),
             pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
             old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-            old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+            old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
             old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
             entry.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
             entry.lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger entry.lower.l2_locking_thread(p, i)] entry.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> entry.lower.l2_locking_thread(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger entry.lower.l2_locking_thread(p, i)] entry.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> entry.lower.l2_locking_thread(p, i) is None,
             forall|l4i: L4Index| #![trigger entry.spec_nonempty_l4(l4i)] entry.kernel_l4_end() <= l4i && pei_valid(l4i) && entry.spec_nonempty_l4(l4i) is Some ==> entry.spec_resolve_mapping_l4(l4i) is Some,
             forall|l4i: L4Index, l3i: L3Index| #![trigger entry.spec_nonempty_l3(l4i, l3i)]
                 entry.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && entry.spec_nonempty_l3(l4i, l3i) is Some ==> entry.spec_resolve_mapping_l3(l4i, l3i) is Some,
@@ -223,7 +223,7 @@ pub(super) fn mmap_1g_clear_range(
             krnl.pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
             krnl.pt_mp.spec_index(pagetable).view().higher.cr3 == old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3,
             krnl.pt_mp.spec_index(pagetable).view().higher.pcid == old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid,
-            krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+            krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
             krnl.pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
             krnl.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() || krnl.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
             ({
@@ -231,7 +231,7 @@ pub(super) fn mmap_1g_clear_range(
                 &&& c.mapping_4k() == entry.mapping_4k() && c.mapping_2m() == entry.mapping_2m() && c.mapping_1g() == entry.mapping_1g()
                 &&& c.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
                 &&& c.lower.hidden_l1_tables_in_locked_windows()
-                &&& c.lower.l2_perms == entry.lower.l2_perms
+                &&& c.lower.l2_tables == entry.lower.l2_tables
                 &&& forall|l4i: L4Index| #![trigger c.spec_nonempty_l4(l4i)] #![trigger c.spec_resolve_mapping_l4(l4i)]
                     entry.kernel_l4_end() <= l4i && pei_valid(l4i) ==> c.spec_nonempty_l4(l4i) == entry.spec_nonempty_l4(l4i) && c.spec_resolve_mapping_l4(l4i) == entry.spec_resolve_mapping_l4(l4i)
                 &&& forall|l4i: L4Index, l3i: L3Index| #![trigger c.spec_nonempty_l3(l4i, l3i)]
@@ -292,7 +292,7 @@ pub(super) fn mmap_1g_clear_range(
     Ghost(hid_any)
 }
 
-/// Hide the L3 entry `(l4i, l3i)` of page `i` of `range` in the write-held `pagetable`, with no 2M or 4K leaf below it, as one hide step after the range steps from `start`, and mark the progress hidden; every other entry and leaf stays.
+/// Hide the L3 entry `(l4i, l3i)` of page `i` of `range` in the write-held `pagetable`, with no 2M or 4K leaf below it, as one hide step after the middle steps from `start`, and mark the progress hidden; every other entry and leaf stays.
 fn mmap_1g_hide_range_slot(
     krnl: &mut KernelK, range: &VaRange1g, i: usize, l4i: L4Index, l3i: L3Index, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
     ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, Ghost(start): Ghost<int>, Ghost(hidden): Ghost<bool>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
@@ -312,15 +312,15 @@ fn mmap_1g_hide_range_slot(
         old(lctx).cpu_id() == cpu_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_perm.view().state() is WriteLock,
         thread_perm.view().thread_id() == old(lctx).thread_id(),
         thread_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden, flushed: false }),
         old(krnl).pt_mp.dom().contains(pagetable),
@@ -328,7 +328,7 @@ fn mmap_1g_hide_range_slot(
         pagetable_perm.view().state() is WriteLock,
         pagetable_perm.view().thread_id() == old(lctx).thread_id(),
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
-        old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view().subset_of(Set::range(0usize, NUM_CPUS)),
         range.wf(),
         i < range.len,
@@ -371,14 +371,14 @@ fn mmap_1g_hide_range_slot(
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
         final(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid,
-        final(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        final(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
         ({
             let old_c = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
             let new_c = whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable);
             &&& new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m() && new_c.mapping_1g() == old_c.mapping_1g()
-            &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus && new_c.lower.l2_perms == old_c.lower.l2_perms
+            &&& new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus && new_c.lower.l2_tables == old_c.lower.l2_tables
             &&& new_c.lower.hidden_l1_tables_in_locked_windows()
             &&& forall|i4: L4Index| #![trigger new_c.spec_nonempty_l4(i4)] #![trigger new_c.spec_resolve_mapping_l4(i4)]
                 old_c.kernel_l4_end() <= i4 && pei_valid(i4) ==> new_c.spec_nonempty_l4(i4) == old_c.spec_nonempty_l4(i4) && new_c.spec_resolve_mapping_l4(i4) == old_c.spec_resolve_mapping_l4(i4)
@@ -405,7 +405,7 @@ fn mmap_1g_hide_range_slot(
         Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm);
     proof {
         let ghost old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
-        let ghost removed = old_c.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i);
+        let ghost removed = old_c.lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i);
         mmap_1g_hide_middle_steps_from_k(&*steps, before, start, &pre, &ret.0.view(), &pre_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, *range, i as int, removed, hidden);
     }
 }
@@ -438,7 +438,7 @@ fn mmap_1g_flush_and_reclaim_range(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         page_ptr_valid(cr3),
         pcid_valid(pcid),
@@ -448,9 +448,9 @@ fn mmap_1g_flush_and_reclaim_range(
         thread_perm.view().state() is WriteLock,
         thread_perm.view().thread_id() == old(lctx).thread_id(),
         thread_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range: *range, mapped: 0, directory: false, hidden: true, flushed: false }),
         old(krnl).pt_mp.dom().contains(pagetable),
@@ -460,14 +460,14 @@ fn mmap_1g_flush_and_reclaim_range(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
-        old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() || old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
         ({
             let hc = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
             &&& hc.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& hc.lower.hidden_l1_tables_in_locked_windows()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger hc.lower.l2_locking_thread(p, i)] hc.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> hc.lower.l2_locking_thread(p, i) is None
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger hc.lower.l2_locking_thread(p, i)] hc.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> hc.lower.l2_locking_thread(p, i) is None
             &&& forall|l4i: L4Index| #![trigger hc.spec_nonempty_l4(l4i)] hc.kernel_l4_end() <= l4i && pei_valid(l4i) && hc.spec_nonempty_l4(l4i) is Some ==> hc.spec_resolve_mapping_l4(l4i) is Some
             &&& forall|l4i: L4Index, l3i: L3Index| #![trigger hc.spec_nonempty_l3(l4i, l3i)]
                 hc.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && hc.spec_nonempty_l3(l4i, l3i) is Some
@@ -511,7 +511,7 @@ fn mmap_1g_flush_and_reclaim_range(
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
         final(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
-        final(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        final(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         final(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         ({

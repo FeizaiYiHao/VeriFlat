@@ -33,7 +33,7 @@ pub(super) open spec fn flush_pagetable_tlbs_va_range_eol_loop_framing(pre: Kern
         &&& held_containers_unchanged(pre.ctn_mp, s.ctn_mp, held)
         &&& s.ctn_mp.dom().contains(ctn_ptr)
         &&& s.cpu_arr.spec_index(local_cpu).view().locking_thread() == pre.cpu_arr.spec_index(local_cpu).view().locking_thread()
-        &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr)
+        &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
         &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
         &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
         &&& s.pt_mp.dom().contains(pagetable)
@@ -50,8 +50,8 @@ pub(super) open spec fn flush_pagetable_tlbs_va_range_eol_loop_framing(pre: Kern
     &&& cur.cpu_arr.spec_index(local_cpu).view().killer_info() == pre.cpu_arr.spec_index(local_cpu).view().killer_info()
     &&& cur.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view()
     &&& cur.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
-    &&& typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(held.thread_id())
-        == pre.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(held.thread_id())
+    &&& typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(held.thread_id())
+        == pre.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(held.thread_id())
     &&& forall|w: WindowVa| #![trigger held.pagetable_window_lock_map().dom().contains((pagetable, w))] held.pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
         &&& new_table.window_view(w).lock_state == old_table.window_view(w).lock_state
         &&& new_table.window_view(w).l1_table == old_table.window_view(w).l1_table
@@ -91,7 +91,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_flush_step(pre: KernelK, m
             &&& held_containers_unchanged(pre.ctn_mp, s.ctn_mp, held)
             &&& s.ctn_mp.dom().contains(ctn_ptr)
             &&& s.cpu_arr.spec_index(local_cpu).view().locking_thread() == pre.cpu_arr.spec_index(local_cpu).view().locking_thread()
-            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr)
+            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
             &&& s.pt_mp.dom().contains(pagetable)
@@ -108,8 +108,8 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_flush_step(pre: KernelK, m
         held_pages_unchanged(mid.pg_arr, post.pg_arr, mid_lctx),
         post.pt_mp.spec_index(pagetable).view() == mid.pt_mp.spec_index(pagetable).view(),
         post.pt_mp.spec_index(pagetable).being_killed() == mid.pt_mp.spec_index(pagetable).being_killed(),
-        typed_lock_map_contains_mode(mid_lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> post.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(mid_lctx.thread_id())
-            == mid.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(mid_lctx.thread_id()),
+        typed_lock_map_contains_mode(mid_lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> post.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(mid_lctx.thread_id())
+            == mid.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(mid_lctx.thread_id()),
         forall|w: WindowVa| #![trigger mid_lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] mid_lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).window_view(w).lock_state == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), pagetable).window_view(w).lock_state
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).window_view(w).l1_table == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), pagetable).window_view(w).l1_table
@@ -167,7 +167,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
     steps: &KernelSteps, snaps: Seq<KernelK>, cpu_id: usize, pagetable: RwLockPageTableRoot, start_va: VAddr, len: usize, stride_2m: bool, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, cpu_set_ptr: RwLockCpuSetPtr,
     cpu_set_entry: TypedHeldLock, caller: bool)
     requires
-        flush_pagetable_tlbs_va_range_eol_loop_framing(pre, cur, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, pre.thrd_mp.spec_index(thrd_ptr).view().owning_container, caller),
+        flush_pagetable_tlbs_va_range_eol_loop_framing(pre, cur, held, pre_steps, steps, snaps, cpu_id as nat, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn, caller),
         cpu_id == NUM_CPUS,
         typed_lock_maps_inserted(pre_lctx, held, KernelObjId::CpuSet(cpu_set_ptr), cpu_set_entry),
         held.thread_id() == pre_lctx.thread_id(),
@@ -184,7 +184,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
         forall|k: int| #![trigger snaps[k]] 0 <= k < snaps.len() ==> {
             let s = snaps[k];
             let step = steps.view()[pre_steps.view().len() + k];
-            let ctn_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            let ctn_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
             &&& step.old_u == kernel_k_to_kernel_u(s)
             &&& if caller { caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, start_va, len, stride_2m) } else { current_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, start_va, len, stride_2m) }
             &&& s.inv()
@@ -193,7 +193,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
             &&& held_containers_unchanged(pre.ctn_mp, s.ctn_mp, pre_lctx)
             &&& s.ctn_mp.dom().contains(ctn_ptr)
             &&& s.cpu_arr.spec_index(local_cpu).view().locking_thread() == pre.cpu_arr.spec_index(local_cpu).view().locking_thread()
-            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr)
+            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
             &&& s.pt_mp.dom().contains(pagetable)
@@ -212,8 +212,8 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
         post.cpu_arr.spec_index(local_cpu).view().killer_info() == pre.cpu_arr.spec_index(local_cpu).view().killer_info(),
         post.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view(),
         post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed(),
-        typed_lock_map_contains_mode(pre_lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> post.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(pre_lctx.thread_id())
-            == pre.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(pre_lctx.thread_id()),
+        typed_lock_map_contains_mode(pre_lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read) ==> post.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(pre_lctx.thread_id())
+            == pre.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(pre_lctx.thread_id()),
         forall|w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).window_view(w).lock_state == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).window_view(w).lock_state
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).window_view(w).l1_table == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).window_view(w).l1_table

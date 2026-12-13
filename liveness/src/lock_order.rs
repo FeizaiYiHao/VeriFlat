@@ -28,9 +28,9 @@ pub proof fn lock_id_gt_transitive(a: LockId, b: LockId, c: LockId)
     decreases c.minor.len(),
 {
     reveal_with_fuel(lock_minor_lt, 2);
-    if a.container != b.container && b.container != c.container { lock_owner_id_gt_transitive(a.container, b.container, c.container); }
-    else if a.container == b.container && b.container == c.container && a.process != b.process && b.process != c.process { lock_owner_id_gt_transitive(a.process, b.process, c.process); }
-    else if a.container == b.container && b.container == c.container && a.process == b.process && b.process == c.process && a.major == b.major && b.major == c.major
+    if a.ctn_owner != b.ctn_owner && b.ctn_owner != c.ctn_owner { lock_owner_id_gt_transitive(a.ctn_owner, b.ctn_owner, c.ctn_owner); }
+    else if a.ctn_owner == b.ctn_owner && b.ctn_owner == c.ctn_owner && a.prc_owner != b.prc_owner && b.prc_owner != c.prc_owner { lock_owner_id_gt_transitive(a.prc_owner, b.prc_owner, c.prc_owner); }
+    else if a.ctn_owner == b.ctn_owner && b.ctn_owner == c.ctn_owner && a.prc_owner == b.prc_owner && b.prc_owner == c.prc_owner && a.major == b.major && b.major == c.major
         && c.minor.len() > 1 && b.minor.len() > 1 && c.minor[0] == b.minor[0] && b.minor[0] == a.minor[0] {
         lock_id_gt_transitive(LockId { minor: a.minor.skip(1), ..a }, LockId { minor: b.minor.skip(1), ..b }, LockId { minor: c.minor.skip(1), ..c });
     }
@@ -247,7 +247,7 @@ pub proof fn lock_order_hypotheses_satisfiable()
     let tracked c0 = LocalContext::new_bootstrap(0);
     let tracked c1 = LocalContext::new_bootstrap(1);
     let obj = KernelObjId::Page(0);
-    let id = LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: FREE_PAGE_LOCK_MAJOR, minor: seq![0usize] };
+    let id = LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: FREE_PAGE_LOCK_MAJOR, minor: seq![0usize] };
     let s = LockWaitSnapshot {
         held: Map::empty().insert(0usize, c0).insert(1usize, c1),
         wanted: Map::empty().insert(0usize, (obj, id)).insert(1usize, (obj, id)),

@@ -22,8 +22,8 @@ pub proof fn merge_2m_scanner_constructor_eof_implies_wf(scanner: Merge2mScanner
         scanner.queue.wf(),
         scanner.candidate.wf(),
         scanner.candidate.sources.len() == 0,
-        scanner.initial_pages.view() == merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)),
-        scanner.consumed_pages.view() == Set::<PagePtr>::empty(),
+        scanner.initial_pgs.view() == merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)),
+        scanner.consumed_pgs.view() == Set::<PagePtr>::empty(),
         scanner.returned_heads.view() == Set::<PageIndex>::empty(),
         cursors.len() == NUM_CPUS + 1,
         cursors.to_multiset() == scanner.queue.cursors.view().to_multiset(),
@@ -49,8 +49,8 @@ pub proof fn merge_2m_scanner_constructor_eof_implies_wf(scanner: Merge2mScanner
     sequence_multiset_equality_implies_entry_predicate(cursors, queue.cursors.view(),
         |cursor: Merge2mCursor| Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), cursor));
     sequence_multiset_equality_implies_union_fold_equality(cursors.map_values(suffix), queue.cursors.view().map_values(suffix));
-    assert(scanner.initial_pages.view() == scanner.consumed_pages.view().union(scanner.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {
-        assert_sets_equal!(scanner.initial_pages.view(), scanner.consumed_pages.view().union(scanner.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator))));
+    assert(scanner.initial_pgs.view() == scanner.consumed_pgs.view().union(scanner.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {
+        assert_sets_equal!(scanner.initial_pgs.view(), scanner.consumed_pgs.view().union(scanner.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator))));
     };
 }
 pub proof fn merge_2m_clear_candidate_eof_implies_scanner_wf(pre: Merge2mScanner, post: Merge2mScanner,
@@ -82,14 +82,14 @@ pub proof fn merge_2m_scan_exhausted_eof_implies_all_complete_blocks_returned(pr
         pre.candidate.sources.len() < 512,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> pre.queue.cursors.view().spec_index(i).node is None,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         post == (Merge2mScanner { candidate: post.candidate, ..pre }),
         post.candidate.wf(),
         post.candidate.sources.len() == 0,
     ensures
         post.wf(krnl.allc_4k_mp.spec_index(allocator)),
         post.candidate_prefix_valid(krnl, allocator),
-        merge_2m_complete_heads(post.initial_pages.view()).subset_of(post.returned_heads.view()),
+        merge_2m_complete_heads(post.initial_pgs.view()).subset_of(post.returned_heads.view()),
 {
     let cursors = pre.queue.cursors.view();
     let sets = cursors.map_values(|cursor: Merge2mCursor| merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), cursor));

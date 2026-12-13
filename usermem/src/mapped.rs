@@ -13,9 +13,9 @@ pub proof fn kernel_inv_implies_pending_store_frame_mapped(krnl: KernelK, st: Me
     ensures
         ({
             let s = st.bufs[c as int][j];
-            let p = st.u.cpu_array[c as int].current_process->Some_0;
-            &&& st.u.cpu_array[c as int].current_process is Some && st.u.process_map[p].pcid == s.pcid
-            &&& kernel_frame_mapped_by_pagetable_at(krnl, krnl.prc_mp.spec_index(p).view().pagetable, s.size, s.base_va, s.frame)
+            let p = st.u.cpu_arr[c as int].current_prc->Some_0;
+            &&& st.u.cpu_arr[c as int].current_prc is Some && st.u.prc_mp[p].pcid == s.pcid
+            &&& kernel_frame_mapped_by_pagetable_at(krnl, krnl.prc_mp.spec_index(p).view().pt_ptr, s.size, s.base_va, s.frame)
         }),
 {
     let s = st.bufs[c as int][j];
@@ -34,9 +34,9 @@ pub proof fn kernel_inv_implies_dma_write_frame_iommu_mapped(krnl: KernelK, old:
         ({
             let anchor = pci_bdf_of_did(did);
             let owner = krnl.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-            let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+            let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
             let pg = page_ptr2page_index(frame);
-            &&& krnl.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2) is Some && krnl.prc_mp.spec_index(owner).view().iommu_table is Some
+            &&& krnl.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2) is Some && krnl.prc_mp.spec_index(owner).view().it_ptr is Some
             &&& krnl.it_mp.dom().contains(it) && krnl.it_mp.spec_index(it).view().did == Some(did)
             &&& index_valid(NUM_PAGES, pg) && page_index2page_ptr(pg) == frame
             &&& krnl.pg_arr.spec_index(pg).view().view().state == PageState::Mapped4k

@@ -40,11 +40,11 @@ impl KernelK {
                 #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)]
                 old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> {
                     &&& index_valid(NUM_CPUS, held_cpu_id)
-                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().owning_container == ctn_ptr
+                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().owning_ctn == ctn_ptr
                     &&& !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off)
-                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().container_depth == old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
-                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().current_process is Some
-                    &&& write_owner == LockOwnerId::Some(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().process_depth)
+                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().ctn_depth == old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
+                    &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().current_prc is Some
+                    &&& write_owner == LockOwnerId::Some(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().prc_depth)
                 }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -52,7 +52,7 @@ impl KernelK {
             // ---- Kernel-wide invariant re-established ----
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock and its dynamic lock id still match lctx (success: container locked; failure: no-op) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
@@ -81,8 +81,8 @@ impl KernelK {
                 let lock_id = dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, write_owner);
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).being_killed()
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).locked()
-                &&& !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
-                &&& new_c.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret->Acquired_0.view().token() }
+                &&& !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()
+                &&& new_c.locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret->Acquired_0.view().token() }
                 &&& new_c.inv()
                 &&& new_c.view() == old(self).ctn_mp.spec_index(ctn_ptr).view()
                 &&& new_c.view_rodata() == old(self).ctn_mp.spec_index(ctn_ptr).view_rodata()
@@ -112,7 +112,7 @@ impl KernelK {
         let res = self.ctn_mp.dynamic_wlock(ctn_ptr, Tracked(&mut *lctx), lock_id, Ghost(KernelObjId::Container(ctn_ptr)), write_owner);
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             wlock_container_eof(*old(self), *self, ctn_ptr, write_owner, res is Acquired);
@@ -132,11 +132,11 @@ impl KernelK {
             ({
                 let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 let container = old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view();
-                &&& killer_held_context(*old(self), *old(lctx), cpu.current_process->Some_0, cpu.current_thread->Some_0, old(lctx).container_lock_map().dom())
-                &&& killer_info.process == cpu.current_process->Some_0
+                &&& killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
+                &&& killer_info.prc_ptr == cpu.current_prc->Some_0
                 &&& container.parent is Some
                 &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), container.parent->Some_0, TypedLockMode::Write)
-                &&& container.depth > cpu.container_depth
+                &&& container.depth > cpu.ctn_depth
             }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -157,10 +157,10 @@ impl KernelK {
             },
             ret is Some ==> {
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).locked()
-                &&& !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
+                &&& !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()
                 &&& final(self).ctn_mp.spec_index(ctn_ptr).being_killed()
                 &&& final(self).ctn_mp.spec_index(ctn_ptr).killer_info() == Some(killer_info)
-                &&& final(self).ctn_mp.spec_index(ctn_ptr).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
+                &&& final(self).ctn_mp.spec_index(ctn_ptr).locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
                 &&& final(lctx).lock_phase() is Release
@@ -176,8 +176,8 @@ impl KernelK {
                     let cpu = old(self).cpu_arr.spec_index(cpu_id).view().view().view();
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_id); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, cpu_id);
                     container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_id);
-                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0);
-                    container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_process->Some_0);
+                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thrd->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
+                    container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 };
             }
@@ -212,13 +212,13 @@ impl KernelK {
             old(self).ctn_mp.spec_index(ctn_ptr).being_killed() == false,
             forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && old(self).ctn_mp.spec_index(c).killer_info() is Some
                 ==> old(self).ctn_mp.spec_index(c).view_rodata().view().parent != Some(ctn_ptr),
-            !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+            !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
             forall|t: RwLockThreadPtr, i: PageIndex| #![trigger old(lctx).thread_lock_map().dom().contains(t), old(self).pg_arr.spec_index(i).view().view().state]
                 old(lctx).thread_lock_map().dom().contains(t) && !old(self).thrd_mp.spec_index(t).view().temp_alloc_empty() && index_valid(NUM_PAGES, i)
-                && old(self).pg_arr.spec_index(i).view().view().owning_container == ctn_ptr && {
+                && old(self).pg_arr.spec_index(i).view().view().owning_ctn == ctn_ptr && {
                     let state = old(self).pg_arr.spec_index(i).view().view().state;
-                    state == (PageState::Owned4k { thread_ptr: t }) || state == (PageState::Owned2m { thread_ptr: t }) || state == (PageState::Owned1g { thread_ptr: t })
-                } ==> old(self).thrd_mp.spec_index(t).view().owning_container == ctn_ptr,
+                    state == (PageState::Owned4k { thrd_ptr: t }) || state == (PageState::Owned2m { thrd_ptr: t }) || state == (PageState::Owned1g { thrd_ptr: t })
+                } ==> old(self).thrd_mp.spec_index(t).view().owning_ctn == ctn_ptr,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
             lock_perm.view().token() == old(self).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
@@ -228,7 +228,7 @@ impl KernelK {
             // ---- Kernel-wide invariant re-established ----
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock and its dynamic lock id still match lctx (container now released) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
@@ -247,7 +247,7 @@ impl KernelK {
         self.ctn_mp.dynamic_wunlock(ctn_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::Container(ctn_ptr)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             assert(self.inv()) by { reveal(LockedMap::typed_lock_map_aligned); wunlock_container_eof(*old(self), *self, *old(lctx), ctn_ptr); };

@@ -54,7 +54,7 @@ pub struct KernelK{
     pub cpu_set_mp: CpuSetLockedMap,
     pub prc_mp: ProcessLockedMap,
     pub thrd_mp: ThreadLockedMap,
-    pub ep_mp: EndpointLockedMap,
+    pub edp_mp: EndpointLockedMap,
     pub allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
     pub allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
     pub allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,
@@ -105,7 +105,7 @@ impl KernelK{
         &&& scheduler_objects_wf(self.sched_mp)
         &&& cpu_set_objects_wf(self.cpu_set_mp)
         &&& pcid_allocator_objects_wf(self.pcid_allc_mp)
-        &&& endpoint_objects_wf(self.ep_mp)
+        &&& endpoint_objects_wf(self.edp_mp)
         &&& allocator_objects_wf(self.allc_4k_mp)
         &&& allocator_objects_wf(self.allc_2m_mp)
         &&& allocator_objects_wf(self.allc_1g_mp)
@@ -136,7 +136,7 @@ impl KernelK{
         &&& cpu_set_pages_wf(self.cpu_set_mp, self.pg_arr)
         &&& pcid_allocator_pages_wf(self.pcid_allc_mp, self.pg_arr)
         &&& thread_staged_pages_wf(self.thrd_mp, self.pg_arr)
-        &&& endpoint_pages_wf(self.ep_mp, self.pg_arr)
+        &&& endpoint_pages_wf(self.edp_mp, self.pg_arr)
         // processes and their page tables and IOMMU tables name each other
         &&& process_pagetable_wf(self.prc_mp, self.pt_mp)
         &&& process_iommu_table_wf(self.prc_mp, self.it_mp)
@@ -164,7 +164,7 @@ impl KernelK{
     pub open spec fn process_management_inv(&self) -> bool {
         &&& container_tree_wf(self.rt_ctn, self.ctn_mp)
         // the root container owns its root process
-        &&& self.ctn_mp.spec_index(self.rt_ctn).view_ghost().owned_processes.view().contains(self.ctn_mp.spec_index(self.rt_ctn).view().root_process)
+        &&& self.ctn_mp.spec_index(self.rt_ctn).view_ghost().owned_prcs.view().contains(self.ctn_mp.spec_index(self.rt_ctn).view().root_prc)
         &&& container_process_wf(self.ctn_mp, self.prc_mp)
         &&& container_process_tree_wf(self.ctn_mp, self.prc_mp)
         // kill marks and process lock states
@@ -173,13 +173,13 @@ impl KernelK{
         &&& cpu_set_kill_mark_wf(self.ctn_mp, self.cpu_set_mp, self.prc_mp)
         &&& process_state_lock_wf(self.prc_mp)
         // each container's endpoints and cpus
-        &&& container_endpoint_wf(self.ctn_mp, self.ep_mp)
+        &&& container_endpoint_wf(self.ctn_mp, self.edp_mp)
         &&& container_cpu_wf(self.ctn_mp, self.cpu_set_mp, self.cpu_arr)
         // IPC: endpoint references and queues, callers and callees
-        &&& thread_endpoint_descriptors_wf(self.thrd_mp, self.ep_mp)
-        &&& thread_endpoint_queue_wf(self.thrd_mp, self.ep_mp)
+        &&& thread_endpoint_descriptors_wf(self.thrd_mp, self.edp_mp)
+        &&& thread_endpoint_queue_wf(self.thrd_mp, self.edp_mp)
         &&& thread_caller_callee_wf(self.thrd_mp)
-        &&& container_thread_endpoint_wf(self.ctn_mp, self.thrd_mp, self.ep_mp)
+        &&& container_thread_endpoint_wf(self.ctn_mp, self.thrd_mp, self.edp_mp)
         // schedulers, cpu sets, offline flags, PCID allocators, threads, and cpus of each container and process
         &&& container_scheduler_wf(self.ctn_mp, self.sched_mp)
         &&& container_cpu_set_wf(self.ctn_mp, self.cpu_set_mp)
@@ -400,7 +400,7 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
     &&& held_containers_unchanged(pre.ctn_mp, post.ctn_mp, &lctx)
     &&& held_processes_unchanged(pre.prc_mp, post.prc_mp, &lctx)
     &&& held_threads_unchanged(pre.thrd_mp, post.thrd_mp, &lctx)
-    &&& held_endpoints_unchanged(pre.ep_mp, post.ep_mp, &lctx)
+    &&& held_endpoints_unchanged(pre.edp_mp, post.edp_mp, &lctx)
     &&& held_schedulers_unchanged(pre.sched_mp, post.sched_mp, &lctx)
     &&& held_pcid_allocators_unchanged(pre.pcid_allc_mp, post.pcid_allc_mp, &lctx)
     &&& held_cpu_sets_unchanged(pre.cpu_set_mp, post.cpu_set_mp, &lctx)
@@ -467,7 +467,7 @@ pub open spec fn typed_lock_maps_aligned(k: &KernelK, lctx: &LocalContext) -> bo
     &&& k.ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id())
     &&& k.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())
     &&& k.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())
-    &&& k.ep_mp.typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id())
+    &&& k.edp_mp.typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id())
     &&& k.sched_mp.typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id())
     &&& k.pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())
     &&& k.cpu_set_mp.typed_lock_map_aligned(lctx.cpu_set_lock_map(), lctx.thread_id())
@@ -505,8 +505,8 @@ pub open spec fn killer_held_context_except_tables(
     &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
     &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write)
     &&& cpu.state is Running
-    &&& cpu.current_process == Some(killer_prc_ptr)
-    &&& cpu.current_thread == Some(killer_thrd_ptr)
+    &&& cpu.current_prc == Some(killer_prc_ptr)
+    &&& cpu.current_thrd == Some(killer_thrd_ptr)
     &&& typed_lock_map_contains_mode(lctx.process_lock_map(), killer_prc_ptr, TypedLockMode::Write)
     &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), killer_thrd_ptr, TypedLockMode::Write)
     &&& forall|p: RwLockProcessPtr|
@@ -527,7 +527,7 @@ pub open spec fn killer_held_context_except_tables(
     &&& forall|c: RwLockContainerPtr|
         #![trigger lctx.container_lock_map().dom().contains(c)]
         lctx.container_lock_map().dom().contains(c)
-            && c != cpu.owning_container
+            && c != cpu.owning_ctn
             ==>
             k.ctn_mp.spec_index(c).being_killed()
     &&& lctx.endpoint_lock_map().dom().is_empty()
@@ -555,9 +555,9 @@ pub open spec fn killer_held_context_except_tables(
 pub open spec fn killer_any_thread_lock_context(k: KernelK, lctx: LocalContext, thrd_ptr: RwLockThreadPtr, containers: Set<RwLockContainerPtr>) -> bool {
     let cpu = k.cpu_arr.spec_index(lctx.cpu_id()).view().view().view();
     let thread = k.thrd_mp.spec_index(thrd_ptr).view();
-    &&& killer_held_context(k, lctx, cpu.current_process->Some_0, cpu.current_thread->Some_0, containers)
-    &&& lctx.thread_lock_map().dom() =~= set![cpu.current_thread->Some_0]
-    &&& thread.container_depth > cpu.container_depth || (thread.container_depth == cpu.container_depth && thread.process_depth > cpu.process_depth)
+    &&& killer_held_context(k, lctx, cpu.current_prc->Some_0, cpu.current_thrd->Some_0, containers)
+    &&& lctx.thread_lock_map().dom() =~= set![cpu.current_thrd->Some_0]
+    &&& thread.ctn_depth > cpu.ctn_depth || (thread.ctn_depth == cpu.ctn_depth && thread.prc_depth > cpu.prc_depth)
 }
 
 /// Locks a thread holds while it reclaims killed threads: its running cpu, any containers and processes, its running
@@ -568,13 +568,13 @@ pub open spec fn killed_thread_reclaim_lock_context(k: KernelK, lctx: LocalConte
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
     &&& cpu.state is Running
-    &&& cpu.current_thread is Some
-    &&& lctx.thread_lock_map().dom().contains(cpu.current_thread->Some_0)
+    &&& cpu.current_thrd is Some
+    &&& lctx.thread_lock_map().dom().contains(cpu.current_thrd->Some_0)
     &&& forall|t: RwLockThreadPtr|
         #![trigger lctx.thread_lock_map().dom().contains(t)]
         lctx.thread_lock_map().dom().contains(t) ==> {
             let state = k.thrd_mp.spec_index(t).view().state;
-            &&& t == cpu.current_thread->Some_0 || state is KILLED || k.thrd_mp.spec_index(t).being_killed()
+            &&& t == cpu.current_thrd->Some_0 || state is KILLED || k.thrd_mp.spec_index(t).being_killed()
             &&& !(state.is_endpoint_waiting() || state.is_reply_waiting() || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
         }
     &&& lctx.page_lock_map().dom().is_empty()

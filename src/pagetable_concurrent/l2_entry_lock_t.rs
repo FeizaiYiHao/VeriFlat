@@ -17,7 +17,7 @@ pub fn l2_entry_lock(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut PointsT
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         pei_valid(i),
-        !(old(perm).value().entry_lock(i).locking_thread() is Write && old(perm).value().entry_lock(i).locking_thread()->Write_thread_id == old(lctx).thread_id()),
+        !(old(perm).value().entry_lock(i).locking_thread() is Write && old(perm).value().entry_lock(i).locking_thread()->Write_thrd_id == old(lctx).thread_id()),
         old(lctx).lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -45,7 +45,7 @@ pub fn l2_entry_unlock(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut Point
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lp.token() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: lp.token() }),
         lp.state() is WriteLock,
         lp.thread_id() == old(lctx).thread_id(),
         old(lctx).lock_entry_contains(lock_id, obj_id),
@@ -91,7 +91,7 @@ pub proof fn l2_entry_take_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index
     requires
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thrd_id: lp.thread_id(), lock_id: lp.token() }),
         old(perm).value().entry_lock(i).l1_table() is Some,
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -157,7 +157,7 @@ pub proof fn l2_entry_put_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index,
     requires
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thrd_id: lp.thread_id(), lock_id: lp.token() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
