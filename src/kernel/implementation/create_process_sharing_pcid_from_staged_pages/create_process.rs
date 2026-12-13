@@ -110,7 +110,7 @@ pub fn create_process_sharing_pcid_from_staged_pages(
         final(krnl).inv(),
         ret.0 == process_pg_ptr,
         ret.1 == pagetable_pg_ptr,
-        create_process_sharing_pcid_from_staged_pages_eof_transition_framing(*old(krnl), *final(krnl), process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
+        create_process_from_staged_pages_eof_transition_framing(*old(krnl), *final(krnl), process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), process_pg_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).pagetable_lock_map(), pagetable_pg_ptr, TypedLockMode::Write),
         ret.2.view().state() is WriteLock,
@@ -222,7 +222,6 @@ pub fn create_process_sharing_pcid_from_staged_pages(
     default_pt.copy_kernel_entries_to_unpublished_root(l4_ptr, Tracked(&mut l4_perm));
     let pagetable_higher = PageTableHigher::new(Some(pcid), Ghost(default_pt.kernel_entries.view()), l4_ptr, Tracked(l4_perm), default_pt.kernel_l4_end, process_pg_ptr);
     let tracked pagetable_lower = PageTableLower::tracked_empty(pagetable_higher);
-
     let Tracked(pagetable_page_perm) = page_array_retype_owned_4k(
         &mut krnl.pg_arr, pagetable_pg_idx,
         PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } },
@@ -232,7 +231,6 @@ pub fn create_process_sharing_pcid_from_staged_pages(
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, pagetable_pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     proof { assert(krnl.pt_mp.perms_wf()) by { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); }; }
     let Tracked(pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(pagetable_pg_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_page_perm), Tracked(&mut *lctx));
-
     let parent_depth = krnl.prc_mp.borrow_rodata(parent_ptr).borrow().depth;
     let cr3 = l4_ptr;
     let process_rodata = ReadOnlyNode::new(ProcessRO {
@@ -261,16 +259,19 @@ pub fn create_process_sharing_pcid_from_staged_pages(
         lctx.update_lock_id(KernelObjId::Page(pagetable_pg_idx), page_locks.index(pagetable_pg_idx).lock_id, krnl.pg_arr.lock_id_by_index(pagetable_pg_idx));
         lctx.update_lock_id(KernelObjId::Page(process_pg_idx), page_locks.index(process_pg_idx).lock_id, krnl.pg_arr.lock_id_by_index(process_pg_idx));
     }
-
     proof {
-        reveal(create_process_sharing_pcid_from_staged_pages_eof_transition_framing);
-        assert(create_process_sharing_pcid_from_staged_pages_eof_transition_framing(
+        assert(create_process_from_staged_pages_eof_transition_framing(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr,
             pcid_allc_ptr, pcid,
-        )) by { ancestors.to_set_ensures(); };
+        )) by { reveal(create_process_from_staged_pages_eof_transition_framing); ancestors.to_set_ensures(); };
         create_process_sharing_pcid_from_staged_pages_eof_inv(*old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     }
     krnl.wunlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
+    proof {
+        assert(create_process_from_staged_pages_eof_transition_framing(
+            *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
+        )) by { reveal(create_process_from_staged_pages_eof_transition_framing); };
+    }
     (process_pg_ptr, pagetable_pg_ptr, Tracked(process_lock_perm), Tracked(pagetable_lock_perm))
 }
 }

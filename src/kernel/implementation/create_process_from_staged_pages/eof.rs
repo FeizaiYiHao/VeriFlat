@@ -3,8 +3,9 @@ use crate::*;
 use super::*;
 
 verus! {
-/// Shared with `create_process_with_iommu_from_staged_pages` (`with_iommu`); without it the IOMMU page arguments are
-/// unused and passed as 0.
+/// Shared with `create_process_with_iommu_from_staged_pages` (`with_iommu`) and `create_process_sharing_pcid_from_staged_pages`;
+/// without `with_iommu` the IOMMU page arguments are unused and passed as 0. The child joins the holders of `pcid`'s counter
+/// cell, which is empty for a freshly reserved PCID and already counts the parent for a shared one.
 #[verifier::opaque]
 pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, with_iommu: bool,
@@ -40,8 +41,8 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& old_table.backing_allocator() == pcid_allc_ptr
     &&& new_table.owning_container == old_table.owning_container
     &&& new_table.container_depth == old_table.container_depth
-    &&& new_cell.count == 1
-    &&& new_cell.holders.view() == set![process_pg_ptr]
+    &&& new_cell.count == old_table.cells.spec_index(pcid).view().view().count + 1
+    &&& new_cell.holders.view() == old_table.cells.spec_index(pcid).view().view().holders.view().insert(process_pg_ptr)
     &&& forall|other: RwLockPcidCountersPtr|
         #![trigger post.pcid_cnt_mp.spec_index(other)]
         #![trigger pre.pcid_cnt_mp.spec_index(other)]
@@ -292,7 +293,7 @@ proof fn create_process_from_staged_pages_eof_new_table_empty(post: KernelK, pag
                 ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), r).window_locked_by_thread(l4i, l3i, l2i, thread_id),
 { reveal(PageTableHigher::wf_l4); }
 
-proof fn create_process_from_staged_pages_eof_subsystems_inv(
+pub(crate) proof fn create_process_from_staged_pages_eof_subsystems_inv(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
     staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
@@ -310,7 +311,6 @@ proof fn create_process_from_staged_pages_eof_subsystems_inv(
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
-        pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.pg_arr.inv(),
         post.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().inv(),
@@ -700,7 +700,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_allocator_quota_wf(
     container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
 }
 
-proof fn create_process_from_staged_pages_eof_memory_management_inv(
+pub(crate) proof fn create_process_from_staged_pages_eof_memory_management_inv(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
     staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
@@ -819,7 +819,7 @@ proof fn create_process_from_staged_pages_eof_process_kernel_pages_owner_wf(
     reveal(process_object_pages_owner_wf); reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf);
 }
 
-proof fn create_process_from_staged_pages_eof_process_tree_invariants(
+pub(crate) proof fn create_process_from_staged_pages_eof_process_tree_invariants(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, with_iommu: bool,
     iommu_table_pg_ptr: PagePtr, iommu_l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
@@ -835,7 +835,6 @@ proof fn create_process_from_staged_pages_eof_process_tree_invariants(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
         post.prc_mp.spec_index(process_pg_ptr).inv(),
         post.prc_mp.spec_index(parent_ptr).inv(),
