@@ -382,6 +382,7 @@ pub fn container_map_unlink_child(
                 &&& final(ctn_mp).spec_index(c).control() == old(ctn_mp).spec_index(c).control()
                 &&& c != parent_ptr ==> final(ctn_mp).spec_index(c).view() == old(ctn_mp).spec_index(c).view()
             },
+        forall|c: RwLockContainerPtr| #![trigger old(ctn_mp).lock_id_by_key(c)] #![trigger final(ctn_mp).lock_id_by_key(c)] old(ctn_mp).dom().contains(c) ==> final(ctn_mp).lock_id_by_key(c) == old(ctn_mp).lock_id_by_key(c),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).view_ghost().subtree_set]
             old(ctn_mp).dom().contains(c) ==> {
                 &&& ancestors.to_set().contains(c) ==> final(ctn_mp).spec_index(c).view_ghost().subtree_set.view() == old(ctn_mp).spec_index(c).view_ghost().subtree_set.view().remove(child_ptr)

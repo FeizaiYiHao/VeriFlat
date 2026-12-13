@@ -419,6 +419,7 @@ pub proof fn container_remove_child_from_ancestor_subtree_sets(tracked ctn_mp: &
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).view().retire_ready.view() == old(ctn_mp).spec_index(c).view().retire_ready.view(),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).spec_index(c).is_init()]
             old(ctn_mp).dom().contains(c) ==> final(ctn_mp).spec_index(c).is_init() == old(ctn_mp).spec_index(c).is_init(),
+        forall|c: RwLockContainerPtr| #![trigger old(ctn_mp).lock_id_by_key(c)] #![trigger final(ctn_mp).lock_id_by_key(c)] old(ctn_mp).dom().contains(c) ==> final(ctn_mp).lock_id_by_key(c) == old(ctn_mp).lock_id_by_key(c),
     decreases ancestors.len(),
 {
     if ancestors.len() > 0 {

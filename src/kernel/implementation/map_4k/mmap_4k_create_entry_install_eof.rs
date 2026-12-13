@@ -339,6 +339,7 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
     ensures post.memory_management_inv(),
 {
+    reveal(LockedMap::spec_index);
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {

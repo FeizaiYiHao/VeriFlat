@@ -40,6 +40,7 @@ impl KernelK {
         assert(old(self).cpu_set_mp.perms_wf() && old(self).cpu_set_mp.spec_index(cpu_set_ptr).inv()) by { cpu_set_objects_wf_implies_map_perms_wf(old(self).cpu_set_mp); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr); };
         assert(old(lctx).lock_id_acyclic(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr))) by {
             reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+            old(self).cpu_set_mp.perms_wf_implies_lock_id_by_key_at(cpu_set_ptr);
             reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
         };
         assert(!old(self).cpu_set_mp.spec_index(cpu_set_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -98,6 +99,7 @@ impl KernelK {
             if !old(self).cpu_set_mp.spec_index(cpu_set_ptr).being_killed() {
                 assert(old(lctx).lock_id_acyclic(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr))) by {
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+                    old(self).cpu_set_mp.perms_wf_implies_lock_id_by_key_at(cpu_set_ptr);
                     reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 };
             }
@@ -172,6 +174,7 @@ impl KernelK {
             };
             assert(old(lctx).lock_id_acyclic(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+                old(self).cpu_set_mp.perms_wf_implies_lock_id_by_key_at(cpu_set_ptr);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
             assert(!old(self).cpu_set_mp.spec_index(cpu_set_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -217,7 +220,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).cpu_set_mp.perms_wf() && old(self).cpu_set_mp.spec_index(cpu_set_ptr).inv()) by { cpu_set_objects_wf_implies_map_perms_wf(old(self).cpu_set_mp); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr), KernelObjId::CpuSet(cpu_set_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr), KernelObjId::CpuSet(cpu_set_ptr))) by {
+                old(self).cpu_set_mp.typed_lock_map_aligned_write_at(old(lctx).cpu_set_lock_map(), old(lctx).thread_id(), cpu_set_ptr);
+            };
         }
         assert(self.cpu_set_mp.spec_index(cpu_set_ptr).wlocked_by(&*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
         self.cpu_set_mp.wunlock(cpu_set_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
@@ -269,6 +274,7 @@ impl KernelK {
         assert(old(self).cpu_set_mp.perms_wf() && old(self).cpu_set_mp.spec_index(cpu_set_ptr).inv()) by { cpu_set_objects_wf_implies_map_perms_wf(old(self).cpu_set_mp); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr); };
         assert(old(lctx).lock_id_acyclic(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr))) by {
             reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+            old(self).cpu_set_mp.perms_wf_implies_lock_id_by_key_at(cpu_set_ptr);
             reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
         };
         assert(!old(self).cpu_set_mp.spec_index(cpu_set_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -331,6 +337,7 @@ impl KernelK {
             if !old(self).cpu_set_mp.spec_index(cpu_set_ptr).being_killed() {
                 assert(old(lctx).lock_id_acyclic(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr))) by {
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+                    old(self).cpu_set_mp.perms_wf_implies_lock_id_by_key_at(cpu_set_ptr);
                     reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 };
             }
@@ -380,7 +387,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).cpu_set_mp.perms_wf() && old(self).cpu_set_mp.spec_index(cpu_set_ptr).inv()) by { cpu_set_objects_wf_implies_map_perms_wf(old(self).cpu_set_mp); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr), KernelObjId::CpuSet(cpu_set_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).cpu_set_mp.lock_id_by_key(cpu_set_ptr), KernelObjId::CpuSet(cpu_set_ptr))) by {
+                old(self).cpu_set_mp.typed_lock_map_aligned_read_at(old(lctx).cpu_set_lock_map(), old(lctx).thread_id(), cpu_set_ptr);
+            };
         }
         assert(self.cpu_set_mp.spec_index(cpu_set_ptr).rlocked_by(&*lctx)) by { old(self).cpu_set_mp.typed_lock_map_aligned_read_at(old(lctx).cpu_set_lock_map(), old(lctx).thread_id(), cpu_set_ptr); };
         self.cpu_set_mp.runlock(cpu_id, cpu_set_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::CpuSet(cpu_set_ptr)));

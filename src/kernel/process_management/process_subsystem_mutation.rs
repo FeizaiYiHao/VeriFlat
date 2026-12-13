@@ -763,6 +763,7 @@ pub fn process_map_link_new_child(
         final(prc_mp).spec_index(child_ptr).inv(),
         final(prc_mp).dom() == old(prc_mp).dom(),
         final(prc_mp).typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
+        forall|ptr: RwLockProcessPtr| #![trigger old(prc_mp).lock_id_by_key(ptr)] #![trigger final(prc_mp).lock_id_by_key(ptr)] old(prc_mp).dom().contains(ptr) ==> final(prc_mp).lock_id_by_key(ptr) == old(prc_mp).lock_id_by_key(ptr),
         final(prc_mp).spec_index(child_ptr).view() == (Process { parent_linkedlist_node: final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node, ..old(prc_mp).spec_index(child_ptr).view() }),
         !final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.is_init(),
         final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr() == old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr(),
@@ -1049,7 +1050,12 @@ pub fn process_subsystem_create_scheduled_thread(
     }
     let Tracked(thread_lock_perm) = retype_thread_region_and_insert(thrd_mp, pg_ptr, thread_value, Ghost(ThreadGhost { chain_end: None }), Tracked(page_perm), Tracked(&mut *lctx));
     let ghost fresh_lock_id = thrd_mp.lock_id_by_key(pg_ptr);
-    proof { assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof {
+        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
+        assert(thrd_mp.lock_id_by_key(staging_thrd_ptr) == old(thrd_mp).lock_id_by_key(staging_thrd_ptr)) by {
+            old(thrd_mp).perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr); thrd_mp.perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr);
+        };
+    }
     let thread = thrd_mp.borrow_mut_typed(pg_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let (sched_node_addr, sched_node_perm, process_node_addr, process_node_perm) = thread.fresh_to_scheduled(pg_ptr, cpu_id, frame, initial_regs);
     proof {
