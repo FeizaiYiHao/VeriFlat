@@ -203,9 +203,9 @@ pub(crate) fn kill_first_thread(
             assert(!krnl.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(lctx.thread_id())) by { krnl.thrd_mp.typed_lock_map_aligned_locked_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr); };
             krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target); process_thread_wf_killed_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr);
         };
-        assert(typed_lock_map_ids_lt(lctx.container_lock_map(), krnl.thrd_mp.lock_id_by_key(victim_ptr))) by {
-            container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); reveal(LockedMap::typed_lock_map_aligned);
-        };
+        assert(typed_lock_map_ids_lt(lctx.container_lock_map(), LockId {
+            ctn_owner: krnl.thrd_mp.spec_index(victim_ptr).container_depth(), prc_owner: krnl.thrd_mp.spec_index(victim_ptr).process_depth(),
+            major: krnl.thrd_mp.spec_index(victim_ptr).view().current_lock_major(), minor: seq![victim_ptr] })) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); reveal(LockedMap::typed_lock_map_aligned); };
     }
     let Tracked(victim_perm) = krnl.wlock_kill_victim_thread(victim_ptr, Tracked(&mut *lctx)).unwrap();
     proof {

@@ -37,6 +37,7 @@ pub(super) open spec fn pop_stage_1g_page_eof_transition_framing(
     &&& new_thread.locking_thread() == old_thread.locking_thread()
     &&& new_thread.being_killed() == old_thread.being_killed()
     &&& new_thread.killer_info() == old_thread.killer_info()
+    &&& post.thrd_mp.lock_id_by_key(thread) == pre.thrd_mp.lock_id_by_key(thread)
     &&& post.allc_1g_mp.unchanged_except(&pre.allc_1g_mp, allocator)
     &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches] pre.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).cpu_caches == pre.allc_1g_mp.spec_index(a).cpu_caches
     &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, global_pool: new_allocator.global_pool, total_free_pgs: Ghost((old_allocator.total_free_pgs.view() - 1) as usize), ..old_allocator })

@@ -407,7 +407,11 @@ pub(super) fn ipc_begin_endpoint_transfer(
             &&& krnl.edp_mp.dom().contains(payload_edp_ptr)
             &&& krnl.edp_mp.spec_index(payload_edp_ptr).is_init()
             &&& krnl.edp_mp.lock_id_by_key(payload_edp_ptr).major == ENDPOINT_LOCK_MAJOR
-        }) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, source_thrd_ptr, source_edp_idx); thread_objects_wf_at(krnl.thrd_mp, current_thrd_ptr); thread_objects_wf_at(krnl.thrd_mp, peer_thrd_ptr); endpoint_objects_wf_at(krnl.edp_mp, payload_edp_ptr); };
+        }) by {
+            thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, source_thrd_ptr, source_edp_idx); thread_objects_wf_at(krnl.thrd_mp, current_thrd_ptr);
+            thread_objects_wf_at(krnl.thrd_mp, peer_thrd_ptr); endpoint_objects_wf_at(krnl.edp_mp, payload_edp_ptr); endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp);
+            krnl.edp_mp.perms_wf_implies_lock_id_by_key_at(payload_edp_ptr);
+        };
     }
 }
 

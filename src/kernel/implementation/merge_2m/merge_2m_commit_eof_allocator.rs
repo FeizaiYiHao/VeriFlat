@@ -45,6 +45,7 @@ pub proof fn merge_2m_commit_eof_implies_allocator_page_wf(pre: KernelK, post: K
         container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
         container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
+    reveal(LockedMap::spec_index);
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };

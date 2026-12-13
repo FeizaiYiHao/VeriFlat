@@ -1,8 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_new_container_staged_4k_page_chain::allocate_staged_4k_page_chain;
-#[cfg(verus_keep_ghost)]
-use super::syscall_new_container_staged_4k_page_chain::page_ptr_sets_disjoint_from_index_disjoint;
 use super::*;
 use super::syscall_new_container_spec::*;
 use super::syscall_new_container_trace::*;
@@ -510,7 +508,6 @@ fn commit_new_container_publish(
     let (pages_4k, container_page, pcid_allocator_page, Tracked(page_4k_lock_perms), Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm)) =
         allocate_new_container_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(current_thread_lock_perm));
     let (funding_page_head, Ghost(funding_pages), Tracked(funding_page_lock_perms)) = allocate_staged_4k_page_chain(krnl, funding_page_count, current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm));
-    proof { page_ptr_sets_disjoint_from_index_disjoint(funding_pages, pages_4k.view()); }
     let ret = commit_new_container_publish_staged(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
         source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, &pages_4k, container_page,
@@ -663,6 +660,7 @@ fn commit_new_container_publish_staged(
         funding_pages.to_set().disjoint(pages_4k.view().to_set()),
         funding_pages.to_set().subset_of(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view()),
         container_page != pcid_allocator_page,
+        page_ptr2page_index(container_page) != page_ptr2page_index(pcid_allocator_page),
         page_ptr_valid(pcid_allocator_page),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),

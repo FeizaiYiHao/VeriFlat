@@ -127,6 +127,7 @@ proof fn thread_exit_detach_process_functions_eof_memory(pre: KernelK, post: Ker
         pre.it_mp.dom().contains(iommu_table),
     ensures post.memory_management_inv(),
 {
+    reveal(LockedMap::lock_id_by_key);
     assert({
         &&& post == (KernelK { irt: post.irt, iommu_tlb: post.iommu_tlb, it_mp: post.it_mp, ..pre })
         &&& post.it_mp.unchanged_except(&pre.it_mp, iommu_table)

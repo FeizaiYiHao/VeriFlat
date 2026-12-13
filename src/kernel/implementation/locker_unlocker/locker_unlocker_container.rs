@@ -242,7 +242,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).ctn_mp.perms_wf() && old(self).ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(old(self).ctn_mp); container_objects_wf_at(old(self).ctn_mp, ctn_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).ctn_mp.lock_id_by_key(ctn_ptr), KernelObjId::Container(ctn_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).ctn_mp.lock_id_by_key(ctn_ptr), KernelObjId::Container(ctn_ptr))) by {
+                old(self).ctn_mp.typed_lock_map_aligned_write_at(old(lctx).container_lock_map(), old(lctx).thread_id(), ctn_ptr);
+            };
         }
         assert(self.ctn_mp.spec_index(ctn_ptr).wlocked_by(&*lctx)) by { old(self).ctn_mp.typed_lock_map_aligned_write_at(old(lctx).container_lock_map(), old(lctx).thread_id(), ctn_ptr); };
         self.ctn_mp.dynamic_wunlock(ctn_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::Container(ctn_ptr)));

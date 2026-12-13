@@ -221,7 +221,6 @@ pub(super) fn end_new_container_created_step(
         final(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view().view().owning_ctn == child_ctn_ptr,
         thread_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view().locking_thread()->Write_lock_id,
 {
-    hide(LockedMap::lock_id_by_key);
     proof {
         assert(krnl.cpu_op.view().view()[transfer_cpu_id as int] is Off) by {
             cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, transfer_cpu_id); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, parent_ctn_ptr);

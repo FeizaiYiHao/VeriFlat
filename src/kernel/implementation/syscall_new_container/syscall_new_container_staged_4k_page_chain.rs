@@ -6,29 +6,6 @@ use super::*;
 use super::syscall_new_container_staged_4k_page_chain_eof::{allocate_staged_4k_page_chain_eof_owned_pages, set_4k_page_staging_next_eof, set_4k_page_staging_next_eof_transition_framing};
 
 verus! {
-pub(super) proof fn page_ptr_sets_disjoint_from_index_disjoint(left: Seq<PagePtr>, right: Seq<PagePtr>)
-    requires
-        page_ptrs_to_indices(left).disjoint(page_ptrs_to_indices(right)),
-    ensures
-        left.to_set().disjoint(right.to_set()),
-{
-    broadcast use Seq::lemma_to_set_map_commutes;
-    let left_set = left.to_set();
-    let right_set = right.to_set();
-    assert(left_set.intersect(right_set) =~= Set::<PagePtr>::empty()) by {
-        assert_sets_equal!(
-            left_set.intersect(right_set) == Set::<PagePtr>::empty(),
-            pg_ptr => {
-                if left_set.contains(pg_ptr) && right_set.contains(pg_ptr) {
-                    assert(left.to_set().map(|p: PagePtr| page_ptr2page_index(p)).contains(page_ptr2page_index(pg_ptr))) by { left.to_set().lemma_map_contains(|p: PagePtr| page_ptr2page_index(p), page_ptr2page_index(pg_ptr)); };
-                    assert(right.to_set().map(|p: PagePtr| page_ptr2page_index(p)).contains(page_ptr2page_index(pg_ptr))) by { right.to_set().lemma_map_contains(|p: PagePtr| page_ptr2page_index(p), page_ptr2page_index(pg_ptr)); };
-                }
-            }
-        );
-    };
-    vstd::set_lib::lemma_set_disjoint_iff_empty_intersection(left_set, right_set);
-}
-
 pub(super) proof fn page_ptrs_to_indices_excludes_distinct_valid_page(pages: Seq<PagePtr>, excluded_page: PagePtr)
     requires
         page_ptr_valid(excluded_page),
@@ -343,6 +320,7 @@ pub(super) fn allocate_staged_4k_page_chain(
         final(lctx).page_lock_map().remove_keys(page_ptrs_to_indices(ret.1.view())) == old(lctx).page_lock_map(),
         final(lctx).page_lock_map().dom() == old(lctx).page_lock_map().dom().union(page_ptrs_to_indices(ret.1.view())),
         page_ptrs_to_indices(ret.1.view()).disjoint(old(lctx).page_lock_map().dom()),
+        ret.1.view().to_set().disjoint(old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k.view()),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
         final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
@@ -467,6 +445,7 @@ pub(super) fn allocate_staged_4k_page_chain(
             lctx.page_lock_map().remove_keys(page_ptrs_to_indices(page_ptrs)) == old(lctx).page_lock_map(),
             lctx.page_lock_map().dom() == old(lctx).page_lock_map().dom().union(page_ptrs_to_indices(page_ptrs)),
             page_ptrs_to_indices(page_ptrs).disjoint(old(lctx).page_lock_map().dom()),
+            page_ptrs.to_set().disjoint(old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k.view()),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
             lctx.pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
             lctx.pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),

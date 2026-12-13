@@ -136,6 +136,7 @@ impl KernelK {
             endpoint_objects_wf_at(old(self).edp_mp, edp_ptr);
             assert(old(lctx).lock_id_acyclic(old(self).edp_mp.lock_id_by_key(edp_ptr))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
+                old(self).edp_mp.perms_wf_implies_lock_id_by_key_at(edp_ptr);
                 let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 if killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
                     || killed_thread_reclaim_lock_context(*old(self), *old(lctx)) {
@@ -186,7 +187,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).edp_mp.perms_wf() && old(self).edp_mp.spec_index(edp_ptr).inv()) by { endpoint_objects_wf_implies_map_perms_wf(old(self).edp_mp); endpoint_objects_wf_at(old(self).edp_mp, edp_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).edp_mp.lock_id_by_key(edp_ptr), KernelObjId::Endpoint(edp_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).edp_mp.lock_id_by_key(edp_ptr), KernelObjId::Endpoint(edp_ptr))) by {
+                old(self).edp_mp.typed_lock_map_aligned_write_at(old(lctx).endpoint_lock_map(), old(lctx).thread_id(), edp_ptr);
+            };
         }
         assert(self.edp_mp.spec_index(edp_ptr).wlocked_by(&*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
         self.edp_mp.wunlock(edp_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::Endpoint(edp_ptr)));

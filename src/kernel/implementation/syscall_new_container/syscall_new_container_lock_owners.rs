@@ -197,7 +197,9 @@ pub(super) fn new_container_lock_process_and_thread(
 {
     hide(Set::is_empty);
     proof {
-        assert(!krnl.prc_mp.spec_index(parent_prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), krnl.prc_mp.lock_id_by_key(parent_prc_ptr))) by { process_objects_wf_at(krnl.prc_mp, parent_prc_ptr); };
+        assert(!krnl.prc_mp.spec_index(parent_prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), LockId {
+            ctn_owner: krnl.prc_mp.spec_index(parent_prc_ptr).container_depth(), prc_owner: krnl.prc_mp.spec_index(parent_prc_ptr).process_depth(),
+            major: krnl.prc_mp.spec_index(parent_prc_ptr).view().current_lock_major(), minor: seq![parent_prc_ptr] })) by { process_objects_wf_at(krnl.prc_mp, parent_prc_ptr); };
     }
     let process_res = krnl.wlock_process_unless_killed(parent_prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {

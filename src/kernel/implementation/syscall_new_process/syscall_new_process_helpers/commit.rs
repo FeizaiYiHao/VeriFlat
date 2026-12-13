@@ -186,7 +186,6 @@ pub(in super::super) fn commit_new_process(
         endpoint is Some ==> final(krnl).thrd_mp.spec_index(ret.1).view().edp_descriptors.wf(),
         endpoint is Some ==> final(krnl).thrd_mp.spec_index(ret.1).view().edp_descriptors.spec_index(0) == endpoint,
 {
-    hide(LockedMap::spec_index);
     let tracked cpu_lock_perm = cpu_lock_perm.get();
     let tracked parent_lock_perm = parent_lock_perm.get();
     let tracked current_thread_lock_perm = current_thread_lock_perm.get();
