@@ -275,7 +275,7 @@ pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId
 }
 
 /// User code on cpu `cpu_id`, which runs in user mode, changes the cpu's registers to `regs`; nothing else changes.
-pub open spec fn kernel_k_regs_changed(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers) -> bool {
+pub open spec fn kernel_k_regs_written(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view()[cpu_id as int] is User
     &&& post == (KernelK { cpu_regs: post.cpu_regs, ..pre })
@@ -493,10 +493,10 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
-pub proof fn kernel_k_regs_changed_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers)
+pub proof fn kernel_k_regs_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers)
     requires
         pre.inv(),
-        kernel_k_regs_changed(pre, post, cpu_id, regs),
+        kernel_k_regs_written(pre, post, cpu_id, regs),
     ensures post.inv(),
 {
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
@@ -617,15 +617,15 @@ pub proof fn remote_kernel_k_trap_divert_implies_kernel_step_boundary_framing(pr
 }
 
 /// A register change on another cpu stays within the step-boundary framing of a thread between its sections.
-pub proof fn remote_kernel_k_regs_changed_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers, lctx: LocalContext)
+pub proof fn remote_kernel_k_regs_written_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers, lctx: LocalContext)
     requires
         pre.inv(),
-        kernel_k_regs_changed(pre, post, cpu_id, regs),
+        kernel_k_regs_written(pre, post, cpu_id, regs),
         typed_lock_maps_aligned(&pre, &lctx),
         cpu_id != lctx.cpu_id(),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_regs_changed_implies_inv_preserved(pre, post, cpu_id, regs); };
+    assert(post.inv()) by { kernel_k_regs_written_implies_inv_preserved(pre, post, cpu_id, regs); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);

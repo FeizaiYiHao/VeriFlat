@@ -171,7 +171,7 @@
   `Tracked::assume_new()` arguments of `finish_init_from_boot` /
   `Cpu::new_boot_array`, whose `requires` state what the glue guarantees, the
   trap-handler env events (`kernel_k_trap_enter`, `kernel_k_trap_return`,
-  `kernel_k_trap_divert`, `kernel_k_regs_changed`,
+  `kernel_k_trap_divert`, `kernel_k_regs_written`,
   `kernel_k_trap_return_values_written`), and
   `ipi_remote_running_to_idle_raw` returning the target's sealed
   `TrapFramePerm`; `TrapFramePerm` and `CpuTrapFrameTable` are verified and

@@ -60,10 +60,10 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
 }
 
 /// A register change on cpu `cpu_id` projects to its U step: the registers of the live thread the cpu runs become `regs`.
-pub proof fn kernel_k_regs_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, regs: Registers)
+pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, regs: Registers)
     requires
         pre.inv(),
-        kernel_k_regs_changed(*pre, *post, cpu_id, regs),
+        kernel_k_regs_written(*pre, *post, cpu_id, regs),
     ensures
         kernel_u_regs_written_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         kernel_u_regs_written_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, regs),
